@@ -6,7 +6,8 @@ from .models import Store, Warehouse
 
 STORE_FIELDS = ["name", "code", "address", "city", "phone", "email", "tin", "receipt_footer",
                 "currency_symbol", "vat_rate", "prices_include_tax",
-                "loyalty_amount_per_point", "allow_negative_stock", "is_default", "is_active"]
+                "loyalty_amount_per_point", "allow_negative_stock", "is_default", "is_active",
+                "require_digital_payment_proof"]
 WAREHOUSE_FIELDS = ["store", "name", "code", "kind", "is_default", "is_active"]
 
 
