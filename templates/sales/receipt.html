@@ -1,0 +1,42 @@
+{% load ui %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Receipt {{ sale.number }}</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
+<style>
+  body { background: #eee; }
+  .receipt { width: 80mm; margin: 18px auto; background: #fff; padding: 8px 10px; font-family: "Courier New", monospace; font-size: 12px; color: #000; }
+  .receipt table { width: 100%; } .receipt td { vertical-align: top; padding: 1px 0; } .r { text-align: right; }
+  hr { border-top: 1px dashed #000; opacity: 1; margin: 6px 0; }
+  @media print { body { background: #fff; } .no-print { display: none !important; } .receipt { margin: 0; width: 100%; } @page { size: 80mm auto; margin: 0; } }
+</style></head><body>
+<div class="no-print text-center mt-3">
+  <button class="btn btn-primary" onclick="window.print()"><i class="fa-solid fa-print me-1"></i>Print</button>
+  {% if perms.accounts.use_pos %}<a class="btn btn-success" href="{% url 'sales:pos' %}"><i class="fa-solid fa-cash-register me-1"></i>New sale</a>{% endif %}
+  {% if perms.accounts.view_sales %}<a class="btn btn-secondary" href="{% url 'sales:sale_detail' sale.pk %}">Details</a>{% endif %}
+</div>
+<div class="receipt">
+  <div class="text-center"><strong style="font-size:15px">{{ store.name }}</strong><br>{{ store.address }}{% if store.city %}, {{ store.city }}{% endif %}<br>
+    {% if store.phone %}Tel: {{ store.phone }}<br>{% endif %}{% if store.tin %}TIN: {{ store.tin }}<br>{% endif %}</div>
+  <hr>
+  <div>Receipt: {{ sale.number }}<br>Date: {{ sale.created_at|date:"Y-m-d H:i" }}<br>Cashier: {{ sale.cashier.username|default:"-" }}<br>
+    {% if sale.customer %}Customer: {{ sale.customer.name }}<br>{% endif %}{% if sale.status != 'completed' %}<strong>{{ sale.get_status_display|upper }}</strong>{% endif %}</div>
+  <hr>
+  <table>{% for i in items %}
+    <tr><td colspan="2">{{ i.product_name }}</td></tr>
+    <tr><td>&nbsp;&nbsp;{{ i.quantity|qty }} {{ i.unit }} x {{ i.unit_price|floatformat:2 }}</td><td class="r">{{ i.line_total|floatformat:2 }}</td></tr>
+    {% if i.discount_amount %}<tr><td>&nbsp;&nbsp;&nbsp;discount</td><td class="r">-{{ i.discount_amount|floatformat:2 }}</td></tr>{% endif %}
+  {% endfor %}</table>
+  <hr>
+  <table>
+    <tr><td>Subtotal</td><td class="r">{{ sale.subtotal|floatformat:2 }}</td></tr>
+    {% if sale.discount_total %}<tr><td>Discount</td><td class="r">-{{ sale.discount_total|floatformat:2 }}</td></tr>{% endif %}
+    {% if sale.tax_total %}<tr><td>{% if store.prices_include_tax %}VAT included{% else %}VAT{% endif %}</td><td class="r">{{ sale.tax_total|floatformat:2 }}</td></tr>{% endif %}
+    <tr><td><strong>TOTAL</strong></td><td class="r"><strong>{{ store.currency_symbol }}{{ sale.total|floatformat:2 }}</strong></td></tr>
+    {% for p in payments %}<tr><td>{{ p.get_method_display }}{% if p.reference %} ({{ p.reference }}){% endif %}</td><td class="r">{{ p.tendered|default:p.amount|floatformat:2 }}</td></tr>{% endfor %}
+    {% if sale.change_given %}<tr><td>Change</td><td class="r">{{ sale.change_given|floatformat:2 }}</td></tr>{% endif %}
+  </table>
+  <hr>
+  <div class="text-center">{% if sale.loyalty_points_earned %}Points earned: {{ sale.loyalty_points_earned }}<br>{% endif %}{{ store.receipt_footer }}</div>
+</div>
+{% if request.GET.print %}<script>window.addEventListener('load', function () { window.print(); });</script>{% endif %}
+</body></html>

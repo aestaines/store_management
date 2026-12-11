@@ -1,0 +1,40 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ APP_NAME }}</title>
+  {% include "partials/_assets_css.html" %}
+</head>
+<body>
+<nav class="navbar bg-white border-bottom"><div class="container">
+  <a class="navbar-brand fw-bold" href="{% url 'home' %}"><i class="fa-solid fa-store text-primary me-1"></i> {{ APP_NAME }}</a>
+  <a class="btn btn-brand" href="{% url 'accounts:login' %}"><i class="fa-solid fa-right-to-bracket me-1"></i> Log in</a>
+</div></nav>
+
+<section class="hero py-5"><div class="container py-lg-4"><div class="row align-items-center g-5">
+  <div class="col-lg-6">
+    <span class="badge text-bg-primary mb-3"><i class="fa-solid fa-bolt me-1"></i> Retail POS &amp; inventory</span>
+    <h1 class="display-5">Run your whole store from one place.</h1>
+    <p class="lead text-muted my-4">Built for Philippine retail: from sari-sari stores to multi-branch groceries. Sell, stock, buy and report from one secure system.</p>
+    <a class="btn btn-brand btn-lg" href="{% url 'accounts:login' %}"><i class="fa-solid fa-right-to-bracket me-1"></i> Log in to your store</a>
+  </div>
+  <div class="col-lg-6"><img src="{% static 'img/hero.svg' %}" class="img-fluid rounded-4 shadow-lg" alt="Point of sale terminal with receipt and barcode"></div>
+</div></div></section>
+
+<section class="py-5"><div class="container">
+  <h2 class="text-center fw-bold mb-5">Everything a store needs, in one place</h2>
+  <div class="row g-4">
+    <div class="col-md-6 col-lg-4"><div class="card h-100 p-3"><div class="card-body"><span class="feature-icon mb-3"><i class="fa-solid fa-barcode"></i></span><h5>Fast POS checkout</h5><p class="text-muted mb-0">Scan barcodes or type codes, split payments across cash, cards and e-wallets, and print thermal receipts.</p></div></div></div>
+    <div class="col-md-6 col-lg-4"><div class="card h-100 p-3"><div class="card-body"><span class="feature-icon mb-3"><i class="fa-solid fa-boxes-stacked"></i></span><h5>Real inventory</h5><p class="text-muted mb-0">A stock ledger, batches and expiry dates, transfers and physical counts. Stock never goes negative by accident.</p></div></div></div>
+    <div class="col-md-6 col-lg-4"><div class="card h-100 p-3"><div class="card-body"><span class="feature-icon mb-3"><i class="fa-solid fa-truck-ramp-box"></i></span><h5>Purchasing</h5><p class="text-muted mb-0">Purchase orders with approval, partial receiving, supplier payments and returns.</p></div></div></div>
+    <div class="col-md-6 col-lg-4"><div class="card h-100 p-3"><div class="card-body"><span class="feature-icon mb-3"><i class="fa-solid fa-chart-line"></i></span><h5>Clear reports</h5><p class="text-muted mb-0">Sales, stock and purchase reports with CSV and Excel export, and a profit and loss that never mistakes cash for profit.</p></div></div></div>
+    <div class="col-md-6 col-lg-4"><div class="card h-100 p-3"><div class="card-body"><span class="feature-icon mb-3"><i class="fa-solid fa-user-shield"></i></span><h5>Roles and audit trail</h5><p class="text-muted mb-0">Seven roles, store-level access and a log of important actions that cannot be edited.</p></div></div></div>
+    <div class="col-md-6 col-lg-4"><div class="card h-100 p-3"><div class="card-body"><span class="feature-icon mb-3"><i class="fa-solid fa-code-branch"></i></span><h5>Multi-store ready</h5><p class="text-muted mb-0">Stores, warehouses and prices in pesos with VAT handling, built for Philippine retail.</p></div></div></div>
+  </div>
+</div></section>
+
+<footer class="py-4 text-center text-muted border-top bg-white small">&copy; {% now "Y" %} {{ APP_NAME }}</footer>
+{% include "partials/_assets_js.html" %}
+</body>
+</html>

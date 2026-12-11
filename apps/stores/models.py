@@ -1,0 +1,85 @@
+from django.db import models, transaction
+
+from apps.core.models import TimeStampedModel
+
+
+class BusinessType(models.TextChoices):
+    GROCERY = "grocery", "Grocery / Supermarket / Convenience Store"
+    GENERAL_RETAIL = "general_retail", "General Merchandise / Retail"
+    RESTAURANT = "restaurant", "Restaurant / Food Business"
+    MIXED = "mixed", "Mixed Business"
+
+class Store(TimeStampedModel):
+    name = models.CharField(max_length=150)
+    code = models.CharField(max_length=20, unique=True)
+    
+    
+    business_type = models.CharField(
+        "Business type",
+        max_length=20,
+        choices=BusinessType.choices,
+        default=BusinessType.MIXED,
+        help_text="Used to configure business-specific POS features.",
+    )
+
+    address = models.CharField(max_length=255, blank=True)
+    city = models.CharField(max_length=100, blank=True)
+    phone = models.CharField(max_length=30, blank=True)
+    email = models.EmailField(blank=True)
+    tin = models.CharField("Tax ID (TIN)", max_length=30, blank=True)
+    receipt_footer = models.CharField(max_length=255, default="Thank you for shopping with us!", blank=True)
+    currency_symbol = models.CharField(max_length=5, default="₱")
+    vat_rate = models.DecimalField("VAT rate (%)", max_digits=5, decimal_places=2, default=12)
+    prices_include_tax = models.BooleanField(
+        default=True, help_text="Selling prices already include VAT (usual for Philippine retail).",
+    )
+    loyalty_amount_per_point = models.DecimalField(
+        "Spend per loyalty point", max_digits=10, decimal_places=2, default=100,
+        help_text="Customers earn 1 point per this amount spent. Use 0 to switch loyalty points off.",
+    )
+    allow_negative_stock = models.BooleanField(
+        default=False, help_text="Allow sales even when recorded stock is zero (not recommended).",
+    )
+    is_default = models.BooleanField(default=False, help_text="The store used when a user has none assigned.")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["-is_default", "name"]
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            if self.is_default:
+                Store.objects.exclude(pk=self.pk).filter(is_default=True).update(is_default=False)
+            super().save(*args, **kwargs)
+
+
+class Warehouse(TimeStampedModel):
+    class Kind(models.TextChoices):
+        FLOOR = "floor", "Sales floor / shelf"
+        BACKROOM = "backroom", "Back room / stockroom"
+        WAREHOUSE = "warehouse", "Warehouse"
+
+    store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="warehouses")
+    name = models.CharField(max_length=150)
+    code = models.CharField(max_length=30, unique=True)
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.FLOOR)
+    is_default = models.BooleanField(default=False, help_text="Used by the POS for this store.")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["store__name", "-is_default", "name"]
+        constraints = [
+            models.UniqueConstraint(fields=["store", "name"], name="uniq_warehouse_name_per_store"),
+        ]
+
+    def __str__(self):
+        return f"{self.store.name} - {self.name}"
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            if self.is_default:
+                Warehouse.objects.filter(store=self.store, is_default=True).exclude(pk=self.pk).update(is_default=False)
+            super().save(*args, **kwargs)

@@ -1,0 +1,128 @@
+"""Tiny table/list toolkit used by the generic list template."""
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.html import format_html
+
+STATUS_COLORS = {
+    "draft": "secondary", "pending": "warning", "approved": "info", "partial": "warning",
+    "received": "success", "cancelled": "danger", "completed": "success", "returned": "danger",
+    "partially_returned": "warning", "open": "primary", "applied": "success",
+}
+
+
+@dataclass
+class Column:
+    label: str
+    attr: str
+    kind: str = "text"      # text, money, qty, date, datetime, bool, status, link, badge
+    align: str = "start"
+    link: str = ""          # url name taking obj.pk, used when kind == "link"
+    suffix: str = ""        # attribute path appended after the value (e.g. a unit)
+
+
+def resolve(obj, path):
+    for part in path.split("."):
+        if obj is None:
+            return None
+        obj = obj.get(part) if isinstance(obj, dict) else getattr(obj, part, None)
+        if callable(obj):
+            obj = obj()
+    return obj
+
+
+def format_qty(value):
+    try:
+        text = format(Decimal(value), "f")
+    except (InvalidOperation, TypeError, ValueError):
+        return str(value)
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def format_money(value):
+    try:
+        return f"{Decimal(value):,.2f}"
+    except (InvalidOperation, TypeError, ValueError):
+        return str(value)
+
+
+def render_cell(obj, col):
+    value = resolve(obj, col.attr)
+    if col.kind == "bool":
+        return format_html('<span class="badge {}">{}</span>',
+                           "text-bg-success-subtle text-success-emphasis" if value else "text-bg-secondary",
+                           "Active" if value else "Inactive")
+    if value is None or value == "":
+        return "-"
+    if col.kind == "money":
+        return format_money(value)
+    if col.kind == "promotion_money":
+        return f"₱{format_money(value)}"
+    if col.kind == "discount":
+        discount_type = resolve(obj, "discount_type")
+
+        if discount_type == "percent":
+            return f"{format_qty(value)}%"
+
+        if discount_type == "amount":
+            return f"₱{format_money(value)}"
+
+        return str(value)
+    if col.kind == "qty":
+        text = format_qty(value)
+        suffix = resolve(obj, col.suffix) if col.suffix else ""
+        return f"{text} {suffix}".strip()
+    if col.kind == "date":
+        return value.strftime("%b %d, %Y")
+    if col.kind == "datetime":
+        return timezone.localtime(value).strftime("%b %d, %Y %H:%M")
+    if col.kind == "status":
+        key = str(value)
+        label = key.replace("_", " ").title()
+        return format_html('<span class="badge text-bg-{}">{}</span>', STATUS_COLORS.get(key, "secondary"), label)
+    if col.kind == "badge":
+        return format_html('<span class="badge text-bg-light border">{}</span>', value)
+    if col.kind == "link":
+        return format_html('<a href="{}" class="text-decoration-none fw-semibold">{}</a>',
+                           reverse(col.link, args=[obj.pk]), value)
+    
+    if col.kind == "promotion_status":
+        colors = {
+            "active": "success",
+            "scheduled": "info",
+            "expiring_soon": "warning",
+            "expired": "danger",
+            "inactive": "secondary",
+        }
+
+        labels = {
+            "active": "Active",
+            "scheduled": "Scheduled",
+            "expiring_soon": "Expiring Soon",
+            "expired": "Expired",
+            "inactive": "Inactive",
+        }
+
+        key = str(value).lower()
+
+        return format_html(
+            '<span class="badge text-bg-{}">{}</span>',
+            colors.get(key, "secondary"),
+            labels.get(key, key.title()),
+        )
+
+    return str(value)
+
+
+
+def choice_filter(request, name, label, choices):
+    """Build a <select> filter description for generic_list.html."""
+    return {"name": name, "label": label, "options": list(choices), "selected": request.GET.get(name, "")}
+
+
+def visible_actions(user, actions):
+    return [a for a in actions if not a.get("perm") or user.has_perm(a["perm"])]

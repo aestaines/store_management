@@ -1,0 +1,125 @@
+from django.core.management import call_command
+from django.db import IntegrityError, transaction
+from django.db.models import ProtectedError
+from django.test import TestCase
+from django.urls import reverse
+
+from apps.audit_logs.models import AuditLog
+from apps.core.testing import RoleTestCase
+from apps.stores.models import Store, Warehouse
+from apps.stores.selectors import get_active_store
+
+
+class StoreModelTests(TestCase):
+    def test_only_one_default_store(self):
+        a = Store.objects.create(name="A", code="A", is_default=True)
+        Store.objects.create(name="B", code="B", is_default=True)
+        a.refresh_from_db()
+        self.assertFalse(a.is_default)
+        self.assertEqual(Store.objects.filter(is_default=True).count(), 1)
+
+    def test_only_one_default_warehouse_per_store(self):
+        s1 = Store.objects.create(name="A", code="A")
+        s2 = Store.objects.create(name="B", code="B")
+        w1 = Warehouse.objects.create(store=s1, name="Floor", code="A1", is_default=True)
+        Warehouse.objects.create(store=s1, name="Back", code="A2", is_default=True)
+        other = Warehouse.objects.create(store=s2, name="Floor", code="B1", is_default=True)
+        w1.refresh_from_db()
+        other.refresh_from_db()
+        self.assertFalse(w1.is_default)
+        self.assertTrue(other.is_default)
+
+    def test_warehouse_name_unique_within_store(self):
+        s = Store.objects.create(name="A", code="A")
+        Warehouse.objects.create(store=s, name="Floor", code="A1")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Warehouse.objects.create(store=s, name="Floor", code="A2")
+
+    def test_store_with_warehouses_is_protected_from_deletion(self):
+        s = Store.objects.create(name="A", code="A")
+        Warehouse.objects.create(store=s, name="Floor", code="A1")
+        with self.assertRaises(ProtectedError):
+            s.delete()
+
+    def test_seed_store_is_idempotent(self):
+        call_command("seed_store", verbosity=0)
+        call_command("seed_store", verbosity=0)
+        self.assertEqual(Store.objects.count(), 1)
+        self.assertEqual(Warehouse.objects.count(), 2)
+        self.assertEqual(Warehouse.objects.filter(is_default=True).count(), 1)
+
+    def test_active_store_selection(self):
+        self.assertIsNone(get_active_store())
+        default = Store.objects.create(name="Main", code="M", is_default=True)
+        branch = Store.objects.create(name="Branch", code="B")
+        self.assertEqual(get_active_store(), default)
+
+        class FakeUser:
+            store_id = branch.pk
+
+        self.assertEqual(get_active_store(FakeUser()), branch)
+
+
+STORE_DATA = {"name": "Corner Store", "code": "corner", "address": "1 Main St", "city": "Pasig",
+              "phone": "02-1234", "email": "", "tin": "", "receipt_footer": "Salamat!",
+              "currency_symbol": "₱", "vat_rate": "12", "loyalty_amount_per_point": "100",
+              "prices_include_tax": "on", "is_default": "on", "is_active": "on"}
+
+
+class SettingsViewTests(RoleTestCase):
+    def test_owner_creates_store_and_it_is_audited(self):
+        self.client.force_login(self.owner)
+        resp = self.client.post(reverse("stores:store_create"), STORE_DATA)
+        self.assertRedirects(resp, reverse("stores:settings"))
+        store = Store.objects.get(name="Corner Store")
+        self.assertEqual(store.code, "CORNER")
+        self.assertTrue(AuditLog.objects.filter(module="stores", action="config", record_id=str(store.pk)).exists())
+
+    def test_edit_store_logs_only_changed_fields(self):
+        store = Store.objects.create(name="Main", code="MAIN", phone="111", is_default=True)
+        self.client.force_login(self.owner)
+        data = dict(STORE_DATA, name="Main", code="MAIN", phone="222")
+        self.client.post(reverse("stores:store_edit", args=[store.pk]), data)
+        store.refresh_from_db()
+        self.assertEqual(store.phone, "222")
+        entry = AuditLog.objects.filter(module="stores", record_id=str(store.pk)).latest("created_at")
+        self.assertEqual(entry.old_values["phone"], "111")
+        self.assertEqual(entry.new_values["phone"], "222")
+        self.assertNotIn("name", entry.new_values)
+
+    def test_warehouse_create_edit_and_toggle(self):
+        store = Store.objects.create(name="Main", code="MAIN", is_default=True)
+        self.client.force_login(self.owner)
+        data = {"store": store.pk, "name": "Back Room", "code": "back-1", "kind": "backroom", "is_active": "on"}
+        self.client.post(reverse("stores:warehouse_create"), data)
+        wh = Warehouse.objects.get(name="Back Room")
+        self.assertEqual(wh.code, "BACK-1")
+        self.client.post(reverse("stores:warehouse_toggle", args=[wh.pk]))
+        wh.refresh_from_db()
+        self.assertFalse(wh.is_active)
+
+    def test_default_warehouse_cannot_be_deactivated(self):
+        store = Store.objects.create(name="Main", code="MAIN")
+        wh = Warehouse.objects.create(store=store, name="Floor", code="F", is_default=True)
+        self.client.force_login(self.owner)
+        self.client.post(reverse("stores:warehouse_toggle", args=[wh.pk]))
+        wh.refresh_from_db()
+        self.assertTrue(wh.is_active)
+
+    def test_duplicate_store_code_rejected(self):
+        Store.objects.create(name="Main", code="CORNER")
+        self.client.force_login(self.owner)
+        resp = self.client.post(reverse("stores:store_create"), STORE_DATA)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(Store.objects.count(), 1)
+
+    def test_non_owners_are_forbidden(self):
+        for user in (self.manager, self.cashier, self.accountant):
+            self.client.force_login(user)
+            self.assertEqual(self.client.post(reverse("stores:store_create"), STORE_DATA).status_code, 403)
+        self.assertEqual(Store.objects.count(), 0)
+
+    def test_topbar_shows_active_store(self):
+        Store.objects.create(name="Mang Tomas Grocery", code="MT", is_default=True)
+        self.client.force_login(self.cashier)
+        self.assertContains(self.client.get(reverse("dashboard:index")), "Mang Tomas Grocery")

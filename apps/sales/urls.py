@@ -1,0 +1,27 @@
+from django.urls import path
+
+from . import views
+
+app_name = "sales"
+
+urlpatterns = [
+    path("pos/", views.pos, name="pos"),
+    path("api/lookup/", views.api_lookup, name="api_lookup"),
+    path("api/search/", views.api_search, name="api_search"),
+    path("api/preview/", views.api_preview, name="api_preview"),
+    path("api/checkout/", views.api_checkout, name="api_checkout"),
+    path("api/hold/", views.api_hold, name="api_hold"),
+
+    path("held/", views.hold_list, name="hold_list"),
+    path("held/<int:pk>/resume/", views.hold_resume, name="hold_resume"),
+    path("held/<int:pk>/discard/", views.hold_discard, name="hold_discard"),
+
+    path("", views.sale_list, name="sale_list"),
+    path("<int:pk>/", views.sale_detail, name="sale_detail"),
+    path("<int:pk>/receipt/", views.receipt, name="receipt"),
+
+    path("returns/", views.return_list, name="return_list"),
+    path("returns/start/", views.return_start, name="return_start"),
+    path("returns/<int:pk>/", views.return_detail, name="return_detail"),
+    path("<int:pk>/return/", views.return_create, name="return_create"),
+]

@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <h3 class="page-title mb-0"><i class="fa-solid {{ icon }} text-primary me-2"></i>{{ title }}</h3>
+  <div class="d-flex gap-2 flex-wrap">
+    {% for t in toolbar %}<a href="{% url t.url %}{{ t.query|default:'' }}" class="btn btn-outline-secondary"><i class="fa-solid {{ t.icon }} me-1"></i>{{ t.label }}</a>{% endfor %}
+    {% if create_url %}<a href="{{ create_url }}" class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i>{{ create_label }}</a>{% endif %}
+  </div>
+</div>
+{% if subtitle %}<p class="text-muted">{{ subtitle }}</p>{% endif %}
+
+  <form class="row g-2 mb-3" method="get">
+    <input type="hidden" name="per_page" value="{{ per_page }}">
+  {% if searchable %}<div class="col-md-4"><div class="input-group"><span class="input-group-text"><i class="fa-solid fa-magnifying-glass"></i></span>
+    <input name="q" value="{{ q }}" class="form-control" placeholder="{{ search_placeholder }}"></div></div>{% endif %}
+  {% for f in filters %}
+  <div class="col-md-2">
+    <select name="{{ f.name }}" class="form-select" aria-label="{{ f.label }}" 
+      data-auto-submit="{{ f.auto_submit|yesno:'true,false' }}"
+      data-clear-field="{{ f.clear_field|default:'' }}"
+      onchange=" 
+        if (this.dataset.clearField) {
+            const dependent = this.form.elements[this.dataset.clearField];
+            if (dependent) dependent.value = '';
+        }
+        if (this.dataset.autoSubmit === 'true') {
+            this.form.submit();
+        }
+      "
+    >
+    <option value="">{{ f.label }}</option>
+    {% for value, label in f.options %}
+    <option value="{{ value }}" {% if f.selected == value|stringformat:"s" %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select></div>
+  {% endfor %}
+  {% if date_filters %}
+  <div class="col-md-2"><input type="date" name="from" value="{{ date_from }}" class="form-control" aria-label="From"></div>
+  <div class="col-md-2"><input type="date" name="to" value="{{ date_to }}" class="form-control" aria-label="To"></div>
+  {% endif %}
+  <div class="col-auto"><button class="btn btn-outline-secondary" type="submit"><i class="fa-solid fa-filter me-1"></i>Filter</button></div>
+</form>
+
+{% if summary %}<div class="row g-3 mb-3">{% for s in summary %}
+  <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body py-2"><div class="text-muted small">{{ s.0 }}</div><div class="fs-5 fw-bold">{{ s.1 }}</div></div></div></div>
+{% endfor %}</div>{% endif %}
+
+<div class="card"><div class="table-responsive"><table class="table table-hover mb-0 align-middle">
+  <thead><tr>{% for c in columns %}<th class="text-{{ c.align }}">{{ c.label }}</th>{% endfor %}{% if actions %}<th></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for obj in page_obj %}
+  <tr>
+    {% for c in columns %}<td class="text-{{ c.align }}">{% render_cell obj c %}</td>{% endfor %}
+    {% if actions %}<td class="text-end text-nowrap">
+      {% for a in actions %}{% if not a.when or obj|attr:a.when %}
+        {% if a.post %}
+        <form method="post" action="{% url a.url obj.pk %}" class="d-inline" {% if a.confirm %}data-confirm="{{ a.confirm }}"{% endif %}>{% csrf_token %}
+          <button class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}" type="submit" title="{{ a.label }}"><i class="fa-solid {{ a.icon }}"></i></button></form>
+        {% else %}
+        <a class="btn btn-sm {{ a.class|default:'btn-outline-primary' }}" href="{% url a.url obj.pk %}" title="{{ a.label }}"><i class="fa-solid {{ a.icon }}"></i></a>
+        {% endif %}
+      {% endif %}{% endfor %}
+    </td>{% endif %}
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% if not page_obj.object_list %}{% include "partials/_empty.html" with icon=icon text=empty_text %}{% endif %}</div>
+{% include "partials/_pagination.html" %}
+{% endblock %}

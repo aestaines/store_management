@@ -1,0 +1,16 @@
+{% load ui %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>{{ po.number }}</title>
+<style>body{font-family:Arial,sans-serif;margin:30px;color:#111}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border-bottom:1px solid #ccc;padding:6px 8px;text-align:left}
+.r{text-align:right}h2{margin:0}.meta{color:#555;margin-top:4px}@media print{.noprint{display:none}}</style></head><body>
+<div class="noprint"><button onclick="window.print()">Print</button></div>
+<h2>Purchase order {{ po.number }}</h2>
+<div class="meta">Supplier: <strong>{{ po.supplier.name }}</strong>{% if po.supplier.address %}, {{ po.supplier.address }}{% endif %}<br>
+Order date: {{ po.order_date|date:"M d, Y" }}{% if po.expected_date %} &middot; Expected: {{ po.expected_date|date:"M d, Y" }}{% endif %}<br>
+Deliver to: {{ po.warehouse }} &middot; Status: {{ po.get_status_display }}</div>
+<table><thead><tr><th>SKU</th><th>Product</th><th class="r">Qty</th><th class="r">Unit cost</th><th class="r">Total</th></tr></thead>
+{% for i in items %}<tr><td>{{ i.variant.sku }}</td><td>{{ i.variant.display_name }}</td><td class="r">{{ i.quantity|qty }} {{ i.unit.abbreviation }}</td><td class="r">{{ i.unit_cost|floatformat:2 }}</td><td class="r">{{ i.line_total|floatformat:2 }}</td></tr>{% endfor %}
+<tr><td colspan="4" class="r">Subtotal</td><td class="r">{{ po.subtotal|floatformat:2 }}</td></tr>
+<tr><td colspan="4" class="r">Discount</td><td class="r">-{{ po.discount_amount|floatformat:2 }}</td></tr>
+<tr><td colspan="4" class="r">Tax ({{ po.tax_rate|qty }}%)</td><td class="r">{{ po.tax_amount|floatformat:2 }}</td></tr>
+<tr><th colspan="4" class="r">Total</th><th class="r">{{ po.total|floatformat:2 }}</th></tr></table>
+{% if po.notes %}<p>Notes: {{ po.notes }}</p>{% endif %}</body></html>

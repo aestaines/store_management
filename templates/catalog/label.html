@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Labels: {{ variant.display_name }}</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 0; background: #eee; }
+  .bar { padding: 10px; text-align: center; background: #fff; border-bottom: 1px solid #ddd; }
+  .sheet { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; }
+  .label { width: 62mm; height: 32mm; background: #fff; border: 1px dashed #bbb; padding: 2mm; box-sizing: border-box; text-align: center; overflow: hidden; }
+  .label .name { font-size: 10px; font-weight: bold; line-height: 1.1; max-height: 2.4em; overflow: hidden; }
+  .label .price { font-size: 14px; font-weight: bold; }
+  .label svg { max-width: 100%; height: 14mm; }
+  @media print { .bar { display: none; } body { background: #fff; } .sheet { padding: 0; gap: 0; } .label { border: none; page-break-inside: avoid; } }
+</style></head><body>
+<div class="bar"><form method="get" style="display:inline">Labels: <input name="copies" type="number" min="1" max="60" value="{{ copy_count }}" style="width:60px"> <button>Update</button></form>
+  <button onclick="window.print()">Print</button></div>
+<div class="sheet">
+{% for i in copies %}
+  <div class="label"><div class="name">{{ variant.display_name }}</div>
+    {% if barcode_svg %}{{ barcode_svg|safe }}{% elif code %}<div style="font-family:monospace;margin-top:6px">{{ code }}</div><div style="font-size:9px;color:#666">(image available for EAN-13 codes)</div>{% else %}<div style="font-size:10px;color:#666;margin-top:8px">No barcode on this variant</div>{% endif %}
+    <div class="price">{{ variant.selling_price }}</div></div>
+{% endfor %}
+</div></body></html>

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{{ transfer.number }}{% endblock %}
+{% block content %}
+<div class="mb-3"><a href="{% url 'inventory:transfer_list' %}" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i>Transfers</a>
+  <h3 class="page-title mb-0">{{ transfer.number }} <span class="badge text-bg-success">{{ transfer.status|title }}</span></h3>
+  <div class="text-muted">{{ transfer.from_warehouse }} <i class="fa-solid fa-arrow-right mx-1"></i> {{ transfer.to_warehouse }} &middot; {{ transfer.created_at|date:"M d, Y H:i" }} &middot; {{ transfer.created_by.username|default:"-" }}</div>
+  {% if transfer.note %}<div class="small mt-1">{{ transfer.note }}</div>{% endif %}</div>
+<div class="card"><table class="table mb-0"><thead><tr><th>Product</th><th>SKU</th><th>Batch</th><th class="text-end">Quantity</th></tr></thead>
+  {% for i in items %}<tr><td>{{ i.variant.display_name }}</td><td>{{ i.variant.sku }}</td><td>{% if i.batch %}{{ i.batch.batch_number }}{% else %}-{% endif %}</td>
+    <td class="text-end">{{ i.quantity|qty }} {{ i.variant.product.base_unit.abbreviation }}</td></tr>{% endfor %}</table></div>
+{% endblock %}

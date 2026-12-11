@@ -1,0 +1,17 @@
+{% extends "base_auth.html" %}
+{% block title %}Sign in{% endblock %}
+{% block auth_subtitle %}Sign in to continue{% endblock %}
+{% block content %}
+<form method="post" novalidate>{% csrf_token %}
+  {% if form.errors %}<div class="alert alert-danger py-2"><i class="fa-solid fa-circle-exclamation me-1"></i>
+    {% for e in form.non_field_errors %}{{ e }}{% empty %}Please check your username and password.{% endfor %}</div>{% endif %}
+  <div class="mb-3"><label class="form-label fw-semibold" for="{{ form.username.id_for_label }}">Username</label>
+    <div class="input-group"><span class="input-group-text"><i class="fa-solid fa-user"></i></span>{{ form.username }}</div></div>
+  <div class="mb-2"><label class="form-label fw-semibold" for="{{ form.password.id_for_label }}">Password</label>
+    <div class="input-group"><span class="input-group-text"><i class="fa-solid fa-lock"></i></span>{{ form.password }}</div></div>
+  <div class="text-end mb-3"><a href="{% url 'accounts:password_reset' %}" class="small text-decoration-none">Forgot password?</a></div>
+  <input type="hidden" name="next" value="{{ next }}">
+  <button class="btn btn-brand w-100 py-2" type="submit"><i class="fa-solid fa-right-to-bracket me-1"></i>Log in</button>
+</form>
+<div class="text-center mt-3"><a href="{% url 'home' %}" class="small text-decoration-none"><i class="fa-solid fa-arrow-left me-1"></i>Back to home</a></div>
+{% endblock %}

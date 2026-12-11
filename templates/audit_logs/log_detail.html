@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Audit entry #{{ entry.pk }}{% endblock %}
+{% block content %}
+<div class="mb-3"><a href="{% url 'audit_logs:list' %}" class="text-decoration-none"><i class="fa-solid fa-arrow-left me-1"></i>Back to audit logs</a></div>
+<div class="card mb-3"><div class="card-body">
+  <h4 class="page-title mb-3">Audit entry #{{ entry.pk }}</h4>
+  <div class="row g-3">
+    <div class="col-md-3"><div class="text-muted small">When</div>{{ entry.created_at|date:"M d, Y H:i:s" }}</div>
+    <div class="col-md-3"><div class="text-muted small">User</div>{{ entry.username|default:"-" }}</div>
+    <div class="col-md-3"><div class="text-muted small">Action</div>{{ entry.get_action_display }}</div>
+    <div class="col-md-3"><div class="text-muted small">Module</div>{{ entry.module|title }}</div>
+    <div class="col-md-3"><div class="text-muted small">Record</div>{{ entry.record_repr|default:"-" }}{% if entry.record_type %}<div class="small text-muted">{{ entry.record_type }} #{{ entry.record_id }}</div>{% endif %}</div>
+    <div class="col-md-3"><div class="text-muted small">IP address</div>{{ entry.ip_address|default:"-" }}</div>
+    <div class="col-md-6"><div class="text-muted small">Message</div>{{ entry.message|default:"-" }}</div>
+  </div>
+</div></div>
+<div class="card"><div class="card-header">Changes</div>
+  <div class="table-responsive"><table class="table mb-0">
+    <thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead>
+    {% for r in rows %}<tr><td class="fw-semibold">{{ r.field }}</td><td class="diff-old">{{ r.old }}</td><td class="diff-new">{{ r.new }}</td></tr>{% endfor %}
+  </table></div>
+  {% if not rows %}{% include "partials/_empty.html" with icon="fa-equals" text="No field changes were recorded for this entry." %}{% endif %}
+</div>
+{% endblock %}

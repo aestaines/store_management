@@ -1,0 +1,150 @@
+from django.conf import settings
+from django.db import models
+
+from apps.core.models import TimeStampedModel
+
+
+class Batch(TimeStampedModel):
+    variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT, related_name="batches")
+    batch_number = models.CharField(max_length=60)
+    expiry_date = models.DateField(null=True, blank=True)
+    received_date = models.DateField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["expiry_date", "id"]
+        verbose_name_plural = "batches"
+        constraints = [models.UniqueConstraint(fields=["variant", "batch_number"], name="uniq_batch_per_variant")]
+
+    def __str__(self):
+        return f"{self.batch_number}"
+
+
+class StockLevel(TimeStampedModel):
+    """Current quantity of one variant (and batch) in one warehouse, in the product's base unit."""
+
+    warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT, related_name="stock_levels")
+    variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT, related_name="stock_levels")
+    batch = models.ForeignKey(Batch, null=True, blank=True, on_delete=models.PROTECT, related_name="stock_levels")
+    lot_key = models.PositiveBigIntegerField(default=0, editable=False,
+                                             help_text="Batch id, or 0 when the stock has no batch (keeps uniqueness working on MySQL).")
+    quantity = models.DecimalField(max_digits=14, decimal_places=3, default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["warehouse", "variant", "lot_key"], name="uniq_stock_level")]
+        indexes = [models.Index(fields=["variant", "warehouse"])]
+
+    def save(self, *args, **kwargs):
+        self.lot_key = self.batch_id or 0
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.variant} @ {self.warehouse}: {self.quantity}"
+
+
+class StockMovement(models.Model):
+    """The inventory ledger. Every change to a StockLevel has exactly one movement."""
+
+    class Type(models.TextChoices):
+        OPENING = "opening", "Opening stock"
+        PURCHASE_RECEIPT = "purchase_receipt", "Purchase receipt"
+        POS_SALE = "pos_sale", "POS sale"
+        CUSTOMER_RETURN = "customer_return", "Customer return"
+        SUPPLIER_RETURN = "supplier_return", "Supplier return"
+        ADJUSTMENT = "adjustment", "Manual adjustment"
+        TRANSFER_IN = "transfer_in", "Transfer in"
+        TRANSFER_OUT = "transfer_out", "Transfer out"
+        DAMAGED = "damaged", "Damaged goods"
+        EXPIRED = "expired", "Expired goods"
+
+    warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT, related_name="movements")
+    variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT, related_name="movements")
+    batch = models.ForeignKey(Batch, null=True, blank=True, on_delete=models.PROTECT, related_name="movements")
+    movement_type = models.CharField(max_length=20, choices=Type.choices, db_index=True)
+    quantity = models.DecimalField(max_digits=14, decimal_places=3, help_text="Signed, in the base unit.")
+    balance_after = models.DecimalField(max_digits=14, decimal_places=3)
+    unit_cost = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    reference_type = models.CharField(max_length=30, blank=True)
+    reference_id = models.CharField(max_length=40, blank=True)
+    reference_label = models.CharField(max_length=60, blank=True)
+    note = models.CharField(max_length=255, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="stock_movements")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["variant", "created_at"]), models.Index(fields=["reference_type", "reference_id"])]
+
+    def __str__(self):
+        return f"{self.get_movement_type_display()} {self.quantity} {self.variant}"
+
+
+class StockReservation(models.Model):
+    """Stock set aside for a held (suspended) sale."""
+
+    warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.CASCADE, related_name="reservations")
+    variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.CASCADE, related_name="reservations")
+    quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    reference_type = models.CharField(max_length=30)
+    reference_id = models.CharField(max_length=40)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["variant", "warehouse"]), models.Index(fields=["reference_type", "reference_id"])]
+
+
+class StockTransfer(TimeStampedModel):
+    number = models.CharField(max_length=20, unique=True, null=True, blank=True)
+    from_warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT, related_name="transfers_out")
+    to_warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT, related_name="transfers_in")
+    status = models.CharField(max_length=12, default="completed")
+    note = models.CharField(max_length=255, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return self.number or f"Transfer {self.pk}"
+
+
+class StockTransferItem(models.Model):
+    transfer = models.ForeignKey(StockTransfer, on_delete=models.CASCADE, related_name="items")
+    variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT, related_name="+")
+    batch = models.ForeignKey(Batch, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    quantity = models.DecimalField(max_digits=14, decimal_places=3)
+
+
+class StockCount(TimeStampedModel):
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        APPLIED = "applied", "Applied"
+        CANCELLED = "cancelled", "Cancelled"
+
+    number = models.CharField(max_length=20, unique=True, null=True, blank=True)
+    warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT, related_name="counts")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
+    note = models.CharField(max_length=255, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    applied_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return self.number or f"Count {self.pk}"
+
+
+class StockCountItem(models.Model):
+    count = models.ForeignKey(StockCount, on_delete=models.CASCADE, related_name="items")
+    variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT, related_name="+")
+    batch = models.ForeignKey(Batch, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    expected_quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    counted_quantity = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
+
+    class Meta:
+        ordering = ["variant__product__name", "batch__expiry_date", "id"]
+
+    @property
+    def difference(self):
+        return None if self.counted_quantity is None else self.counted_quantity - self.expected_quantity

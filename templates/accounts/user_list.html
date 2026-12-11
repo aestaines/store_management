@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3 class="page-title mb-0"><i class="fa-solid fa-users text-primary me-2"></i>Users</h3>
+  {% if perms.accounts.manage_users %}<a href="{% url 'accounts:user_create' %}" class="btn btn-primary"><i class="fa-solid fa-user-plus me-1"></i>Add user</a>{% endif %}
+</div>
+<form class="row g-2 mb-3" method="get">
+  <div class="col-md-4"><div class="input-group"><span class="input-group-text"><i class="fa-solid fa-magnifying-glass"></i></span>
+    <input name="q" value="{{ q }}" class="form-control" placeholder="Search name, username, email"></div></div>
+  <div class="col-md-3"><select name="role" class="form-select"><option value="">All roles</option>
+    {% for r in roles %}<option value="{{ r }}" {% if role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><select name="status" class="form-select"><option value="">Any status</option>
+    <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
+    <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option></select></div>
+  <div class="col-auto"><button class="btn btn-outline-secondary" type="submit"><i class="fa-solid fa-filter me-1"></i>Filter</button></div>
+</form>
+<div class="card"><div class="table-responsive"><table class="table table-hover mb-0 align-middle">
+  <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Store</th><th>Status</th><th>Last login</th><th></th></tr></thead>
+  {% for u in page_obj %}
+  <tr class="{% if not u.is_active %}text-muted{% endif %}">
+    <td><div class="fw-semibold">{{ u.display_name }}</div><div class="small text-muted">@{{ u.username }}</div></td>
+    <td>{{ u.email }}</td><td><span class="badge text-bg-primary">{{ u.role_name }}</span></td>
+    <td>{{ u.store|default:"-" }}</td>
+    <td>{% if u.is_active %}<span class="badge text-bg-success-subtle text-success-emphasis">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
+    <td class="small">{{ u.last_login|date:"M d, Y H:i"|default:"Never" }}</td>
+    <td class="text-end text-nowrap">
+      {% if perms.accounts.manage_users %}
+      <a class="btn btn-sm btn-outline-primary" href="{% url 'accounts:user_edit' u.pk %}" title="Edit"><i class="fa-solid fa-pen"></i></a>
+      {% if u.pk != user.pk %}
+      <form method="post" action="{% url 'accounts:user_toggle' u.pk %}" class="d-inline"
+            data-confirm="{% if u.is_active %}Deactivate {{ u.username }}? They will be signed out and unable to log in.{% else %}Reactivate {{ u.username }}?{% endif %}">{% csrf_token %}
+        <button class="btn btn-sm btn-outline-secondary" type="submit" title="{% if u.is_active %}Deactivate{% else %}Activate{% endif %}"><i class="fa-solid {% if u.is_active %}fa-user-slash{% else %}fa-user-check{% endif %}"></i></button></form>
+      {% endif %}{% endif %}
+    </td></tr>
+  {% endfor %}
+</table></div>
+{% if not page_obj.object_list %}{% include "partials/_empty.html" with icon="fa-users" text="No users match your filters." %}{% endif %}</div>
+{% include "partials/_pagination.html" %}
+{% endblock %}

@@ -1,0 +1,174 @@
+
+{% extends "base.html" %}
+
+{% block title %}New stock transfer{% endblock %}
+
+{% block content %}
+
+<h3 class="page-title mb-3">
+    <i class="fa-solid fa-truck-ramp-box text-primary me-2"></i>
+    New stock transfer
+</h3>
+
+<form method="post" novalidate>
+    {% csrf_token %}
+
+    <div class="row g-3">
+
+        <!-- SOURCE -->
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-header fw-semibold">
+                    <i class="fa-solid fa-arrow-up-from-bracket me-2"></i>
+                    Source Location
+                </div>
+
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">
+                            From Store
+                        </label>
+                        {{ form.from_store }}
+                        {% for error in form.from_store.errors %}
+                            <div class="text-danger small">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">
+                            From Warehouse
+                        </label>
+                        {{ form.from_warehouse }}
+                        {% for error in form.from_warehouse.errors %}
+                            <div class="text-danger small">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- DESTINATION -->
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-header fw-semibold">
+                    <i class="fa-solid fa-arrow-down-to-bracket me-2"></i>
+                    Destination Location
+                </div>
+
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">
+                            To Store
+                        </label>
+                        {{ form.to_store }}
+                        {% for error in form.to_store.errors %}
+                            <div class="text-danger small">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">
+                            To Warehouse
+                        </label>
+                        {{ form.to_warehouse }}
+                        {% for error in form.to_warehouse.errors %}
+                            <div class="text-danger small">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="card my-3">
+        <div class="card-header">
+            Products to move
+            <span class="text-muted small">
+                (quantities in each product's base unit)
+            </span>
+        </div>
+
+        <div class="card-body">
+            {% include "partials/_line_editor.html" with unit_kind="base" fields="quantity|Quantity|0.001|1" total_expr="" %}
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-body">
+            <label class="form-label fw-semibold">
+                Transfer Note
+            </label>
+            {{ form.note }}
+            {% for error in form.note.errors %}
+                <div class="text-danger small">{{ error }}</div>
+            {% endfor %}
+        </div>
+    </div>
+
+    {% for error in form.non_field_errors %}
+        <div class="alert alert-danger">{{ error }}</div>
+    {% endfor %}
+
+    <button class="btn btn-primary" type="submit">
+        <i class="fa-solid fa-truck-ramp-box me-1"></i>
+        Complete Transfer
+    </button>
+
+    <a class="btn btn-light"
+       href="{% url 'inventory:transfer_list' %}">
+        Cancel
+    </a>
+
+</form>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+
+    function setupWarehouse(storeId, warehouseId) {
+
+        const store = document.getElementById(storeId);
+        const warehouse = document.getElementById(warehouseId);
+
+        if (!store || !warehouse) return;
+
+        function filterWarehouses(resetSelection) {
+
+            const selectedStore = store.value;
+
+            if (resetSelection) {
+                warehouse.value = "";
+            }
+
+            Array.from(warehouse.options).forEach(function (option) {
+
+                if (!option.value) {
+                    option.hidden = false;
+                    return;
+                }
+
+                const belongsToStore =
+                    option.dataset.storeId === selectedStore;
+
+                option.hidden = !belongsToStore;
+            });
+
+            if (!selectedStore) {
+                warehouse.value = "";
+            }
+        }
+
+        filterWarehouses(false);
+
+        store.addEventListener("change", function () {
+            filterWarehouses(true);
+        });
+    }
+
+    setupWarehouse("id_from_store", "id_from_warehouse");
+    setupWarehouse("id_to_store", "id_to_warehouse");
+
+});
+</script>
+
+{% endblock %}

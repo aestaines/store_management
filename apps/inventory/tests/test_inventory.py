@@ -1,0 +1,281 @@
+import datetime as dt
+import threading
+from decimal import Decimal
+
+from django.db import connection, transaction
+from django.test import TransactionTestCase, TestCase, skipUnlessDBFeature
+from django.urls import reverse
+
+from apps.audit_logs.models import AuditLog
+from apps.core.factories import make_product, make_store, on_hand, stock_in
+from apps.core.testing import RoleTestCase
+from apps.inventory import services as stock
+from apps.inventory.models import StockCount, StockLevel, StockMovement, StockReservation
+from apps.inventory.services import InsufficientStock, StockError
+from apps.stores.models import Warehouse
+
+Type = StockMovement.Type
+TODAY = dt.date.today()
+
+
+class LedgerTests(TestCase):
+    def setUp(self):
+        self.store, self.wh = make_store()
+        self.item = make_product()
+
+    def test_every_change_writes_a_ledger_row_with_balance(self):
+        stock_in(self.item, self.wh, 10)
+        move = stock.post_movement(warehouse=self.wh, variant=self.item, quantity=-3, movement_type=Type.POS_SALE)
+        self.assertEqual(move.balance_after, Decimal("7.000"))
+        self.assertEqual(on_hand(self.item), Decimal("7"))
+        self.assertEqual(StockMovement.objects.filter(variant=self.item).count(), 2)
+        self.assertEqual(sum(m.quantity for m in StockMovement.objects.filter(variant=self.item)), on_hand(self.item))
+
+    def test_negative_stock_is_blocked_by_default(self):
+        stock_in(self.item, self.wh, 2)
+        with self.assertRaises(InsufficientStock):
+            stock.post_movement(warehouse=self.wh, variant=self.item, quantity=-5, movement_type=Type.POS_SALE)
+        self.assertEqual(on_hand(self.item), Decimal("2"))
+        self.assertEqual(StockMovement.objects.filter(variant=self.item).count(), 1)
+
+    def test_store_setting_allows_negative_stock(self):
+        self.store.allow_negative_stock = True
+        self.store.save()
+        wh = Warehouse.objects.get(pk=self.wh.pk)
+        stock.post_movement(warehouse=wh, variant=self.item, quantity=-4, movement_type=Type.POS_SALE)
+        self.assertEqual(on_hand(self.item), Decimal("-4"))
+
+    def test_zero_quantity_is_rejected(self):
+        with self.assertRaises(StockError):
+            stock.post_movement(warehouse=self.wh, variant=self.item, quantity=0, movement_type=Type.ADJUSTMENT)
+
+    def test_average_cost_is_weighted(self):
+        stock_in(self.item, self.wh, 10)  # 10 @ 60
+        stock.update_average_cost(self.item, 10, Decimal("80"))
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.cost_price, Decimal("70.0000"))
+
+    def test_reservations_reduce_availability(self):
+        stock_in(self.item, self.wh, 10)
+        StockReservation.objects.create(warehouse=self.wh, variant=self.item, quantity=4, reference_type="hold", reference_id="1")
+        self.assertEqual(stock.available_for_sale(self.item, self.wh), Decimal("6"))
+        self.assertEqual(stock.available_for_sale(self.item, self.wh, exclude_hold=1), Decimal("10"))
+
+
+class BatchTests(TestCase):
+    def setUp(self):
+        self.store, self.wh = make_store()
+        self.milk = make_product("Milk", expiry=True)
+        stock_in(self.milk, self.wh, 5, batch_number="LATE", expiry=TODAY + dt.timedelta(days=30))
+        stock_in(self.milk, self.wh, 5, batch_number="SOON", expiry=TODAY + dt.timedelta(days=3))
+        stock_in(self.milk, self.wh, 5, batch_number="GONE", expiry=TODAY - dt.timedelta(days=2))
+
+    def test_allocation_takes_earliest_expiry_first_and_skips_expired(self):
+        plan = stock.allocate(self.milk, self.wh, 7)
+        self.assertEqual([(b.batch_number, q) for b, q in plan], [("SOON", Decimal("5")), ("LATE", Decimal("2"))])
+
+    def test_expired_stock_is_not_sellable(self):
+        self.assertEqual(stock.sellable_on_hand(self.milk, self.wh), Decimal("10"))
+        self.assertEqual(on_hand(self.milk), Decimal("15"))
+        with self.assertRaises(InsufficientStock):
+            stock.allocate(self.milk, self.wh, 11)
+        self.assertEqual(sum(q for _, q in stock.allocate(self.milk, self.wh, 15, include_expired=True)), Decimal("15"))
+
+    def test_tracked_products_need_an_expiry_date(self):
+        with self.assertRaises(StockError):
+            stock.resolve_batch(self.milk, "X", None)
+
+    def test_same_batch_with_other_expiry_is_refused(self):
+        with self.assertRaises(StockError):
+            stock.get_or_create_batch(self.milk, "SOON", TODAY + dt.timedelta(days=99))
+
+
+class OperationTests(TestCase):
+    def setUp(self):
+        self.store, self.wh = make_store()
+        self.back = Warehouse.objects.create(store=self.store, name="Back", code="MAIN-B")
+        self.item = make_product()
+        stock_in(self.item, self.wh, 20)
+
+    def test_adjustments_damaged_and_expired_remove_stock(self):
+        stock.adjust_stock(warehouse=self.wh, variant=self.item, quantity=3, reason=Type.DAMAGED, user=None, note="dropped")
+        stock.adjust_stock(warehouse=self.wh, variant=self.item, quantity=2, reason=Type.EXPIRED, user=None, note="old")
+        stock.adjust_stock(warehouse=self.wh, variant=self.item, quantity=5, reason=Type.ADJUSTMENT, user=None, note="found")
+        stock.adjust_stock(warehouse=self.wh, variant=self.item, quantity=-1, reason=Type.ADJUSTMENT, user=None, note="miscount")
+        self.assertEqual(on_hand(self.item), Decimal("19"))
+        self.assertEqual(AuditLog.objects.filter(module="inventory").count(), 4)
+
+    def test_cannot_adjust_below_zero(self):
+        with self.assertRaises(InsufficientStock):
+            stock.adjust_stock(warehouse=self.wh, variant=self.item, quantity=-50, reason=Type.ADJUSTMENT, user=None)
+        self.assertEqual(on_hand(self.item), Decimal("20"))
+
+    def test_transfer_moves_stock_and_keeps_batches(self):
+        milk = make_product("Milk", expiry=True)
+        stock_in(milk, self.wh, 6, batch_number="B1", expiry=TODAY + dt.timedelta(days=20))
+        t = stock.transfer_stock(from_warehouse=self.wh, to_warehouse=self.back, lines=[(self.item, 8), (milk, 4)], user=None)
+        self.assertEqual(on_hand(self.item, self.wh), Decimal("12"))
+        self.assertEqual(on_hand(self.item, self.back), Decimal("8"))
+        self.assertEqual(StockLevel.objects.get(warehouse=self.back, variant=milk).batch.batch_number, "B1")
+        self.assertEqual(StockMovement.objects.filter(reference_label=t.number).count(), 4)
+        self.assertTrue(t.number.startswith("TRF-"))
+
+    def test_transfer_validation(self):
+        with self.assertRaises(StockError):
+            stock.transfer_stock(from_warehouse=self.wh, to_warehouse=self.wh, lines=[(self.item, 1)], user=None)
+        with self.assertRaises(InsufficientStock):
+            stock.transfer_stock(from_warehouse=self.wh, to_warehouse=self.back, lines=[(self.item, 99)], user=None)
+        self.assertEqual(on_hand(self.item, self.wh), Decimal("20"))  # nothing half-moved
+
+    def test_stock_count_sets_stock_to_counted_figures_once(self):
+        count = stock.create_count(warehouse=self.wh, user=None)
+        item = count.items.get()
+        self.assertEqual(item.expected_quantity, Decimal("20"))
+        stock.post_movement(warehouse=self.wh, variant=self.item, quantity=-2, movement_type=Type.POS_SALE)  # stock moves during the count
+        item.counted_quantity = Decimal("17")
+        item.save()
+        self.assertEqual(stock.apply_count(count, user=None), 1)
+        self.assertEqual(on_hand(self.item), Decimal("17"))
+        with self.assertRaises(StockError):
+            stock.apply_count(count, user=None)
+
+
+class StockViewTests(RoleTestCase):
+    def setUp(self):
+        self.store, self.wh = make_store()
+        self.item = make_product("Soap")
+        stock_in(self.item, self.wh, 10)
+
+    def test_permissions(self):
+        for user, status in ((self.manager, 200), (self.inventory, 200), (self.accountant, 200), (self.cashier, 403)):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(reverse("inventory:overview")).status_code, status, user.username)
+        for user, status in ((self.manager, 200), (self.inventory, 200), (self.accountant, 403), (self.purchasing, 403)):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(reverse("inventory:adjust")).status_code, status, user.username)
+
+    def test_overview_hides_cost_from_staff_without_permission(self):
+        self.client.force_login(self.inventory)
+        self.assertNotContains(self.client.get(reverse("inventory:overview")), "Value (cost)")
+        self.client.force_login(self.manager)
+        self.assertContains(self.client.get(reverse("inventory:overview")), "Value (cost)")
+
+    def test_adjust_view_changes_stock(self):
+        self.client.force_login(self.inventory)
+        resp = self.client.post(reverse("inventory:adjust"), {"warehouse": self.wh.pk, "variant": self.item.pk, "action": "damaged",
+                                                              "quantity": "3", "note": "Dropped on floor"})
+        self.assertRedirects(resp, reverse("inventory:movement_list"))
+        self.assertEqual(on_hand(self.item), Decimal("7"))
+        resp = self.client.post(reverse("inventory:adjust"), {"warehouse": self.wh.pk, "variant": self.item.pk, "action": "remove",
+                                                              "quantity": "1.5", "note": "x"})
+        self.assertEqual(resp.status_code, 200)  # pcs cannot be split
+        self.assertEqual(on_hand(self.item), Decimal("7"))
+
+    def test_movement_list_filters(self):
+        stock.adjust_stock(warehouse=self.wh, variant=self.item, quantity=2, reason=Type.DAMAGED, user=None, note="n")
+        self.client.force_login(self.manager)
+        resp = self.client.get(reverse("inventory:movement_list"), {"type": "damaged"})
+        self.assertEqual([m.movement_type for m in resp.context["page_obj"]], ["damaged"])
+        resp = self.client.get(reverse("inventory:movement_list"), {"q": "Soap"})
+        self.assertEqual(len(resp.context["page_obj"]), 2)
+
+    
+    def test_transfer_and_count_views(self):
+        back = Warehouse.objects.create(
+            store=self.store,
+            name="Back",
+            code="MAIN-B"
+        )
+
+        self.client.force_login(self.manager)
+
+        # Transfer stock between warehouses
+        resp = self.client.post(
+            reverse("inventory:transfer_create"),
+            {
+                "from_store": self.store.pk,
+                "from_warehouse": self.wh.pk,
+                "to_store": self.store.pk,
+                "to_warehouse": back.pk,
+                "variant": [self.item.pk],
+                "quantity": ["4"],
+            }
+        )
+
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(on_hand(self.item, back), Decimal("4"))
+
+        # Start a physical stock count
+        resp = self.client.post(
+            reverse("inventory:count_create"),
+            {
+                "store": self.store.pk,
+                "warehouse": self.wh.pk,
+            }
+        )
+
+        self.assertEqual(resp.status_code, 302)
+
+        count = StockCount.objects.get()
+        line = count.items.get()
+
+        # Apply the physical stock count
+        resp = self.client.post(
+            reverse("inventory:count_detail", args=[count.pk]),
+            {
+                "action": "apply",
+                f"counted_{line.pk}": "5",
+            }
+        )
+
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(on_hand(self.item, self.wh), Decimal("5"))
+
+        count.refresh_from_db()
+        self.assertEqual(count.status, "applied")
+
+
+        def test_expiry_page_lists_expiring_batches(self):
+            milk = make_product("Milk", expiry=True)
+            stock_in(milk, self.wh, 3, batch_number="E1", expiry=TODAY + dt.timedelta(days=5))
+            stock_in(milk, self.wh, 3, batch_number="E2", expiry=TODAY + dt.timedelta(days=200))
+            self.client.force_login(self.manager)
+            resp = self.client.get(reverse("inventory:expiry"))
+            self.assertEqual([l.batch.batch_number for l in resp.context["page_obj"]], ["E1"])
+
+        def test_store_scoped_staff_only_see_their_store(self):
+            other_store, other_wh = make_store("OTH", is_default=False)
+            stock_in(self.item, other_wh, 9)
+            self.inventory.store = self.store
+            self.inventory.save()
+            self.client.force_login(self.inventory)
+            resp = self.client.get(reverse("inventory:movement_list"))
+            self.assertEqual({m.warehouse_id for m in resp.context["page_obj"]}, {self.wh.pk})
+
+
+class ConcurrencyTests(TransactionTestCase):
+    """Two cashiers selling the last units at the same time: only one may succeed (needs a real database)."""
+
+    def test_parallel_withdrawals_cannot_oversell(self):
+        if connection.vendor == "sqlite":
+            self.skipTest("SQLite cannot run these writers in parallel; run against MySQL.")
+        store, wh = make_store()
+        item = make_product()
+        stock_in(item, wh, 10)
+        results = []
+
+        def sell():
+            try:
+                with transaction.atomic():
+                    stock.post_movement(warehouse=wh, variant=item, quantity=-8, movement_type=Type.POS_SALE)
+                results.append("ok")
+            except InsufficientStock:
+                results.append("short")
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=sell) for _ in range(2)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual(sorted(results), ["ok", "short"])
+        self.assertEqual(on_hand(item), Decimal("2"))

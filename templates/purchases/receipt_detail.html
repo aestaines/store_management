@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{{ receipt.number }}{% endblock %}
+{% block content %}
+<div class="mb-3"><a href="{% url 'purchases:receipt_list' %}" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i>Goods receipts</a>
+  <h3 class="page-title mb-0">{{ receipt.number }}</h3>
+  <div class="text-muted">For <a class="text-decoration-none" href="{% url 'purchases:order_detail' receipt.purchase_order.pk %}">{{ receipt.purchase_order.number }}</a> &middot; {{ receipt.purchase_order.supplier.name }} &middot; into {{ receipt.warehouse }} &middot; {{ receipt.received_at|date:"M d, Y H:i" }} by {{ receipt.received_by.username|default:"-" }}</div>
+  {% if receipt.note %}<div class="small mt-1">{{ receipt.note }}</div>{% endif %}</div>
+<div class="card"><table class="table mb-0"><thead><tr><th>Product</th><th class="text-end">Received</th><th class="text-end">In base unit</th><th>Batch</th><th>Expiry</th><th class="text-end">Cost / unit</th></tr></thead>
+  {% for i in items %}<tr><td>{{ i.po_item.variant.display_name }}</td><td class="text-end">{{ i.quantity|qty }} {{ i.po_item.unit.abbreviation }}</td>
+    <td class="text-end">{{ i.base_quantity|qty }} {{ i.po_item.variant.product.base_unit.abbreviation }}</td><td>{{ i.batch_number|default:"-" }}</td>
+    <td>{% if i.expiry_date %}{{ i.expiry_date|date:"M d, Y" }}{% else %}-{% endif %}</td><td class="text-end">{{ i.unit_cost|floatformat:2 }}</td></tr>{% endfor %}
+  <tfoot><tr><th colspan="5" class="text-end">Amount owed for this delivery</th><th class="text-end">{% money receipt.total %}</th></tr></tfoot></table></div>
+{% endblock %}

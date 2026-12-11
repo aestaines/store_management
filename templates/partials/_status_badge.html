@@ -1,0 +1,1 @@
+<span class="badge text-bg-{% if value == 'draft' %}secondary{% elif value == 'pending' %}warning{% elif value == 'approved' %}info{% elif value == 'partial' %}warning{% elif value == 'received' or value == 'completed' or value == 'applied' %}success{% elif value == 'cancelled' or value == 'returned' %}danger{% else %}primary{% endif %}">{{ label }}</span>

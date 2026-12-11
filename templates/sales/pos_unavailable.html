@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}POS Terminal{% endblock %}
+{% block content %}
+<div class="card"><div class="card-body text-center py-5">
+  <i class="fa-solid fa-store-slash fa-3x text-secondary mb-3"></i>
+  <h4>The POS is not ready yet</h4>
+  <p class="text-muted">A store with at least one active location (warehouse) is needed before sales can be made.</p>
+  {% if perms.accounts.manage_settings %}<a class="btn btn-primary" href="{% url 'stores:settings' %}">Open settings</a>{% else %}<p class="small">Please ask the store owner to set up a store and location.</p>{% endif %}
+</div></div>
+{% endblock %}

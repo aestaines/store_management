@@ -1,0 +1,7 @@
+Django>=5.2,<5.3
+mysqlclient>=2.2
+Pillow>=10.0
+python-dotenv>=1.0
+openpyxl>=3.1
+# If mysqlclient fails to install on your machine, remove it and use instead:
+# PyMySQL>=1.1

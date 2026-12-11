@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{{ po.number }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+  <div><a href="{% url 'purchases:order_list' %}" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i>Purchase orders</a>
+    <h3 class="page-title mb-0">{{ po.number }} {% include "partials/_status_badge.html" with value=po.status label=po.get_status_display %}</h3>
+    <div class="text-muted"><a class="text-decoration-none" href="{% url 'suppliers:supplier_detail' po.supplier.pk %}">{{ po.supplier.name }}</a> &middot; deliver to {{ po.warehouse }} &middot; ordered {{ po.order_date|date:"M d, Y" }}{% if po.expected_date %} &middot; expected {{ po.expected_date|date:"M d, Y" }}{% endif %}</div></div>
+  <div class="d-flex gap-2 flex-wrap">
+    <a class="btn btn-outline-secondary" href="{% url 'purchases:order_print' po.pk %}" target="_blank"><i class="fa-solid fa-print me-1"></i>Print</a>
+    {% if can_manage %}
+      {% if po.status == 'draft' %}<a class="btn btn-outline-primary" href="{% url 'purchases:order_edit' po.pk %}"><i class="fa-solid fa-pen me-1"></i>Edit</a>
+        <form method="post" action="{% url 'purchases:order_submit' po.pk %}">{% csrf_token %}<button class="btn btn-primary" type="submit"><i class="fa-solid fa-paper-plane me-1"></i>Submit for approval</button></form>{% endif %}
+      {% if po.status == 'pending' or po.status == 'approved' %}{% if not po.receipts.exists %}<form method="post" action="{% url 'purchases:order_draft' po.pk %}" data-confirm="Return this order to draft so it can be edited?">{% csrf_token %}<button class="btn btn-outline-secondary" type="submit"><i class="fa-solid fa-rotate-left me-1"></i>Back to draft</button></form>{% endif %}{% endif %}
+    {% endif %}
+    {% if can_approve and po.status == 'pending' %}<form method="post" action="{% url 'purchases:order_approve' po.pk %}" data-confirm="Approve {{ po.number }} for {{ po.total }}?">{% csrf_token %}<button class="btn btn-success" type="submit"><i class="fa-solid fa-circle-check me-1"></i>Approve</button></form>{% endif %}
+    {% if can_receive and po.can_receive %}<a class="btn btn-success" href="{% url 'purchases:order_receive' po.pk %}"><i class="fa-solid fa-dolly me-1"></i>Receive goods</a>{% endif %}
+    {% if can_manage and po.receipts.exists %}<a class="btn btn-outline-success" href="{% url 'purchases:payment_create' %}?po={{ po.pk }}"><i class="fa-solid fa-hand-holding-dollar me-1"></i>Record payment</a>{% endif %}
+    {% if can_manage and po.can_cancel %}<form method="post" action="{% url 'purchases:order_cancel' po.pk %}" data-confirm="Cancel {{ po.number }}? This cannot be undone.">{% csrf_token %}<button class="btn btn-outline-danger" type="submit"><i class="fa-solid fa-ban me-1"></i>Cancel order</button></form>{% endif %}
+  </div>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-lg-8"><div class="card"><div class="table-responsive"><table class="table mb-0 align-middle">
+    <thead><tr><th>Product</th><th class="text-end">Ordered</th><th class="text-end">Received</th><th class="text-end">Remaining</th><th class="text-end">Cost / unit</th><th class="text-end">Line total</th></tr></thead>
+    {% for i in items %}<tr><td>{{ i.variant.display_name }}<div class="small text-muted">{{ i.variant.sku }}</div></td>
+      <td class="text-end">{{ i.quantity|qty }} {{ i.unit.abbreviation }}</td><td class="text-end">{{ i.received_quantity|qty }}</td><td class="text-end">{{ i.remaining_quantity|qty }}</td>
+      <td class="text-end">{{ i.unit_cost|floatformat:2 }}</td><td class="text-end">{{ i.line_total|floatformat:2 }}</td></tr>{% endfor %}
+  </table></div></div>
+  {% if po.notes %}<div class="small text-muted mt-2"><i class="fa-regular fa-note-sticky me-1"></i>{{ po.notes }}</div>{% endif %}</div>
+  <div class="col-lg-4"><div class="card"><div class="card-body">
+    <div class="d-flex justify-content-between"><span>Subtotal</span><span>{% money po.subtotal %}</span></div>
+    <div class="d-flex justify-content-between"><span>Discount</span><span>-{% money po.discount_amount %}</span></div>
+    <div class="d-flex justify-content-between"><span>Tax ({{ po.tax_rate|qty }}%)</span><span>{% money po.tax_amount %}</span></div>
+    <div class="d-flex justify-content-between fw-bold fs-5 border-top pt-2 mt-2"><span>Order total</span><span>{% money po.total %}</span></div>
+    <hr><div class="d-flex justify-content-between"><span>Received value</span><span>{% money po.received_total %}</span></div>
+    <div class="d-flex justify-content-between"><span>Paid</span><span>-{% money po.paid_total %}</span></div>
+    <div class="d-flex justify-content-between"><span>Returned (credit)</span><span>-{% money po.returned_total %}</span></div>
+    <div class="d-flex justify-content-between fw-bold"><span>Balance due</span><span>{% money po.balance_due %}</span></div>
+  </div></div></div>
+</div>
+<div class="row g-3">
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header">Goods receipts</div><table class="table table-sm mb-0">
+    {% for r in receipts %}<tr><td><a class="text-decoration-none" href="{% url 'purchases:receipt_detail' r.pk %}">{{ r.number }}</a></td><td>{{ r.received_at|date:"M d, Y H:i" }}</td><td>{{ r.received_by.username|default:"-" }}</td><td class="text-end">{% money r.total %}</td></tr>
+    {% empty %}<tr><td class="text-muted p-3">Nothing received yet.</td></tr>{% endfor %}</table></div></div>
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header">Payments</div><table class="table table-sm mb-0">
+    {% for p in payments %}<tr><td>{{ p.paid_on|date:"M d, Y" }}</td><td>{{ p.get_method_display }}</td><td>{{ p.reference|default:"-" }}</td><td class="text-end">{% money p.amount %}</td></tr>
+    {% empty %}<tr><td class="text-muted p-3">No payments recorded.</td></tr>{% endfor %}</table></div></div>
+</div>
+{% endblock %}

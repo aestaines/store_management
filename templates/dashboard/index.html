@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <h3 class="page-title mb-0"><i class="fa-solid fa-gauge-high text-primary me-2"></i>Dashboard</h3>
+  {% if perms.accounts.use_pos %}<a href="{% url 'sales:pos' %}" class="btn btn-success"><i class="fa-solid fa-cash-register me-1"></i>Open POS</a>{% endif %}
+</div>
+
+<div class="row g-3 mb-3">
+  {% if can_sales %}
+  <div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body d-flex align-items-center gap-3"><div class="stat-icon bg-primary-subtle text-primary"><i class="fa-solid fa-coins"></i></div>
+    <div><div class="text-muted small">Sales today</div><div class="fs-4 fw-bold">{% money sales_today %}</div><div class="small text-muted">{{ transactions_today }} transaction{{ transactions_today|pluralize }}</div></div></div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body d-flex align-items-center gap-3"><div class="stat-icon bg-success-subtle text-success"><i class="fa-solid fa-calendar-check"></i></div>
+    <div><div class="text-muted small">Sales this month</div><div class="fs-4 fw-bold">{% money sales_month %}</div></div></div></div></div>
+  {% endif %}
+  <div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body d-flex align-items-center gap-3"><div class="stat-icon bg-info-subtle text-info"><i class="fa-solid fa-box-open"></i></div>
+    <div><div class="text-muted small">Active products</div><div class="fs-4 fw-bold">{{ total_products }}</div><div class="small text-muted">{{ total_categories }} active categories</div></div></div></div></div>
+  {% if total_customers is not None %}<div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body d-flex align-items-center gap-3"><div class="stat-icon bg-warning-subtle text-warning"><i class="fa-solid fa-address-book"></i></div>
+    <div><div class="text-muted small">Customers{% if total_suppliers is not None %} / Suppliers{% endif %}</div><div class="fs-4 fw-bold">{{ total_customers }}{% if total_suppliers is not None %} / {{ total_suppliers }}{% endif %}</div></div></div></div></div>{% endif %}
+  {% if can_inventory %}
+  <div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body d-flex align-items-center gap-3"><div class="stat-icon {% if stock_status.low %}bg-warning-subtle text-warning{% else %}bg-secondary-subtle text-secondary{% endif %}"><i class="fa-solid fa-triangle-exclamation"></i></div>
+    <div><div class="text-muted small">Low stock</div><div class="fs-4 fw-bold">{{ stock_status.low }}</div><a class="small text-decoration-none" href="{% url 'inventory:overview' %}?level=low">View</a></div></div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body d-flex align-items-center gap-3"><div class="stat-icon {% if stock_status.out %}bg-danger-subtle text-danger{% else %}bg-secondary-subtle text-secondary{% endif %}"><i class="fa-solid fa-ban"></i></div>
+    <div><div class="text-muted small">Out of stock</div><div class="fs-4 fw-bold">{{ stock_status.out }}</div><a class="small text-decoration-none" href="{% url 'inventory:overview' %}?level=out">View</a></div></div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body d-flex align-items-center gap-3"><div class="stat-icon {% if expiring_count %}bg-danger-subtle text-danger{% else %}bg-secondary-subtle text-secondary{% endif %}"><i class="fa-solid fa-hourglass-half"></i></div>
+    <div><div class="text-muted small">Expired / expiring in 30 days</div><div class="fs-4 fw-bold">{{ expiring_count }}</div><a class="small text-decoration-none" href="{% url 'inventory:expiry' %}">View</a></div></div></div></div>
+  {% if valuation is not None %}<div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body d-flex align-items-center gap-3"><div class="stat-icon bg-primary-subtle text-primary"><i class="fa-solid fa-scale-balanced"></i></div>
+    <div><div class="text-muted small">Inventory value (at cost)</div><div class="fs-4 fw-bold">{% money valuation %}</div></div></div></div></div>{% endif %}
+  {% endif %}
+</div>
+
+{% if can_sales %}
+<div class="row g-3 mb-3">
+  <div class="col-lg-8"><div class="card h-100"><div class="card-header"><i class="fa-solid fa-chart-column me-1"></i>Sales, last 14 days</div><div class="card-body"><canvas id="salesChart" height="110"></canvas></div></div></div>
+  <div class="col-lg-4"><div class="card h-100"><div class="card-header"><i class="fa-solid fa-chart-pie me-1"></i>Sales by category (30 days)</div><div class="card-body">
+    {% if category_chart.labels %}<canvas id="categoryChart"></canvas>{% else %}{% include "partials/_empty.html" with icon="fa-chart-pie" text="No sales yet." %}{% endif %}</div></div></div>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header"><i class="fa-solid fa-trophy me-1"></i>Best-selling products (30 days)</div>
+    <table class="table table-sm mb-0"><thead><tr><th>Product</th><th class="text-end">Qty</th><th class="text-end">Net sales</th></tr></thead>
+    {% for b in best_sellers %}<tr><td>{{ b.product_name }}</td><td class="text-end">{{ b.qty|qty }} {{ b.unit }}</td><td class="text-end">{% money b.net %}</td></tr>
+    {% empty %}<tr><td colspan="3" class="text-muted p-3">No sales yet.</td></tr>{% endfor %}</table></div></div>
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header"><i class="fa-solid fa-receipt me-1"></i>Recent sales</div>
+    <table class="table table-sm mb-0">{% for s in recent_sales %}<tr><td><a class="text-decoration-none" href="{% url 'sales:sale_detail' s.pk %}">{{ s.number }}</a></td><td class="text-muted">{{ s.created_at|date:"M d, H:i" }}</td>
+      <td>{{ s.cashier.username|default:"-" }}</td><td class="text-end">{% money s.total %}</td></tr>
+    {% empty %}<tr><td class="text-muted p-3">No sales yet.</td></tr>{% endfor %}</table></div></div>
+</div>
+{% endif %}
+
+{% if can_inventory %}
+<div class="card mb-3"><div class="card-header d-flex justify-content-between"><span><i class="fa-solid fa-arrow-right-arrow-left me-1"></i>Recent inventory movements</span><a class="small text-decoration-none" href="{% url 'inventory:movement_list' %}">View all</a></div>
+  <table class="table table-sm mb-0">{% for m in recent_movements %}<tr><td class="text-nowrap text-muted">{{ m.created_at|date:"M d, H:i" }}</td><td>{{ m.variant.display_name }}</td><td>{{ m.warehouse.name }}</td>
+    <td><span class="badge text-bg-light border">{{ m.get_movement_type_display }}</span></td>
+    <td class="text-end fw-semibold {% if m.quantity < 0 %}text-danger{% else %}text-success{% endif %}">{{ m.quantity|qty }} {{ m.variant.product.base_unit.abbreviation }}</td></tr>
+  {% empty %}<tr><td class="text-muted p-3">No stock movements yet.</td></tr>{% endfor %}</table></div>
+{% endif %}
+
+{% if system %}<div class="card"><div class="card-body d-flex gap-4 flex-wrap small text-muted"><span><i class="fa-solid fa-users me-1"></i>{{ system.active_users }} active user{{ system.active_users|pluralize }}</span>
+  <span><i class="fa-solid fa-store me-1"></i>{{ system.stores }} store{{ system.stores|pluralize }}</span><span><i class="fa-solid fa-warehouse me-1"></i>{{ system.warehouses }} location{{ system.warehouses|pluralize }}</span></div></div>{% endif %}
+
+{% if can_sales %}{{ sales_chart|json_script:"sales-chart" }}{{ category_chart|json_script:"category-chart" }}{% endif %}
+{% endblock %}
+{% block extra_js %}{% if can_sales %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+  const sc = JSON.parse(document.getElementById('sales-chart').textContent);
+  new Chart(document.getElementById('salesChart'), { type: 'bar', data: { labels: sc.labels, datasets: [{ label: 'Sales', data: sc.values, backgroundColor: '#6366f1', borderRadius: 6 }] },
+    options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } } });
+  const cc = JSON.parse(document.getElementById('category-chart').textContent);
+  const cel = document.getElementById('categoryChart');
+  if (cel && cc.labels.length) new Chart(cel, { type: 'doughnut', data: { labels: cc.labels, datasets: [{ data: cc.values,
+    backgroundColor: ['#6366f1', '#22c55e', '#f59e0b', '#ef4444', '#06b6d4', '#a855f7', '#84cc16', '#f97316'] }] }, options: { plugins: { legend: { position: 'bottom' } } } });
+</script>{% endif %}{% endblock %}

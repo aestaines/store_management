@@ -1,0 +1,106 @@
+"""Sidebar definition. Items show only when the user holds one of the listed permissions.
+
+`match` holds url-name prefixes ("namespace:name") that mark the item as active.
+"""
+from django.urls import reverse
+
+P = "accounts."
+
+NAVIGATION = [
+    {"label": "Dashboard", "icon": "fa-gauge-high", "url": "dashboard:index",
+     "perms": [P + "view_dashboard"], "match": ["dashboard:"]},
+    {"label": "POS Terminal", "icon": "fa-cash-register", "url": "sales:pos",
+     "perms": [P + "use_pos"], "match": ["sales:pos"], "cta": True},
+
+    {"section": "Sales", "items": [
+        {"label": "Transactions", "icon": "fa-receipt", "url": "sales:sale_list",
+         "perms": [P + "view_sales"], "match": ["sales:sale", "sales:receipt"]},
+        {"label": "Held sales", "icon": "fa-pause", "url": "sales:hold_list",
+         "perms": [P + "use_pos"], "match": ["sales:hold"]},
+        {"label": "Sales returns", "icon": "fa-rotate-left", "url": "sales:return_list",
+         "perms": [P + "manage_sales_returns"], "match": ["sales:return"]},
+    ]},
+    {"section": "Catalog", "items": [
+        {"label": "Products", "icon": "fa-box-open", "url": "catalog:product_list",
+         "perms": [P + "view_products"], "match": ["catalog:product", "catalog:variant", "catalog:barcode"]},
+        {"label": "Categories", "icon": "fa-tags", "url": "catalog:category_list",
+         "perms": [P + "view_products"], "match": ["catalog:category"]},
+        {"label": "Subcategories", "icon": "fa-tag", "url": "catalog:subcategory_list",
+         "perms": [P + "view_products"], "match": ["catalog:subcategory"]},
+        {"label": "Brands", "icon": "fa-copyright", "url": "catalog:brand_list",
+         "perms": [P + "view_products"], "match": ["catalog:brand"]},
+        {"label": "Units", "icon": "fa-ruler-combined", "url": "catalog:unit_list",
+         "perms": [P + "view_products"], "match": ["catalog:unit", "catalog:conversion"]},
+    ]},
+    {"section": "Inventory", "items": [
+        {"label": "Stock overview", "icon": "fa-boxes-stacked", "url": "inventory:overview",
+         "perms": [P + "view_inventory"], "match": ["inventory:overview"]},
+        {"label": "Stock movements", "icon": "fa-arrow-right-arrow-left", "url": "inventory:movement_list",
+         "perms": [P + "view_inventory"], "match": ["inventory:movement"]},
+        {"label": "Stock adjustments", "icon": "fa-sliders", "url": "inventory:adjust",
+         "perms": [P + "manage_inventory"], "match": ["inventory:adjust"]},
+        {"label": "Stock transfers", "icon": "fa-truck-ramp-box", "url": "inventory:transfer_list",
+         "perms": [P + "manage_inventory"], "match": ["inventory:transfer"]},
+        {"label": "Stock counts", "icon": "fa-clipboard-check", "url": "inventory:count_list",
+         "perms": [P + "manage_inventory"], "match": ["inventory:count"]},
+        {"label": "Expiration tracking", "icon": "fa-hourglass-half", "url": "inventory:expiry",
+         "perms": [P + "view_inventory"], "match": ["inventory:expiry"]},
+    ]},
+    {"section": "Purchasing", "items": [
+        {"label": "Suppliers", "icon": "fa-industry", "url": "suppliers:supplier_list",
+         "perms": [P + "manage_suppliers"], "match": ["suppliers:"]},
+        {"label": "Purchase orders", "icon": "fa-file-invoice", "url": "purchases:order_list",
+         "perms": [P + "manage_purchases", P + "receive_stock"], "match": ["purchases:order", "purchases:payment"]},
+        {"label": "Receiving", "icon": "fa-dolly", "url": "purchases:receipt_list",
+         "perms": [P + "receive_stock"], "match": ["purchases:receipt"]},
+        {"label": "Purchase returns", "icon": "fa-truck-arrow-right", "url": "purchases:return_list",
+         "perms": [P + "manage_purchases"], "match": ["purchases:return"]},
+    ]},
+    {"section": "Business", "items": [
+        {"label": "Customers", "icon": "fa-address-book", "url": "customers:customer_list",
+         "perms": [P + "manage_customers"], "match": ["customers:"]},
+        {"label": "Promotions", "icon": "fa-tags", "url": "promotions:list",
+         "perms": [P + "view_products"], "match": ["promotions:"]},  
+        {"label": "Expenses", "icon": "fa-wallet", "url": "expenses:expense_list",
+         "perms": [P + "manage_expenses"], "match": ["expenses:"]},
+        {"label": "Reports", "icon": "fa-chart-line", "url": "reports:index",
+         "perms": [P + "view_reports", P + "view_financial_reports"], "match": ["reports:"]},
+    ]},
+    {"section": "Administration", "items": [
+        {"label": "Users", "icon": "fa-users", "url": "accounts:user_list",
+         "perms": [P + "view_users"], "match": ["accounts:user"]},
+        {"label": "Roles & permissions", "icon": "fa-user-shield", "url": "accounts:role_list",
+         "perms": [P + "manage_users"], "match": ["accounts:role"]},
+        {"label": "Login history", "icon": "fa-clock-rotate-left", "url": "accounts:login_history",
+         "perms": [P + "view_users"], "match": ["accounts:login_history"]},
+        {"label": "Settings", "icon": "fa-gear", "url": "stores:settings",
+         "perms": [P + "manage_settings"], "match": ["stores:"]},
+        {"label": "Audit logs", "icon": "fa-clipboard-list", "url": "audit_logs:list",
+         "perms": [P + "view_audit_logs"], "match": ["audit_logs:"]},
+    ]},
+]
+
+
+def _allowed(user, item):
+    return any(user.has_perm(p) for p in item["perms"])
+
+
+def _link(item, current):
+    return {
+        "type": "link", "label": item["label"], "icon": item["icon"], "href": reverse(item["url"]),
+        "active": any(current.startswith(prefix) for prefix in item["match"]),
+        "cta": item.get("cta", False),
+    }
+
+
+def build_navigation(user, current):
+    nav = []
+    for entry in NAVIGATION:
+        if "section" in entry:
+            links = [_link(i, current) for i in entry["items"] if _allowed(user, i)]
+            if links:
+                nav.append({"type": "section", "label": entry["section"]})
+                nav.extend(links)
+        elif _allowed(user, entry):
+            nav.append(_link(entry, current))
+    return nav

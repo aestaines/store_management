@@ -1,0 +1,11 @@
+<div class="line-editor" data-search-url="{% url 'catalog:api_variant_search' %}" data-unit="{{ unit_kind|default:'base' }}"
+     data-fields="{{ fields }}" data-total="{{ total_expr }}" data-initial="initial-lines">
+  <div class="position-relative">
+    <div class="input-group"><span class="input-group-text"><i class="fa-solid fa-barcode"></i></span>
+      <input type="text" class="form-control le-search" autocomplete="off" placeholder="Scan a barcode or search a product name / SKU, then pick it to add"></div>
+    <div class="list-group position-absolute w-100 shadow le-results" style="z-index:30"></div>
+  </div>
+  <div class="table-responsive mt-3"><table class="table align-middle mb-0"><thead class="le-head"></thead><tbody class="le-rows"></tbody><tfoot class="le-foot"></tfoot></table></div>
+  <div class="le-empty text-center text-muted py-4"><i class="fa-solid fa-basket-shopping fa-lg mb-1"></i><div>No products added yet.</div></div>
+</div>
+{{ initial_lines|json_script:"initial-lines" }}

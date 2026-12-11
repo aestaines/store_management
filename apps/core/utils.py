@@ -1,0 +1,80 @@
+import datetime as dt
+
+from django.core.paginator import Paginator
+from django.utils import timezone
+
+
+def client_ip(request):
+    """Remote address of the request. Proxy headers are deliberately not trusted here."""
+    if request is None:
+        return None
+    return request.META.get("REMOTE_ADDR") or None
+
+
+def short_user_agent(ua):
+    ua = ua or ""
+    browser = next(
+        (n for k, n in (("Edg/", "Edge"), ("OPR/", "Opera"), ("Chrome/", "Chrome"),
+                        ("Firefox/", "Firefox"), ("Safari/", "Safari")) if k in ua),
+        "Browser",
+    )
+    system = next(
+        (n for k, n in (("Windows", "Windows"), ("Android", "Android"), ("iPhone", "iOS"),
+                        ("iPad", "iOS"), ("Mac OS X", "macOS"), ("Linux", "Linux")) if k in ua),
+        "unknown OS",
+    )
+    return f"{browser} on {system}"
+
+
+def paginate(request, queryset, per_page=25):
+    """Return (page_obj, querystring_without_page)."""
+    page_obj = Paginator(queryset, per_page).get_page(
+        request.GET.get("page")
+    )
+
+    params = request.GET.copy()
+    params.pop("page", None)
+
+    return page_obj, params.urlencode()
+
+
+
+def parse_date(value):
+    try:
+        return dt.date.fromisoformat(value) if value else None
+    except ValueError:
+        return None
+
+
+# NOTE: filter date ranges with these helpers instead of the __date lookup. On MySQL,
+# __date with a non-UTC TIME_ZONE needs the server's time zone tables to be loaded.
+def day_start(day):
+    return timezone.make_aware(dt.datetime.combine(day, dt.time.min))
+
+
+def next_day_start(day):
+    return day_start(day + dt.timedelta(days=1))
+
+
+def parse_lines(post, names):
+    """Turn repeated form fields (name[], name[]...) into a list of dicts, skipping blank rows."""
+    columns = [post.getlist(n) for n in names]
+    count = max((len(c) for c in columns), default=0)
+    rows = []
+    for i in range(count):
+        row = {n: (col[i] if i < len(col) else "").strip() for n, col in zip(names, columns)}
+        if any(row.values()):
+            rows.append(row)
+    return rows
+
+
+def decimal_or_error(value, label, *, minimum=None, error=ValueError):
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        number = Decimal(str(value).replace(",", ""))
+    except InvalidOperation:
+        raise error(f"{label} must be a number.")
+    if minimum is not None and number < minimum:
+        raise error(f"{label} must be at least {minimum}.")
+    return number

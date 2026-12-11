@@ -1,0 +1,60 @@
+:root { --sb-w: 260px; --sb-w-collapsed: 74px; --brand: #4f46e5; --brand-2: #7c3aed; }
+body { background: #f4f6fb; }
+
+/* ---------- sidebar ---------- */
+.sidebar { position: fixed; inset: 0 auto 0 0; width: var(--sb-w); background: #111827; color: #cbd5e1;
+  z-index: 1040; display: flex; flex-direction: column; overflow-y: auto; transition: transform .2s ease, width .2s ease; }
+.sidebar .brand { display: flex; align-items: center; gap: .7rem; padding: 1.1rem 1.25rem; color: #fff;
+  font-weight: 700; font-size: 1.05rem; text-decoration: none; white-space: nowrap; }
+.sidebar .brand-icon { background: linear-gradient(135deg, var(--brand), var(--brand-2)); border-radius: .6rem;
+  width: 2.2rem; height: 2.2rem; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.sidebar .brand-text { overflow: hidden; text-overflow: ellipsis; }
+.sidebar .nav-section { font-size: .68rem; text-transform: uppercase; letter-spacing: .09em; color: #64748b; padding: 1rem 1.5rem .35rem; white-space: nowrap; }
+.sidebar .nav-link { color: #cbd5e1; padding: .6rem 1rem; margin: .1rem .75rem; border-radius: .55rem;
+  display: flex; align-items: center; gap: .75rem; font-size: .93rem; white-space: nowrap; }
+.sidebar .nav-link:hover { background: #1f2937; color: #fff; }
+.sidebar .nav-link.active { background: var(--brand); color: #fff; box-shadow: 0 4px 12px rgba(79,70,229,.35); }
+.main { margin-left: var(--sb-w); min-height: 100vh; transition: margin-left .2s ease; }
+.topbar { background: #fff; border-bottom: 1px solid #e5e7eb; position: sticky; top: 0; z-index: 1030;
+  display: flex; align-items: center; gap: 1rem; padding: .6rem 1.25rem; }
+.sidebar-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 1035; }
+
+@media (min-width: 992px) {
+  body.sidebar-collapsed .sidebar { width: var(--sb-w-collapsed); }
+  body.sidebar-collapsed .main { margin-left: var(--sb-w-collapsed); }
+  body.sidebar-collapsed .sidebar .brand-text,
+  body.sidebar-collapsed .sidebar .nav-link span,
+  body.sidebar-collapsed .sidebar .nav-section { display: none; }
+  body.sidebar-collapsed .sidebar .nav-link { justify-content: center; margin: .1rem .5rem; }
+}
+@media (max-width: 991.98px) {
+  .sidebar { transform: translateX(-100%); }
+  body.sidebar-open .sidebar { transform: none; }
+  body.sidebar-open .sidebar-overlay { display: block; }
+  .main { margin-left: 0; }
+}
+
+/* ---------- cards, tables, misc ---------- */
+.card { border: 0; border-radius: .9rem; box-shadow: 0 1px 3px rgba(16,24,40,.08); }
+.card-header { background: transparent; font-weight: 600; border-bottom: 1px solid #eef0f4; }
+.stat-icon { width: 3rem; height: 3rem; border-radius: .8rem; display: flex; align-items: center; justify-content: center; font-size: 1.3rem; }
+.table > :not(caption) > * > * { padding: .65rem .75rem; }
+.table thead th { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
+.page-title { font-weight: 700; }
+.btn-brand { background: var(--brand); border-color: var(--brand); color: #fff; }
+.btn-brand:hover { background: #4338ca; border-color: #4338ca; color: #fff; }
+.diff-old { background: #fef2f2; } .diff-new { background: #f0fdf4; }
+
+/* ---------- auth + landing ---------- */
+.auth-bg { background: linear-gradient(135deg, var(--brand), var(--brand-2)); min-height: 100vh; }
+.auth-card { width: 100%; max-width: 420px; }
+.feature-icon { width: 3.2rem; height: 3.2rem; border-radius: .9rem; display: inline-flex; align-items: center;
+  justify-content: center; font-size: 1.4rem; background: #eef2ff; color: var(--brand); }
+.hero { background: linear-gradient(135deg, #eef2ff 0%, #f5f3ff 100%); }
+.hero h1 { font-weight: 800; letter-spacing: -.02em; }
+
+.sidebar .nav-link.nav-cta { background: #16a34a; color: #fff; font-weight: 600; margin-top: .4rem; margin-bottom: .4rem; }
+.sidebar .nav-link.nav-cta:hover { background: #15803d; }
+.pos-cart { max-height: calc(75vh - 100px); overflow-y: auto; }
+/* .pos-cart { max-height: 46vh; overflow-y: auto; } */
+.table-sticky thead th { position: sticky; top: 0; background: #fff; z-index: 1; }

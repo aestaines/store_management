@@ -1,0 +1,12 @@
+{% extends request.user.is_authenticated|yesno:"base.html,base_auth.html" %}
+{% block title %}Page not found{% endblock %}
+{% block auth_icon %}fa-circle-question{% endblock %}
+{% block auth_title %}Page not found{% endblock %}
+{% block content %}
+<div class="text-center py-5">
+  <div class="display-1 fw-bold text-secondary">404</div>
+  <h3 class="mt-2">Page not found</h3>
+  <p class="text-muted">The page you're looking for doesn't exist or has moved.</p>
+  <a class="btn btn-primary" href="{% url 'home' %}"><i class="fa-solid fa-house me-1"></i>Back to home</a>
+</div>
+{% endblock %}

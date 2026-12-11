@@ -1,0 +1,433 @@
+// POS terminal. Totals shown here are only a preview; the server recalculates everything at checkout.
+(function () {
+  const cfg = JSON.parse(document.getElementById('pos-config').textContent);
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+  const money = n => cfg.currency + r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const uuid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() :
+    'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+
+  let key = uuid();                 // one key per sale: sending it twice can never charge twice
+  let cart = [];
+  let customer = cfg.initial.customer;
+  let holdId = cfg.initial.hold_id;
+  let busy = false;
+  let pays = [{ method: 'cash', amount: '', reference: '' }];
+
+  let serverPreview = null;
+  let previewTimer = null;
+  let previewRequestId = 0;
+
+  cfg.initial.items.forEach(i => cart.push(normalise(i, parseFloat(i.quantity))));
+  $('priceType').value = cfg.initial.price_type || 'retail';
+  $('discType').value = cfg.initial.discount_type || 'percent';
+  $('discValue').value = cfg.initial.discount_value || '';
+  $('holdLabel').value = cfg.initial.hold_label || '';
+  $('discType').disabled = $('discValue').disabled = !cfg.canDiscount;
+  $('taxLabel').textContent = cfg.includeTax ? 'VAT included in prices' : 'VAT ' + cfg.vatRate + '%';
+
+  function normalise(i, qty) {
+    return {
+        id: i.id,
+        name: i.name,
+        sku: i.sku,
+        price: parseFloat(i.price),
+        wholesale: parseFloat(i.wholesale) || 0,
+        unit: i.unit,
+        allow_decimal: i.allow_decimal,
+        tax: i.tax,
+        available: parseFloat(i.available) || 0,
+
+        // Promotion information from the backend.
+        promotion: i.promotion || null,
+
+        quantity: qty
+    };
+  }
+
+  function flash(text, ok) {
+    const el = $('scanMsg'); el.className = 'small mt-1 ' + (ok ? 'text-success' : 'text-danger'); el.textContent = text;
+    clearTimeout(flash.t); flash.t = setTimeout(() => { el.textContent = ''; }, 3500);
+  }
+  function addItem(item) {
+    const found = cart.find(l => l.id === item.id);
+    if (found) found.quantity = r2(found.quantity + 1); else cart.push(normalise(item, 1));
+    flash('Added: ' + item.name, true);
+    render();
+  }
+  const unitPrice = l => ($('priceType').value === 'wholesale' && l.wholesale > 0) ? l.wholesale : l.price;
+
+  
+  function compute() {
+    // Prefer the backend-calculated preview when available.
+    if (serverPreview && serverPreview.ok) {
+      const rows = cart.map(l => {
+        const p = serverPreview.items.find(
+          x => Number(x.variant_id) === Number(l.id)
+        );
+
+        if (!p) return null;
+
+        return {
+          l: l,
+          gross: parseFloat(p.gross),
+          line: parseFloat(p.line_total),
+          unitPrice: parseFloat(p.unit_price),
+          discount: parseFloat(p.discount),
+          discountType: p.discount_type,
+          promotionName: p.promotion_name,
+          promotionDiscount: parseFloat(p.promotion_discount),
+          manualDiscount: parseFloat(p.manual_discount),
+          bnpcDiscount: parseFloat(p.bnpc_discount),
+          tax: parseFloat(p.tax)
+        };
+      });
+
+      // If the server response doesn't match the current cart,
+      // use the local fallback instead.
+      if (rows.every(Boolean)) {
+        const t = serverPreview.totals;
+
+        return {
+          rows: rows,
+          subtotal: parseFloat(t.subtotal),
+          disc: parseFloat(t.discount_total),
+          tax: parseFloat(t.tax_total),
+          total: parseFloat(t.total)
+        };
+      }
+    }
+
+    // Local fallback calculation.
+    const rows = cart.map(l => ({ l: l, gross: r2(unitPrice(l) * l.quantity) }));
+    const subtotal = r2(rows.reduce((s, r) => s + r.gross, 0));
+    let disc = 0;
+    const dv = parseFloat($('discValue').value) || 0;
+
+    if (cfg.canDiscount && dv > 0) {
+      disc = $('discType').value === 'percent'
+        ? r2(subtotal * Math.min(dv, 100) / 100)
+        : Math.min(dv, subtotal);
+    }
+
+    let left = disc, tax = 0, total = 0;
+
+    rows.forEach((r, i) => {
+      const share = i === rows.length - 1
+        ? left
+        : Math.min(r2(subtotal ? disc * r.gross / subtotal : 0), left);
+
+      left = r2(left - share);
+      const after = r2(r.gross - share);
+      let t = 0, line = after;
+
+      if (r.l.tax === 'vat' && parseFloat(cfg.vatRate) > 0) {
+        const rate = parseFloat(cfg.vatRate) / 100;
+
+        if (cfg.includeTax) {
+          t = r2(after - after / (1 + rate));
+        } else {
+          t = r2(after * rate);
+          line = r2(after + t);
+        }
+      }
+
+      r.line = line;
+      tax = r2(tax + t);
+      total = r2(total + line);
+    });
+
+    return { rows: rows, subtotal: subtotal, disc: disc, tax: tax, total: total };
+  }
+
+
+  function render(skipPreview = false) {
+    if (!skipPreview) schedulePreview();
+    const c = compute();
+    const body = $('cartBody'); body.innerHTML = '';
+    c.rows.forEach(function (r) {
+      const l = r.l, tr = document.createElement('tr');
+
+      const over = l.quantity > l.available;
+      const actualPrice = r.unitPrice !== undefined ? r.unitPrice : unitPrice(l);
+      const hasDiscount = r.discount > 0;
+      const promoWon = r.discountType === 'promotion';
+
+      const priceHtml = promoWon
+            ? '<span class="text-decoration-line-through text-muted small">' +
+                  money(actualPrice) +
+              '</span>' +
+              '<div class="text-success fw-semibold">' +
+                  money((r.gross - r.discount) / l.quantity) +
+              '</div>' +
+              '<div class="small text-success">' +
+                  esc(r.promotionName || 'Promotion') +
+              '</div>' +
+              '<div class="small text-muted">Save ' +
+                  money(r.discount / l.quantity) + ' per ' + esc(l.unit) +
+              '</div>'
+            : '<div>' + money(actualPrice) + '</div>' +
+              (hasDiscount
+                  ? '<div class="small text-success">' +
+                        esc(r.discountType || 'Discount') +
+                        ': Save ' + money(r.discount) +
+                    '</div>'
+                  : '');
+
+      tr.innerHTML = '<td>' + esc(l.name) + '<div class="small text-muted">' + esc(l.sku) + ' · ' + l.available + ' ' + esc(l.unit) + ' available</div></td>' +
+        '<td class="text-end">' + priceHtml + '<div class="small text-muted">per ' + esc(l.unit) + '</div></td>' +
+
+        '<td><div class="input-group input-group-sm"><button class="btn btn-outline-secondary" type="button" data-d="-1">-</button>' +
+        '<input type="number" class="form-control text-center ' + (over ? 'is-invalid' : '') + '" min="1" step="' + (l.allow_decimal ? '1' : '1') + '" value="' + l.quantity + '">' +
+        '<button class="btn btn-outline-secondary" type="button" data-d="1">+</button></div></td>' +
+        '<td class="text-end fw-semibold">' + money(r.line) + '</td>' +
+        '<td><button class="btn btn-sm btn-link text-danger" type="button" title="Remove"><i class="fa-solid fa-xmark"></i></button></td>';
+      const input = tr.querySelector('input');
+      input.addEventListener('change', function () {
+        let q = parseFloat(input.value) || 0;
+        if (!l.allow_decimal) q = Math.round(q);
+        if (q <= 0) cart = cart.filter(x => x !== l); else l.quantity = q;
+        render();
+      });
+      tr.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', function () {
+        const q = r2(l.quantity + parseInt(b.dataset.d, 10));
+        if (q <= 0) cart = cart.filter(x => x !== l); else l.quantity = q;
+        render();
+      }));
+      tr.querySelector('.text-danger').addEventListener('click', function () { cart = cart.filter(x => x !== l); render(); });
+      body.appendChild(tr);
+    });
+    $('cartEmpty').style.display = cart.length ? 'none' : '';
+    $('sumSub').textContent = money(c.subtotal); $('sumDisc').textContent = '-' + money(c.disc);
+    $('sumTax').textContent = money(c.tax); $('sumTotal').textContent = money(c.total);
+    renderPayments(c);
+  }
+
+  function paymentFigures(c) {
+    let cash = 0, other = 0;
+    pays.forEach(p => { const a = parseFloat(p.amount) || 0; if (p.method === 'cash') cash += a; else other += a; });
+    const cashDue = r2(c.total - other);
+    const change = cash > cashDue ? r2(cash - Math.max(cashDue, 0)) : 0;
+    const due = r2(Math.max(cashDue - cash, 0));
+    const valid = c.total > 0 && other <= c.total && due === 0 && !(cashDue <= 0 && cash > 0);
+    return { cash: cash, other: other, cashDue: cashDue, change: change, due: due, valid: valid };
+  }
+
+  function renderPayments(c) {
+    const wrap = $('payments'), f = paymentFigures(c);
+    if (!wrap.dataset.built || wrap.dataset.count !== String(pays.length)) {
+      wrap.innerHTML = ''; wrap.dataset.built = '1'; wrap.dataset.count = String(pays.length);
+      pays.forEach(function (p, idx) {
+        const row = document.createElement('div'); row.className = 'mb-2';
+        row.innerHTML = '<div class="input-group input-group-sm"><select class="form-select" style="max-width:130px">' +
+          cfg.methods.map(m => '<option value="' + m[0] + '"' + (m[0] === p.method ? ' selected' : '') + '>' + esc(m[1]) + '</option>').join('') + '</select>' +
+          '<input type="number" min="1" step="1" class="form-control pay-amount" placeholder="Amount" value="' + esc(p.amount) + '">' +
+          '<button class="btn btn-outline-secondary" type="button" title="Fill the remaining amount">Exact</button>' +
+          (pays.length > 1 ? '<button class="btn btn-outline-danger" type="button" title="Remove"><i class="fa-solid fa-xmark"></i></button>' : '') + '</div>' +
+          '<input class="form-control form-control-sm mt-1 pay-ref ' + (p.method === 'cash' ? 'd-none' : '') + '" placeholder="Reference no. (optional)" value="' + esc(p.reference) + '">';
+        const sel = row.querySelector('select'), amt = row.querySelector('.pay-amount'), ref = row.querySelector('.pay-ref');
+        sel.addEventListener('change', function () { p.method = sel.value; ref.classList.toggle('d-none', p.method === 'cash'); update(); });
+        amt.addEventListener('input', function () { p.amount = amt.value; update(); });
+        ref.addEventListener('input', function () { p.reference = ref.value; });
+        row.querySelectorAll('button')[0].addEventListener('click', function () {
+          const cc = compute(); const others = pays.reduce((s, q, j) => j === idx ? s : s + (parseFloat(q.amount) || 0), 0);
+          p.amount = String(r2(Math.max(cc.total - others, 0))); amt.value = p.amount; update();
+        });
+        const rm = row.querySelectorAll('button')[1];
+        if (rm) rm.addEventListener('click', function () { pays.splice(idx, 1); wrap.dataset.built = ''; render(); });
+        wrap.appendChild(row);
+      });
+    }
+    $('sumChange').textContent = money(f.change); $('sumDue').textContent = money(f.due);
+    $('sumDue').className = f.due > 0 ? 'text-danger' : 'text-success';
+    $('chargeBtn').disabled = busy || !cart.length || !f.valid;
+  }
+  function update() { renderPayments(compute()); }
+
+  // --------------------------------------------------------------- scanning and search
+  $('scan').addEventListener('keydown', async function (e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const code = e.target.value.trim(); if (!code) return;
+    try {
+      const res = await fetch(cfg.urls.lookup + '?code=' + encodeURIComponent(code));
+      const data = await res.json();
+      if (res.ok) addItem(data); else flash(data.error || 'Not found', false);
+    } catch (err) { flash('Could not reach the server.', false); }
+    e.target.value = ''; e.target.focus();
+  });
+  let st; $('search').addEventListener('input', function (e) {
+    clearTimeout(st); st = setTimeout(async function () {
+      const q = e.target.value.trim(), box = $('results'); box.innerHTML = '';
+      if (q.length < 2) return;
+      const data = await (await fetch(cfg.urls.search + '?q=' + encodeURIComponent(q))).json();
+      data.results.forEach(function (p) {
+        
+        if (p.available <= 0) return;
+
+        console.log(p);
+
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'list-group-item list-group-item-action d-flex justify-content-between';
+          const priceDisplay = p.promotion
+                  ? '<span class="text-end">' +
+                      '<span class="text-decoration-line-through text-muted small">' +
+                          money(parseFloat(p.price)) +
+                      '</span> ' +
+                      '<span class="text-success fw-semibold">' +
+                          money(parseFloat(p.promotion.final_price)) +
+                      '</span>' +
+                      '<div class="small text-success">' +
+                          esc(p.promotion.name) +
+                      '</div>' +
+                    '</span>'
+                  : '<span>' + money(parseFloat(p.price)) + '</span>';
+              
+              b.innerHTML =
+                  '<span>' + esc(p.name) +
+                      ' <small class="text-muted">' + esc(p.sku) + '</small>' +
+                  '</span>' +
+                  '<span class="text-end">' +
+                      priceDisplay +
+                      '<small class="text-muted d-block">(' +
+                          esc(p.available) + ' ' + esc(p.unit) +
+                      ')</small>' +
+                  '</span>';
+                b.onclick = function () { addItem(p); box.innerHTML = ''; e.target.value = ''; $('scan').focus(); };
+                box.appendChild(b);
+        
+        
+      });
+    }, 250);
+  });
+
+  // --------------------------------------------------------------- customer
+  function showCustomer() {
+    const box = $('custSelected');
+    box.classList.toggle('d-none', !customer); $('custSearch').classList.toggle('d-none', !!customer);
+    if (customer) box.querySelector('span').textContent = customer.name + (parseFloat(customer.discount) > 0 ? ' (' + customer.discount + '% discount)' : '');
+  }
+  let ct; $('custSearch').addEventListener('input', function (e) {
+    clearTimeout(ct); ct = setTimeout(async function () {
+      const q = e.target.value.trim(), box = $('custResults'); box.innerHTML = '';
+      if (q.length < 2) return;
+      const data = await (await fetch(cfg.urls.customers + '?q=' + encodeURIComponent(q))).json();
+      data.results.forEach(function (c) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'list-group-item list-group-item-action';
+        b.innerHTML = esc(c.name) + ' <small class="text-muted">' + esc(c.phone) + '</small>';
+        b.onclick = function () {
+          customer = c; box.innerHTML = ''; e.target.value = '';
+          if (cfg.canDiscount && parseFloat(c.discount) > 0) { $('discType').value = 'percent'; $('discValue').value = c.discount; }
+          showCustomer(); render();
+        };
+        box.appendChild(b);
+      });
+    }, 250);
+  });
+
+  $('custClear').addEventListener('click', function () {
+        customer = null;
+        showCustomer();
+        render();
+    });
+
+  // --------------------------------------------------------------- actions
+  function payload() {
+    return { key: key, hold_id: holdId, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
+             discount_type: $('discType').value, discount_value: $('discValue').value || 0, label: $('holdLabel').value,
+             items: cart.map(l => ({ variant_id: l.id, quantity: l.quantity })),
+             payments: pays.filter(p => parseFloat(p.amount) > 0).map(p => ({ method: p.method, amount: p.amount, reference: p.reference })) };
+  }
+  async function post(url, body) {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': cfg.csrf }, body: JSON.stringify(body) });
+    let data = {}; try { data = await res.json(); } catch (e) { data = { error: 'Unexpected response from the server.' }; }
+    return { ok: res.ok, data: data };
+  }
+
+  function schedulePreview() {
+      clearTimeout(previewTimer);
+
+      const requestId = ++previewRequestId;
+      serverPreview = null;
+      // No need to preview an empty cart.
+      if (!cart.length) {
+          // serverPreview = null;
+          return;
+      }
+
+      previewTimer = setTimeout(async function () {
+          const previewData = {
+              customer_id: customer ? customer.id : null,
+              price_type: $('priceType').value,
+              discount_type: $('discType').value,
+              discount_value: $('discValue').value || 0,
+              items: cart.map(l => ({
+                  variant_id: l.id,
+                  quantity: l.quantity
+              }))
+          };
+
+          try {
+              const response = await post(cfg.urls.preview, previewData);
+
+              // Ignore outdated responses.
+              if (requestId !== previewRequestId) return;
+
+              if (!response.ok) {
+                serverPreview = null;
+                console.error('POS preview failed:', response.data);
+                flash(response.data.error || 'Preview failed.', false);
+                return;
+            }
+
+              serverPreview = response.data;
+              console.log('Server preview received:', serverPreview);
+              render(true);
+
+          } catch (err) {
+              if (requestId !== previewRequestId) return;
+
+              serverPreview = null;
+              console.warn('Could not retrieve POS preview:', err);
+          }
+      }, 200);
+    }
+
+  function showError(msg) { const el = $('posError'); el.textContent = msg; el.classList.toggle('d-none', !msg); }
+
+  $('chargeBtn').addEventListener('click', async function () {
+    if (busy) return; busy = true; showError(''); $('chargeBtn').disabled = true;
+    $('chargeBtn').innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Processing...';
+    try {
+      const r = await post(cfg.urls.checkout, payload());
+      if (r.ok) { window.location = r.data.receipt_url; return; }
+      showError(r.data.error || 'The sale could not be completed.');
+    } catch (err) { showError('Could not reach the server. Press Charge again: the sale will not be duplicated.'); }
+    busy = false; $('chargeBtn').innerHTML = '<i class="fa-solid fa-print me-1"></i>Charge &amp; print receipt'; render();
+  });
+  $('holdBtn').addEventListener('click', async function () {
+    if (!cart.length) return showError('The cart is empty.');
+    showError('');
+    const r = await post(cfg.urls.hold, payload());
+    if (r.ok) window.location = r.data.url; else showError(r.data.error || 'Could not hold the sale.');
+  });
+  $('clearBtn').addEventListener('click', function () {
+    if (cart.length && !confirm('Clear the whole cart?')) return;
+    cart = []; customer = null; pays = [{ method: 'cash', amount: '', reference: '' }]; $('payments').dataset.built = '';
+    $('discValue').value = ''; key = uuid(); holdId = null; showCustomer(); render(); $('scan').focus();
+  });
+  $('addPay').addEventListener('click', function () { pays.push({ method: 'gcash', amount: '', reference: '' }); $('payments').dataset.built = ''; render(); });
+  ['priceType', 'discType', 'discValue'].forEach(id => {
+      $(id).addEventListener('input', function () {
+          console.log('Discount input changed:', {
+              id: id,
+              value: $(id).value,
+              canDiscount: cfg.canDiscount
+          });
+          render();
+      });
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'F2') { e.preventDefault(); $('scan').focus(); } });
+
+  showCustomer(); render();
+})();

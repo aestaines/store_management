@@ -1,0 +1,695 @@
+"""Checkout, held sales and returns. All money is Decimal and all totals are computed on the server."""
+from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
+
+from apps.sales.bnpc import apply_bnpc_discount
+from apps.promotions.services import get_best_promotion
+from apps.sales.bnpc import calculate_bnpc_discount, get_bnpc_usage
+
+from django.db import IntegrityError, transaction
+from django.db.models import F
+from django.db.models.functions import Greatest
+
+from apps.audit_logs import services as audit
+from apps.catalog.services import ConversionError, conversion_factor
+from apps.customers.models import Customer
+from apps.inventory import services as stock
+from apps.inventory.models import StockMovement, StockReservation
+from apps.inventory.services import InsufficientStock, StockError, q3
+
+from .models import (Payment, Sale, SaleItem, SaleItemAllocation, SaleReturn, SaleReturnItem, SuspendedSale)
+
+Action = audit.Action
+CENT = Decimal("0.01")
+PAYMENT_METHODS = dict(Payment.Method.choices)
+
+
+class SaleError(Exception):
+    """A problem with the sale that the cashier can fix (shown as-is)."""
+
+
+def money(value):
+    return Decimal(value).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def unit_price(variant, price_type):
+    if price_type == Sale.PriceType.WHOLESALE and variant.wholesale_price > 0:
+        return variant.wholesale_price
+    return variant.selling_price
+
+
+# ------------------------------------------------------------------ pricing
+def _discount_amount(subtotal, discount_type, discount_value):
+    value = Decimal(discount_value or 0)
+    if not discount_type or value <= 0:
+        return Decimal("0.00")
+    if discount_type == "percent":
+        if value > 100:
+            raise SaleError("A percentage discount cannot be more than 100%.")
+        return money(subtotal * value / 100)
+    if discount_type == "amount":
+        if value > subtotal:
+            raise SaleError("The discount cannot be more than the sale total.")
+        return money(value)
+    raise SaleError("Unknown discount type.")
+
+
+
+def prepare_lines(store, lines, price_type, discount_type, discount_value, customer=None):
+    """Calculate line pricing, compare eligible discounts, and calculate totals."""
+    if not lines:
+        raise SaleError("The cart is empty.")
+
+    if price_type not in dict(Sale.PriceType.choices):
+        raise SaleError("Unknown price type.")
+
+    merged = {}
+
+    for line in lines:
+        key = line["variant"].pk
+        if key in merged:
+            merged[key]["quantity"] += Decimal(line["quantity"])
+        else:
+            merged[key] = {
+                "variant": line["variant"],
+                "quantity": Decimal(line["quantity"]),
+            }
+
+    prepared = []
+
+    for line in merged.values():
+        variant = line["variant"]
+        product = variant.product
+
+        if not variant.is_active or not product.is_active:
+            raise SaleError(f"{variant.display_name} is not available for sale.")
+
+        unit = product.unit_for_sale
+        qty = q3(line["quantity"])
+
+        if qty <= 0:
+            raise SaleError(
+                f"Quantity for {variant.display_name} must be greater than zero."
+            )
+
+        if not unit.allow_decimal and qty != qty.to_integral_value():
+            raise SaleError(
+                f"{variant.display_name} is sold by the {unit.name.lower()} "
+                "and cannot be split."
+            )
+
+        try:
+            factor = conversion_factor(unit, product.base_unit, product)
+        except ConversionError as exc:
+            raise SaleError(str(exc))
+
+        price = unit_price(variant, price_type)
+
+        prepared.append({
+            "variant": variant,
+            "product": product,
+            "unit": unit,
+            "quantity": qty,
+            "factor": factor,
+            "base_qty": q3(qty * factor),
+            "price": price,
+            "gross": money(price * qty),
+        })
+
+    subtotal = sum(
+        (p["gross"] for p in prepared),
+        Decimal("0.00"),
+    )
+
+    if subtotal <= 0:
+        raise SaleError("The sale total must be more than zero.")
+
+    # Allocate the cashier's manual discount proportionally.
+    manual_discount_total = _discount_amount(
+        subtotal,
+        discount_type,
+        discount_value,
+    )
+
+    remaining_manual = manual_discount_total
+
+    for index, p in enumerate(prepared):
+        if index == len(prepared) - 1:
+            share = remaining_manual
+        else:
+            share = min(
+                money(manual_discount_total * p["gross"] / subtotal),
+                remaining_manual,
+            )
+
+        p["manual_discount_candidate"] = share
+        remaining_manual -= share
+
+    # Track the remaining BNPC allowance locally.
+    # Only reduce this amount when BNPC actually wins a line.
+    bnpc_remaining = Decimal("0.00")
+
+    if customer is not None and price_type == Sale.PriceType.RETAIL:
+        usage = get_bnpc_usage(customer)
+        if usage:
+            bnpc_remaining = usage["remaining_discount"]
+
+    # Compare promotion, BNPC, and manual discount for each line.
+    for p in prepared:
+        variant = p["variant"]
+        product = p["product"]
+        qty = p["quantity"]
+        gross = p["gross"]
+
+        
+        # Promotion candidate: retail sales only.
+        promotion_result = None
+
+        if price_type == Sale.PriceType.RETAIL:
+            promotion_result = get_best_promotion(
+                variant=variant,
+                store=store,
+                unit_price=p["price"],
+            )
+
+        promotion_candidate = Decimal("0.00")
+        promotion_obj = None
+
+        if promotion_result:
+            promotion_obj = promotion_result["promotion"]
+            promotion_candidate = min(
+                money(promotion_result["discount"] * qty),
+                gross,
+            )
+
+
+        # BNPC candidate: retail price only, never wholesale price.
+        bnpc_candidate = Decimal("0.00")
+        bnpc_qualified_amount = Decimal("0.00")
+
+        if (
+            customer is not None
+            and price_type == Sale.PriceType.RETAIL
+            and bnpc_remaining > 0
+            and product.is_bnpc_5_eligible
+        ):
+            regular_retail_price = unit_price(
+                variant,
+                Sale.PriceType.RETAIL,
+            )
+
+            bnpc_qualified_amount = money(regular_retail_price * qty)
+
+            bnpc_candidate = calculate_bnpc_discount(
+                customer=customer,
+                product=product,
+                qualified_purchase_amount=bnpc_qualified_amount,
+            )
+
+            bnpc_candidate = min(
+                bnpc_candidate,
+                bnpc_remaining,
+                gross,
+            )
+
+        manual_candidate = p["manual_discount_candidate"]
+
+        # Determine the winning discount.
+        # Ties favor promotion, then manual discount, then BNPC.
+        best_discount = max(
+            promotion_candidate,
+            manual_candidate,
+            bnpc_candidate,
+        )
+
+        if best_discount <= 0:
+            winner = None
+            winning_discount = Decimal("0.00")
+
+        elif (
+            promotion_candidate > 0
+            and promotion_candidate >= bnpc_candidate
+            and promotion_candidate >= manual_candidate
+        ):
+            winner = "promotion"
+            winning_discount = promotion_candidate
+
+        elif manual_candidate > 0 and manual_candidate >= bnpc_candidate:
+            winner = "manual"
+            winning_discount = manual_candidate
+
+        else:
+            winner = "bnpc"
+            winning_discount = bnpc_candidate
+            
+            
+
+        promotion_discount = (
+            winning_discount if winner == "promotion"
+            else Decimal("0.00")
+        )
+        manual_discount = (
+            winning_discount if winner == "manual"
+            else Decimal("0.00")
+        )
+        bnpc_discount = (
+            winning_discount if winner == "bnpc"
+            else Decimal("0.00")
+        )
+
+        # BNPC allowance is only reserved when BNPC wins.
+        if winner == "bnpc" and bnpc_discount > 0:
+            bnpc_remaining -= bnpc_discount
+        else:
+            bnpc_qualified_amount = Decimal("0.00")
+
+        p.update({
+            "promotion": promotion_obj if winner == "promotion" else None,
+            "promotion_name": (
+                promotion_obj.name
+                if winner == "promotion" and promotion_obj
+                else ""
+            ),
+            "promotion_discount_amount": promotion_discount,
+            "manual_discount_amount": manual_discount,
+            "bnpc_discount_amount": bnpc_discount,
+            "bnpc_qualified_purchase_amount": bnpc_qualified_amount,
+
+            "customer_discount_amount": Decimal("0.00"),
+            "senior_discount_amount": Decimal("0.00"),
+            "pwd_discount_amount": Decimal("0.00"),
+
+            "discount": winning_discount,
+        })
+
+    # Calculate tax after the winning discount.
+    rate = Decimal(store.vat_rate) / 100
+
+    for p in prepared:
+        after = p["gross"] - p["discount"]
+
+        if p["product"].tax_type == "vat" and rate > 0:
+            if store.prices_include_tax:
+                tax = money(after - after / (1 + rate))
+                net = after - tax
+                line_total = after
+            else:
+                tax = money(after * rate)
+                net = after
+                line_total = after + tax
+        else:
+            tax = Decimal("0.00")
+            net = after
+            line_total = after
+
+        p.update(
+            tax=tax,
+            net=net,
+            line_total=line_total,
+        )
+
+    totals = {
+        "subtotal": subtotal,
+        "discount_total": sum(
+            (p["discount"] for p in prepared),
+            Decimal("0.00"),
+        ),
+        "promotion_discount_total": sum(
+            (p["promotion_discount_amount"] for p in prepared),
+            Decimal("0.00"),
+        ),
+        "manual_discount_total": sum(
+            (p["manual_discount_amount"] for p in prepared),
+            Decimal("0.00"),
+        ),
+        "bnpc_discount_total": sum(
+            (p["bnpc_discount_amount"] for p in prepared),
+            Decimal("0.00"),
+        ),
+        "customer_discount_total": Decimal("0.00"),
+        "senior_discount_total": Decimal("0.00"),
+        "pwd_discount_total": Decimal("0.00"),
+        "tax_total": sum(
+            (p["tax"] for p in prepared),
+            Decimal("0.00"),
+        ),
+        "total": sum(
+            (p["line_total"] for p in prepared),
+            Decimal("0.00"),
+        ),
+    }
+
+    return prepared, totals
+
+
+def settle_payments(total, payments):
+    """Validate (possibly split) payments. Returns (payment rows, cash tendered, change)."""
+    if not payments:
+        raise SaleError("Enter a payment.")
+    cash, others = Decimal("0"), []
+    for p in payments:
+        method = p.get("method")
+        if method not in PAYMENT_METHODS:
+            raise SaleError("Choose a valid payment method.")
+        try:
+            amount = money(p.get("amount") or 0)
+        except Exception:
+            raise SaleError("Payment amounts must be numbers.")
+        if amount <= 0:
+            raise SaleError("Each payment must be more than zero.")
+        if method == "cash":
+            cash += amount
+        else:
+            others.append({"method": method, "amount": amount, "reference": str(p.get("reference", ""))[:80]})
+    other_total = sum((o["amount"] for o in others), Decimal("0"))
+    if other_total > total:
+        raise SaleError("The card / e-wallet / bank payments are more than the total.")
+    cash_due = total - other_total
+    if cash_due == 0 and cash > 0:
+        raise SaleError("The other payments already cover the total. Remove the cash payment.")
+    if cash < cash_due:
+        raise SaleError(f"Payment is short by {cash_due - cash:,.2f}.")
+    rows = []
+    if cash_due > 0:
+        rows.append({"method": "cash", "amount": cash_due, "tendered": cash, "reference": ""})
+    rows.extend(others)
+    return rows, cash, cash - cash_due
+
+
+# ------------------------------------------------------------------ checkout
+def checkout(*, user, store, warehouse, lines, payments, idempotency_key, customer=None, price_type="retail",
+             discount_type="", discount_value=0, hold_id=None, can_discount=True, request=None):
+    """Create a sale. Returns (sale, created). Sending the same key twice never charges twice."""
+    existing = Sale.objects.filter(idempotency_key=idempotency_key).first()
+    if existing:
+        return existing, False
+    try:
+        with transaction.atomic():
+            sale = _create_sale(user=user, store=store, warehouse=warehouse, lines=lines, payments=payments,
+                                idempotency_key=idempotency_key, customer=customer, price_type=price_type,
+                                discount_type=discount_type, discount_value=discount_value, hold_id=hold_id,
+                                can_discount=can_discount, request=request)
+    except IntegrityError:
+        existing = Sale.objects.filter(idempotency_key=idempotency_key).first()
+        if existing:
+            return existing, False
+        raise
+    return sale, True
+
+
+def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, customer, price_type, discount_type,
+                 discount_value, hold_id, can_discount, request):
+    if warehouse.store_id != store.pk or not warehouse.is_active:
+        raise SaleError("This sales location is not available.")
+    
+    if customer is not None:
+        customer = Customer.objects.select_for_update().get(pk=customer.pk)
+
+        if not customer.is_active:
+            raise SaleError("This customer is inactive.")
+    
+    discount_value = Decimal(discount_value or 0)
+    if discount_value > 0 and not can_discount:
+        raise SaleError("You are not allowed to give discounts.")
+    prepared, totals = prepare_lines(
+        store,
+        lines,
+        price_type,
+        discount_type,
+        discount_value,
+        customer=customer,
+    )
+
+    # Lock the suspended sale, if this checkout is completing a hold.
+    hold = None
+    if hold_id:
+        hold = SuspendedSale.objects.select_for_update().filter(
+            pk=hold_id,
+            store=store,
+        ).first()
+
+    # Validate stock before payment validation or creating the sale.
+    for p in prepared:
+        variant = p["variant"]
+
+        if store.allow_negative_stock:
+            continue
+
+        sellable = stock.sellable_on_hand(variant, warehouse)
+        reserved = stock.reserved_quantity(
+            variant,
+            warehouse,
+            exclude_hold=hold.pk if hold else None,
+        )
+
+        available = sellable - reserved
+
+        if available < p["base_qty"]:
+            raise InsufficientStock(
+                variant,
+                available,
+                p["base_qty"],
+            )
+
+    # Only validate payments after stock availability is confirmed.
+    rows, tendered, change = settle_payments(totals["total"], payments)
+    
+    # Record BNPC usage only for lines where BNPC won.
+    # The surrounding checkout transaction rolls this back if checkout fails.
+    for p in prepared:
+        if p["bnpc_discount_amount"] <= 0:
+            continue
+
+        result = apply_bnpc_discount(
+            customer=customer,
+            product=p["product"],
+            qualified_purchase_amount=p["bnpc_qualified_purchase_amount"],
+        )
+
+        if result["discount"] != p["bnpc_discount_amount"]:
+            raise SaleError(
+                "BNPC allowance changed during checkout. Please try again."
+            )
+            
+    hold = None
+    if hold_id:
+        hold = SuspendedSale.objects.select_for_update().filter(pk=hold_id, store=store).first()
+
+    sale = Sale.objects.create(
+        store=store, warehouse=warehouse, cashier=user, customer=customer, price_type=price_type,
+        
+        subtotal=totals["subtotal"],
+        discount_type=(
+            discount_type if totals["manual_discount_total"] > 0 else ""
+        ),
+        discount_value=(
+            discount_value if totals["manual_discount_total"] > 0
+            else Decimal("0.00")
+        ),
+        discount_total=totals["discount_total"],
+        promotion_discount_total=totals["promotion_discount_total"],
+        customer_discount_total=totals["customer_discount_total"],
+        senior_discount_total=totals["senior_discount_total"],
+        pwd_discount_total=totals["pwd_discount_total"],
+        bnpc_discount_total=totals["bnpc_discount_total"],
+        manual_discount_total=totals["manual_discount_total"],
+        tax_total=totals["tax_total"],
+        
+        total=totals["total"], amount_tendered=tendered, change_given=change, idempotency_key=idempotency_key)
+    sale.number = f"{store.code}-{sale.pk:08d}"
+
+    for p in prepared:
+        variant = p["variant"]
+
+        plan = stock.allocate(
+            variant,
+            warehouse,
+            p["base_qty"],
+            allow_negative=store.allow_negative_stock,
+        )
+            
+        item = SaleItem.objects.create(
+            sale=sale, variant=variant, product_name=variant.display_name, sku=variant.sku, unit=p["unit"].abbreviation,
+            quantity=p["quantity"], base_per_unit=p["factor"], unit_price=p["price"], unit_cost=variant.cost_price,
+            
+            gross_amount=p["gross"],
+            discount_amount=p["discount"],
+
+            promotion=p["promotion"],
+            promotion_name=p["promotion_name"],
+            promotion_discount_amount=p["promotion_discount_amount"],
+
+            customer_discount_amount=p["customer_discount_amount"],
+            senior_discount_amount=p["senior_discount_amount"],
+            pwd_discount_amount=p["pwd_discount_amount"],
+
+            bnpc_discount_amount=p["bnpc_discount_amount"],
+            manual_discount_amount=p["manual_discount_amount"],
+
+            net_amount=p["net"],
+            tax_amount=p["tax"],
+            line_total=p["line_total"],
+            )
+        
+        for batch, part in plan:
+            stock.post_movement(warehouse=warehouse, variant=variant, quantity=-part,
+                                movement_type=StockMovement.Type.POS_SALE, batch=batch, unit_cost=variant.cost_price,
+                                user=user, reference_type="sale", reference_id=sale.pk, reference_label=sale.number)
+            SaleItemAllocation.objects.create(item=item, batch=batch, base_quantity=part)
+
+    for row in rows:
+        Payment.objects.create(sale=sale, **row)
+
+    per_point = Decimal(store.loyalty_amount_per_point or 0)
+    if customer is not None and per_point > 0:
+        points = int((sale.total / per_point).to_integral_value(rounding=ROUND_FLOOR))
+        if points > 0:
+            Customer.objects.filter(pk=customer.pk).update(loyalty_points=F("loyalty_points") + points)
+            sale.loyalty_points_earned = points
+    sale.save()
+
+    if hold:
+        StockReservation.objects.filter(reference_type="hold", reference_id=str(hold.pk)).delete()
+        hold.delete()
+    audit.record(Action.SALE, "sales", request=request, user=user, instance=sale,
+                 new={"total": sale.total, "items": len(prepared), "payments": [r["method"] for r in rows]},
+                 message=f"Sale {sale.number} completed ({sale.total:,.2f})")
+    return sale
+
+
+# ------------------------------------------------------------------ held (suspended) sales
+def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_type="retail", discount_type="",
+              discount_value=0, hold=None, request=None):
+    """Park a cart and reserve its stock. Pass `hold` to update an existing held sale."""
+    if not lines:
+        raise SaleError("The cart is empty.")
+    with transaction.atomic():
+        if hold is not None:
+            hold = SuspendedSale.objects.select_for_update().get(pk=hold.pk)
+            StockReservation.objects.filter(reference_type="hold", reference_id=str(hold.pk)).delete()
+        merged = {}
+        for line in lines:
+            v = line["variant"]
+            merged.setdefault(v.pk, {"variant": v, "quantity": Decimal("0")})["quantity"] += Decimal(line["quantity"])
+        reservations = []
+        for line in merged.values():
+            v = line["variant"]
+            unit = v.product.unit_for_sale
+            try:
+                base = q3(line["quantity"] * conversion_factor(unit, v.product.base_unit, v.product))
+            except ConversionError as exc:
+                raise SaleError(str(exc))
+            if base <= 0:
+                raise SaleError("Quantities must be greater than zero.")
+            if not store.allow_negative_stock:
+                available = stock.available_for_sale(v, warehouse)
+                if available < base:
+                    raise InsufficientStock(v, available, base)
+            reservations.append((v, base, line["quantity"]))
+        cart = [{"variant_id": v.pk, "quantity": str(q)} for v, _, q in reservations]
+        data = dict(store=store, warehouse=warehouse, cashier=user, customer=customer, label=label[:80],
+                    price_type=price_type, discount_type=discount_type, discount_value=Decimal(discount_value or 0), cart=cart)
+        if hold is None:
+            hold = SuspendedSale.objects.create(**data)
+        else:
+            for k, v in data.items():
+                setattr(hold, k, v)
+            hold.save()
+        StockReservation.objects.bulk_create([
+            StockReservation(warehouse=warehouse, variant=v, quantity=base, reference_type="hold", reference_id=str(hold.pk))
+            for v, base, _ in reservations])
+    return hold
+
+
+def discard_hold(hold):
+    with transaction.atomic():
+        StockReservation.objects.filter(reference_type="hold", reference_id=str(hold.pk)).delete()
+        hold.delete()
+
+
+# ------------------------------------------------------------------ returns and refunds
+def process_return(*, sale, user, items, reason, refund_method, request=None):
+    """Return all or part of a sale. `items`: dicts of sale_item_id, quantity, condition, restock."""
+    if refund_method not in dict(SaleReturn.RefundMethod.choices):
+        raise SaleError("Choose a refund method.")
+    if not reason.strip():
+        raise SaleError("Enter the reason for the return.")
+    with transaction.atomic():
+        sale = Sale.objects.select_for_update().select_related("store", "warehouse", "warehouse__store", "customer").get(pk=sale.pk)
+        sale_items = {i.pk: i for i in sale.items.select_for_update().select_related("variant", "variant__product")}
+        ret = SaleReturn.objects.create(sale=sale, reason=reason[:255], refund_method=refund_method, created_by=user)
+        ret.number = f"RET-{sale.store.code}-{ret.pk:07d}"
+        refund = net_sum = tax_sum = Decimal("0")
+        lines = 0
+        for entry in items:
+            qty = q3(entry["quantity"])
+            if qty == 0:
+                continue
+            item = sale_items.get(entry["sale_item_id"])
+            if item is None:
+                raise SaleError("A returned item does not belong to this sale.")
+            remaining = item.quantity - item.returned_quantity
+            if qty < 0:
+                raise SaleError("Return quantities cannot be negative.")
+            if qty > remaining:
+                raise SaleError(f"{item.product_name}: only {remaining.normalize():f} {item.unit} can still be returned "
+                                f"({item.returned_quantity.normalize():f} already returned).")
+            if qty == remaining:
+                amount, net, tax = (item.line_total - item.refunded_total, item.net_amount - item.refunded_net,
+                                    item.tax_amount - item.refunded_tax)
+            else:
+                ratio = qty / item.quantity
+                amount, net = money(item.line_total * ratio), money(item.net_amount * ratio)
+                tax = amount - net
+            condition = entry.get("condition") or SaleReturnItem.Condition.RESELLABLE
+            if condition not in dict(SaleReturnItem.Condition.choices):
+                raise SaleError("Choose the condition of the returned goods.")
+            restock = bool(entry.get("restock")) and condition == SaleReturnItem.Condition.RESELLABLE
+            base_qty = q3(qty * item.base_per_unit)
+            _give_back(sale, item, base_qty, restock, ret, user)
+            item.returned_quantity += qty
+            item.refunded_total += amount
+            item.refunded_net += net
+            item.refunded_tax += tax
+            item.save(update_fields=["returned_quantity", "refunded_total", "refunded_net", "refunded_tax"])
+            SaleReturnItem.objects.create(sale_return=ret, sale_item=item, quantity=qty, condition=condition,
+                                          restocked_base_quantity=base_qty if restock else 0, refund_amount=amount,
+                                          net_amount=net, tax_amount=tax)
+            refund, net_sum, tax_sum, lines = refund + amount, net_sum + net, tax_sum + tax, lines + 1
+        if not lines:
+            raise SaleError("Enter a quantity to return on at least one line.")
+        ret.refund_amount, ret.refund_net, ret.refund_tax = refund, net_sum, tax_sum
+        ret.save()
+        if sale.customer_id and sale.loyalty_points_earned and sale.total > 0:
+            back = int(Decimal(sale.loyalty_points_earned) * refund / sale.total)
+            back = min(back, sale.loyalty_points_earned - sale.loyalty_points_reversed)
+            if back > 0:
+                Customer.objects.filter(pk=sale.customer_id).update(loyalty_points=Greatest(F("loyalty_points") - back, 0))
+                sale.loyalty_points_reversed += back
+        fully = all(i.returned_quantity >= i.quantity for i in sale_items.values())
+        sale.status = Sale.Status.RETURNED if fully else Sale.Status.PARTIAL
+        sale.save()
+        audit.record(Action.REFUND, "sales", request=request, user=user, instance=ret,
+                     new={"sale": sale.number, "refund": refund, "method": refund_method},
+                     message=f"Return {ret.number} for {sale.number}: refund {refund:,.2f}")
+    return ret
+
+
+def _give_back(sale, item, base_qty, restock, ret, user):
+    """Walk the original batch allocations; put resellable goods back into the batch they came from."""
+    left = base_qty
+    allocations = list(item.allocations.select_for_update())
+    for i, alloc in enumerate(allocations):
+        capacity = alloc.base_quantity - alloc.returned_base_quantity
+        part = left if i == len(allocations) - 1 else min(capacity, left)
+        if part <= 0:
+            continue
+        if restock:
+            stock.post_movement(warehouse=sale.warehouse, variant=item.variant, quantity=part,
+                                movement_type=StockMovement.Type.CUSTOMER_RETURN, batch=alloc.batch,
+                                unit_cost=item.unit_cost, user=user, reference_type="sale_return", reference_id=ret.pk,
+                                reference_label=ret.number, note=f"Return of {sale.number}")
+        alloc.returned_base_quantity += part
+        alloc.save(update_fields=["returned_base_quantity"])
+        left -= part
+        if left <= 0:
+            break

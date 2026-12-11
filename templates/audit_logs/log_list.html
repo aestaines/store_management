@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Audit logs{% endblock %}
+{% block content %}
+<h3 class="page-title mb-3"><i class="fa-solid fa-clipboard-list text-primary me-2"></i>Audit logs</h3>
+<form class="row g-2 mb-3" method="get">
+  <div class="col-md-3"><div class="input-group"><span class="input-group-text"><i class="fa-solid fa-magnifying-glass"></i></span><input name="q" value="{{ q }}" class="form-control" placeholder="User, record or message"></div></div>
+  <div class="col-md-2"><select name="module" class="form-select"><option value="">All modules</option>
+    {% for m in modules %}<option value="{{ m }}" {% if module == m %}selected{% endif %}>{{ m|title }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><select name="action" class="form-select"><option value="">All actions</option>
+    {% for v, l in actions %}<option value="{{ v }}" {% if action == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><input type="date" name="from" value="{{ start }}" class="form-control" aria-label="From"></div>
+  <div class="col-md-2"><input type="date" name="to" value="{{ end }}" class="form-control" aria-label="To"></div>
+  <div class="col-auto"><button class="btn btn-outline-secondary" type="submit"><i class="fa-solid fa-filter me-1"></i>Filter</button></div>
+</form>
+<div class="card"><div class="table-responsive"><table class="table table-sm table-hover mb-0 align-middle">
+  <thead><tr><th>When</th><th>User</th><th>Action</th><th>Module</th><th>Record</th><th>Details</th><th></th></tr></thead>
+  {% for e in page_obj %}
+  <tr><td class="text-nowrap">{{ e.created_at|date:"M d, Y H:i:s" }}</td><td>{{ e.username|default:"-" }}</td>
+    <td><span class="badge text-bg-light border">{{ e.get_action_display }}</span></td><td>{{ e.module|title }}</td>
+    <td>{{ e.record_repr|default:"-" }}</td><td class="small text-muted">{{ e.message }}</td>
+    <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'audit_logs:detail' e.pk %}">View</a></td></tr>
+  {% endfor %}
+</table></div>
+{% if not page_obj.object_list %}{% include "partials/_empty.html" with icon="fa-clipboard-list" text="No audit entries match your filters." %}{% endif %}</div>
+{% include "partials/_pagination.html" %}
+{% endblock %}

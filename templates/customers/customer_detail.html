@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{{ customer.name }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+  <div><a href="{% url 'customers:customer_list' %}" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i>Customers</a>
+    <h3 class="page-title mb-0">{{ customer.name }} {% if not customer.is_active %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</h3></div>
+  <a class="btn btn-primary" href="{% url 'customers:customer_edit' customer.pk %}"><i class="fa-solid fa-pen me-1"></i>Edit</a>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-lg-6"><div class="card h-100"><div class="card-body"><div class="row g-3">
+    <div class="col-sm-6"><div class="text-muted small">Phone</div>{{ customer.phone|default:"-" }}</div>
+    <div class="col-sm-6"><div class="text-muted small">Email</div>{{ customer.email|default:"-" }}</div>
+    <div class="col-12"><div class="text-muted small">Address</div>{{ customer.address|default:"-" }}</div>
+    <div class="col-sm-6"><div class="text-muted small">Standing discount</div>{{ customer.discount_percent|qty }}%</div>
+    <div class="col-sm-6"><div class="text-muted small">Notes</div>{{ customer.notes|default:"-" }}</div>
+  </div></div></div></div>
+  <div class="col-lg-6"><div class="row g-3 h-100">
+    <div class="col-4"><div class="card h-100"><div class="card-body text-center"><div class="text-muted small">Purchases</div><div class="fs-3 fw-bold">{{ sale_count }}</div></div></div></div>
+    <div class="col-4"><div class="card h-100"><div class="card-body text-center"><div class="text-muted small">Total spent</div><div class="fs-5 fw-bold">{% money spent %}</div></div></div></div>
+    <div class="col-4"><div class="card h-100"><div class="card-body text-center"><div class="text-muted small">Loyalty points</div><div class="fs-3 fw-bold">{{ customer.loyalty_points }}</div></div></div></div>
+  </div></div>
+</div>
+<div class="card"><div class="card-header">Purchase history</div>
+  <div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th>Receipt</th><th>Date</th><th>Cashier</th><th class="text-end">Total</th><th>Status</th></tr></thead>
+  {% for s in sales %}<tr><td>{% if perms.accounts.view_sales %}<a class="text-decoration-none" href="{% url 'sales:sale_detail' s.pk %}">{{ s.number }}</a>{% else %}{{ s.number }}{% endif %}</td>
+    <td>{{ s.created_at|date:"M d, Y H:i" }}</td><td>{{ s.cashier.username|default:"-" }}</td><td class="text-end">{% money s.total %}</td>
+    <td>{% include "partials/_status_badge.html" with value=s.status label=s.get_status_display %}</td></tr>
+  {% empty %}<tr><td colspan="5" class="text-muted p-3">No purchases yet.</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

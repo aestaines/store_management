@@ -1,0 +1,76 @@
+from django.contrib.auth.models import AbstractUser
+from django.db import models
+
+from . import roles
+
+
+class User(AbstractUser):
+    email = models.EmailField("email address", unique=True)
+    phone = models.CharField(max_length=30, blank=True)
+    store = models.ForeignKey(
+        "stores.Store", null=True, blank=True, on_delete=models.SET_NULL, related_name="staff",
+        help_text="The store this user normally works in.",
+    )
+
+    class Meta:
+        ordering = ["username"]
+
+    def save(self, *args, **kwargs):
+        if self.email:
+            self.email = self.email.strip().lower()
+        super().save(*args, **kwargs)
+
+    @property
+    def display_name(self):
+        return self.get_full_name() or self.username
+
+    @property
+    def role_name(self):
+        if self.is_superuser:
+            return roles.SUPER_ADMIN
+        names = [g.name for g in self.groups.all()]
+        return names[0] if names else "No role"
+
+
+class Access(models.Model):
+    """Holds the module-level permissions. Has no database table."""
+
+    class Meta:
+        managed = False
+        default_permissions = ()
+        permissions = roles.MODULE_PERMISSIONS
+
+
+class LoginHistory(models.Model):
+    class Event(models.TextChoices):
+        LOGIN = "login", "Signed in"
+        LOGOUT = "logout", "Signed out"
+        FAILED = "failed", "Failed attempt"
+
+    user = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="login_events")
+    username = models.CharField(max_length=150, blank=True)
+    event = models.CharField(max_length=10, choices=Event.choices)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name_plural = "login history"
+        indexes = [models.Index(fields=["event", "created_at"])]
+
+    def __str__(self):
+        return f"{self.username} {self.event} {self.created_at:%Y-%m-%d %H:%M}"
+
+
+class UserSession(models.Model):
+    """Tracks a signed-in browser session so users can review and end their own sessions."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tracked_sessions")
+    session_key = models.CharField(max_length=40, unique=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]

@@ -1,0 +1,31 @@
+from django.contrib.auth.views import LogoutView
+from django.urls import path
+
+from . import views
+
+app_name = "accounts"
+
+urlpatterns = [
+    path("login/", views.LoginView.as_view(), name="login"),
+    path("logout/", LogoutView.as_view(), name="logout"),
+
+    path("profile/", views.profile, name="profile"),
+    path("password/change/", views.PasswordChangeView.as_view(), name="password_change"),
+    path("password/reset/", views.PasswordResetView.as_view(), name="password_reset"),
+    path("password/reset/sent/", views.PasswordResetDoneView.as_view(), name="password_reset_done"),
+    path("reset/<uidb64>/<token>/", views.PasswordResetConfirmView.as_view(), name="password_reset_confirm"),
+    path("reset/done/", views.PasswordResetCompleteView.as_view(), name="password_reset_complete"),
+
+    path("sessions/", views.my_sessions, name="sessions"),
+    path("sessions/revoke-others/", views.revoke_other_sessions, name="session_revoke_others"),
+    path("sessions/<str:key>/revoke/", views.revoke_session, name="session_revoke"),
+
+    path("users/", views.user_list, name="user_list"),
+    path("users/new/", views.user_create, name="user_create"),
+    path("users/<int:pk>/edit/", views.user_edit, name="user_edit"),
+    path("users/<int:pk>/toggle/", views.user_toggle_active, name="user_toggle"),
+
+    path("roles/", views.role_list, name="role_list"),
+    path("roles/<int:pk>/edit/", views.role_edit, name="role_edit"),
+    path("login-history/", views.login_history, name="login_history"),
+]

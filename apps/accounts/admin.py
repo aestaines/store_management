@@ -1,0 +1,41 @@
+from django.contrib import admin
+from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
+from django.contrib.auth.forms import UserChangeForm, UserCreationForm
+
+from .models import LoginHistory, User, UserSession
+
+
+class StaffUserCreationForm(UserCreationForm):
+    class Meta(UserCreationForm.Meta):
+        model = User
+        fields = ("username", "email")
+
+
+class StaffUserChangeForm(UserChangeForm):
+    class Meta(UserChangeForm.Meta):
+        model = User
+
+
+@admin.register(User)
+class UserAdmin(DjangoUserAdmin):
+    form = StaffUserChangeForm
+    add_form = StaffUserCreationForm
+    fieldsets = DjangoUserAdmin.fieldsets + (("Store profile", {"fields": ("phone", "store")}),)
+    add_fieldsets = DjangoUserAdmin.add_fieldsets + ((None, {"fields": ("email", "phone", "store")}),)
+    list_display = ("username", "email", "first_name", "last_name", "is_active", "is_superuser")
+
+
+@admin.register(LoginHistory)
+class LoginHistoryAdmin(admin.ModelAdmin):
+    list_display = ("created_at", "username", "event", "ip_address")
+    list_filter = ("event",)
+    search_fields = ("username",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+admin.site.register(UserSession)

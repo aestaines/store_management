@@ -1,0 +1,830 @@
+import datetime as dt
+import json
+import uuid
+
+
+from apps.promotions.models import Promotion
+from apps.sales.models import BNPCWeeklyUsage
+
+from decimal import Decimal
+
+from django.urls import reverse
+
+from apps.catalog.models import ProductBarcode, UnitConversion
+from apps.core.factories import make_product, make_store, make_unit, on_hand, stock_in
+from apps.core.testing import RoleTestCase
+from apps.customers.models import Customer
+from apps.inventory import services as stock
+from apps.inventory.models import StockLevel, StockMovement
+from apps.inventory.services import InsufficientStock
+from apps.sales import services
+from apps.sales.models import (
+    Payment,
+    Sale,
+    SaleReturn,
+    SuspendedSale,
+    BNPCWeeklyUsage,
+)
+from apps.sales.services import SaleError
+
+TODAY = dt.date.today()
+D = Decimal
+
+
+class SalesBase(RoleTestCase):
+    def setUp(self):
+        self.store, self.wh = make_store()
+        self.item = make_product("Shampoo", price="112.00", cost="60.00")
+        stock_in(self.item, self.wh, 10)
+
+    def sell(self, lines=None, pay="1000", payments=None, key=None, user=None, **kw):
+        if lines is None:
+            lines = [{"variant": self.item, "quantity": D("2")}]
+        payments = payments if payments is not None else [{"method": "cash", "amount": pay}]
+        return services.checkout(user=user or self.cashier, store=self.store, warehouse=self.wh, lines=lines, payments=payments,
+                                 idempotency_key=key or uuid.uuid4(), **kw)
+
+
+class PricingTests(SalesBase):
+    def test_vat_inclusive_totals_and_change(self):
+        sale, created = self.sell(pay="300")
+        self.assertTrue(created)
+        self.assertEqual((sale.subtotal, sale.discount_total, sale.tax_total, sale.total), (D("224.00"), D("0.00"), D("24.00"), D("224.00")))
+        self.assertEqual((sale.amount_tendered, sale.change_given), (D("300.00"), D("76.00")))
+        item = sale.items.get()
+        self.assertEqual((item.net_amount, item.tax_amount, item.line_total), (D("200.00"), D("24.00"), D("224.00")))
+        self.assertTrue(sale.number.startswith("MAIN-"))
+
+    def test_percent_discount_reduces_tax_too(self):
+        sale, _ = self.sell(discount_type="percent", discount_value=10)
+        self.assertEqual((sale.discount_total, sale.total, sale.tax_total), (D("22.40"), D("201.60"), D("21.60")))
+
+    def test_amount_discount_is_shared_between_lines(self):
+        other = make_product("Soap", price="200.00", cost="100", tax="exempt")
+        stock_in(other, self.wh, 10)
+        sale, _ = self.sell(lines=[{"variant": self.item, "quantity": D("1")}, {"variant": other, "quantity": D("1")}],
+                            discount_type="amount", discount_value=10)
+        self.assertEqual(sale.discount_total, D("10.00"))
+        self.assertEqual(sum(i.discount_amount for i in sale.items.all()), D("10.00"))
+        self.assertEqual(sale.total, D("302.00"))
+        self.assertEqual(sale.items.get(variant=other).tax_amount, D("0.00"))
+
+    def test_tax_added_on_top_when_prices_exclude_tax(self):
+        self.store.prices_include_tax = False
+        self.store.save()
+        item = make_product("Raw", price="100.00")
+        stock_in(item, self.wh, 5)
+        sale, _ = self.sell(lines=[{"variant": item, "quantity": D("1")}])
+        self.assertEqual((sale.tax_total, sale.total), (D("12.00"), D("112.00")))
+
+    def test_discount_limits(self):
+        for kind, value in (("percent", 101), ("amount", 99999)):
+            with self.assertRaises(SaleError):
+                self.sell(discount_type=kind, discount_value=value)
+        with self.assertRaises(SaleError):
+            self.sell(discount_type="percent", discount_value=10, can_discount=False)
+        self.assertEqual(Sale.objects.count(), 0)
+
+    def test_wholesale_price_with_retail_fallback(self):
+        bulk = make_product("Bulk", price="100.00", wholesale="90.00", tax="exempt")
+        plain = make_product("Plain", price="50.00", tax="exempt")
+        stock_in(bulk, self.wh, 5)
+        stock_in(plain, self.wh, 5)
+        sale, _ = self.sell(lines=[{"variant": bulk, "quantity": D("1")}, {"variant": plain, "quantity": D("1")}], price_type="wholesale")
+        self.assertEqual(sale.total, D("140.00"))
+
+    def test_fractional_quantities_only_for_units_that_allow_them(self):
+        rice = make_product("Rice", price="50.00", base="kg", decimal=True, tax="exempt")
+        stock_in(rice, self.wh, 20)
+        sale, _ = self.sell(lines=[{"variant": rice, "quantity": D("0.5")}])
+        self.assertEqual(sale.total, D("25.00"))
+        self.assertEqual(on_hand(rice), D("19.5"))
+        with self.assertRaises(SaleError):
+            self.sell(lines=[{"variant": self.item, "quantity": D("1.5")}])
+
+    def test_selling_unit_conversion_deducts_base_units(self):
+        eggs = make_product("Eggs", price="120.00", base="pcs", selling_unit=make_unit("doz"), tax="exempt")
+        UnitConversion.objects.create(from_unit=make_unit("doz"), to_unit=make_unit("pcs"), factor=12)
+        stock_in(eggs, self.wh, 30)
+        sale, _ = self.sell(lines=[{"variant": eggs, "quantity": D("2")}])
+        self.assertEqual(sale.total, D("240.00"))
+        self.assertEqual(on_hand(eggs), D("6"))
+
+    def test_invalid_lines_are_rejected(self):
+        for qty in ("0", "-1"):
+            with self.assertRaises(SaleError):
+                self.sell(lines=[{"variant": self.item, "quantity": D(qty)}])
+        with self.assertRaises(SaleError):
+            self.sell(lines=[])
+        self.item.product.is_active = False
+        self.item.product.save()
+        with self.assertRaises(SaleError):
+            self.sell()
+
+
+class DiscountComparisonTests(SalesBase):
+
+    def setUp(self):
+        super().setUp()
+
+        self.customer = Customer.objects.create(
+            name="BNPC Customer",
+            bnpc_id_verified=True,
+            bnpc_booklet_verified=True,
+        )
+
+        self.item.product.is_bnpc_5_eligible = True
+        self.item.product.save()
+
+    def create_promotion(self, *, name, discount_value):
+        promotion = Promotion.objects.create(
+            name=name,
+            discount_type=Promotion.DiscountType.PERCENT,
+            discount_value=D(discount_value),
+            starts_on=TODAY,
+            ends_on=TODAY,
+            is_active=True,
+        )
+        promotion.products.add(self.item.product)
+        return promotion
+
+    def test_promotion_beats_bnpc_when_promotion_is_higher(self):
+        promotion = self.create_promotion(
+            name="10 Percent Promotion",
+            discount_value="10",
+        )
+
+        sale, _ = self.sell(customer=self.customer)
+
+        item = sale.items.get()
+
+        # ₱112 x 2 = ₱224 gross
+        # 10% promotion = ₱22.40
+        self.assertEqual(item.promotion, promotion)
+        self.assertEqual(item.promotion_discount_amount, D("22.40"))
+        self.assertEqual(item.bnpc_discount_amount, D("0.00"))
+        self.assertEqual(sale.promotion_discount_total, D("22.40"))
+        self.assertEqual(sale.bnpc_discount_total, D("0.00"))
+
+        # BNPC allowance must not be consumed.
+        self.assertEqual(BNPCWeeklyUsage.objects.count(), 0)
+
+    def test_bnpc_beats_promotion_when_bnpc_is_higher(self):
+        promotion = self.create_promotion(
+            name="2 Percent Promotion",
+            discount_value="2",
+        )
+
+        sale, _ = self.sell(customer=self.customer)
+
+        item = sale.items.get()
+
+        # BNPC = 5% of ₱224 = ₱11.20
+        # Promotion = 2% of ₱224 = ₱4.48
+        self.assertIsNone(item.promotion)
+        self.assertEqual(item.promotion_discount_amount, D("0.00"))
+        self.assertEqual(item.bnpc_discount_amount, D("11.20"))
+        self.assertEqual(sale.bnpc_discount_total, D("11.20"))
+        self.assertEqual(sale.promotion_discount_total, D("0.00"))
+
+        usage = BNPCWeeklyUsage.objects.get(customer=self.customer)
+
+        self.assertEqual(usage.discount_used, D("11.20"))
+        self.assertEqual(usage.qualified_purchase_total, D("224.00"))
+
+    def test_manual_discount_beats_promotion_and_bnpc(self):
+        self.create_promotion(
+            name="5 Percent Promotion",
+            discount_value="5",
+        )
+
+        sale, _ = self.sell(
+            customer=self.customer,
+            discount_type="percent",
+            discount_value=D("10"),
+            can_discount=True,
+        )
+
+        item = sale.items.get()
+
+        # Manual discount = 10% of ₱224 = ₱22.40
+        self.assertEqual(item.manual_discount_amount, D("22.40"))
+        self.assertEqual(item.promotion_discount_amount, D("0.00"))
+        self.assertEqual(item.bnpc_discount_amount, D("0.00"))
+
+        self.assertEqual(sale.manual_discount_total, D("22.40"))
+        self.assertEqual(sale.promotion_discount_total, D("0.00"))
+        self.assertEqual(sale.bnpc_discount_total, D("0.00"))
+
+        # BNPC allowance must not be consumed.
+        self.assertEqual(BNPCWeeklyUsage.objects.count(), 0)
+
+    def test_wholesale_sale_skips_bnpc_discount(self):
+        sale, _ = self.sell(
+            customer=self.customer,
+            price_type=Sale.PriceType.WHOLESALE,
+        )
+
+        item = sale.items.get()
+
+        self.assertEqual(item.bnpc_discount_amount, D("0.00"))
+        self.assertEqual(sale.bnpc_discount_total, D("0.00"))
+        self.assertEqual(BNPCWeeklyUsage.objects.count(), 0)
+        
+    
+    def test_wholesale_sale_skips_retail_promotion(self):
+        promotion = self.create_promotion(
+            name="10 Percent Retail Promotion",
+            discount_value="10",
+        )
+
+        sale, _ = self.sell(
+            customer=self.customer,
+            price_type=Sale.PriceType.WHOLESALE,
+        )
+
+        item = sale.items.get()
+
+        # Wholesale price is used, and retail promotion is not applied.
+        self.assertEqual(item.unit_price, D("112.00"))
+        self.assertIsNone(item.promotion)
+        self.assertEqual(item.promotion_discount_amount, D("0.00"))
+        self.assertEqual(sale.promotion_discount_total, D("0.00"))
+
+        # BNPC is also unavailable for wholesale sales.
+        self.assertEqual(item.bnpc_discount_amount, D("0.00"))
+        self.assertEqual(sale.bnpc_discount_total, D("0.00"))
+        self.assertEqual(BNPCWeeklyUsage.objects.count(), 0)
+    
+    def test_bnpc_weekly_limit_is_shared_across_successive_sales(self):
+        # First purchase: ₱1,000 × 5% = ₱50
+        first_product = make_product(
+            "BNPC Item 1",
+            price="1000.00",
+            tax="exempt",
+        )
+        first_product.product.is_bnpc_5_eligible = True
+        first_product.product.save()
+        stock_in(first_product, self.wh, 10)
+
+        first_sale, _ = self.sell(
+            lines=[{"variant": first_product, "quantity": D("1")}],
+            customer=self.customer,
+            pay="2000",
+        )
+
+        self.assertEqual(first_sale.bnpc_discount_total, D("50.00"))
+
+        # Second purchase: another ₱1,000, but only ₱75 remains.
+        second_product = make_product(
+            "BNPC Item 2",
+            price="1000.00",
+            tax="exempt",
+        )
+        second_product.product.is_bnpc_5_eligible = True
+        second_product.product.save()
+        stock_in(second_product, self.wh, 10)
+
+        second_sale, _ = self.sell(
+            lines=[{"variant": second_product, "quantity": D("1")}],
+            customer=self.customer,
+            pay="2000",
+        )
+
+        self.assertEqual(second_sale.bnpc_discount_total, D("50.00"))
+
+        usage = BNPCWeeklyUsage.objects.get(customer=self.customer)
+        self.assertEqual(usage.discount_used, D("100.00"))
+
+    def test_bnpc_weekly_limit_caps_the_final_purchase(self):
+        product = make_product(
+            "BNPC Large Purchase",
+            price="3000.00",
+            tax="exempt",
+        )
+        product.product.is_bnpc_5_eligible = True
+        product.product.save()
+        stock_in(product, self.wh, 10)
+
+        sale, _ = self.sell(
+            lines=[{"variant": product, "quantity": D("3")}],
+            customer=self.customer,
+            pay="10000",
+        )
+
+        # Gross = ₱9,000; 5% would be ₱450.
+        # Weekly maximum is ₱125.
+        self.assertEqual(sale.bnpc_discount_total, D("125.00"))
+
+        usage = BNPCWeeklyUsage.objects.get(customer=self.customer)
+        self.assertEqual(usage.discount_used, D("125.00"))
+        self.assertEqual(usage.qualified_purchase_total, D("2500.00"))
+
+    def test_bnpc_is_not_applied_after_weekly_limit_is_consumed(self):
+        product = make_product(
+            "BNPC Item",
+            price="3000.00",
+            tax="exempt",
+        )
+        product.product.is_bnpc_5_eligible = True
+        product.product.save()
+        stock_in(product, self.wh, 10)
+
+        first_sale, _ = self.sell(
+            lines=[{"variant": product, "quantity": D("1")}],
+            customer=self.customer,
+            pay="4000",
+        )
+
+        self.assertEqual(first_sale.bnpc_discount_total, D("125.00"))
+
+        second_sale, _ = self.sell(
+            lines=[{"variant": product, "quantity": D("1")}],
+            customer=self.customer,
+            pay="4000",
+        )
+
+        self.assertEqual(second_sale.bnpc_discount_total, D("0.00"))
+
+        usage = BNPCWeeklyUsage.objects.get(customer=self.customer)
+        self.assertEqual(usage.discount_used, D("125.00"))
+
+    def test_bnpc_weekly_allowance_resets_for_new_week(self):
+        from datetime import timedelta
+
+        from apps.sales.bnpc import get_week_start
+
+        product = make_product(
+            "BNPC Weekly Item",
+            price="3000.00",
+            tax="exempt",
+        )
+        product.product.is_bnpc_5_eligible = True
+        product.product.save()
+        stock_in(product, self.wh, 10)
+
+        # Consume this week's allowance.
+        first_sale, _ = self.sell(
+            lines=[{"variant": product, "quantity": D("1")}],
+            customer=self.customer,
+            pay="4000",
+        )
+
+        self.assertEqual(first_sale.bnpc_discount_total, D("125.00"))
+
+        # Move the test date to the following Monday.
+        next_week = get_week_start() + timedelta(days=7)
+
+        from unittest.mock import patch
+
+        with patch("apps.sales.bnpc.timezone.localdate", return_value=next_week):
+            second_sale, _ = self.sell(
+                lines=[{"variant": product, "quantity": D("1")}],
+                customer=self.customer,
+                pay="4000",
+            )
+
+        self.assertEqual(second_sale.bnpc_discount_total, D("125.00"))
+
+        usages = BNPCWeeklyUsage.objects.filter(customer=self.customer)
+        self.assertEqual(usages.count(), 2)
+
+    def test_bnpc_allowance_is_shared_across_stores(self):
+        from apps.core.factories import make_store
+
+        product = make_product(
+            "BNPC Shared Store Item",
+            price="3000.00",
+            tax="exempt",
+        )
+        product.product.is_bnpc_5_eligible = True
+        product.product.save()
+        stock_in(product, self.wh, 10)
+
+        # Consume the weekly allowance at the first store.
+        first_sale, _ = self.sell(
+            lines=[{"variant": product, "quantity": D("1")}],
+            customer=self.customer,
+            pay="4000",
+        )
+
+        self.assertEqual(first_sale.bnpc_discount_total, D("125.00"))
+
+        # Create another store and warehouse.
+        second_store, second_warehouse = make_store(
+            code="BRANCH2",
+            name="Second Branch",
+            is_default=False,
+        )
+        
+        stock_in(product, second_warehouse, 10)
+
+        second_sale, _ = services.checkout(
+            user=self.cashier,
+            store=second_store,
+            warehouse=second_warehouse,
+            lines=[{"variant": product, "quantity": D("1")}],
+            payments=[{"method": "cash", "amount": "4000"}],
+            idempotency_key=uuid.uuid4(),
+            customer=self.customer,
+        )
+
+        # The allowance was already consumed at the first store.
+        self.assertEqual(second_sale.bnpc_discount_total, D("0.00"))
+
+        usage = BNPCWeeklyUsage.objects.get(customer=self.customer)
+        self.assertEqual(usage.discount_used, D("125.00"))
+
+
+class PaymentTests(SalesBase):
+    def test_split_payment_with_cash_change(self):
+        sale, _ = self.sell(payments=[{"method": "gcash", "amount": "100", "reference": "GC123"}, {"method": "cash", "amount": "150"}])
+        rows = {p.method: p for p in sale.payments.all()}
+        self.assertEqual(rows["cash"].amount, D("124.00"))
+        self.assertEqual(rows["cash"].tendered, D("150.00"))
+        self.assertEqual(rows["gcash"].reference, "GC123")
+        self.assertEqual(sale.change_given, D("26.00"))
+        self.assertEqual(sum(p.amount for p in sale.payments.all()), sale.total)
+
+    def test_non_cash_payment_must_match_exactly(self):
+        sale, _ = self.sell(payments=[{"method": "credit_card", "amount": "224"}])
+        self.assertEqual(sale.change_given, 0)
+        for payments in ([{"method": "cash", "amount": "200"}], [{"method": "gcash", "amount": "300"}],
+                         [{"method": "gcash", "amount": "224"}, {"method": "cash", "amount": "10"}],
+                         [{"method": "bitcoin", "amount": "224"}], [{"method": "cash", "amount": "abc"}], []):
+            with self.assertRaises(SaleError):
+                self.sell(payments=payments)
+
+    def test_every_payment_method_is_supported(self):
+        for method in ("cash", "debit_card", "credit_card", "bank_transfer", "gcash", "maya"):
+            sale, _ = self.sell(lines=[{"variant": self.item, "quantity": D("1")}], payments=[{"method": method, "amount": "112"}])
+            self.assertEqual(sale.payments.get().method, method)
+
+
+class StockEffectTests(SalesBase):
+    def test_sale_deducts_stock_once_and_writes_the_ledger(self):
+        sale, _ = self.sell()
+        self.assertEqual(on_hand(self.item), D("8"))
+        move = StockMovement.objects.get(movement_type="pos_sale")
+        self.assertEqual((move.quantity, move.reference_label), (D("-2"), sale.number))
+
+    def test_insufficient_stock_blocks_the_sale(self):
+        with self.assertRaises(InsufficientStock):
+            self.sell(lines=[{"variant": self.item, "quantity": D("11")}])
+        self.assertEqual((Sale.objects.count(), on_hand(self.item)), (0, D("10")))
+
+    def test_failed_sale_rolls_everything_back(self):
+        scarce = make_product("Scarce", price="50.00")
+        stock_in(scarce, self.wh, 1)
+        with self.assertRaises(InsufficientStock):
+            self.sell(lines=[{"variant": self.item, "quantity": D("3")}, {"variant": scarce, "quantity": D("2")}])
+        self.assertEqual((Sale.objects.count(), on_hand(self.item), StockMovement.objects.filter(movement_type="pos_sale").count()), (0, D("10"), 0))
+
+    def test_duplicate_submission_is_charged_once(self):
+        key = uuid.uuid4()
+        first, created1 = self.sell(key=key)
+        second, created2 = self.sell(key=key)
+        self.assertEqual((created1, created2, first.pk), (True, False, second.pk))
+        self.assertEqual((Sale.objects.count(), on_hand(self.item)), (1, D("8")))
+
+    def test_batches_are_sold_earliest_expiry_first_and_expired_ones_never(self):
+        milk = make_product("Milk", price="100.00", expiry=True, tax="exempt")
+        stock_in(milk, self.wh, 5, batch_number="OLD", expiry=TODAY - dt.timedelta(days=1))
+        stock_in(milk, self.wh, 5, batch_number="LATE", expiry=TODAY + dt.timedelta(days=20))
+        stock_in(milk, self.wh, 5, batch_number="SOON", expiry=TODAY + dt.timedelta(days=2))
+        sale, _ = self.sell(lines=[{"variant": milk, "quantity": D("7")}])
+        used = {a.batch.batch_number: a.base_quantity for a in sale.items.get().allocations.all()}
+        self.assertEqual(used, {"SOON": D("5"), "LATE": D("2")})
+        with self.assertRaises(InsufficientStock):
+            self.sell(lines=[{"variant": milk, "quantity": D("4")}])  # only 3 sellable left; 5 expired do not count
+
+    def test_negative_stock_allowed_only_when_the_store_says_so(self):
+        self.store.allow_negative_stock = True
+        self.store.save()
+
+        self.sell(
+            lines=[{"variant": self.item, "quantity": D("12")}],
+            pay="2000",
+        )
+
+        self.assertEqual(on_hand(self.item), D("-2"))
+
+    def test_loyalty_points(self):
+        cust = Customer.objects.create(name="Ana")
+        sale, _ = self.sell(customer=cust)
+        cust.refresh_from_db()
+        self.assertEqual((sale.loyalty_points_earned, cust.loyalty_points), (2, 2))
+
+
+class HoldTests(SalesBase):
+    def hold(self, qty="6"):
+        return services.hold_sale(user=self.cashier, store=self.store, warehouse=self.wh, label="Table 3",
+                                  lines=[{"variant": self.item, "quantity": D(qty)}])
+
+    def test_held_items_are_reserved(self):
+        hold = self.hold()
+        self.assertEqual(stock.available_for_sale(self.item, self.wh), D("4"))
+        self.assertEqual(on_hand(self.item), D("10"))  # nothing deducted yet
+        with self.assertRaises(InsufficientStock):
+            self.sell(lines=[{"variant": self.item, "quantity": D("5")}])
+        self.sell(lines=[{"variant": self.item, "quantity": D("4")}])
+        self.assertEqual(SuspendedSale.objects.get(), hold)
+
+    def test_resuming_completes_the_held_sale_and_releases_the_reservation(self):
+        hold = self.hold()
+        self.sell(lines=[{"variant": self.item, "quantity": D("4")}])
+        sale, _ = self.sell(lines=[{"variant": self.item, "quantity": D("6")}], hold_id=hold.pk)
+        self.assertEqual(on_hand(self.item), 0)
+        self.assertFalse(SuspendedSale.objects.exists())
+        self.assertEqual(sale.items.get().quantity, D("6"))
+
+    def test_discarding_releases_stock(self):
+        hold = self.hold()
+        services.discard_hold(hold)
+        self.assertEqual(stock.available_for_sale(self.item, self.wh), D("10"))
+
+    def test_updating_a_hold_replaces_its_reservation(self):
+        hold = self.hold("6")
+        services.hold_sale(user=self.cashier, store=self.store, warehouse=self.wh, hold=hold,
+                           lines=[{"variant": self.item, "quantity": D("2")}])
+        self.assertEqual(stock.available_for_sale(self.item, self.wh), D("8"))
+
+    def test_cannot_hold_more_than_is_available(self):
+        with self.assertRaises(InsufficientStock):
+            self.hold("11")
+        self.assertFalse(SuspendedSale.objects.exists())
+
+
+class ReturnTests(SalesBase):
+    def make_return(self, sale, qty, condition="resellable", restock=True, method="cash", reason="Changed mind"):
+        item = sale.items.first()
+        return services.process_return(sale=sale, user=self.manager, reason=reason, refund_method=method,
+                                       items=[{"sale_item_id": item.pk, "quantity": D(qty), "condition": condition, "restock": restock}])
+
+    def test_partial_then_full_return(self):
+        sale, _ = self.sell(lines=[{"variant": self.item, "quantity": D("3")}])
+        r1 = self.make_return(sale, "1")
+        sale.refresh_from_db()
+        self.assertEqual((r1.refund_amount, r1.refund_net, r1.refund_tax, sale.status), (D("112.00"), D("100.00"), D("12.00"), "partially_returned"))
+        self.assertEqual(on_hand(self.item), D("8"))
+        r2 = self.make_return(sale, "2")
+        sale.refresh_from_db()
+        self.assertEqual((r2.refund_amount, sale.status, on_hand(self.item)), (D("224.00"), "returned", D("10")))
+        self.assertEqual(sum(r.refund_amount for r in sale.returns.all()), sale.total)
+
+    def test_cannot_return_more_than_was_sold_counting_earlier_returns(self):
+        sale, _ = self.sell(lines=[{"variant": self.item, "quantity": D("3")}])
+        self.make_return(sale, "2")
+        with self.assertRaisesMessage(SaleError, "only 1"):
+            self.make_return(sale, "2")
+        self.make_return(sale, "1")
+        with self.assertRaises(SaleError):
+            self.make_return(sale, "1")
+        self.assertEqual(SaleReturn.objects.count(), 2)  # the failed attempts left nothing behind
+
+    def test_damaged_goods_are_refunded_but_not_restocked(self):
+        sale, _ = self.sell()
+        ret = self.make_return(sale, "1", condition="damaged")
+        self.assertEqual(ret.refund_amount, D("112.00"))
+        self.assertEqual(on_hand(self.item), D("8"))
+        self.assertFalse(StockMovement.objects.filter(movement_type="customer_return").exists())
+        self.make_return(sale, "1", restock=False)
+        self.assertEqual(on_hand(self.item), D("8"))
+
+    def test_refund_rounding_never_leaks_cents(self):
+        cheap = make_product("Candy", price="10.00", tax="exempt")
+        stock_in(cheap, self.wh, 10)
+        sale, _ = self.sell(lines=[{"variant": cheap, "quantity": D("3")}], discount_type="amount", discount_value=1)
+        self.assertEqual(sale.total, D("29.00"))
+        refunds = [self.make_return(sale, "1").refund_amount for _ in range(3)]
+        self.assertEqual(sum(refunds), D("29.00"))
+
+    def test_returns_go_back_to_the_batches_they_came_from(self):
+        milk = make_product("Milk", price="100.00", expiry=True, tax="exempt")
+        stock_in(milk, self.wh, 5, batch_number="SOON", expiry=TODAY + dt.timedelta(days=3))
+        stock_in(milk, self.wh, 5, batch_number="LATE", expiry=TODAY + dt.timedelta(days=30))
+        sale, _ = self.sell(lines=[{"variant": milk, "quantity": D("7")}])
+        self.make_return(sale, "6")
+        levels = {l.batch.batch_number: l.quantity for l in StockLevel.objects.filter(variant=milk)}
+        self.assertEqual(levels, {"SOON": D("5"), "LATE": D("4")})
+
+    def test_loyalty_points_are_taken_back(self):
+        cust = Customer.objects.create(name="Ana")
+        sale, _ = self.sell(customer=cust)
+        self.make_return(sale, "2")
+        cust.refresh_from_db()
+        self.assertEqual(cust.loyalty_points, 0)
+
+    def test_return_needs_a_reason_and_a_quantity(self):
+        sale, _ = self.sell()
+        with self.assertRaises(SaleError):
+            self.make_return(sale, "1", reason="  ")
+        with self.assertRaises(SaleError):
+            self.make_return(sale, "0")
+
+
+class PosViewTests(SalesBase):
+    def post_json(self, name, payload):
+        return self.client.post(reverse(name), data=json.dumps(payload), content_type="application/json")
+
+    def cart_payload(self, qty="2", **extra):
+        payload = {"key": str(uuid.uuid4()), "items": [{"variant_id": self.item.pk, "quantity": qty}],
+                   "payments": [{"method": "cash", "amount": "500"}]}
+        payload.update(extra)
+        return payload
+
+    def test_pos_page_and_barcode_lookup(self):
+        ProductBarcode.objects.create(variant=self.item, code="480123", is_primary=True)
+        self.client.force_login(self.cashier)
+        self.assertContains(self.client.get(reverse("sales:pos")), "Scan a barcode")
+        data = self.client.get(reverse("sales:api_lookup"), {"code": "480123"}).json()
+        self.assertEqual((data["name"], data["price"], data["available"]), ("Shampoo", "112.00", "10"))
+        self.assertEqual(self.client.get(reverse("sales:api_lookup"), {"code": "nope"}).status_code, 404)
+        found = self.client.get(reverse("sales:api_search"), {"q": "Shamp"}).json()["results"]
+        self.assertEqual(found[0]["sku"], self.item.sku)
+
+    def test_checkout_api_is_idempotent_and_server_priced(self):
+        self.client.force_login(self.cashier)
+        payload = self.cart_payload(price="1", total="1")  # client-supplied totals are ignored
+        first = self.post_json("sales:api_checkout", payload).json()
+        again = self.post_json("sales:api_checkout", payload).json()
+        self.assertTrue(first["ok"] and again["duplicate"])
+        self.assertEqual(Sale.objects.get().total, D("224.00"))
+        self.assertEqual(on_hand(self.item), D("8"))
+        self.assertIn("print=1", first["receipt_url"])
+
+    def test_checkout_api_errors_are_clean(self):
+        self.client.force_login(self.cashier)
+        resp = self.post_json("sales:api_checkout", self.cart_payload(qty="50"))
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("Not enough stock", resp.json()["error"])
+        self.assertEqual(self.post_json("sales:api_checkout", {"key": "bad"}).status_code, 400)
+        self.assertEqual(self.client.post(reverse("sales:api_checkout"), data="not json", content_type="application/json").status_code, 400)
+        self.assertEqual(self.client.get(reverse("sales:api_checkout")).status_code, 405)
+
+    def test_discount_requires_permission(self):
+        self.client.force_login(self.cashier)
+        self.assertEqual(self.post_json("sales:api_checkout", self.cart_payload(discount_type="percent", discount_value=10)).status_code, 200)
+        self.client.force_login(self.accountant)  # cannot even use the POS
+        self.assertEqual(self.post_json("sales:api_checkout", self.cart_payload()).status_code, 403)
+
+    def test_hold_api_and_resume(self):
+        self.client.force_login(self.cashier)
+        resp = self.post_json("sales:api_hold", {"items": [{"variant_id": self.item.pk, "quantity": "3"}], "label": "Mrs. Cruz"}).json()
+        hold = SuspendedSale.objects.get()
+        self.assertTrue(resp["ok"])
+        self.assertContains(self.client.get(reverse("sales:hold_list")), "Mrs. Cruz")
+        page = self.client.get(reverse("sales:pos"), {"hold": hold.pk})
+        self.assertEqual(page.context["config"]["initial"]["items"][0]["quantity"], "3")
+        self.client.post(reverse("sales:hold_discard", args=[hold.pk]))
+        self.assertFalse(SuspendedSale.objects.exists())
+
+    def test_pos_without_a_store_explains_itself(self):
+        from apps.stores.models import Warehouse
+
+        Warehouse.objects.all().update(is_active=False)
+        self.client.force_login(self.cashier)
+        self.assertContains(self.client.get(reverse("sales:pos")), "not ready")
+
+    def test_receipt_shows_store_items_payment_and_change(self):
+        sale, _ = self.sell(pay="300")
+        self.client.force_login(self.cashier)
+        page = self.client.get(reverse("sales:receipt", args=[sale.pk]))
+        for text in (self.store.name, sale.number, "Shampoo", "TOTAL", "Change", "76.00"):
+            self.assertContains(page, text)
+
+    def test_cashiers_only_see_their_own_sales(self):
+        mine, _ = self.sell(user=self.cashier)
+        other = self.make_user("cashier2", "Cashier")
+        theirs, _ = self.sell(user=other)
+        self.client.force_login(self.cashier)
+        self.assertEqual([s.pk for s in self.client.get(reverse("sales:sale_list")).context["page_obj"]], [mine.pk])
+        self.assertEqual(self.client.get(reverse("sales:sale_detail", args=[theirs.pk])).status_code, 404)
+        self.client.force_login(self.manager)
+        self.assertEqual(len(self.client.get(reverse("sales:sale_list")).context["page_obj"]), 2)
+
+    def test_sale_list_filters(self):
+        sale, _ = self.sell(payments=[{"method": "gcash", "amount": "224"}])
+        self.sell()
+        self.client.force_login(self.manager)
+        resp = self.client.get(reverse("sales:sale_list"), {"method": "gcash"})
+        self.assertEqual([s.pk for s in resp.context["page_obj"]], [sale.pk])
+        resp = self.client.get(reverse("sales:sale_list"), {"q": sale.number})
+        self.assertEqual(len(resp.context["page_obj"]), 1)
+        tomorrow = (TODAY + dt.timedelta(days=1)).isoformat()
+        self.assertEqual(len(self.client.get(reverse("sales:sale_list"), {"from": tomorrow}).context["page_obj"]), 0)
+
+    def test_return_views_and_permissions(self):
+        sale, _ = self.sell()
+        self.client.force_login(self.cashier)
+        self.assertEqual(self.client.get(reverse("sales:return_create", args=[sale.pk])).status_code, 403)
+        self.client.force_login(self.manager)
+        self.assertRedirects(self.client.get(reverse("sales:return_start"), {"number": sale.number}),
+                             reverse("sales:return_create", args=[sale.pk]))
+        item = sale.items.get()
+        resp = self.client.post(reverse("sales:return_create", args=[sale.pk]), {
+            f"qty_{item.pk}": "1", f"condition_{item.pk}": "resellable", f"restock_{item.pk}": "on", "reason": "Wrong size", "refund_method": "cash"})
+        ret = SaleReturn.objects.get()
+        self.assertRedirects(resp, reverse("sales:return_detail", args=[ret.pk]))
+        resp = self.client.post(reverse("sales:return_create", args=[sale.pk]), {
+            f"qty_{item.pk}": "5", f"condition_{item.pk}": "resellable", "reason": "x", "refund_method": "cash"})
+        self.assertContains(resp, "only 1")
+        self.assertEqual(self.client.get(reverse("sales:return_list")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("sales:sale_detail", args=[sale.pk])).status_code, 200)
+        
+    def test_preview_api_calculates_prices_without_creating_sale(self):
+        self.client.force_login(self.cashier)
+
+        payload = self.cart_payload()
+
+        response = self.post_json("sales:api_preview", payload)
+
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+
+        self.assertTrue(data["ok"])
+        self.assertEqual(len(data["items"]), 1)
+
+        item = data["items"][0]
+
+        self.assertEqual(item["name"], "Shampoo")
+        self.assertEqual(item["quantity"], "2.000")
+        self.assertEqual(item["unit_price"], "112.00")
+        self.assertEqual(item["gross"], "224.00")
+        self.assertEqual(item["discount"], "0.00")
+        self.assertEqual(item["line_total"], "224.00")
+
+        self.assertEqual(data["totals"]["total"], "224.00")
+
+        # Preview must not create a sale or deduct stock.
+        self.assertEqual(Sale.objects.count(), 0)
+        self.assertEqual(on_hand(self.item), D("10"))
+        
+    def test_preview_api_selects_promotion_without_creating_sale(self):
+        from apps.promotions.models import Promotion
+
+        promotion = Promotion.objects.create(
+            name="10 Percent Preview Promotion",
+            discount_type=Promotion.DiscountType.PERCENT,
+            discount_value=D("10"),
+            starts_on=TODAY,
+            ends_on=TODAY,
+            is_active=True,
+        )
+        promotion.products.add(self.item.product)
+
+        self.client.force_login(self.cashier)
+
+        response = self.post_json(
+            "sales:api_preview",
+            self.cart_payload(),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        item = data["items"][0]
+
+        self.assertEqual(item["discount_type"], "promotion")
+        self.assertEqual(item["promotion_name"], promotion.name)
+        self.assertEqual(item["promotion_discount"], "22.40")
+        self.assertEqual(item["discount"], "22.40")
+        self.assertEqual(item["line_total"], "201.60")
+
+        self.assertEqual(Sale.objects.count(), 0)
+        self.assertEqual(on_hand(self.item), D("10"))
+
+    def test_preview_api_calculates_bnpc_without_consuming_allowance(self):
+        from apps.sales.models import BNPCWeeklyUsage
+
+        customer = Customer.objects.create(
+            name="BNPC Preview Customer",
+            bnpc_id_verified=True,
+            bnpc_booklet_verified=True,
+        )
+
+        self.item.product.is_bnpc_5_eligible = True
+        self.item.product.save()
+
+        self.client.force_login(self.cashier)
+
+        response = self.post_json(
+            "sales:api_preview",
+            self.cart_payload(customer_id=customer.pk),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+        item = data["items"][0]
+
+        self.assertEqual(item["discount_type"], "bnpc")
+        self.assertEqual(item["bnpc_discount"], "11.20")
+        self.assertEqual(item["discount"], "11.20")
+        self.assertEqual(item["line_total"], "212.80")
+
+        # Preview must not consume the customer's BNPC allowance.
+        self.assertEqual(BNPCWeeklyUsage.objects.count(), 0)
+        self.assertEqual(Sale.objects.count(), 0)
+        self.assertEqual(on_hand(self.item), D("10"))

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Sign in{% endblock %} | {{ APP_NAME }}</title>
+  {% include "partials/_assets_css.html" %}
+</head>
+<body class="auth-bg">
+{% include "partials/_toasts.html" %}
+<div class="min-vh-100 d-flex align-items-center justify-content-center p-3">
+  <div class="card shadow-lg auth-card"><div class="card-body p-4">
+    <div class="text-center mb-4">
+      <span class="feature-icon mb-2"><i class="fa-solid {% block auth_icon %}fa-store{% endblock %}"></i></span>
+      <h4 class="fw-bold mb-0">{% block auth_title %}{{ APP_NAME }}{% endblock %}</h4>
+      <small class="text-muted">{% block auth_subtitle %}{% endblock %}</small>
+    </div>
+    {% block content %}{% endblock %}
+  </div></div>
+</div>
+{% include "partials/_assets_js.html" %}
+</body>
+</html>

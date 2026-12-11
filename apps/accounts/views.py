@@ -1,0 +1,287 @@
+from django.contrib import messages
+from django.contrib.auth import get_user_model
+from django.contrib.auth import views as auth_views
+from django.contrib.auth.models import Group
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse, reverse_lazy
+from django.views.decorators.http import require_POST
+
+from apps.audit_logs import services as audit
+from apps.core.decorators import access_required
+from apps.core.utils import day_start, next_day_start, paginate, parse_date, short_user_agent
+
+from . import roles
+from .forms import (LoginForm, ProfileForm, RolePermissionsForm, StyledPasswordChangeForm,
+                    StyledPasswordResetForm, StyledSetPasswordForm, UserForm)
+from .models import LoginHistory, UserSession
+from .services import (USER_AUDIT_FIELDS, active_sessions, role_permission_codes, terminate_sessions,
+                       update_role_permissions, user_snapshot)
+
+User = get_user_model()
+Action = audit.Action
+
+
+# --------------------------------------------------------------- authentication
+class LoginView(auth_views.LoginView):
+    template_name = "accounts/login.html"
+    authentication_form = LoginForm
+    redirect_authenticated_user = True
+
+
+class PasswordChangeView(auth_views.PasswordChangeView):
+    template_name = "accounts/password_change.html"
+    form_class = StyledPasswordChangeForm
+    success_url = reverse_lazy("accounts:profile")
+
+    def form_valid(self, form):
+        old_key = self.request.session.session_key
+        response = super().form_valid(form)  # saves and rotates the session key
+        new_key = self.request.session.session_key
+        if old_key and new_key:
+            UserSession.objects.filter(session_key=old_key).update(session_key=new_key)
+        terminate_sessions(self.request.user, keep_key=new_key)
+        audit.record(Action.PASSWORD_CHANGE, "accounts", request=self.request,
+                     instance=self.request.user, message="Password changed by the user")
+        messages.success(self.request, "Your password was changed. Other devices were signed out.")
+        return response
+
+
+class PasswordResetView(auth_views.PasswordResetView):
+    template_name = "accounts/password_reset_form.html"
+    form_class = StyledPasswordResetForm
+    email_template_name = "accounts/password_reset_email.txt"
+    subject_template_name = "accounts/password_reset_subject.txt"
+    success_url = reverse_lazy("accounts:password_reset_done")
+
+
+class PasswordResetDoneView(auth_views.PasswordResetDoneView):
+    template_name = "accounts/password_reset_done.html"
+
+
+class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
+    template_name = "accounts/password_reset_confirm.html"
+    form_class = StyledSetPasswordForm
+    success_url = reverse_lazy("accounts:password_reset_complete")
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        terminate_sessions(form.user)
+        audit.record(Action.PASSWORD_CHANGE, "accounts", request=self.request, user=form.user,
+                     instance=form.user, message="Password reset through the emailed link")
+        return response
+
+
+class PasswordResetCompleteView(auth_views.PasswordResetCompleteView):
+    template_name = "accounts/password_reset_complete.html"
+
+
+# --------------------------------------------------------------- my account
+@access_required()
+def profile(request):
+    old = user_snapshot(request.user)
+    form = ProfileForm(request.POST or None, instance=request.user)
+    if request.method == "POST" and form.is_valid():
+        user = form.save()
+        o, n = audit.changed_fields(old, user_snapshot(user))
+        if n:
+            audit.record(Action.UPDATE, "accounts", request=request, instance=user, old=o, new=n,
+                         message="Profile updated")
+        messages.success(request, "Your profile was updated.")
+        return redirect("accounts:profile")
+    history = LoginHistory.objects.filter(user=request.user, event=LoginHistory.Event.LOGIN)[:8]
+    return render(request, "accounts/profile.html", {"form": form, "history": history})
+
+
+@access_required()
+def my_sessions(request):
+    current = request.session.session_key
+    sessions = active_sessions(request.user)
+    for s in sessions:
+        s.device = short_user_agent(s.user_agent)
+        s.is_current = s.session_key == current
+    return render(request, "accounts/sessions.html", {"sessions": sessions})
+
+
+@access_required()
+@require_POST
+def revoke_session(request, key):
+    tracked = get_object_or_404(UserSession, user=request.user, session_key=key)
+    if key == request.session.session_key:
+        messages.info(request, "That is the session you are using now. Use Log out to end it.")
+    else:
+        from django.contrib.sessions.models import Session
+
+        Session.objects.filter(session_key=key).delete()
+        tracked.delete()
+        messages.success(request, "That session was signed out.")
+    return redirect("accounts:sessions")
+
+
+@access_required()
+@require_POST
+def revoke_other_sessions(request):
+    terminate_sessions(request.user, keep_key=request.session.session_key)
+    messages.success(request, "All other sessions were signed out.")
+    return redirect("accounts:sessions")
+
+
+# --------------------------------------------------------------- user management
+def _guard_target(request, target):
+    """Only super administrators may manage other super administrators."""
+    if target.is_superuser and not request.user.is_superuser:
+        raise PermissionDenied
+
+
+@access_required("accounts.view_users")
+def user_list(request):
+    qs = User.objects.select_related("store").prefetch_related("groups").order_by("username")
+    q = request.GET.get("q", "").strip()
+    role = request.GET.get("role", "")
+    status = request.GET.get("status", "")
+    if q:
+        qs = qs.filter(Q(username__icontains=q) | Q(first_name__icontains=q)
+                       | Q(last_name__icontains=q) | Q(email__icontains=q))
+    if role == roles.SUPER_ADMIN:
+        qs = qs.filter(is_superuser=True)
+    elif role in roles.ROLE_NAMES:
+        qs = qs.filter(groups__name=role, is_superuser=False)
+    if status == "active":
+        qs = qs.filter(is_active=True)
+    elif status == "inactive":
+        qs = qs.filter(is_active=False)
+    page_obj, querystring = paginate(request, qs, per_page=20)
+    return render(request, "accounts/user_list.html", {
+        "page_obj": page_obj, "querystring": querystring, "roles": roles.ROLE_NAMES,
+        "q": q, "role": role, "status": status,
+    })
+
+
+@access_required("accounts.manage_users")
+def user_create(request):
+    form = UserForm(request.POST or None, actor=request.user)
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            user = form.save()
+            audit.record(Action.CREATE, "accounts", request=request, instance=user,
+                         new=user_snapshot(user), message=f"User '{user.username}' created")
+        messages.success(request, f"User '{user.username}' was created.")
+        return redirect("accounts:user_list")
+    return render(request, "form_page.html", {
+        "form": form, "title": "Add user", "back_url": reverse("accounts:user_list"),
+        "submit_label": "Create user",
+    })
+
+
+@access_required("accounts.manage_users")
+def user_edit(request, pk):
+    target = get_object_or_404(User, pk=pk)
+    _guard_target(request, target)
+    old = user_snapshot(target)
+    form = UserForm(request.POST or None, instance=target, actor=request.user)
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            password_set = bool(form.cleaned_data.get("password1"))
+            user = form.save()
+            new = user_snapshot(user)
+            o, n = audit.changed_fields(old, new)
+            if password_set:
+                o["password"], n["password"] = "", "(changed by administrator)"
+            if n:
+                audit.record(Action.UPDATE, "accounts", request=request, instance=user, old=o, new=n,
+                             message=f"User '{user.username}' updated")
+            if old["role"] != new["role"]:
+                audit.record(Action.PERMISSION_CHANGE, "accounts", request=request, instance=user,
+                             old={"role": old["role"]}, new={"role": new["role"]},
+                             message=f"Role of '{user.username}' changed")
+            if password_set or not user.is_active:
+                terminate_sessions(user)
+        messages.success(request, f"User '{user.username}' was updated.")
+        return redirect("accounts:user_list")
+    return render(request, "form_page.html", {
+        "form": form, "title": f"Edit user: {target.username}", "back_url": reverse("accounts:user_list"),
+    })
+
+
+@access_required("accounts.manage_users")
+@require_POST
+def user_toggle_active(request, pk):
+    target = get_object_or_404(User, pk=pk)
+    _guard_target(request, target)
+    if target.pk == request.user.pk:
+        messages.error(request, "You can't deactivate your own account.")
+        return redirect("accounts:user_list")
+    old = {"is_active": target.is_active}
+    target.is_active = not target.is_active
+    target.save(update_fields=["is_active"])
+    if not target.is_active:
+        terminate_sessions(target)
+    state = "activated" if target.is_active else "deactivated"
+    audit.record(Action.UPDATE, "accounts", request=request, instance=target, old=old,
+                 new={"is_active": target.is_active}, message=f"User '{target.username}' {state}")
+    messages.success(request, f"User '{target.username}' was {state}.")
+    return redirect("accounts:user_list")
+
+
+# --------------------------------------------------------------- roles
+@access_required("accounts.manage_users")
+def role_list(request):
+    groups = Group.objects.filter(name__in=roles.ROLE_NAMES).annotate(
+        user_count=Count("user", distinct=True), perm_count=Count("permissions", distinct=True)
+    )
+    ordered = sorted(groups, key=lambda g: roles.ROLE_NAMES.index(g.name))
+    return render(request, "accounts/role_list.html", {"groups": ordered, "total_perms": len(roles.ALL_CODENAMES)})
+
+
+@access_required("accounts.manage_users")
+def role_edit(request, pk):
+    group = get_object_or_404(Group, pk=pk, name__in=roles.ROLE_NAMES)
+    if group.name == roles.SUPER_ADMIN:
+        messages.info(request, "Super Administrators always have every permission.")
+        return redirect("accounts:role_list")
+    form = RolePermissionsForm(
+        request.POST or None,
+        initial={"permissions": list(group.permissions.values_list("pk", flat=True))},
+    )
+    if request.method == "POST" and form.is_valid():
+        selected = form.cleaned_data["permissions"]
+        codes = {p.codename for p in selected}
+        if group.name == roles.OWNER and "manage_users" not in codes:
+            form.add_error("permissions", "The Store Owner role must keep 'Can manage users', "
+                                          "otherwise nobody could change roles again.")
+        else:
+            update_role_permissions(group, selected, request=request)
+            messages.success(request, f"Permissions for '{group.name}' were saved.")
+            return redirect("accounts:role_list")
+    return render(request, "form_page.html", {
+        "form": form, "title": f"Permissions: {group.name}",
+        "subtitle": "Tick the modules this role may use. Changes apply the next time a user loads a page.",
+        "back_url": reverse("accounts:role_list"),
+    })
+
+
+# --------------------------------------------------------------- login history
+@access_required("accounts.view_users")
+def login_history(request):
+    qs = LoginHistory.objects.select_related("user")
+    q = request.GET.get("q", "").strip()
+    event = request.GET.get("event", "")
+    start = parse_date(request.GET.get("from", ""))
+    end = parse_date(request.GET.get("to", ""))
+    if q:
+        qs = qs.filter(username__icontains=q)
+    if event in dict(LoginHistory.Event.choices):
+        qs = qs.filter(event=event)
+    if start:
+        qs = qs.filter(created_at__gte=day_start(start))
+    if end:
+        qs = qs.filter(created_at__lt=next_day_start(end))
+    page_obj, querystring = paginate(request, qs, per_page=30)
+    for row in page_obj:
+        row.device = short_user_agent(row.user_agent)
+    return render(request, "accounts/login_history.html", {
+        "page_obj": page_obj, "querystring": querystring, "events": LoginHistory.Event.choices,
+        "q": q, "event": event, "start": request.GET.get("from", ""), "end": request.GET.get("to", ""),
+    })

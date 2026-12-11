@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{% if po %}Edit {{ po.number }}{% else %}New purchase order{% endif %}{% endblock %}
+{% block content %}
+<h3 class="page-title mb-3"><i class="fa-solid fa-file-invoice text-primary me-2"></i>{% if po %}Edit {{ po.number }}{% else %}New purchase order{% endif %}</h3>
+<form method="post" novalidate>{% csrf_token %}
+  <div class="card mb-3"><div class="card-body"><div class="row">
+    {% for e in form.non_field_errors %}<div class="col-12"><div class="alert alert-danger py-2">{{ e }}</div></div>{% endfor %}
+    {% for f in form.visible_fields %}<div class="col-md-6 col-xl-4 mb-3"><label class="form-label fw-semibold" for="{{ f.id_for_label }}">{{ f.label }}{% if f.field.required %} <span class="text-danger">*</span>{% endif %}</label>{{ f }}
+      {% if f.help_text %}<div class="form-text">{{ f.help_text }}</div>{% endif %}{% for e in f.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}</div>{% endfor %}
+  </div></div></div>
+  <div class="card mb-3"><div class="card-header">Products <span class="text-muted small">(quantity and cost are per purchase unit; goods are converted to the base unit when received)</span></div><div class="card-body">
+    {% include "partials/_line_editor.html" with unit_kind="purchase" fields="quantity|Quantity|0.001|1,unit_cost|Cost per unit|0.0001|@cost" total_expr="quantity*unit_cost" %}
+  </div></div>
+  <button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk me-1"></i>Save draft</button>
+  <a class="btn btn-light" href="{% if po %}{% url 'purchases:order_detail' po.pk %}{% else %}{% url 'purchases:order_list' %}{% endif %}">Cancel</a>
+  <p class="text-muted small mt-2">Saving does not change stock. Stock increases only when goods are received on an approved order.</p>
+</form>
+{% endblock %}

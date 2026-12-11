@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{{ count.number }}{% endblock %}
+{% block content %}
+<div class="mb-3"><a href="{% url 'inventory:count_list' %}" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i>Stock counts</a>
+  <h3 class="page-title mb-0">{{ count.number }} <span class="badge text-bg-{% if count.status == 'open' %}primary{% elif count.status == 'applied' %}success{% else %}secondary{% endif %}">{{ count.get_status_display }}</span></h3>
+  <div class="text-muted">{{ count.warehouse.store.name }} &middot; {{ count.warehouse.name }} &middot; started {{ count.created_at|date:"M d, Y H:i" }} by {{ count.created_by.username|default:"-" }}{% if count.applied_at %} &middot; applied {{ count.applied_at|date:"M d, Y H:i" }}{% endif %}</div></div>
+<form method="post">{% csrf_token %}
+<div class="card"><div class="table-responsive"><table class="table table-sticky align-middle mb-0">
+  <thead><tr><th>Product</th><th>Batch</th><th class="text-end">System quantity</th><th style="width:170px">Counted</th><th class="text-end">Difference</th></tr></thead>
+  {% for i in items %}<tr><td>{{ i.variant.display_name }}<div class="small text-muted">{{ i.variant.sku }}</div></td>
+    <td>{% if i.batch %}{{ i.batch.batch_number }}{% if i.batch.expiry_date %}<div class="small text-muted">exp {{ i.batch.expiry_date|date:"M d, Y" }}</div>{% endif %}{% else %}-{% endif %}</td>
+    <td class="text-end">{{ i.expected_quantity|qty }} {{ i.variant.product.base_unit.abbreviation }}</td>
+    <td>{% if count.status == 'open' %}<input type="number" step="0.001" min="0" class="form-control form-control-sm" name="counted_{{ i.pk }}" value="{{ i.counted_quantity|default_if_none:''|qty }}">
+        {% else %}{{ i.counted_quantity|default_if_none:"-"|qty }}{% endif %}</td>
+    <td class="text-end {% if i.difference and i.difference < 0 %}text-danger{% elif i.difference %}text-success{% endif %}">{% if i.difference is not None %}{{ i.difference|qty }}{% else %}-{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="5" class="text-muted p-3">No stock was on record at this location.</td></tr>{% endfor %}
+</table></div></div>
+{% if count.status == 'open' %}
+<div class="d-flex gap-2 mt-3 flex-wrap">
+  <button class="btn btn-outline-primary" type="submit" name="action" value="save"><i class="fa-solid fa-floppy-disk me-1"></i>Save counts</button>
+  <button class="btn btn-success" type="submit" name="action" value="apply" data-no-loading><i class="fa-solid fa-check me-1"></i>Save &amp; apply to stock</button>
+  <button class="btn btn-outline-danger" type="submit" name="action" value="cancel" data-no-loading><i class="fa-solid fa-ban me-1"></i>Cancel count</button>
+</div>
+<p class="text-muted small mt-2">Applying changes stock to match what you counted (measured against stock right now). Lines you leave blank are not changed.</p>
+{% endif %}
+</form>
+{% endblock %}

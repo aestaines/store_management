@@ -1,0 +1,254 @@
+"""Every stock change goes through post_movement(): it keeps StockLevel and the ledger in step."""
+import datetime as dt
+from decimal import Decimal
+
+from django.db import IntegrityError, transaction
+from django.db.models import Q, Sum
+from django.utils import timezone
+
+from apps.audit_logs import services as audit
+from apps.core.tables import format_qty
+
+from .models import Batch, StockCount, StockCountItem, StockLevel, StockMovement, StockReservation, StockTransfer, StockTransferItem
+
+Type = StockMovement.Type
+Q3 = Decimal("0.001")
+
+
+class StockError(Exception):
+    """A stock operation that cannot be done (shown to the user as-is)."""
+
+
+class InsufficientStock(StockError):
+    def __init__(self, variant, available, requested):
+        self.variant, self.available, self.requested = variant, available, requested
+        super().__init__(f"Not enough stock for {variant.display_name}: {format_qty(max(available, 0))} available, "
+                         f"{format_qty(requested)} needed.")
+
+
+def q3(value):
+    return Decimal(value).quantize(Q3)
+
+
+# ------------------------------------------------------------------ levels and ledger
+def _lock_level(warehouse, variant, batch):
+    key = batch.pk if batch else 0
+    lookup = dict(warehouse=warehouse, variant=variant, lot_key=key)
+    try:
+        return StockLevel.objects.select_for_update().get(**lookup)
+    except StockLevel.DoesNotExist:
+        pass
+    try:
+        with transaction.atomic():
+            StockLevel.objects.create(warehouse=warehouse, variant=variant, batch=batch, quantity=0)
+    except IntegrityError:
+        pass  # another request created it first
+    return StockLevel.objects.select_for_update().get(**lookup)
+
+
+def post_movement(*, warehouse, variant, quantity, movement_type, batch=None, unit_cost=None, user=None,
+                  reference_type="", reference_id="", reference_label="", note="", allow_negative=None):
+    """Change stock by a signed `quantity` (base unit) and write the matching ledger row."""
+    quantity = q3(quantity)
+    if quantity == 0:
+        raise StockError("The quantity cannot be zero.")
+    with transaction.atomic():
+        level = _lock_level(warehouse, variant, batch)
+        if allow_negative is None:
+            allow_negative = warehouse.store.allow_negative_stock
+        new_balance = level.quantity + quantity
+        if new_balance < 0 and not allow_negative:
+            raise InsufficientStock(variant, level.quantity, -quantity)
+        level.quantity = new_balance
+        level.save(update_fields=["quantity", "updated_at"])
+        return StockMovement.objects.create(
+            warehouse=warehouse, variant=variant, batch=batch, movement_type=movement_type, quantity=quantity,
+            balance_after=new_balance, unit_cost=unit_cost, reference_type=reference_type,
+            reference_id=str(reference_id), reference_label=reference_label, note=note[:255], created_by=user,
+        )
+
+
+# ------------------------------------------------------------------ availability
+def on_hand(variant, warehouse=None):
+    qs = StockLevel.objects.filter(variant=variant)
+    if warehouse is not None:
+        qs = qs.filter(warehouse=warehouse)
+    return qs.aggregate(t=Sum("quantity"))["t"] or Decimal("0")
+
+
+def sellable_on_hand(variant, warehouse, today=None):
+    """Stock that may be sold: expired batches do not count."""
+    today = today or dt.date.today()
+    qs = StockLevel.objects.filter(variant=variant, warehouse=warehouse).filter(
+        Q(batch__isnull=True) | Q(batch__expiry_date__isnull=True) | Q(batch__expiry_date__gte=today))
+    return qs.aggregate(t=Sum("quantity"))["t"] or Decimal("0")
+
+
+def reserved_quantity(variant, warehouse, exclude_hold=None):
+    qs = StockReservation.objects.filter(variant=variant, warehouse=warehouse)
+    if exclude_hold is not None:
+        qs = qs.exclude(reference_type="hold", reference_id=str(exclude_hold))
+    return qs.aggregate(t=Sum("quantity"))["t"] or Decimal("0")
+
+
+def available_for_sale(variant, warehouse, exclude_hold=None):
+    return sellable_on_hand(variant, warehouse) - reserved_quantity(variant, warehouse, exclude_hold)
+
+
+def allocate(variant, warehouse, quantity, *, allow_negative=False, include_expired=False):
+    """Choose which batches to take `quantity` from, earliest expiry first.
+
+    Returns a list of (batch_or_None, quantity). Rows are locked for the caller's transaction.
+    """
+    quantity = q3(quantity)
+    today = dt.date.today()
+    levels = list(StockLevel.objects.select_for_update().filter(
+        warehouse=warehouse, variant=variant, quantity__gt=0).select_related("batch"))
+    if not include_expired:
+        levels = [l for l in levels if not (l.batch and l.batch.expiry_date and l.batch.expiry_date < today)]
+    levels.sort(key=lambda l: (l.batch is None or l.batch.expiry_date is None,
+                               l.batch.expiry_date if l.batch and l.batch.expiry_date else dt.date.max, l.pk))
+    remaining, plan = quantity, []
+    for level in levels:
+        take = min(level.quantity, remaining)
+        if take > 0:
+            plan.append((level.batch, take))
+            remaining -= take
+        if remaining <= 0:
+            break
+    if remaining > 0:
+        if not allow_negative:
+            raise InsufficientStock(variant, quantity - remaining, quantity)
+        plan.append((None, remaining))
+    return plan
+
+
+# ------------------------------------------------------------------ cost, batches
+def update_average_cost(variant, base_quantity, base_unit_cost):
+    """Moving-average cost per base unit, updated when stock is received."""
+    base_quantity, base_unit_cost = Decimal(base_quantity), Decimal(base_unit_cost)
+    old_stock = max(on_hand(variant), Decimal("0"))
+    total = old_stock + base_quantity
+    if total <= 0:
+        return
+    if old_stock == 0 or variant.cost_price == 0:
+        new_cost = base_unit_cost
+    else:
+        new_cost = (old_stock * variant.cost_price + base_quantity * base_unit_cost) / total
+    variant.cost_price = new_cost.quantize(Decimal("0.0001"))
+    variant.save(update_fields=["cost_price", "updated_at"])
+
+
+def get_or_create_batch(variant, batch_number, expiry_date=None):
+    batch, created = Batch.objects.get_or_create(variant=variant, batch_number=batch_number,
+                                                 defaults={"expiry_date": expiry_date})
+    if not created and expiry_date and batch.expiry_date and batch.expiry_date != expiry_date:
+        raise StockError(f"Batch {batch_number} already exists with expiry {batch.expiry_date:%b %d, %Y}.")
+    if not created and expiry_date and not batch.expiry_date:
+        batch.expiry_date = expiry_date
+        batch.save(update_fields=["expiry_date", "updated_at"])
+    return batch
+
+
+def resolve_batch(variant, batch_number, expiry_date):
+    """Batch for incoming stock of a variant, honouring the product's tracking flags."""
+    product = variant.product
+    if product.track_expiry and not expiry_date:
+        raise StockError(f"{variant.display_name} needs an expiry date.")
+    if not product.track_batches:
+        return None
+    return get_or_create_batch(variant, (batch_number or "").strip() or f"LOT-{dt.date.today():%Y%m%d}", expiry_date)
+
+
+# ------------------------------------------------------------------ adjustments
+def adjust_stock(*, warehouse, variant, quantity, reason, user, batch_number="", expiry_date=None, note="", request=None):
+    """Manual stock change. `reason` is adjustment (signed), damaged or expired (always removes stock)."""
+    quantity = q3(quantity)
+    if reason in (Type.DAMAGED, Type.EXPIRED):
+        quantity = -abs(quantity)
+    if quantity == 0:
+        raise StockError("The quantity cannot be zero.")
+    movements = []
+    with transaction.atomic():
+        if quantity > 0:
+            batch = resolve_batch(variant, batch_number, expiry_date) if variant.product.track_batches else None
+            movements.append(post_movement(warehouse=warehouse, variant=variant, quantity=quantity, movement_type=reason,
+                                           batch=batch, user=user, note=note, unit_cost=variant.cost_price))
+        else:
+            allow = warehouse.store.allow_negative_stock
+            for batch, part in allocate(variant, warehouse, -quantity, allow_negative=allow, include_expired=True):
+                movements.append(post_movement(warehouse=warehouse, variant=variant, quantity=-part, movement_type=reason,
+                                               batch=batch, user=user, note=note, unit_cost=variant.cost_price))
+        audit.record(audit.Action.INVENTORY, "inventory", request=request, user=user, instance=variant,
+                     new={"change": quantity, "reason": reason, "warehouse": str(warehouse)},
+                     message=f"{dict(Type.choices)[reason]}: {format_qty(quantity)} {variant.product.base_unit.abbreviation} of {variant.display_name}")
+    return movements
+
+
+# ------------------------------------------------------------------ transfers
+def transfer_stock(*, from_warehouse, to_warehouse, lines, user, note="", request=None):
+    """Move stock between two locations. `lines` is a list of (variant, base_quantity)."""
+    if from_warehouse.pk == to_warehouse.pk:
+        raise StockError("Choose two different locations.")
+    if not lines:
+        raise StockError("Add at least one product to transfer.")
+    with transaction.atomic():
+        transfer = StockTransfer.objects.create(from_warehouse=from_warehouse, to_warehouse=to_warehouse,
+                                                note=note[:255], created_by=user)
+        transfer.number = f"TRF-{transfer.pk:06d}"
+        transfer.save(update_fields=["number"])
+        for variant, quantity in lines:
+            quantity = q3(quantity)
+            if quantity <= 0:
+                raise StockError("Transfer quantities must be greater than zero.")
+            for batch, part in allocate(variant, from_warehouse, quantity,
+                                        allow_negative=from_warehouse.store.allow_negative_stock, include_expired=True):
+                ref = dict(reference_type="transfer", reference_id=transfer.pk, reference_label=transfer.number)
+                post_movement(warehouse=from_warehouse, variant=variant, quantity=-part, movement_type=Type.TRANSFER_OUT,
+                              batch=batch, user=user, note=note, unit_cost=variant.cost_price, **ref)
+                post_movement(warehouse=to_warehouse, variant=variant, quantity=part, movement_type=Type.TRANSFER_IN,
+                              batch=batch, user=user, note=note, unit_cost=variant.cost_price, **ref)
+                StockTransferItem.objects.create(transfer=transfer, variant=variant, batch=batch, quantity=part)
+        audit.record(audit.Action.INVENTORY, "inventory", request=request, user=user, instance=transfer,
+                     new={"from": str(from_warehouse), "to": str(to_warehouse), "lines": len(lines)},
+                     message=f"Stock transfer {transfer.number}")
+    return transfer
+
+
+# ------------------------------------------------------------------ physical counts
+def create_count(*, warehouse, user, note="", category=None):
+    with transaction.atomic():
+        count = StockCount.objects.create(warehouse=warehouse, note=note[:255], created_by=user)
+        count.number = f"CNT-{count.pk:06d}"
+        count.save(update_fields=["number"])
+        levels = StockLevel.objects.filter(warehouse=warehouse).exclude(quantity=0).select_related("variant")
+        if category is not None:
+            levels = levels.filter(variant__product__category=category)
+        StockCountItem.objects.bulk_create([
+            StockCountItem(count=count, variant=l.variant, batch=l.batch, expected_quantity=l.quantity) for l in levels
+        ])
+    return count
+
+
+def apply_count(count, user, request=None):
+    """Adjust stock to the counted figures. Differences are measured against stock right now."""
+    with transaction.atomic():
+        count = StockCount.objects.select_for_update().get(pk=count.pk)
+        if count.status != StockCount.Status.OPEN:
+            raise StockError("This count has already been closed.")
+        adjusted = 0
+        for item in count.items.select_related("variant", "batch").filter(counted_quantity__isnull=False):
+            level = _lock_level(count.warehouse, item.variant, item.batch)
+            diff = item.counted_quantity - level.quantity
+            if diff != 0:
+                post_movement(warehouse=count.warehouse, variant=item.variant, quantity=diff,
+                              movement_type=Type.ADJUSTMENT, batch=item.batch, user=user, allow_negative=True,
+                              reference_type="count", reference_id=count.pk, reference_label=count.number,
+                              note=f"Stock count {count.number}", unit_cost=item.variant.cost_price)
+                adjusted += 1
+        count.status = StockCount.Status.APPLIED
+        count.applied_at = timezone.now()
+        count.save(update_fields=["status", "applied_at", "updated_at"])
+        audit.record(audit.Action.INVENTORY, "inventory", request=request, user=user, instance=count,
+                     new={"lines_adjusted": adjusted}, message=f"Stock count {count.number} applied ({adjusted} adjustments)")
+    return adjusted

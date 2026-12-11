@@ -1,0 +1,450 @@
+import json
+import uuid
+from decimal import Decimal, InvalidOperation
+
+from apps.promotions.services import get_best_promotion
+from django.contrib import messages
+from django.contrib.auth import get_user_model
+from django.db.models import Count, Q, Sum
+from django.http import JsonResponse
+from django.middleware.csrf import get_token
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.http import require_POST
+
+from apps.catalog.models import ProductVariant
+from apps.catalog.services import ConversionError, conversion_factor, find_variant_by_code, search_variants
+from apps.core.crud import render_list
+from apps.core.decorators import access_any, access_required
+from apps.core.scope import scope_store
+from apps.core.tables import Column, choice_filter, format_qty
+from apps.core.utils import day_start, next_day_start, parse_date
+from apps.customers.models import Customer
+from apps.inventory import services as stock
+from apps.inventory.services import StockError
+from apps.stores.selectors import get_active_store
+
+from . import services
+from .models import Payment, Sale, SaleReturn, SuspendedSale
+from .services import SaleError
+
+User = get_user_model()
+USE_POS, VIEW_SALES, RETURNS = "accounts.use_pos", "accounts.view_sales", "accounts.manage_sales_returns"
+
+
+# ================================================================== helpers
+def pos_location(user):
+    """The store and warehouse this user sells from."""
+    store = get_active_store(user)
+    if store is None:
+        return None, None
+    warehouse = (store.warehouses.filter(is_active=True, is_default=True).first()
+                 or store.warehouses.filter(is_active=True).first())
+    return store, warehouse
+
+
+def sees_all_sales(user):
+    return any(user.has_perm(p) for p in ("accounts.view_reports", RETURNS, "accounts.manage_settings"))
+
+
+def visible_sales(user):
+    qs = scope_store(Sale.objects.select_related("cashier", "customer", "store"), user, "store")
+    return qs if sees_all_sales(user) else qs.filter(cashier=user)
+
+
+def variant_json(variant, store, warehouse):
+    product = variant.product
+    unit = product.unit_for_sale
+
+    try:
+        factor = conversion_factor(unit, product.base_unit, product)
+        available = stock.available_for_sale(variant, warehouse) / factor
+    except ConversionError:
+        available = Decimal("0")
+
+    promotion = get_best_promotion(
+        variant=variant,
+        store=store,
+        unit_price=variant.selling_price,
+    )
+
+    return {
+        "id": variant.pk,
+        "name": variant.display_name,
+        "sku": variant.sku,
+        "price": str(variant.selling_price),
+        "wholesale": str(variant.wholesale_price),
+        "unit": unit.abbreviation,
+        "allow_decimal": unit.allow_decimal,
+        "tax": product.tax_type,
+        "available": format_qty(available),
+        "promotion": {
+            "name": promotion["promotion"].name,
+            "discount": str(promotion["discount"]),
+            "final_price": str(promotion["final_price"]),
+        } if promotion else None,
+    }
+
+def _load_variants():
+    return ProductVariant.objects.select_related("product", "product__base_unit", "product__selling_unit", "product__purchase_unit")
+
+
+def parse_cart(data):
+    items = data.get("items") or []
+    lines = []
+    for it in items:
+        try:
+            qty = Decimal(str(it.get("quantity")))
+            variant = _load_variants().get(pk=int(it.get("variant_id")))
+        except (InvalidOperation, TypeError, ValueError, ProductVariant.DoesNotExist):
+            raise SaleError("The cart contains an item that could not be found.")
+        lines.append({"variant": variant, "quantity": qty})
+    return lines
+
+
+# ================================================================== POS terminal
+@access_required(USE_POS)
+def pos(request):
+    store, warehouse = pos_location(request.user)
+    if store is None or warehouse is None:
+        return render(request, "sales/pos_unavailable.html", status=200)
+    initial = {"items": [], "customer": None, "price_type": "retail", "discount_type": "percent",
+               "discount_value": "", "hold_id": None, "hold_label": ""}
+    hold_id = request.GET.get("hold")
+    if hold_id:
+        hold = get_object_or_404(SuspendedSale.objects.select_related("customer"), pk=hold_id, store=store)
+        variants = {v.pk: v for v in _load_variants().filter(pk__in=[c["variant_id"] for c in hold.cart])}
+        for c in hold.cart:
+            v = variants.get(c["variant_id"])
+            if v and v.is_active and v.product.is_active:
+                initial["items"].append({**variant_json(v, store, warehouse), "quantity": c["quantity"]})
+        initial.update(
+            customer={"id": hold.customer_id, "name": hold.customer.name, "discount": str(hold.customer.discount_percent)}
+            if hold.customer_id else None,
+            price_type=hold.price_type, discount_type=hold.discount_type or "percent",
+            discount_value=str(hold.discount_value) if hold.discount_value else "", hold_id=hold.pk, hold_label=hold.label)
+    config = {
+        "urls": {"lookup": reverse("sales:api_lookup"), "search": reverse("sales:api_search"),
+                 "customers": reverse("customers:api_search"), "preview": reverse("sales:api_preview"),
+                 "checkout": reverse("sales:api_checkout"),
+                 "hold": reverse("sales:api_hold"), "holds": reverse("sales:hold_list")},
+        "currency": store.currency_symbol, "vatRate": str(store.vat_rate), "includeTax": store.prices_include_tax,
+        "canDiscount": request.user.has_perm("accounts.apply_discounts"), "initial": initial,
+        "methods": [[v, l] for v, l in Payment.Method.choices], "csrf": get_token(request),
+        
+    }
+    return render(request, "sales/pos.html", {"store": store, "warehouse": warehouse, "config": config,
+                                              "held_count": SuspendedSale.objects.filter(store=store, cashier=request.user).count()})
+
+
+@access_required(USE_POS)
+def api_lookup(request):
+    store, warehouse = pos_location(request.user)
+    if warehouse is None:
+        return JsonResponse({"error": "No sales location is set up."}, status=400)
+    code = request.GET.get("code", "").strip()
+    variant = find_variant_by_code(code)
+    if variant is None:
+        return JsonResponse({"error": f"No product found for '{code}'."}, status=404)
+    return JsonResponse(variant_json(variant, store, warehouse))
+
+
+@access_required(USE_POS)
+def api_search(request):
+    store, warehouse = pos_location(request.user)
+    if warehouse is None:
+        return JsonResponse({"results": []})
+    return JsonResponse({"results": [variant_json(v, store, warehouse) for v in search_variants(request.GET.get("q", ""), limit=10)]})
+
+
+
+@access_required(USE_POS)
+@require_POST
+def api_preview(request):
+    store, warehouse = pos_location(request.user)
+
+    try:
+        data = json.loads(request.body)
+
+        if warehouse is None:
+            raise SaleError("No sales location is set up.")
+
+        customer = None
+        if data.get("customer_id"):
+            customer = Customer.objects.filter(
+                pk=data["customer_id"]
+            ).first()
+
+            if customer is None:
+                raise SaleError("The selected customer was not found.")
+
+        discount_value = Decimal(str(data.get("discount_value") or 0))
+
+        if discount_value > 0 and not request.user.has_perm(
+            "accounts.apply_discounts"
+        ):
+            raise SaleError("You are not allowed to give discounts.")
+
+        lines = parse_cart(data)
+
+        prepared, totals = services.prepare_lines(
+            store=store,
+            lines=lines,
+            price_type=data.get("price_type", "retail"),
+            discount_type=data.get("discount_type", ""),
+            discount_value=discount_value,
+            customer=customer,
+        )
+
+        results = []
+
+        for p in prepared:
+            results.append({
+                "variant_id": p["variant"].pk,
+                "name": p["variant"].display_name,
+                "quantity": str(p["quantity"]),
+                "unit": p["unit"].abbreviation,
+                "unit_price": str(p["price"]),
+                "gross": str(p["gross"]),
+                "discount": str(p["discount"]),
+                "discount_type": (
+                    "promotion" if p["promotion_discount_amount"] > 0
+                    else "manual" if p["manual_discount_amount"] > 0
+                    else "bnpc" if p["bnpc_discount_amount"] > 0
+                    else None
+                ),
+                "promotion_name": p["promotion_name"],
+                "promotion_discount": str(p["promotion_discount_amount"]),
+                "manual_discount": str(p["manual_discount_amount"]),
+                "bnpc_discount": str(p["bnpc_discount_amount"]),
+                "tax": str(p["tax"]),
+                "net": str(p["net"]),
+                "line_total": str(p["line_total"]),
+            })
+
+        return JsonResponse({
+            "ok": True,
+            "items": results,
+            "totals": {
+                key: str(value)
+                for key, value in totals.items()
+            },
+        })
+
+    except (SaleError, StockError, InvalidOperation, ValueError, TypeError) as exc:
+        return JsonResponse(
+            {"error": str(exc) or "Invalid cart preview request."},
+            status=400,
+        )
+
+
+@access_required(USE_POS)
+@require_POST
+def api_checkout(request):
+    store, warehouse = pos_location(request.user)
+    try:
+        data = json.loads(request.body)
+        key = uuid.UUID(str(data.get("key")))
+    except (ValueError, TypeError, AttributeError):
+        return JsonResponse({"error": "Invalid request."}, status=400)
+    try:
+        if warehouse is None:
+            raise SaleError("No sales location is set up.")
+        customer = None
+        if data.get("customer_id"):
+            customer = Customer.objects.filter(pk=data["customer_id"]).first()
+            if customer is None:
+                raise SaleError("The selected customer was not found.")
+        sale, created = services.checkout(
+            user=request.user, store=store, warehouse=warehouse, lines=parse_cart(data), payments=data.get("payments") or [],
+            idempotency_key=key, customer=customer, price_type=data.get("price_type", "retail"),
+            discount_type=data.get("discount_type", ""), discount_value=data.get("discount_value") or 0,
+            hold_id=data.get("hold_id"), can_discount=request.user.has_perm("accounts.apply_discounts"), request=request)
+    except (SaleError, StockError) as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, "number": sale.number, "duplicate": not created,
+                         "receipt_url": reverse("sales:receipt", args=[sale.pk]) + "?print=1"})
+
+
+@access_required(USE_POS)
+@require_POST
+def api_hold(request):
+    store, warehouse = pos_location(request.user)
+    try:
+        data = json.loads(request.body)
+    except (ValueError, TypeError):
+        return JsonResponse({"error": "Invalid request."}, status=400)
+    try:
+        if warehouse is None:
+            raise SaleError("No sales location is set up.")
+        hold = None
+        if data.get("hold_id"):
+            hold = get_object_or_404(SuspendedSale, pk=data["hold_id"], store=store)
+        customer = Customer.objects.filter(pk=data["customer_id"]).first() if data.get("customer_id") else None
+        discount_value = Decimal(str(data.get("discount_value") or 0))
+        if discount_value > 0 and not request.user.has_perm("accounts.apply_discounts"):
+            raise SaleError("You are not allowed to give discounts.")
+        hold = services.hold_sale(user=request.user, store=store, warehouse=warehouse, lines=parse_cart(data),
+                                  customer=customer, label=str(data.get("label", "")), price_type=data.get("price_type", "retail"),
+                                  discount_type=data.get("discount_type", ""), discount_value=discount_value, hold=hold,
+                                  request=request)
+    except (SaleError, StockError, InvalidOperation) as exc:
+        return JsonResponse({"error": str(exc) or "Invalid discount."}, status=400)
+    return JsonResponse({"ok": True, "hold_id": hold.pk, "url": reverse("sales:hold_list")})
+
+
+# ================================================================== held sales
+@access_required(USE_POS)
+def hold_list(request):
+    store, _ = pos_location(request.user)
+    qs = SuspendedSale.objects.filter(store=store).select_related("cashier", "customer") if store else SuspendedSale.objects.none()
+    for h in qs:
+        h.item_count = len(h.cart)
+    return render_list(
+        request, list(qs), title="Held sales", icon="fa-pause", searchable=False,
+        subtitle="Carts put on hold at the POS. Their stock is reserved until you resume or discard them.",
+        columns=[Column("Label", "label"), Column("Held at", "created_at", "datetime"), Column("Cashier", "cashier.username"),
+                 Column("Customer", "customer.name"), Column("Items", "item_count", align="end")],
+        actions=[{"label": "Resume", "url": "sales:hold_resume", "icon": "fa-play", "class": "btn-outline-success"},
+                 {"label": "Discard", "url": "sales:hold_discard", "icon": "fa-trash", "post": True, "class": "btn-outline-danger",
+                  "confirm": "Discard this held sale? Its reserved stock will be released."}],
+        empty_text="No held sales.",
+    )
+
+
+@access_required(USE_POS)
+def hold_resume(request, pk):
+    return redirect(f"{reverse('sales:pos')}?hold={pk}")
+
+
+@access_required(USE_POS)
+@require_POST
+def hold_discard(request, pk):
+    store, _ = pos_location(request.user)
+    hold = get_object_or_404(SuspendedSale, pk=pk, store=store)
+    services.discard_hold(hold)
+    messages.success(request, "Held sale discarded and its stock released.")
+    return redirect("sales:hold_list")
+
+
+# ================================================================== transactions
+@access_required(VIEW_SALES)
+def sale_list(request):
+    qs = visible_sales(request.user)
+    q = request.GET.get("q", "").strip()
+    if q:
+        qs = qs.filter(Q(number__icontains=q) | Q(customer__name__icontains=q))
+    if request.GET.get("status"):
+        qs = qs.filter(status=request.GET["status"])
+    if request.GET.get("cashier") and sees_all_sales(request.user):
+        qs = qs.filter(cashier_id=request.GET["cashier"])
+    if request.GET.get("method"):
+        qs = qs.filter(pk__in=Payment.objects.filter(method=request.GET["method"]).values("sale_id"))
+    start, end = parse_date(request.GET.get("from", "")), parse_date(request.GET.get("to", ""))
+    if start:
+        qs = qs.filter(created_at__gte=day_start(start))
+    if end:
+        qs = qs.filter(created_at__lt=next_day_start(end))
+    totals = qs.aggregate(total=Sum("total"), count=Count("id"))
+    currency = (get_active_store(request.user).currency_symbol if get_active_store(request.user) else "\u20b1")
+    filters = [choice_filter(request, "status", "All statuses", Sale.Status.choices),
+               choice_filter(request, "method", "Any payment", Payment.Method.choices)]
+    if sees_all_sales(request.user):
+        filters.append(choice_filter(request, "cashier", "All cashiers", User.objects.filter(sales__isnull=False).distinct().values_list("pk", "username")))
+    return render_list(
+        request, qs, title="Sales transactions", icon="fa-receipt", search_placeholder="Search receipt number or customer",
+        date_filters=True, date_from=request.GET.get("from", ""), date_to=request.GET.get("to", ""), filters=filters, per_page=30,
+        summary=[("Transactions", totals["count"]), ("Total billed", f"{currency}{(totals['total'] or 0):,.2f}")],
+        create_url=reverse("sales:pos") if request.user.has_perm(USE_POS) else None, create_label="Open POS",
+        columns=[Column("Receipt", "number", "link", link="sales:sale_detail"), Column("Date", "created_at", "datetime"),
+                 Column("Cashier", "cashier.username"), Column("Customer", "customer.name"),
+                 Column("Total", "total", "money", "end"), Column("Status", "status", "status")],
+        actions=[{"label": "View", "url": "sales:sale_detail", "icon": "fa-eye"},
+                 {"label": "Receipt", "url": "sales:receipt", "icon": "fa-print", "class": "btn-outline-secondary"}],
+        empty_text="No sales match.",
+    )
+
+
+@access_required(VIEW_SALES)
+def sale_detail(request, pk):
+    sale = get_object_or_404(visible_sales(request.user), pk=pk)
+    return render(request, "sales/sale_detail.html", {
+        "sale": sale, "items": sale.items.all(), "payments": sale.payments.all(),
+        "returns": sale.returns.select_related("created_by"), "can_return": request.user.has_perm(RETURNS) and sale.can_return,
+    })
+
+
+@access_any(VIEW_SALES, USE_POS)
+def receipt(request, pk):
+    sale = get_object_or_404(visible_sales(request.user), pk=pk)
+    return render(request, "sales/receipt.html", {
+        "sale": sale, "items": sale.items.all(), "payments": sale.payments.all(), "store": sale.store})
+
+
+# ================================================================== returns
+@access_required(RETURNS)
+def return_list(request):
+    qs = scope_store(SaleReturn.objects.select_related("sale", "created_by"), request.user, "sale__store")
+    q = request.GET.get("q", "").strip()
+    if q:
+        qs = qs.filter(Q(number__icontains=q) | Q(sale__number__icontains=q) | Q(reason__icontains=q))
+    return render_list(
+        request, qs, title="Sales returns", icon="fa-rotate-left", search_placeholder="Search return, receipt or reason",
+        create_url=reverse("sales:return_start"), create_label="New return",
+        columns=[Column("Return", "number", "link", link="sales:return_detail"), Column("Original sale", "sale.number"),
+                 Column("Date", "created_at", "datetime"), Column("Reason", "reason"),
+                 Column("Refund", "refund_amount", "money", "end"), Column("Method", "get_refund_method_display"),
+                 Column("By", "created_by.username")],
+        actions=[{"label": "Open", "url": "sales:return_detail", "icon": "fa-eye"}], empty_text="No returns yet.",
+    )
+
+
+@access_required(RETURNS)
+def return_start(request):
+    number = request.GET.get("number", "").strip()
+    if number:
+        sale = scope_store(Sale.objects.all(), request.user, "store").filter(number__iexact=number).first()
+        if sale:
+            return redirect("sales:return_create", pk=sale.pk)
+        messages.error(request, f"No sale found with receipt number '{number}'.")
+    return render(request, "sales/return_start.html", {"number": number})
+
+
+@access_required(RETURNS)
+def return_create(request, pk):
+    sale = get_object_or_404(scope_store(Sale.objects.select_related("store"), request.user, "store"), pk=pk)
+    items = [i for i in sale.items.all() if i.returnable_quantity > 0]
+    if not items:
+        messages.info(request, "Everything on this sale has already been returned.")
+        return redirect("sales:sale_detail", pk=pk)
+    error = None
+    if request.method == "POST":
+        entries = []
+        try:
+            for item in items:
+                raw = request.POST.get(f"qty_{item.pk}", "").strip()
+                if raw in ("", "0"):
+                    continue
+                try:
+                    qty = Decimal(raw)
+                except InvalidOperation:
+                    raise SaleError(f"Enter a number for {item.product_name}.")
+                entries.append({"sale_item_id": item.pk, "quantity": qty,
+                                "condition": request.POST.get(f"condition_{item.pk}", "resellable"),
+                                "restock": request.POST.get(f"restock_{item.pk}") == "on"})
+            ret = services.process_return(sale=sale, user=request.user, items=entries, reason=request.POST.get("reason", ""),
+                                          refund_method=request.POST.get("refund_method", ""), request=request)
+        except (SaleError, StockError) as exc:
+            error = str(exc)
+        else:
+            messages.success(request, f"Return {ret.number} recorded. Refund the customer {ret.refund_amount:,.2f}.")
+            return redirect("sales:return_detail", pk=ret.pk)
+    return render(request, "sales/return_form.html", {
+        "sale": sale, "items": items, "error": error, "posted": request.POST,
+        "methods": SaleReturn.RefundMethod.choices})
+
+
+@access_required(RETURNS)
+def return_detail(request, pk):
+    ret = get_object_or_404(scope_store(SaleReturn.objects.select_related("sale", "created_by"), request.user, "sale__store"), pk=pk)
+    return render(request, "sales/return_detail.html", {"ret": ret, "items": ret.items.select_related("sale_item")})

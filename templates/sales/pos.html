@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}POS Terminal{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
+  <h4 class="page-title mb-0"><i class="fa-solid fa-cash-register text-primary me-2"></i>POS Terminal
+    <small class="text-muted fs-6 ms-2">{{ store.name }} &middot; {{ warehouse.name }}</small></h4>
+  <a href="{% url 'sales:hold_list' %}" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-pause me-1"></i>Held sales <span class="badge text-bg-secondary">{{ held_count }}</span></a>
+</div>
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="card mb-3"><div class="card-body">
+      <label class="form-label fw-bold" for="scan">Scan a barcode or type the code, then press Enter</label>
+      <div class="input-group input-group-sm">
+        <span class="input-group-text"><i class="fa-solid fa-barcode"></i></span>
+        <input id="scan" class="form-control" autocomplete="off" autofocus placeholder="Barcode or SKU">
+        <span class="input-group-text"><i class="fa-solid fa-search"></i></span>  
+        <input id="search" class="form-control" autocomplete="off" placeholder="Or search by product name (at least 2 letters)">
+      </div>
+      <div id="scanMsg" class="small mt-1" style="min-height:1em"></div>
+      <div class="position-relative mt-0 mb-0">
+        <div id="results" class="list-group position-absolute w-100 shadow" style="z-index:30"></div>
+      </div>
+    </div></div>
+    <div class="card"><div class="card-body p-3">
+      <div class="table-responsive pos-cart" >
+        <table class="table table-sticky align-middle mt-2 mb-3">
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th class="text-end">Price</th>
+                <th style="width:150px">Quantity</th>
+                <th class="text-end">Total</th>
+                <th style="width:44px"></th>
+              </tr>
+            </thead>
+            <tbody id="cartBody"></tbody>
+        </table>
+      </div>
+      <div id="cartEmpty" class="text-center text-muted py-1"><i class="fa-solid fa-basket-shopping fa-2x mb-2"></i><div>The cart is empty. Scan an item to begin.</div></div>
+    </div></div>
+  </div>
+
+  <div class="col-xl-4">
+    <div class="card"><div class="card-body">
+      <div class="mb-3 position-relative">
+        <label class="form-label small mb-1" for="custSearch">Customer</label>
+        <div id="custSelected" class="alert alert-info py-2 d-none d-flex justify-content-between align-items-center mb-0"><span></span>
+          <button type="button" class="btn-close" id="custClear" aria-label="Remove customer"></button></div>
+        <input id="custSearch" class="form-control form-control-sm" placeholder="Walk-in. Search name or phone to attach a customer" autocomplete="off">
+        <div id="custResults" class="list-group position-absolute w-100 shadow" style="z-index:30"></div>
+      </div>
+      <div class="row g-2 mb-3">
+        <div class="col-5"><label class="form-label small mb-1" for="priceType">Prices</label>
+          <select id="priceType" class="form-select form-select-sm"><option value="retail">Retail</option><option value="wholesale">Wholesale</option></select></div>
+        <div class="col-7"><label class="form-label small mb-1" for="discValue">Discount</label>
+          <div class="input-group input-group-sm"><select id="discType" class="form-select" style="max-width:70px"><option value="percent">%</option><option value="amount">{{ store.currency_symbol }}</option></select>
+            <input id="discValue" type="number" min="0" step="1" class="form-control" placeholder="0"></div></div>
+      </div>
+      <div class="d-flex justify-content-between"><span>Subtotal</span><span id="sumSub">0.00</span></div>
+      <div class="d-flex justify-content-between"><span>Discount</span><span id="sumDisc">0.00</span></div>
+      <div class="d-flex justify-content-between text-muted small"><span id="taxLabel">Tax</span><span id="sumTax">0.00</span></div>
+      <div class="d-flex justify-content-between fs-4 fw-bold border-top pt-2 mt-2 mb-2"><span>TOTAL</span><span id="sumTotal">0.00</span></div>
+      <hr class="mt-0 mb-2">
+      <div id="payments"></div>
+      <button type="button" class="btn btn-sm btn-outline-secondary mb-2" id="addPay"><i class="fa-solid fa-plus me-1"></i>Split payment</button>
+      <div class="d-flex justify-content-between"><span>Change</span><strong id="sumChange" class="text-success">0.00</strong></div>
+      <div class="d-flex justify-content-between"><span>Still to pay</span><strong id="sumDue">0.00</strong></div>
+      <div id="posError" class="alert alert-danger py-2 mt-2 d-none"></div>
+      <div class="d-grid gap-2 mt-3">
+        <button id="chargeBtn" type="button" class="btn btn-success btn-sm" disabled><i class="fa-solid fa-print me-2"></i>Charge &amp; print receipt</button>
+        <div class="input-group input-group-sm"><input id="holdLabel" class="form-control" placeholder="Hold label (optional)" maxlength="80">
+          <button id="holdBtn" type="button" class="btn btn-outline-primary"><i class="fa-solid fa-pause me-1"></i>Hold</button></div>
+        <button id="clearBtn" type="button" class="btn btn-outline-danger btn-sm"><i class="fa-solid fa-trash me-1"></i>Clear cart</button>
+      </div>
+    </div></div>
+  </div>
+</div>
+{{ config|json_script:"pos-config" }}
+{% endblock %}
+{% block extra_js %}<script src="{% static 'js/pos.js' %}"></script>{% endblock %}

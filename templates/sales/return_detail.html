@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{{ ret.number }}{% endblock %}
+{% block content %}
+<div class="mb-3"><a href="{% url 'sales:return_list' %}" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i>Sales returns</a>
+  <h3 class="page-title mb-0">{{ ret.number }}</h3>
+  <div class="text-muted">Return of <a class="text-decoration-none" href="{% url 'sales:sale_detail' ret.sale.pk %}">{{ ret.sale.number }}</a> &middot; {{ ret.created_at|date:"M d, Y H:i" }} by {{ ret.created_by.username|default:"-" }}</div>
+  <div class="small mt-1">Reason: {{ ret.reason }} &middot; refunded by {{ ret.get_refund_method_display }}</div></div>
+<div class="card"><table class="table mb-0"><thead><tr><th>Item</th><th class="text-end">Qty</th><th>Condition</th><th>Restocked</th><th class="text-end">Refund</th></tr></thead>
+  {% for i in items %}<tr><td>{{ i.sale_item.product_name }}</td><td class="text-end">{{ i.quantity|qty }} {{ i.sale_item.unit }}</td><td>{{ i.get_condition_display }}</td>
+    <td>{% if i.restocked_base_quantity %}Yes{% else %}No{% endif %}</td><td class="text-end">{{ i.refund_amount|floatformat:2 }}</td></tr>{% endfor %}
+  <tfoot><tr><th colspan="4" class="text-end">Total refund</th><th class="text-end">{% money ret.refund_amount %}</th></tr></tfoot></table></div>
+{% endblock %}

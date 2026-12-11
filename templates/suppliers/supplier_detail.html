@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{{ supplier.name }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+  <div><a href="{% url 'suppliers:supplier_list' %}" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i>Suppliers</a>
+    <h3 class="page-title mb-0">{{ supplier.name }} {% if not supplier.is_active %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</h3>
+    <div class="text-muted">{{ supplier.get_payment_terms_display }}{% if supplier.contact_person %} &middot; {{ supplier.contact_person }}{% endif %}</div></div>
+  <div class="d-flex gap-2 flex-wrap">
+    <a class="btn btn-outline-primary" href="{% url 'suppliers:supplier_edit' supplier.pk %}"><i class="fa-solid fa-pen me-1"></i>Edit</a>
+    {% if can_pay %}<a class="btn btn-primary" href="{% url 'purchases:order_create' %}?supplier={{ supplier.pk }}"><i class="fa-solid fa-file-invoice me-1"></i>New purchase order</a>
+    <a class="btn btn-success {% if balance <= 0 %}disabled{% endif %}" href="{% url 'purchases:payment_create' %}?supplier={{ supplier.pk }}"><i class="fa-solid fa-hand-holding-dollar me-1"></i>Record payment</a>{% endif %}
+    <form method="post" action="{% url 'suppliers:supplier_toggle' supplier.pk %}" data-confirm="Change this supplier's active status?">{% csrf_token %}<button class="btn btn-outline-secondary" type="submit"><i class="fa-solid fa-toggle-on me-1"></i>{% if supplier.is_active %}Deactivate{% else %}Activate{% endif %}</button></form>
+  </div>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-md-8"><div class="card h-100"><div class="card-body"><div class="row g-3">
+    <div class="col-sm-6"><div class="text-muted small">Phone</div>{{ supplier.phone|default:"-" }}</div>
+    <div class="col-sm-6"><div class="text-muted small">Email</div>{{ supplier.email|default:"-" }}</div>
+    <div class="col-sm-6"><div class="text-muted small">Address</div>{{ supplier.address|default:"-" }}</div>
+    <div class="col-sm-6"><div class="text-muted small">Tax ID (TIN)</div>{{ supplier.tin|default:"-" }}</div>
+    {% if supplier.notes %}<div class="col-12"><div class="text-muted small">Notes</div>{{ supplier.notes }}</div>{% endif %}
+  </div></div></div></div>
+  <div class="col-md-4"><div class="card h-100 {% if balance > 0 %}border-warning{% endif %}"><div class="card-body text-center">
+    <div class="text-muted small">Outstanding balance</div><div class="display-6 fw-bold">{% money balance %}</div>
+    <div class="small text-muted">Goods received, minus payments and returns</div></div></div></div>
+</div>
+<div class="row g-3">
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header">Purchase history</div>
+    <table class="table table-sm mb-0">{% for o in orders %}<tr><td><a class="text-decoration-none" href="{% url 'purchases:order_detail' o.pk %}">{{ o.number }}</a></td><td>{{ o.order_date|date:"M d, Y" }}</td>
+      <td>{% include "partials/_status_badge.html" with value=o.status label=o.get_status_display %}</td><td class="text-end">{% money o.total %}</td></tr>
+      {% empty %}<tr><td class="text-muted p-3">No purchase orders yet.</td></tr>{% endfor %}</table></div></div>
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header">Recent payments</div>
+    <table class="table table-sm mb-0">{% for p in payments %}<tr><td>{{ p.paid_on|date:"M d, Y" }}</td><td>{{ p.get_method_display }}</td><td>{{ p.purchase_order.number|default:"General" }}</td><td class="text-end">{% money p.amount %}</td></tr>
+      {% empty %}<tr><td class="text-muted p-3">No payments recorded.</td></tr>{% endfor %}</table></div></div>
+  <div class="col-12"><div class="card"><div class="card-header d-flex justify-content-between align-items-center"><span>Supplier product catalogue</span>
+    <a class="btn btn-sm btn-primary" href="{% url 'suppliers:supplier_product_add' supplier.pk %}"><i class="fa-solid fa-plus me-1"></i>Add product</a></div>
+    <table class="table mb-0 align-middle"><thead><tr><th>Product</th><th>Their SKU</th><th class="text-end">Usual cost</th><th>Lead time</th><th></th></tr></thead>
+    {% for c in catalog_items %}<tr><td>{{ c.variant.display_name }}</td><td>{{ c.supplier_sku|default:"-" }}</td>
+      <td class="text-end">{% money c.last_cost %} / {{ c.variant.product.unit_for_purchase.abbreviation }}</td><td>{% if c.lead_time_days %}{{ c.lead_time_days }} days{% else %}-{% endif %}</td>
+      <td class="text-end"><form method="post" action="{% url 'suppliers:supplier_product_delete' c.pk %}" class="d-inline" data-confirm="Remove this product from the catalogue?">{% csrf_token %}<button class="btn btn-sm btn-outline-danger" type="submit"><i class="fa-solid fa-trash"></i></button></form></td></tr>
+    {% empty %}<tr><td colspan="5" class="text-muted p-3">No products listed for this supplier yet.</td></tr>{% endfor %}</table></div></div>
+</div>
+{% endblock %}

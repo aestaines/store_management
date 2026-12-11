@@ -1,0 +1,107 @@
+from django.contrib import messages
+from django.db import transaction
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.http import require_POST
+
+from apps.audit_logs import services as audit
+from apps.core.decorators import access_required
+
+from .forms import STORE_FIELDS, WAREHOUSE_FIELDS, StoreForm, WarehouseForm
+from .models import Store, Warehouse
+
+Action = audit.Action
+BACK = "stores:settings"
+
+
+@access_required("accounts.manage_settings")
+def settings_view(request):
+    return render(request, "stores/settings.html", {
+        "stores": Store.objects.all(),
+        "warehouses": Warehouse.objects.select_related("store"),
+    })
+
+
+def _save(request, form, fields, old, label, created):
+    with transaction.atomic():
+        obj = form.save()
+        new = audit.snapshot(obj, fields)
+        if created:
+            audit.record(Action.CONFIG, "stores", request=request, instance=obj, new=new,
+                         message=f"{label} created")
+        else:
+            o, n = audit.changed_fields(old, new)
+            if n:
+                audit.record(Action.CONFIG, "stores", request=request, instance=obj, old=o, new=n,
+                             message=f"{label} updated")
+    return obj
+
+
+@access_required("accounts.manage_settings")
+def store_create(request):
+    form = StoreForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        obj = _save(request, form, STORE_FIELDS, {}, "Store", created=True)
+        messages.success(request, f"Store '{obj.name}' was created. Add a warehouse for it next.")
+        return redirect(BACK)
+    return render(request, "form_page.html", {
+        "form": form, "title": "Add store", "back_url": reverse(BACK), "submit_label": "Create store",
+    })
+
+
+@access_required("accounts.manage_settings")
+def store_edit(request, pk):
+    store = get_object_or_404(Store, pk=pk)
+    old = audit.snapshot(store, STORE_FIELDS)
+    form = StoreForm(request.POST or None, instance=store)
+    if request.method == "POST" and form.is_valid():
+        _save(request, form, STORE_FIELDS, old, "Store", created=False)
+        messages.success(request, "Store settings were saved.")
+        return redirect(BACK)
+    return render(request, "form_page.html", {
+        "form": form, "title": f"Edit store: {store.name}", "back_url": reverse(BACK),
+    })
+
+
+@access_required("accounts.manage_settings")
+def warehouse_create(request):
+    form = WarehouseForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        obj = _save(request, form, WAREHOUSE_FIELDS, {}, "Warehouse", created=True)
+        messages.success(request, f"Warehouse '{obj.name}' was created.")
+        return redirect(BACK)
+    return render(request, "form_page.html", {
+        "form": form, "title": "Add warehouse / location", "back_url": reverse(BACK),
+        "submit_label": "Create warehouse",
+    })
+
+
+@access_required("accounts.manage_settings")
+def warehouse_edit(request, pk):
+    warehouse = get_object_or_404(Warehouse, pk=pk)
+    old = audit.snapshot(warehouse, WAREHOUSE_FIELDS)
+    form = WarehouseForm(request.POST or None, instance=warehouse)
+    if request.method == "POST" and form.is_valid():
+        _save(request, form, WAREHOUSE_FIELDS, old, "Warehouse", created=False)
+        messages.success(request, "Warehouse was saved.")
+        return redirect(BACK)
+    return render(request, "form_page.html", {
+        "form": form, "title": f"Edit warehouse: {warehouse.name}", "back_url": reverse(BACK),
+    })
+
+
+@access_required("accounts.manage_settings")
+@require_POST
+def warehouse_toggle(request, pk):
+    warehouse = get_object_or_404(Warehouse, pk=pk)
+    if warehouse.is_active and warehouse.is_default:
+        messages.error(request, "Choose another default warehouse for this store before deactivating this one.")
+        return redirect(BACK)
+    old = {"is_active": warehouse.is_active}
+    warehouse.is_active = not warehouse.is_active
+    warehouse.save(update_fields=["is_active"])
+    audit.record(Action.CONFIG, "stores", request=request, instance=warehouse, old=old,
+                 new={"is_active": warehouse.is_active},
+                 message=f"Warehouse {'activated' if warehouse.is_active else 'deactivated'}")
+    messages.success(request, f"Warehouse '{warehouse.name}' is now {'active' if warehouse.is_active else 'inactive'}.")
+    return redirect(BACK)

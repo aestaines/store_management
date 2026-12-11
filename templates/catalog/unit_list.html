@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Units of measurement{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3 class="page-title mb-0"><i class="fa-solid fa-ruler-combined text-primary me-2"></i>Units of measurement</h3>
+  {% if can_manage %}<div><a href="{% url 'catalog:conversion_create' %}" class="btn btn-outline-primary"><i class="fa-solid fa-right-left me-1"></i>Add conversion</a>
+    <a href="{% url 'catalog:unit_create' %}" class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i>Add unit</a></div>{% endif %}
+</div>
+<div class="row g-3">
+  <div class="col-lg-6"><div class="card"><div class="card-header">Units</div>
+    <table class="table mb-0 align-middle"><thead><tr><th>Name</th><th>Short</th><th>Decimals</th><th></th></tr></thead>
+    {% for u in units %}<tr><td>{{ u.name }}</td><td><span class="badge text-bg-light border">{{ u.abbreviation }}</span></td>
+      <td>{% if u.allow_decimal %}Yes{% else %}Whole only{% endif %}</td>
+      <td class="text-end text-nowrap">{% if can_manage %}<a class="btn btn-sm btn-outline-primary" href="{% url 'catalog:unit_edit' u.pk %}"><i class="fa-solid fa-pen"></i></a>
+        <form method="post" action="{% url 'catalog:unit_delete' u.pk %}" class="d-inline" data-confirm="Delete the unit {{ u.name }}?">{% csrf_token %}<button class="btn btn-sm btn-outline-danger" type="submit"><i class="fa-solid fa-trash"></i></button></form>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="4" class="text-muted p-3">No units. Run: python manage.py seed_units</td></tr>{% endfor %}
+    </table></div></div>
+  <div class="col-lg-6"><div class="card"><div class="card-header">General conversions <span class="text-muted small">(apply to every product)</span></div>
+    <table class="table mb-0 align-middle">
+    {% for c in conversions %}<tr><td>1 {{ c.from_unit.name }} = {{ c.factor|qty }} {{ c.to_unit.name }}</td>
+      <td class="text-end">{% if can_manage %}<form method="post" action="{% url 'catalog:conversion_delete' c.pk %}" class="d-inline" data-confirm="Delete this conversion?">{% csrf_token %}<button class="btn btn-sm btn-outline-danger" type="submit"><i class="fa-solid fa-trash"></i></button></form>{% endif %}</td></tr>
+    {% empty %}<tr><td class="text-muted p-3">No general conversions.</td></tr>{% endfor %}
+    </table>
+    <div class="card-body small text-muted">Units that are not connected by a conversion cannot be converted. For rules that only make sense for one product (for example 1 case = 24 bottles) add a conversion on that product's page.</div></div></div>
+</div>
+{% endblock %}
