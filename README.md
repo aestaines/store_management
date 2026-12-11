@@ -1,117 +1,658 @@
 # Store Management System
 
-A Retail POS, Inventory, Purchasing and Reporting system for Philippine stores, built with Django 5.2,
-MySQL/MariaDB and Bootstrap 5. It covers the daily flow end to end: buy from suppliers, receive stock,
-sell at the POS, handle returns, track expenses and see the numbers.
+A Retail POS, Inventory, Purchasing and Reporting system for Philippine stores, built with Django 5.2, MySQL/MariaDB and Bootstrap 5.
 
-> **Status:** written and statically checked (imports, URL names, template tags), but not yet run against a live
-> MySQL database by its author. Run the test suite first (`python manage.py test`) and report anything that fails.
+The system covers the daily retail workflow end to end: purchasing from suppliers, receiving stock, selling through the POS, handling returns, tracking expenses, and generating business reports.
 
-## Setup
+---
 
-Requirements: Python 3.11+, MySQL 8 or MariaDB 10.5+.
+# PART 1 — BASE SYSTEM DOCUMENTATION
+
+This section documents the original system architecture, modules, setup instructions, business rules, and existing capabilities.
+
+## 1. Project Status
+
+The system is under active development.
+
+The application uses Django 5.2, MySQL/MariaDB and Bootstrap 5. Features are developed incrementally, with attention to business rules, access permissions, store scoping, audit logging, and automated testing.
+
+Before deploying changes, run the relevant test suite:
+
+```bash
+python manage.py check
+python manage.py test
+```
+
+For individual applications, run targeted tests:
+
+```bash
+python manage.py test apps.promotions
+python manage.py test apps.inventory
+```
+
+## 2. Technology Stack
+
+| Component | Technology |
+|---|---|
+| Backend | Python, Django 5.2 |
+| Database | MySQL 8 / MariaDB 10.5+ |
+| Frontend | HTML, CSS, JavaScript |
+| UI Framework | Bootstrap 5 |
+| Icons | Font Awesome |
+| Charts | Chart.js |
+| Excel Export | openpyxl |
+| PDF Export | ReportLab |
+| Development Environment | Python virtual environment |
+
+## 3. Setup
+
+Requirements:
+
+- Python 3.11+
+- MySQL 8 or MariaDB 10.5+
+- pip
+
+Create and activate a virtual environment:
 
 ```bash
 python -m venv venv
-venv\Scripts\activate              # macOS/Linux: source venv/bin/activate
-pip install -r requirements.txt
-copy .env.example .env             # macOS/Linux: cp .env.example .env
+venv\Scripts\activate
 ```
 
-1. Put a secret key in `.env` (`DJANGO_SECRET_KEY=`), generated with
-   `python -c "from django.core.management.utils import get_random_secret_key as g; print(g())"`.
-   Add `DB_PASSWORD=` if your MySQL user has one.
-2. Create the database: `CREATE DATABASE store_management CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
-3. Build the tables and load starter data:
+For macOS/Linux:
+
+```bash
+source venv/bin/activate
+```
+
+Install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Create the environment file:
+
+```bash
+copy .env.example .env
+```
+
+For macOS/Linux:
+
+```bash
+cp .env.example .env
+```
+
+### Environment configuration
+
+1. Set your Django secret key in `.env` (`DJANGO_SECRET_KEY=`).
+2. Configure your database connection.
+3. Set `DB_PASSWORD=` if your MySQL user has a password.
+
+Generate a Django secret key:
+
+```bash
+python -c "from django.core.management.utils import get_random_secret_key as g; print(g())"
+```
+
+### Create the database
+
+```sql
+CREATE DATABASE store_management
+CHARACTER SET utf8mb4
+COLLATE utf8mb4_unicode_ci;
+```
+
+### Build the database and load starter data
 
 ```bash
 python manage.py makemigrations accounts stores audit_logs catalog inventory suppliers customers purchases sales expenses
 python manage.py migrate
 python manage.py seed_roles
-python manage.py seed_demo_data      # store, units, 16 categories, brands, 270+ sample products, customers, suppliers
+python manage.py seed_demo_data
 python manage.py createsuperuser
 python manage.py runserver
 ```
 
-Open http://127.0.0.1:8000/ and log in. For an empty system instead of sample data run
-`seed_roles`, `seed_store --name "Your Store"`, `seed_units`, `seed_categories`, `seed_expense_categories`.
+Open:
 
-**Upgrading from the Phase 1 zip:** replace the folder, run the `makemigrations` and `migrate` commands above,
-then `python manage.py seed_roles --reset` (adds the new permissions; this restores default role permissions).
+```text
+http://127.0.0.1:8000/
+```
 
-Run the tests with `python manage.py test` (the MySQL user must be allowed to create `test_store_management`).
-Set `DB_ENGINE=sqlite` in `.env` to try everything without MySQL; the parallel-stock test is skipped on SQLite.
+### Starting with an empty system
 
-## Seed commands (all safe to run repeatedly)
+Instead of loading demo data, run:
+
+```bash
+python manage.py seed_roles
+python manage.py seed_store --name "Your Store"
+python manage.py seed_units
+python manage.py seed_categories
+python manage.py seed_expense_categories
+```
+
+### Upgrading from the Phase 1 zip
+
+Replace the project folder, then run:
+
+```bash
+python manage.py makemigrations accounts stores audit_logs catalog inventory suppliers customers purchases sales expenses
+python manage.py migrate
+python manage.py seed_roles --reset
+```
+
+The `--reset` option restores the default role permissions and adds the newer permissions.
+
+### Running tests
+
+```bash
+python manage.py test
+```
+
+The MySQL user must be allowed to create the test database `test_store_management`.
+
+To test without MySQL, set the following in `.env`:
+
+```env
+DB_ENGINE=sqlite
+```
+
+The parallel-stock test is skipped on SQLite.
+
+## 4. Seed Commands
+
+All seed commands are designed to be safe to run repeatedly.
 
 | Command | Creates |
 |---|---|
-| `seed_roles` | the 7 roles (`--reset` restores default permissions) |
-| `seed_store` | a default store with a sales floor and back room |
-| `seed_units` | 14 units (piece, pack, box, case, bottle, can, kg, g, L, mL, m, dozen, bundle, sack) and kg-g, L-mL, dozen-piece conversions |
-| `seed_categories`, `seed_subcategories` | the 16 categories and 148 subcategories |
-| `seed_brands` | common Philippine grocery brands |
-| `seed_products` | 270+ illustrative products with barcodes, prices, batches and opening stock |
-| `seed_expense_categories` | rent, electricity, water, internet, salaries, transportation, supplies, maintenance, miscellaneous |
-| `seed_demo_data` | all of the above plus demo customers, suppliers and expenses |
+| `seed_roles` | Seven default roles |
+| `seed_store` | Default store with sales floor and back room |
+| `seed_units` | 14 units and common unit conversions |
+| `seed_categories` | 16 product categories |
+| `seed_subcategories` | 148 subcategories |
+| `seed_brands` | Common Philippine grocery brands |
+| `seed_products` | 270+ illustrative products |
+| `seed_expense_categories` | Common operating expense categories |
+| `seed_demo_data` | Demo store, units, categories, brands, products, customers, suppliers and expenses |
 
-Sample prices are made-up examples, not supplier quotations. Sample barcodes use the in-store `200...` range.
-Tax types on samples (rice, produce, fresh meat, eggs are VAT-exempt) are illustrative; confirm with your accountant.
+Sample prices are illustrative and are not supplier quotations.
 
-## How the main things work
+Sample barcodes use the in-store `200...` range.
 
-- **Units.** Stock is counted in a product's *base unit*. Each product can be bought in a *purchase unit* and sold in a
-  *selling unit*. Units convert only when a rule connects them (general rules such as 1 kg = 1000 g, or rules for one
-  product such as 1 case = 24 bottles). Cost prices are per base unit; selling prices are per selling unit.
-- **Inventory ledger.** `StockLevel` is only changed through `inventory.services.post_movement()`, which locks the row,
-  refuses negative stock (unless the store allows it) and writes a `StockMovement` with the balance after.
-  Sales take the earliest-expiring batch first and never sell expired batches.
-- **Purchasing.** Draft, pending approval, approved, partially received, fully received or cancelled. Stock rises only
-  when goods are received. Supplier balance = goods received - payments - returns. Cost uses a moving average.
-- **POS.** Barcode scanners type the code and press Enter; manual entry and name search work too. The server recomputes
-  every price, discount, tax and total. Each sale carries a one-time key so a double click or retry never charges twice.
-  Carts can be held (stock is reserved) and resumed. Payments can be split across cash, cards, GCash, Maya and bank transfer.
-- **Tax.** Per store: VAT rate and whether prices already include VAT (default: 12%, included). Products are VAT, exempt or zero-rated.
-- **Returns.** Every return refers to its sale, cannot exceed what was sold (counting earlier returns), refunds what the
-  customer actually paid, and puts good items back into the batch they came from. Damaged items are refunded, not restocked.
-- **Reports.** Revenue, gross profit and net profit are separate lines; cash collected is never treated as profit.
-  Every report exports to CSV and Excel. Dates are filtered in Python, not with `__date`, because MySQL needs time zone tables for that.
+Tax types on sample products are illustrative. Confirm actual tax classifications with your accountant.
 
-## Roles
+## 5. Main System Modules
+
+| Module | Description |
+|---|---|
+| Dashboard | Business overview, sales summaries and operational indicators |
+| Accounts | User accounts, roles, permissions and authentication |
+| Stores | Store and warehouse management |
+| Audit Logs | Records important system activities |
+| Catalog | Categories, subcategories, brands, units, products and variants |
+| Inventory | Stock ledger, movements, adjustments, transfers, counts and expiry |
+| Suppliers | Supplier records and supplier management |
+| Customers | Customer information and management |
+| Purchasing | Purchase orders, receiving and supplier balances |
+| Sales | POS, transactions, payments and returns |
+| Promotions | Product promotions, discount rules and promotion reporting |
+| Expenses | Operating expenses and expense categories |
+| Reports | Business, sales and financial reports |
+
+## 6. How the Main Features Work
+
+### Units
+
+Stock is counted in a product's base unit.
+
+Each product can have a purchase unit and a selling unit. Units are converted only when a conversion rule connects them.
+
+Examples:
+
+- 1 kg = 1,000 g
+- 1 L = 1,000 mL
+- 1 dozen = 12 pieces
+- Product-specific conversion rules such as 1 case = 24 bottles
+
+Cost prices are maintained per base unit, while selling prices are based on the selling unit.
+
+### Inventory Ledger
+
+`StockLevel` is updated through:
+
+```python
+inventory.services.post_movement()
+```
+
+The inventory service:
+
+- Locks the relevant stock row.
+- Prevents negative stock unless the store permits it.
+- Records a `StockMovement`.
+- Stores the resulting stock balance.
+
+Sales consume the earliest-expiring batch first and do not sell expired batches.
+
+### Purchasing
+
+Purchase orders support:
+
+- Draft
+- Pending approval
+- Approved
+- Partially received
+- Fully received
+- Cancelled
+
+Stock increases only when purchased goods are received.
+
+Supplier balances are calculated using:
+
+- Goods received
+- Supplier payments
+- Purchase returns
+
+Product cost uses a moving-average approach.
+
+### POS
+
+The POS supports:
+
+- Barcode scanning
+- Manual product selection
+- Product name search
+- Server-side price, discount, tax and total calculations
+- One-time transaction keys to prevent duplicate sales
+- Held carts and resumed transactions
+- Split payments
+
+Supported payment recording methods include:
+
+- Cash
+- Card
+- GCash
+- Maya
+- Bank transfer
+
+Payment methods are recorded by the application; external payment processing is not integrated.
+
+### Tax
+
+Tax configuration is maintained per store.
+
+The default VAT rate is 12%, with prices configured as VAT-inclusive.
+
+Products support:
+
+- VAT
+- VAT-exempt
+- Zero-rated
+
+### Returns
+
+Returns reference the original sale.
+
+The system:
+
+- Prevents returning more than the quantity sold.
+- Accounts for previous returns.
+- Refunds the amount actually paid by the customer.
+- Restocks good items into their original batches.
+- Refunds damaged items without restocking them.
+
+### Reports
+
+Financial reporting distinguishes:
+
+- Revenue
+- Gross profit
+- Net profit
+- Cash collected
+
+Cash collected is not treated as profit.
+
+Reports support filtering and data export according to the capabilities of each report.
+
+## 7. Roles and Permissions
 
 | Role | Main access |
 |---|---|
-| Super Administrator | everything |
-| Store Owner | everything, including users, roles, settings, audit logs |
-| Store Manager | catalog, stock, purchasing and approval, customers, sales and returns, expenses, operational reports |
-| Cashier | POS, customers, own sales; no cost prices or financial reports |
-| Inventory Staff | products, stock, receiving; cannot see cost prices |
-| Purchasing Staff | suppliers, purchase orders, receiving, cost prices |
-| Accountant / Finance | sales, expenses, all reports including financial |
+| Super Administrator | Full system access |
+| Store Owner | Full access, including users, roles, settings and audit logs |
+| Store Manager | Catalog, inventory, purchasing, approvals, customers, sales, returns, expenses and operational reports |
+| Cashier | POS, customers and own sales; no cost prices or financial reports |
+| Inventory Staff | Products, stock and receiving; cannot see cost prices |
+| Purchasing Staff | Suppliers, purchase orders, receiving and cost prices |
+| Accountant / Finance | Sales, expenses and financial reports |
 
-Owners can change each role at **Roles & permissions**. Users assigned to a store only see that store's records.
+Owners can customize role permissions under **Roles & Permissions**.
 
-## Layout
+Users assigned to a store are restricted to the records allowed by their store scope.
 
+## 8. Project Structure
+
+```text
+config/
+    Settings and URL configuration
+
+apps/
+    core/
+        Shared helpers, tables, forms, exports,
+        navigation and store scoping
+
+    accounts/
+        Users, roles, login history and sessions
+
+    stores/
+        Stores and warehouses
+
+    audit_logs/
+        Append-only audit logs
+
+    catalog/
+        Categories, subcategories, brands, units,
+        products, variants, barcodes and seeders
+
+    inventory/
+        Stock ledger, adjustments, transfers,
+        counts and expiry
+
+    suppliers/
+        Supplier management
+
+    customers/
+        Customer management
+
+    purchases/
+        Purchase orders and receiving
+
+    sales/
+        POS, transactions, payments and returns
+
+    expenses/
+        Expense management
+
+    promotions/
+        Promotion management and reporting
+
+    reports/
+        Business and financial reports
+
+    dashboard/
+        Dashboard views and summaries
+
+templates/
+static/
+media/
 ```
-config/            settings and URLs
-apps/core/         shared helpers: tables, forms, exports, navigation, store scoping
-apps/accounts/     users, roles, login history, sessions
-apps/stores/       stores and warehouses (tax and stock settings)
-apps/audit_logs/   append-only audit log
-apps/catalog/      categories, subcategories, brands, units, products, variants, barcodes, import/export, seeders
-apps/inventory/    stock ledger, adjustments, transfers, counts, expiry
-apps/suppliers/  apps/customers/  apps/purchases/  apps/sales/  apps/expenses/  apps/reports/  apps/dashboard/
-templates/  static/  media/
+
+Business rules should live in the appropriate application's `services.py` files. Views should remain focused on request handling, permissions, and rendering.
+
+## 9. Known Limitations
+
+- Receipts print through the browser's print dialog using an 80 mm layout. Direct ESC/POS printer drivers are not included.
+- No payment gateway integration. Card, GCash and Maya payments are recorded but not processed.
+- One currency per store.
+- Reports aggregate in Python, which is suitable for small to medium-sized stores. Very large histories may require SQL-level aggregation.
+- Product variants have their own price, SKU, barcodes and stock but share the product's units and tax type.
+- No general REST API. The application is server-rendered with selected JSON endpoints for POS and search functionality.
+- Behind a reverse proxy, set `USE_HTTPS=True` and review `client_ip()` in `apps/core/utils.py` before relying on logged IP addresses.
+
+---
+
+# PART 2 — ADDITIONAL FEATURES AND IMPROVEMENTS
+
+This section documents improvements introduced after the original base documentation.
+
+These enhancements are maintained separately so that the original system architecture and business rules remain clear.
+
+## 1. Promotion Management Enhancements
+
+**Status: Implemented**
+
+### Promotion Status Management
+
+Promotions support the following statuses:
+
+- Active
+- Scheduled
+- Expired
+- Inactive
+
+Status is determined using the promotion's activation setting and configured date range.
+
+### Activation and Deactivation
+
+- Activate and deactivate actions are available from the promotion interface.
+- Confirmation is required before changing the status.
+- Success and confirmation messages are displayed.
+- Status changes are recorded in the audit log.
+- Action visibility depends on the user's permissions and the current promotion state.
+
+### Promotion Validation and Warnings
+
+- Prevents overlapping promotions for the same product and store within conflicting date ranges.
+- Displays warnings for products already covered by other promotions.
+- Provides expiration-related warnings.
+- Supports promotion visibility according to store assignment.
+
+### Promotion Detail and Permissions
+
+- Promotion details display relevant promotion information.
+- View, edit, delete, activate and deactivate actions respect permissions.
+- Store-scoped users are restricted to manageable promotions within their assigned store.
+
+## 2. Promotion Reporting Enhancements
+
+**Status: Implemented; final PDF layout and UI verification pending**
+
+A dedicated Promotion Report provides visibility into the performance of promotions.
+
+### Report Metrics
+
+| Metric | Description |
+|---|---|
+| Transactions | Number of distinct transactions involving the promotion |
+| Products Sold | Number of distinct products sold using the promotion |
+| Quantity Sold | Total quantity sold |
+| Returned Quantity | Total returned quantity |
+| Discounts Granted | Total promotion discounts |
+| Sales Generated | Net sales after refunds |
+
+### Report Filters
+
+- Date range
+- Store
+- Promotion status
+- Keyword search
+
+### Pagination
+
+Promotion reports use the shared pagination system:
+
+- 10 records per page
+- 25 records per page
+- 50 records per page
+- 100 records per page
+- Previous and Next navigation
+- Query parameter preservation
+
+### Export Capabilities
+
+| Export | Status |
+|---|---|
+| CSV | Implemented and verified |
+| Excel | Implemented and verified |
+| PDF | Implemented; visual layout verification pending |
+
+Exports preserve the selected report filters and export all matching records rather than only the current page.
+
+Export actions are organized under a single dropdown button.
+
+## 3. Dashboard Enhancements
+
+**Status: Implemented in code; final UI verification pending**
+
+A Promotions summary card has been added to the dashboard.
+
+The card displays:
+
+- Total promotions
+- Active promotions
+- Link to Promotion Management
+
+The card uses permission-based visibility and follows the store visibility rules used by the Promotions module.
+
+## 4. Inventory Hierarchy Improvements
+
+**Status: Partially implemented**
+
+Store and warehouse filtering has been improved in selected inventory pages.
+
+| Inventory Feature | Enhancement Status |
+|---|---|
+| Stock Overview | Store and warehouse filtering implemented |
+| Stock Movements | Store and warehouse filtering implemented |
+| Stock Transfers | Source and destination hierarchy filters planned |
+| Physical Stock Counts | Store and warehouse filters planned |
+| Expiry Monitoring | Store and warehouse filters planned |
+| Inventory Valuation | Store and warehouse filters planned |
+| Stock Adjustments | Store and warehouse filters planned |
+
+The objective is to make inventory visibility consistent across stores, warehouses and related workflows.
+
+## 5. Shared UI and Pagination Improvements
+
+**Status: Implemented**
+
+### Pagination
+
+A reusable pagination system is available for list pages.
+
+Features include:
+
+- Configurable page size.
+- Supported page sizes of 10, 25, 50 and 100.
+- Previous and Next navigation.
+- Preservation of existing search and filter parameters.
+- Consistent pagination behavior across supported list pages.
+
+### Navigation
+
+- Sidebar scroll position is retained when navigating between pages.
+- Improved toolbar organization.
+- Reusable toolbar and list-page components.
+
+## 6. Additional Planned Enhancements
+
+The following improvements remain part of the development roadmap.
+
+### Inventory Monitoring
+
+- Dedicated Inventory Monitoring page.
+- Low-stock and out-of-stock monitoring.
+- Available stock balance visibility.
+- Stock movement history and audit trail.
+- Improved stock hierarchy filtering.
+
+### Batch Expiry Monitoring
+
+- Dedicated Batch Expiry Monitoring page.
+- Expired stock identification.
+- Upcoming expiry alerts.
+- Expiry-based stock monitoring and reporting.
+
+### Stock Transfers
+
+- Source store and warehouse filters.
+- Destination store and warehouse filters.
+- Improved source and destination tracking.
+- Transfer history and audit trail.
+
+### Inventory Reports and Exports
+
+Planned exports include:
+
+- Products
+- Categories and subcategories
+- Inventory overview
+- Stock monitoring
+- Expiry monitoring
+- Stock movements
+- Stock transfers
+- Inventory valuation
+
+Supported formats targeted:
+
+- CSV
+- Excel
+- PDF
+
+Exports should respect the user's permissions, store scope and active report filters.
+
+### Promotion Enhancements
+
+Further planned improvements:
+
+- Duplicate existing promotions.
+- Extend promotion dates.
+- Additional promotion bulk actions.
+- More detailed promotion performance reporting.
+
+---
+
+# PART 3 — DEVELOPMENT AND MAINTENANCE GUIDELINES
+
+## 1. Development Approach
+
+New features should be implemented incrementally.
+
+Recommended workflow:
+
+1. Inspect the existing implementation.
+2. Identify the smallest required change.
+3. Preserve existing business rules and permissions.
+4. Implement the change.
+5. Run Django system checks.
+6. Run relevant application tests.
+7. Verify the user interface.
+8. Update this documentation.
+
+## 2. Testing Guidelines
+
+Run the Django system check:
+
+```bash
+python manage.py check
 ```
 
-Business rules live in each app's `services.py`; views stay thin.
+Run the full test suite:
 
-## Known limits
+```bash
+python manage.py test
+```
 
-- Receipts print through the browser's print dialog (80 mm layout). Direct ESC/POS printer drivers are not included.
-- No payment gateway integration: card, GCash and Maya payments are recorded, not processed.
-- One currency per store. Reports aggregate in Python, which is fine for a small to medium store; very large histories may need SQL-level aggregation.
-- Product variants have their own price, SKU, barcodes and stock, but share the product's units and tax type.
-- No REST API: the app is server-rendered with a few JSON endpoints for the POS and search boxes.
-- Behind a reverse proxy set `USE_HTTPS=True` and review `client_ip()` in `apps/core/utils.py` before relying on logged IP addresses.
+Run application-specific tests when developing a module:
+
+```bash
+python manage.py test apps.promotions
+python manage.py test apps.inventory
+python manage.py test apps.sales
+```
+
+Record test results accurately. Passing tests for one application do not automatically mean that the entire system test suite passes.
+
+## 3. Documentation Maintenance
+
+Keep the documentation divided into three areas:
+
+- **Part 1 — Base System Documentation:** Core architecture, setup, modules and business rules.
+- **Part 2 — Additional Features and Improvements:** New features, enhancements, implementation status and planned work.
+- **Part 3 — Development and Maintenance Guidelines:** Development workflow, testing and documentation practices.
+
+When a planned feature is implemented, update its status and record the relevant test or UI verification result.
+
+---
+
+**End of Documentation**

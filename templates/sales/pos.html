@@ -11,12 +11,28 @@
   <div class="col-xl-8">
     <div class="card mb-3"><div class="card-body">
       <label class="form-label fw-bold" for="scan">Scan a barcode or type the code, then press Enter</label>
-      <div class="input-group input-group-sm">
-        <span class="input-group-text"><i class="fa-solid fa-barcode"></i></span>
-        <input id="scan" class="form-control" autocomplete="off" autofocus placeholder="Barcode or SKU">
-        <span class="input-group-text"><i class="fa-solid fa-search"></i></span>  
-        <input id="search" class="form-control" autocomplete="off" placeholder="Or search by product name (at least 2 letters)">
-      </div>
+      
+        <div class="input-group input-group-sm mb-2">
+          <span class="input-group-text">
+            <i class="fa-solid fa-barcode"></i>
+          </span>
+          <input id="scan" class="form-control" autocomplete="off"
+                 autofocus placeholder="Barcode or SKU">
+            <button id="scanBtn" type="button" class="btn btn-primary px-3">
+                <i class="fa-solid fa-arrow-right-to-bracket me-1"></i>
+                Enter
+            </button>
+        </div>
+        
+        <div class="input-group input-group-sm">
+          <span class="input-group-text">
+            <i class="fa-solid fa-search"></i>
+          </span>
+          <input id="search" class="form-control" autocomplete="off"
+                 placeholder="Or search by product name (at least 2 letters)">
+        </div>
+
+
       <div id="scanMsg" class="small mt-1" style="min-height:1em"></div>
       <div class="position-relative mt-0 mb-0">
         <div id="results" class="list-group position-absolute w-100 shadow" style="z-index:30"></div>
@@ -78,4 +94,6 @@
 </div>
 {{ config|json_script:"pos-config" }}
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/pos.js' %}"></script>{% endblock %}
+{% block extra_js %}
+<script src="{% static 'js/pos.js' %}?v=2"></script>
+{% endblock %}

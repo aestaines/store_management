@@ -246,17 +246,65 @@
   function update() { renderPayments(compute()); }
 
   // --------------------------------------------------------------- scanning and search
-  $('scan').addEventListener('keydown', async function (e) {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    const code = e.target.value.trim(); if (!code) return;
-    try {
-      const res = await fetch(cfg.urls.lookup + '?code=' + encodeURIComponent(code));
-      const data = await res.json();
-      if (res.ok) addItem(data); else flash(data.error || 'Not found', false);
-    } catch (err) { flash('Could not reach the server.', false); }
-    e.target.value = ''; e.target.focus();
-  });
+  // $('scan').addEventListener('keydown', async function (e) {
+  //   if (e.key !== 'Enter') return;
+  //   e.preventDefault();
+  //   const code = e.target.value.trim(); if (!code) return;
+  //   try {
+  //     const res = await fetch(cfg.urls.lookup + '?code=' + encodeURIComponent(code));
+  //     const data = await res.json();
+  //     if (res.ok) addItem(data); else flash(data.error || 'Not found', false);
+  //   } catch (err) { flash('Could not reach the server.', false); }
+  //   e.target.value = ''; e.target.focus();
+  // });
+
+  // --------------------------------------------------------------- scanning and search
+let scanning = false;
+
+async function lookupBarcode() {
+  const scan = $('scan');
+  const code = scan.value.trim();
+
+  if (!code || scanning) return;
+
+  scanning = true;
+  $('scanBtn').disabled = true;
+
+  try {
+    const res = await fetch(
+      cfg.urls.lookup + '?code=' + encodeURIComponent(code)
+    );
+
+    const data = await res.json();
+
+    if (res.ok) {
+      addItem(data);
+      scan.value = '';
+    } else {
+      flash(data.error || 'Not found', false);
+    }
+
+  } catch (err) {
+    flash('Could not reach the server.', false);
+
+  } finally {
+    scanning = false;
+    $('scanBtn').disabled = false;
+    scan.focus();
+  }
+}
+
+// Physical barcode scanner or keyboard Enter
+$('scan').addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter') return;
+
+  e.preventDefault();
+  lookupBarcode();
+});
+
+// Mobile button
+$('scanBtn').addEventListener('click', lookupBarcode);
+
   let st; $('search').addEventListener('input', function (e) {
     clearTimeout(st); st = setTimeout(async function () {
       const q = e.target.value.trim(), box = $('results'); box.innerHTML = '';
