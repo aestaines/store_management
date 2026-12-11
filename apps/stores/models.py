@@ -42,6 +42,10 @@ class Store(TimeStampedModel):
     )
     is_default = models.BooleanField(default=False, help_text="The store used when a user has none assigned.")
     is_active = models.BooleanField(default=True)
+    require_digital_payment_proof = models.BooleanField(
+        default=False,
+        help_text="Require uploaded payment proof for GCash, Maya, and bank transfers."
+    )
 
     class Meta:
         ordering = ["-is_default", "name"]
