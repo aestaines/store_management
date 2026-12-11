@@ -2,6 +2,9 @@ import datetime as dt
 from collections import defaultdict
 from decimal import Decimal
 
+from django.db.models import Sum, Q
+
+from apps.promotions.models import Promotion
 from django.contrib.auth import get_user_model
 from django.db.models import Sum
 from django.shortcuts import render
@@ -71,4 +74,22 @@ def index(request):
         ctx["system"] = {"active_users": User.objects.filter(is_active=True).count(),
                          "stores": Store.objects.filter(is_active=True).count(),
                          "warehouses": Warehouse.objects.filter(is_active=True).count()}
+        
+        # Promotions
+    if user.has_perm("accounts.view_products"):
+        promotions = Promotion.objects.all()
+
+        if store_id:
+            promotions = promotions.filter(
+                Q(stores__isnull=True) | Q(stores__pk=store_id)
+            ).distinct()
+
+        ctx["total_promotions"] = promotions.count()
+
+        ctx["active_promotions"] = promotions.filter(
+            is_active=True,
+            starts_on__lte=today,
+            ends_on__gte=today,
+        ).count()
+        
     return render(request, "dashboard/index.html", ctx)

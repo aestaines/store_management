@@ -1,6 +1,29 @@
+import csv
+from django.http import HttpResponse
 from django.db import transaction
 from django.contrib import messages
 from django.utils import timezone
+
+from io import BytesIO
+
+from xml.sax.saxutils import escape
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_RIGHT
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
+)
+
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment
+from openpyxl.utils import get_column_letter
 
 from apps.audit_logs import services as audit
 
@@ -508,6 +531,50 @@ def promotion_report(request):
         qs,
         title="Promotion Report",
         icon="fa-chart-line",
+        toolbar=[
+                {
+                    "label": "Export",
+                    "icon": "fa-download",
+                    "dropdown": [
+                        {
+                            "label": "Export CSV",
+                            "url": "promotions:report_csv",
+                            "icon": "fa-file-csv",
+                        },
+                        {
+                            "label": "Export Excel",
+                            "url": "promotions:report_excel",
+                            "icon": "fa-file-excel",
+                        },
+                        {
+                            "label": "Export PDF",
+                            "url": "promotions:report_pdf",
+                            "icon": "fa-file-pdf",
+                        },
+                    ],
+                    "query": f"?{request.GET.urlencode()}" if request.GET else "",
+                },
+        ],
+        # toolbar=[
+        #     {
+        #         "label": "Export CSV",
+        #         "url": "promotions:report_csv",
+        #         "icon": "fa-file-csv",
+        #         "query": f"?{request.GET.urlencode()}" if request.GET else "",
+        #     },
+        #     {
+        #         "label": "Export Excel",
+        #         "url": "promotions:report_excel",
+        #         "icon": "fa-file-excel",
+        #         "query": f"?{request.GET.urlencode()}" if request.GET else "",
+        #     },
+        #     {
+        #         "label": "Export PDF",
+        #         "url": "promotions:report_pdf",
+        #         "icon": "fa-file-pdf",
+        #         "query": f"?{request.GET.urlencode()}" if request.GET else "",
+        #     },
+        # ],
         search_placeholder="Search promotions",
         filters=[
             choice_filter(
@@ -552,3 +619,595 @@ def promotion_report(request):
         ],
         empty_text="No promotion report data found.",
     )
+
+
+
+
+@access_required(VIEW)
+def promotion_report_csv(request):
+    import csv
+
+    from django.db.models import DecimalField
+
+    today = timezone.localdate()
+
+    qs = _visible_promotions(request.user)
+
+    # Date filters
+    date_from = parse_date(request.GET.get("from", ""))
+    date_to = parse_date(request.GET.get("to", ""))
+
+    if date_from:
+        qs = qs.filter(
+            sale_items__sale__created_at__date__gte=date_from
+        )
+
+    if date_to:
+        qs = qs.filter(
+            sale_items__sale__created_at__date__lte=date_to
+        )
+
+    # Store filter
+    selected_store = request.GET.get("store")
+
+    if selected_store:
+        qs = qs.filter(
+            Q(stores__isnull=True) |
+            Q(stores__pk=selected_store)
+        )
+
+    # Status filter
+    selected_status = request.GET.get("status")
+
+    if selected_status == "active":
+        qs = qs.filter(
+            is_active=True,
+            starts_on__lte=today,
+            ends_on__gte=today,
+        )
+    elif selected_status == "scheduled":
+        qs = qs.filter(is_active=True, starts_on__gt=today)
+    elif selected_status == "expired":
+        qs = qs.filter(is_active=True, ends_on__lt=today)
+    elif selected_status == "inactive":
+        qs = qs.filter(is_active=False)
+
+    # Search
+    qs = apply_search(
+        qs,
+        request.GET.get("q"),
+        ["name", "description"],
+    )
+
+    qs = qs.annotate(
+        transaction_count=Count(
+            "sale_items__sale",
+            distinct=True,
+        ),
+        products_sold=Count(
+            "sale_items__variant__product",
+            distinct=True,
+        ),
+        quantity_sold=Coalesce(
+            Sum("sale_items__quantity"),
+            Value(0),
+            output_field=DecimalField(max_digits=14, decimal_places=3),
+        ),
+        returned_quantity=Coalesce(
+            Sum("sale_items__returned_quantity"),
+            Value(0),
+            output_field=DecimalField(max_digits=14, decimal_places=3),
+        ),
+        discounts_granted=Coalesce(
+            Sum("sale_items__promotion_discount_amount"),
+            Value(0),
+            output_field=DecimalField(max_digits=14, decimal_places=2),
+        ),
+        sales_generated=Coalesce(
+            Sum(
+                ExpressionWrapper(
+                    F("sale_items__net_amount")
+                    - F("sale_items__refunded_net"),
+                    output_field=DecimalField(max_digits=18, decimal_places=2),
+                )
+            ),
+            Value(0),
+            output_field=DecimalField(max_digits=18, decimal_places=2),
+        ),
+    ).order_by("name").distinct()
+
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = (
+        'attachment; filename="promotion_report.csv"'
+    )
+    response.write("\ufeff")
+
+    writer = csv.writer(response)
+
+    writer.writerow([
+        "Promotion",
+        "Transactions",
+        "Products Sold",
+        "Quantity Sold",
+        "Returned Quantity",
+        "Discounts Granted (PHP)",
+        "Sales Generated (PHP)",
+    ])
+
+    for promotion in qs:
+        writer.writerow([
+            promotion.name,
+            promotion.transaction_count,
+            promotion.products_sold,
+            promotion.quantity_sold,
+            promotion.returned_quantity,
+            promotion.discounts_granted,
+            promotion.sales_generated,
+        ])
+
+    return response
+
+
+
+@access_required(VIEW)
+def promotion_report_excel(request):
+    import csv
+
+    from django.db.models import DecimalField
+
+    today = timezone.localdate()
+
+    qs = _visible_promotions(request.user)
+
+    # Date filters
+    date_from = parse_date(request.GET.get("from", ""))
+    date_to = parse_date(request.GET.get("to", ""))
+
+    if date_from:
+        qs = qs.filter(
+            sale_items__sale__created_at__date__gte=date_from
+        )
+
+    if date_to:
+        qs = qs.filter(
+            sale_items__sale__created_at__date__lte=date_to
+        )
+
+    # Store filter
+    selected_store = request.GET.get("store")
+
+    if selected_store:
+        qs = qs.filter(
+            Q(stores__isnull=True) |
+            Q(stores__pk=selected_store)
+        )
+
+    # Status filter
+    selected_status = request.GET.get("status")
+
+    if selected_status == "active":
+        qs = qs.filter(
+            is_active=True,
+            starts_on__lte=today,
+            ends_on__gte=today,
+        )
+    elif selected_status == "scheduled":
+        qs = qs.filter(is_active=True, starts_on__gt=today)
+    elif selected_status == "expired":
+        qs = qs.filter(is_active=True, ends_on__lt=today)
+    elif selected_status == "inactive":
+        qs = qs.filter(is_active=False)
+
+    # Search
+    qs = apply_search(
+        qs,
+        request.GET.get("q"),
+        ["name", "description"],
+    )
+
+    qs = qs.annotate(
+        transaction_count=Count(
+            "sale_items__sale",
+            distinct=True,
+        ),
+        products_sold=Count(
+            "sale_items__variant__product",
+            distinct=True,
+        ),
+        quantity_sold=Coalesce(
+            Sum("sale_items__quantity"),
+            Value(0),
+            output_field=DecimalField(max_digits=14, decimal_places=3),
+        ),
+        returned_quantity=Coalesce(
+            Sum("sale_items__returned_quantity"),
+            Value(0),
+            output_field=DecimalField(max_digits=14, decimal_places=3),
+        ),
+        discounts_granted=Coalesce(
+            Sum("sale_items__promotion_discount_amount"),
+            Value(0),
+            output_field=DecimalField(max_digits=14, decimal_places=2),
+        ),
+        sales_generated=Coalesce(
+            Sum(
+                ExpressionWrapper(
+                    F("sale_items__net_amount")
+                    - F("sale_items__refunded_net"),
+                    output_field=DecimalField(max_digits=18, decimal_places=2),
+                )
+            ),
+            Value(0),
+            output_field=DecimalField(max_digits=18, decimal_places=2),
+        ),
+    ).order_by("name").distinct()
+
+    # Create workbook
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "Promotion Report"
+
+    headers = [
+        "Promotion",
+        "Transactions",
+        "Products Sold",
+        "Quantity Sold",
+        "Returned Quantity",
+        "Discounts Granted",
+        "Sales Generated",
+    ]
+
+    worksheet.append(["PROMOTION REPORT"])
+    worksheet.merge_cells("A1:G1")
+
+    worksheet["A1"].font = Font(
+        bold=True,
+        size=16,
+        color="FFFFFF",
+    )
+    worksheet["A1"].fill = PatternFill(
+        "solid",
+        fgColor="343A40",
+    )
+
+    worksheet["A1"].alignment = Alignment(
+        horizontal="center",
+    )
+
+    worksheet.append([])
+    worksheet.append(headers)
+
+    header_row = 3
+
+    for cell in worksheet[header_row]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="495057")
+        cell.alignment = Alignment(horizontal="center")
+
+    # Data
+    for promotion in qs:
+        worksheet.append([
+            promotion.name,
+            promotion.transaction_count,
+            promotion.products_sold,
+            float(promotion.quantity_sold),
+            float(promotion.returned_quantity),
+            float(promotion.discounts_granted),
+            float(promotion.sales_generated),
+        ])
+
+    # Formatting
+    for row in worksheet.iter_rows(min_row=4, min_col=6, max_col=7):
+        for cell in row:
+            cell.number_format = '"₱"#,##0.00'
+
+    for row in worksheet.iter_rows(min_row=4, min_col=4, max_col=5):
+        for cell in row:
+            cell.number_format = '#,##0.000'
+
+    widths = [30, 16, 16, 18, 18, 22, 22]
+
+    for index, width in enumerate(widths, start=1):
+        worksheet.column_dimensions[
+            get_column_letter(index)
+        ].width = width
+
+    worksheet.freeze_panes = "A4"
+    worksheet.auto_filter.ref = (
+        f"A3:G{worksheet.max_row}"
+    )
+
+    # Return Excel file
+    output = BytesIO()
+    workbook.save(output)
+    output.seek(0)
+
+    response = HttpResponse(
+        output.getvalue(),
+        content_type=(
+            "application/vnd.openxmlformats-officedocument."
+            "spreadsheetml.sheet"
+        ),
+    )
+
+    response["Content-Disposition"] = (
+        'attachment; filename="promotion_report.xlsx"'
+    )
+
+    return response
+
+
+
+
+@access_required(VIEW)
+def promotion_report_pdf(request):
+    from django.db.models import DecimalField
+
+    today = timezone.localdate()
+
+    qs = _visible_promotions(request.user)
+
+    # Date filters
+    date_from = parse_date(request.GET.get("from", ""))
+    date_to = parse_date(request.GET.get("to", ""))
+
+    if date_from:
+        qs = qs.filter(
+            sale_items__sale__created_at__date__gte=date_from
+        )
+
+    if date_to:
+        qs = qs.filter(
+            sale_items__sale__created_at__date__lte=date_to
+        )
+
+    # Store filter
+    selected_store = request.GET.get("store")
+
+    if selected_store:
+        qs = qs.filter(
+            Q(stores__isnull=True) |
+            Q(stores__pk=selected_store)
+        )
+
+    # Status filter
+    selected_status = request.GET.get("status")
+
+    if selected_status == "active":
+        qs = qs.filter(
+            is_active=True,
+            starts_on__lte=today,
+            ends_on__gte=today,
+        )
+    elif selected_status == "scheduled":
+        qs = qs.filter(is_active=True, starts_on__gt=today)
+    elif selected_status == "expired":
+        qs = qs.filter(is_active=True, ends_on__lt=today)
+    elif selected_status == "inactive":
+        qs = qs.filter(is_active=False)
+
+    # Search
+    qs = apply_search(
+        qs,
+        request.GET.get("q"),
+        ["name", "description"],
+    )
+
+    qs = qs.annotate(
+        transaction_count=Count(
+            "sale_items__sale",
+            distinct=True,
+        ),
+        products_sold=Count(
+            "sale_items__variant__product",
+            distinct=True,
+        ),
+        quantity_sold=Coalesce(
+            Sum("sale_items__quantity"),
+            Value(0),
+            output_field=DecimalField(max_digits=14, decimal_places=3),
+        ),
+        returned_quantity=Coalesce(
+            Sum("sale_items__returned_quantity"),
+            Value(0),
+            output_field=DecimalField(max_digits=14, decimal_places=3),
+        ),
+        discounts_granted=Coalesce(
+            Sum("sale_items__promotion_discount_amount"),
+            Value(0),
+            output_field=DecimalField(max_digits=14, decimal_places=2),
+        ),
+        sales_generated=Coalesce(
+            Sum(
+                ExpressionWrapper(
+                    F("sale_items__net_amount")
+                    - F("sale_items__refunded_net"),
+                    output_field=DecimalField(
+                        max_digits=18,
+                        decimal_places=2,
+                    ),
+                )
+            ),
+            Value(0),
+            output_field=DecimalField(max_digits=18, decimal_places=2),
+        ),
+    ).order_by("name").distinct()
+
+    # Create PDF
+    output = BytesIO()
+
+    doc = SimpleDocTemplate(
+        output,
+        pagesize=landscape(A4),
+        rightMargin=12 * mm,
+        leftMargin=12 * mm,
+        topMargin=15 * mm,
+        bottomMargin=18 * mm,
+    )
+
+    styles = getSampleStyleSheet()
+
+    title_style = ParagraphStyle(
+        "ReportTitle",
+        parent=styles["Title"],
+        fontSize=17,
+        alignment=TA_CENTER,
+        spaceAfter=5,
+    )
+
+    normal_style = ParagraphStyle(
+        "ReportInfo",
+        parent=styles["Normal"],
+        fontSize=8,
+        spaceAfter=4,
+    )
+
+    cell_style = ParagraphStyle(
+        "ReportCell",
+        parent=styles["Normal"],
+        fontSize=7,
+        leading=9,
+    )
+
+    header_style = ParagraphStyle(
+        "ReportHeader",
+        parent=cell_style,
+        textColor=colors.white,
+        fontName="Helvetica-Bold",
+        alignment=TA_CENTER,
+    )
+
+    elements = []
+
+    elements.append(
+        Paragraph("PROMOTION REPORT", title_style)
+    )
+
+    elements.append(
+        Paragraph(
+            f"Generated: {timezone.localtime().strftime('%B %d, %Y %I:%M %p')}",
+            normal_style,
+        )
+    )
+
+    filter_description = []
+
+    if date_from:
+        filter_description.append(f"From: {date_from}")
+
+    if date_to:
+        filter_description.append(f"To: {date_to}")
+
+    if selected_status:
+        filter_description.append(
+            f"Status: {selected_status.replace('_', ' ').title()}"
+        )
+
+    if selected_store:
+        filter_description.append(f"Store ID: {escape(selected_store)}")
+
+    if request.GET.get("q"):
+        filter_description.append(
+            f"Search: {escape(request.GET.get('q'))}"
+        )
+
+    if filter_description:
+        elements.append(
+            Paragraph(
+                " | ".join(filter_description),
+                normal_style,
+            )
+        )
+
+    elements.append(Spacer(1, 8))
+
+    # Table headers
+    data = [[
+        Paragraph("Promotion", header_style),
+        Paragraph("Transactions", header_style),
+        Paragraph("Products<br/>Sold", header_style),
+        Paragraph("Quantity<br/>Sold", header_style),
+        Paragraph("Returned<br/>Quantity", header_style),
+        Paragraph("Discounts<br/>Granted", header_style),
+        Paragraph("Sales<br/>Generated", header_style),
+    ]]
+
+    # Table data
+    for promotion in qs:
+        data.append([
+            Paragraph(escape(promotion.name), cell_style),
+            str(promotion.transaction_count),
+            str(promotion.products_sold),
+            f"{promotion.quantity_sold:,.3f}",
+            f"{promotion.returned_quantity:,.3f}",
+            f"₱{promotion.discounts_granted:,.2f}",
+            f"₱{promotion.sales_generated:,.2f}",
+        ])
+
+    # Table formatting
+    report_table = Table(
+        data,
+        colWidths=[
+            55 * mm,
+            25 * mm,
+            25 * mm,
+            27 * mm,
+            27 * mm,
+            35 * mm,
+            35 * mm,
+        ],
+        repeatRows=1,
+    )
+
+    report_table.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#343A40")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#DEE2E6")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ALIGN", (1, 1), (-1, -1), "RIGHT"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [
+                colors.white,
+                colors.HexColor("#F5F6F7"),
+            ]),
+        ])
+    )
+
+    elements.append(report_table)
+
+    # Page numbering
+    def add_page_number(canvas, document):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 8)
+        canvas.setFillColor(colors.grey)
+
+        canvas.drawRightString(
+            landscape(A4)[0] - 12 * mm,
+            9 * mm,
+            f"Page {document.page}",
+        )
+
+        canvas.restoreState()
+
+    doc.build(
+        elements,
+        onFirstPage=add_page_number,
+        onLaterPages=add_page_number,
+    )
+
+    output.seek(0)
+
+    response = HttpResponse(
+        output.getvalue(),
+        content_type="application/pdf",
+    )
+
+    response["Content-Disposition"] = (
+        'attachment; filename="promotion_report.pdf"'
+    )
+
+    return response

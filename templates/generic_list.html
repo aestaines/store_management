@@ -5,7 +5,34 @@
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
   <h3 class="page-title mb-0"><i class="fa-solid {{ icon }} text-primary me-2"></i>{{ title }}</h3>
   <div class="d-flex gap-2 flex-wrap">
-    {% for t in toolbar %}<a href="{% url t.url %}{{ t.query|default:'' }}" class="btn btn-outline-secondary"><i class="fa-solid {{ t.icon }} me-1"></i>{{ t.label }}</a>{% endfor %}
+    {% for t in toolbar %}
+      {% if t.dropdown %}
+        <div class="dropdown">
+          <button class="btn btn-outline-secondary dropdown-toggle"
+                  type="button"
+                  data-bs-toggle="dropdown"
+                  aria-expanded="false">
+            <i class="fa-solid {{ t.icon }} me-1"></i>{{ t.label }}
+          </button>
+    
+          <ul class="dropdown-menu dropdown-menu-end">
+            {% for item in t.dropdown %}
+              <li>
+                <a class="dropdown-item"
+                   href="{% url item.url %}{{ t.query|default:'' }}">
+                  <i class="fa-solid {{ item.icon }} me-2"></i>{{ item.label }}
+                </a>
+              </li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% else %}
+        <a href="{% url t.url %}{{ t.query|default:'' }}"
+           class="btn btn-outline-secondary">
+          <i class="fa-solid {{ t.icon }} me-1"></i>{{ t.label }}
+        </a>
+      {% endif %}
+    {% endfor %}
     {% if create_url %}<a href="{{ create_url }}" class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i>{{ create_label }}</a>{% endif %}
   </div>
 </div>
