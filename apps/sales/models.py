@@ -160,6 +160,76 @@ class Payment(models.Model):
         ordering = ["id"]
 
 
+
+class PaymentProof(TimeStampedModel):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending Verification"
+        VERIFIED = "verified", "Verified"
+        REJECTED = "rejected", "Rejected"
+
+    payment = models.ForeignKey(
+        Payment,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="proofs",
+    )
+
+    store = models.ForeignKey(
+        "stores.Store",
+        on_delete=models.PROTECT,
+        related_name="payment_proofs",
+    )
+
+    uploaded_by = models.ForeignKey(
+        USER,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="uploaded_payment_proofs",
+    )
+
+    checkout_key = models.UUIDField(db_index=True)
+    payment_key = models.UUIDField()
+
+    image = models.ImageField(
+        upload_to="sales/payment_proofs/%Y/%m/",
+    )
+
+    method = models.CharField(
+        max_length=15,
+        choices=Payment.Method.choices,
+    )
+
+    amount = models.DecimalField(
+        max_digits=14,
+        decimal_places=2,
+    )
+
+    reference = models.CharField(
+        max_length=80,
+        blank=True,
+    )
+
+    status = models.CharField(
+        max_length=12,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["checkout_key", "payment_key"],
+                name="uniq_payment_proof_checkout_payment",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Payment proof #{self.pk} - {self.get_status_display()}"
+
+
 class SuspendedSale(TimeStampedModel):
     """A cart put on hold at the POS. Its quantities are reserved until it is resumed or discarded."""
 
