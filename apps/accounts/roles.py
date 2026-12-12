@@ -37,6 +37,7 @@ MODULE_PERMISSIONS = [
     ("manage_users", "Can manage users, roles and permissions"),
     ("manage_settings", "Can change system settings"),
     ("view_audit_logs", "Can view audit logs"),
+    ("verify_payment_proofs", "Can view, approve and reject digital payment proofs"),
 ]
 
 ALL_CODENAMES = [code for code, _ in MODULE_PERMISSIONS]
@@ -47,7 +48,7 @@ ROLE_PERMISSIONS = {
     MANAGER: [
         "view_dashboard", "use_pos", "apply_discounts", "view_products", "manage_products",
         "view_cost_price", "view_inventory", "manage_inventory", "receive_stock", "manage_suppliers",
-        "manage_purchases", "approve_purchases", "manage_customers", "view_sales",
+        "manage_purchases", "approve_purchases", "manage_customers", "view_sales","verify_payment_proofs",
         "manage_sales_returns", "manage_expenses", "view_reports", "view_users",
     ],
     CASHIER: ["view_dashboard", "use_pos", "apply_discounts", "view_products", "manage_customers", "view_sales"],
