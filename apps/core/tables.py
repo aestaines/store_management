@@ -62,6 +62,24 @@ def format_money(value):
 
 def render_cell(obj, col):
     value = resolve(obj, col.attr)
+    if col.kind == "image":
+        if value and getattr(value, "name", ""):
+            try:
+                return format_html(
+                    '<img src="{}" alt="{}" class="table-product-image" loading="lazy">',
+                    value.url,
+                    str(obj),
+                )
+            except (ValueError, OSError):
+                pass
+
+        return format_html(
+            '<span class="table-product-image-placeholder">'
+            '<i class="fa-solid fa-box-open"></i>'
+            '</span>'
+        )
+    
+    
     if col.kind == "bool":
         return format_html('<span class="badge {}">{}</span>',
                            "text-bg-success-subtle text-success-emphasis" if value else "text-bg-secondary",

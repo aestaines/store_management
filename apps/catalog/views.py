@@ -1,3 +1,4 @@
+
 import datetime as dt
 from decimal import Decimal
 
@@ -21,6 +22,24 @@ from .forms import (BRAND_FIELDS, BarcodeForm, BrandForm, CATEGORY_FIELDS, Categ
 from .models import (Brand, Category, Product, ProductBarcode, ProductVariant, Subcategory, UnitConversion,
                      UnitOfMeasurement)
 from .services import ConversionError, conversion_factor, missing_conversions, search_variants
+
+from io import BytesIO
+from xml.sax.saxutils import escape
+
+from django.utils import timezone
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Table,
+    TableStyle,
+    Paragraph,
+    Spacer,
+    Image as RLImage,
+)
 
 Action = audit.Action
 VIEW, MANAGE = "accounts.view_products", "accounts.manage_products"
@@ -266,33 +285,54 @@ def _product_queryset():
             .annotate(stock_total=product_stock_total()))
 
 
-@access_required(VIEW)
-def product_list(request):
+def _filtered_product_queryset(request):
     qs = _product_queryset()
+
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(
-            Q(name__icontains=q) | Q(brand__name__icontains=q)
-            | Q(pk__in=ProductVariant.objects.filter(
-                Q(sku__icontains=q) | Q(barcodes__code__icontains=q)).values("product_id"))
+            Q(name__icontains=q)
+            | Q(brand__name__icontains=q)
+            | Q(
+                pk__in=ProductVariant.objects.filter(
+                    Q(sku__icontains=q)
+                    | Q(barcodes__code__icontains=q)
+                ).values("product_id")
+            )
         )
+
     if request.GET.get("category"):
         qs = qs.filter(category_id=request.GET["category"])
+
     if request.GET.get("brand"):
         qs = qs.filter(brand_id=request.GET["brand"])
+
     status = request.GET.get("status", "active")
     if status == "active":
         qs = qs.filter(is_active=True)
     elif status == "archived":
         qs = qs.filter(is_active=False)
+
     stock = request.GET.get("stock")
     if stock == "in":
         qs = qs.filter(stock_total__gt=0)
     elif stock == "low":
-        qs = qs.filter(stock_total__gt=0, stock_total__lte=F("reorder_level"))
+        qs = qs.filter(
+            stock_total__gt=0,
+            stock_total__lte=F("reorder_level"),
+        )
     elif stock == "out":
         qs = qs.filter(stock_total__lte=0)
-    columns = [Column("SKU", "default_variant.sku", "badge"), Column("Product", "name", "link", link="catalog:product_detail"),
+
+    return qs.order_by("name")
+
+@access_required(VIEW)
+def product_list(request):
+    qs = _filtered_product_queryset(request)
+    stock = request.GET.get("stock")
+    columns = [
+        Column("Image", "image", "image", "center"),
+        Column("SKU", "default_variant.sku", "badge"), Column("Product", "name", "link", link="catalog:product_detail"),
                Column("Category", "category.name"), Column("Brand", "brand.name"),
                Column("Price", "default_variant.selling_price", "money", "end")]
     if request.user.has_perm("accounts.view_cost_price"):
@@ -303,10 +343,41 @@ def product_list(request):
         request, qs.order_by("name"), title="Products", icon="fa-box-open",
         search_placeholder="Search name, SKU, barcode or brand",
         create_url=reverse("catalog:product_create") if manage else None, create_label="Add product",
-        toolbar=([{"url": "catalog:product_import", "icon": "fa-file-import", "label": "Import"},
-                  {"url": "catalog:product_export", "icon": "fa-file-export", "label": "Export CSV", "query": "?format=csv"},
-                  {"url": "catalog:product_export", "icon": "fa-file-excel", "label": "Export Excel", "query": "?format=xlsx"}]
-                 if manage else []),
+        toolbar=(
+            [
+                {
+                    "url": "catalog:product_import",
+                    "icon": "fa-file-import",
+                    "label": "Import",
+                },
+                {
+                    "url": "catalog:product_export",
+                    "icon": "fa-file-export",
+                    "label": "Export",
+                    "dropdown": [
+                        {
+                            "url": "catalog:product_export",
+                            "icon": "fa-file-csv",
+                            "label": "Export CSV",
+                            "query": "?format=csv",
+                        },
+                        {
+                            "url": "catalog:product_export",
+                            "icon": "fa-file-excel",
+                            "label": "Export Excel",
+                            "query": "?format=xlsx",
+                        },
+                        {
+                            "url": "catalog:product_export_pdf",
+                            "icon": "fa-file-pdf",
+                            "label": "Print PDF",
+                            "query": f"?{request.GET.urlencode()}" if request.GET else "",
+                        },
+                    ],
+                },
+            ]
+            if manage else []
+        ),
         filters=[
             choice_filter(request, "category", "All categories", Category.objects.values_list("pk", "name")),
             choice_filter(request, "brand", "All brands", Brand.objects.values_list("pk", "name")),
@@ -526,6 +597,215 @@ def product_export(request):
     headers, rows = importer.export_rows()
     fmt = "xlsx" if request.GET.get("format") == "xlsx" else "csv"
     return export_response(fmt, "products", headers, rows, sheet_title="Products")
+
+@access_required(MANAGE)
+def product_export_pdf(request):
+    qs = _filtered_product_queryset(request)
+    can_view_cost = request.user.has_perm("accounts.view_cost_price")
+
+    response = HttpResponse(content_type="application/pdf")
+    response["Content-Disposition"] = (
+        'inline; filename="products.pdf"'
+    )
+
+    page_size = landscape(A4)
+
+    doc = SimpleDocTemplate(
+        response,
+        pagesize=page_size,
+        rightMargin=12 * mm,
+        leftMargin=12 * mm,
+        topMargin=15 * mm,
+        bottomMargin=15 * mm,
+        title="Product Listing",
+    )
+
+    styles = getSampleStyleSheet()
+
+    title_style = ParagraphStyle(
+        "ProductTitle",
+        parent=styles["Title"],
+        alignment=0,
+        fontSize=18,
+        leading=22,
+        textColor=colors.HexColor("#1e293b"),
+        spaceAfter=4,
+    )
+
+    info_style = ParagraphStyle(
+        "ProductInfo",
+        parent=styles["Normal"],
+        fontSize=8,
+        textColor=colors.HexColor("#64748b"),
+    )
+
+    cell_style = ParagraphStyle(
+        "ProductCell",
+        parent=styles["Normal"],
+        fontSize=7,
+        leading=9,
+    )
+
+    header_style = ParagraphStyle(
+        "ProductHeader",
+        parent=cell_style,
+        textColor=colors.white,
+        fontName="Helvetica-Bold",
+    )
+
+    story = [
+        Paragraph("Product Listing Report", title_style),
+        Paragraph(
+            f"Generated: {timezone.localtime():%B %d, %Y %I:%M %p}",
+            info_style,
+        ),
+        Paragraph(
+            f"Total products: {qs.count()}",
+            info_style,
+        ),
+        Spacer(1, 8),
+    ]
+
+    headers = [
+        "Image",
+        "SKU",
+        "Product",
+        "Category",
+        "Brand",
+        "Selling Price",
+    ]
+
+    if can_view_cost:
+        headers.append("Cost")
+
+    headers.extend(["Stock", "Status"])
+
+    data = [
+        [Paragraph(escape(header), header_style) for header in headers]
+    ]
+
+    for product in qs:
+        variant = product.default_variant
+
+        # Product thumbnail with a safe fallback.
+        thumbnail = "-"
+
+        if product.image:
+            try:
+                with product.image.open("rb") as image_file:
+                    image_data = BytesIO(image_file.read())
+
+                thumbnail = RLImage(
+                    image_data,
+                    width=12 * mm,
+                    height=12 * mm,
+                    kind="proportional",
+                )
+            except (OSError, ValueError):
+                pass
+
+        sku = variant.sku if variant else "-"
+        price = (
+            f"₱{variant.selling_price:,.2f}"
+            if variant else "-"
+        )
+
+        row = [
+            thumbnail,
+            Paragraph(escape(str(sku)), cell_style),
+            Paragraph(escape(product.name), cell_style),
+            Paragraph(
+                escape(product.category.name if product.category else "-"),
+                cell_style,
+            ),
+            Paragraph(
+                escape(product.brand.name if product.brand else "-"),
+                cell_style,
+            ),
+            price,
+        ]
+
+        if can_view_cost:
+            cost = (
+                f"₱{variant.cost_price:,.2f}"
+                if variant else "-"
+            )
+            row.append(cost)
+
+        stock_value = (
+            f"{product.stock_total:,.3f} "
+            f"{product.base_unit.abbreviation}"
+        )
+
+        row.extend([
+            stock_value,
+            "Active" if product.is_active else "Archived",
+        ])
+
+        data.append(row)
+
+    if len(data) == 1:
+        story.append(
+            Paragraph(
+                "No products match the selected filters.",
+                styles["Normal"],
+            )
+        )
+    else:
+        available_width = page_size[0] - 24 * mm
+
+        # Relative column widths.
+        widths = [18, 28, 55, 38, 32, 29]
+
+        if can_view_cost:
+            widths.append(29)
+
+        widths.extend([32, 24])
+
+        scale = available_width / sum(widths)
+        col_widths = [width * scale for width in widths]
+
+        table = Table(
+            data,
+            colWidths=col_widths,
+            repeatRows=1,
+            hAlign="LEFT",
+        )
+
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#263449")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#dce2e8")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [
+                colors.white,
+                colors.HexColor("#f6f8fa"),
+            ]),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]))
+
+        story.append(table)
+
+    def add_page_number(canvas, document):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 8)
+        canvas.setFillColor(colors.HexColor("#64748b"))
+        canvas.drawRightString(
+            page_size[0] - 12 * mm,
+            8 * mm,
+            f"Page {document.page}",
+        )
+        canvas.restoreState()
+
+    doc.build(
+        story,
+        onFirstPage=add_page_number,
+        onLaterPages=add_page_number,
+    )
+
+    return response
 
 
 # ================================================================== JSON search (used by line editors)

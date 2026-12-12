@@ -18,9 +18,16 @@
           <ul class="dropdown-menu dropdown-menu-end">
             {% for item in t.dropdown %}
               <li>
-                <a class="dropdown-item"
-                   href="{% url item.url %}{{ t.query|default:'' }}">
-                  <i class="fa-solid {{ item.icon }} me-2"></i>{{ item.label }}
+                <a
+                    class="dropdown-item"
+                    href="{% url item.url %}{{ item.query|default:'' }}"
+                    {% if item.url == "catalog:product_export_pdf" %}
+                      target="_blank"
+                      rel="noopener"
+                    {% endif %}
+                >
+                  <i class="fa-solid {{ item.icon }} me-2"></i>
+                  {{ item.label }}
                 </a>
               </li>
             {% endfor %}
