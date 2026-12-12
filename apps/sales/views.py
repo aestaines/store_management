@@ -534,7 +534,7 @@ def payment_proof_list(request):
             Column("Receipt", "payment.sale.number"),
             Column("Store", "store.name"),
             Column("Payment Method", "get_method_display"),
-            Column("Amount", "amount", "money", "end"),
+            Column("Amount",  "amount", "money", "end"),
             Column("Uploaded By", "uploaded_by.username"),
             Column("Uploaded At", "created_at", "datetime"),
         ],
@@ -555,8 +555,17 @@ def payment_proof_list(request):
                 "post": True,
                 "confirm": "Are you sure you want to approve this payment proof?",
             },
+            {
+                "url": "sales:payment_proof_reject",
+                "label": "Reject",
+                "icon": "fa-ban",
+                "class": "btn-outline-danger",
+                "perm": "accounts.verify_payment_proofs",
+                "modal_post": True,
+            },
         ],
         empty_text="No pending payment proofs.",
+        rejection_modal=True,
     )
 
 

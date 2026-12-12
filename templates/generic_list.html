@@ -73,26 +73,169 @@
   <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body py-2"><div class="text-muted small">{{ s.0 }}</div><div class="fs-5 fw-bold">{{ s.1 }}</div></div></div></div>
 {% endfor %}</div>{% endif %}
 
-<div class="card"><div class="table-responsive"><table class="table table-hover mb-0 align-middle">
-  <thead><tr>{% for c in columns %}<th class="text-{{ c.align }}">{{ c.label }}</th>{% endfor %}{% if actions %}<th></th>{% endif %}</tr></thead>
-  <tbody>
-  {% for obj in page_obj %}
-  <tr>
-    {% for c in columns %}<td class="text-{{ c.align }}">{% render_cell obj c %}</td>{% endfor %}
-    {% if actions %}<td class="text-end text-nowrap">
-      {% for a in actions %}{% if not a.when or obj|attr:a.when %}
-        {% if a.post %}
-        <form method="post" action="{% url a.url obj.pk %}" class="d-inline" {% if a.confirm %}data-confirm="{{ a.confirm }}"{% endif %}>{% csrf_token %}
-          <button class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}" type="submit" title="{{ a.label }}"><i class="fa-solid {{ a.icon }}"></i></button></form>
-        {% else %}
-        <a class="btn btn-sm {{ a.class|default:'btn-outline-primary' }}" href="{% url a.url obj.pk %}" title="{{ a.label }}"><i class="fa-solid {{ a.icon }}"></i></a>
-        {% endif %}
-      {% endif %}{% endfor %}
-    </td>{% endif %}
-  </tr>
-  {% endfor %}
-  </tbody>
-</table></div>
-{% if not page_obj.object_list %}{% include "partials/_empty.html" with icon=icon text=empty_text %}{% endif %}</div>
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover mb-0 align-middle">
+      <thead>
+        <tr>
+          {% for c in columns %}
+            <th class="text-{{ c.align }}">{{ c.label }}</th>
+          {% endfor %}
+          {% if actions %}<th></th>{% endif %}
+        </tr>
+      </thead>
+
+      <tbody>
+        {% for obj in page_obj %}
+          <tr>
+            {% for c in columns %}
+              <td class="text-{{ c.align }}">
+                {% render_cell obj c %}
+              </td>
+            {% endfor %}
+
+            {% if actions %}
+              <td class="text-end text-nowrap">
+                {% for a in actions %}
+                  {% if not a.when or obj|attr:a.when %}
+
+                    {% if a.modal_post %}
+                      <button
+                        type="button"
+                        class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}"
+                        title="{{ a.label }}"
+                        data-bs-toggle="modal"
+                        data-bs-target="#paymentProofRejectModal"
+                        data-action="{% url a.url obj.pk %}">
+                        <i class="fa-solid {{ a.icon }}"></i>
+                      </button>
+
+                    {% elif a.post %}
+                      <form method="post"
+                            action="{% url a.url obj.pk %}"
+                            class="d-inline"
+                            {% if a.confirm %}data-confirm="{{ a.confirm }}"{% endif %}>
+                        {% csrf_token %}
+                        <button
+                          class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}"
+                          type="submit"
+                          title="{{ a.label }}">
+                          <i class="fa-solid {{ a.icon }}"></i>
+                        </button>
+                      </form>
+
+                    {% else %}
+                      <a
+                        class="btn btn-sm {{ a.class|default:'btn-outline-primary' }}"
+                        href="{% url a.url obj.pk %}"
+                        title="{{ a.label }}">
+                        <i class="fa-solid {{ a.icon }}"></i>
+                      </a>
+                    {% endif %}
+
+                  {% endif %}
+                {% endfor %}
+              </td>
+            {% endif %}
+          </tr>
+        {% empty %}
+          {# Empty state is rendered below the table. #}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if not page_obj.object_list %}
+    {% include "partials/_empty.html" with icon=icon text=empty_text %}
+  {% endif %}
+</div>
+
+{% if not page_obj.object_list %}{% include "partials/_empty.html" with icon=icon text=empty_text %}{% endif %}
 {% include "partials/_pagination.html" %}
+
+{% if rejection_modal %}
+  <div class="modal fade" id="paymentProofRejectModal"
+       tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+  
+        <form method="post" id="paymentProofRejectForm">
+          {% csrf_token %}
+  
+          <div class="modal-header">
+            <h5 class="modal-title">
+              <i class="fa-solid fa-ban text-danger me-2"></i>
+              Reject Payment Proof
+            </h5>
+            <button type="button" class="btn-close"
+                    data-bs-dismiss="modal"></button>
+          </div>
+  
+          <div class="modal-body">
+            <label for="paymentProofRejectReason"
+                   class="form-label">
+              Rejection reason <span class="text-danger">*</span>
+            </label>
+  
+            <textarea
+              id="paymentProofRejectReason"
+              name="reason"
+              class="form-control"
+              rows="4"
+              maxlength="500"
+              required
+              placeholder="Explain why this payment proof is being rejected."></textarea>
+  
+            <div class="form-text">
+              Maximum 500 characters.
+            </div>
+          </div>
+  
+          <div class="modal-footer">
+            <button type="button" class="btn btn-light"
+                    data-bs-dismiss="modal">
+              Cancel
+            </button>
+  
+            <button type="submit" class="btn btn-danger">
+              <i class="fa-solid fa-ban me-1"></i>
+              Confirm Rejection
+            </button>
+          </div>
+  
+        </form>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  
 {% endblock %}
+
+{% block extra_js %}
+  {{ block.super }}
+  {% if rejection_modal %}
+  <script>
+  document.addEventListener("DOMContentLoaded", function () {
+      const modal = document.getElementById("paymentProofRejectModal");
+      const form = document.getElementById("paymentProofRejectForm");
+      const reason = document.getElementById("paymentProofRejectReason");
+  
+      if (!modal || !form || !reason) return;
+  
+      modal.addEventListener("show.bs.modal", function (event) {
+          const button = event.relatedTarget;
+  
+          if (!button) return;
+  
+          form.action = button.dataset.action;
+          form.reset();
+      });
+  
+      modal.addEventListener("shown.bs.modal", function () {
+          reason.focus();
+      });
+  });
+  </script>
+  {% endif %}
+  {% endblock %}
+  
