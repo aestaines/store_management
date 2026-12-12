@@ -1,7 +1,7 @@
 
 import datetime as dt
 from decimal import Decimal
-
+from pathlib import Path
 from django.contrib import messages
 from django.db.models import Count, F, Prefetch, Q
 from django.http import HttpResponse, JsonResponse
@@ -40,6 +40,13 @@ from reportlab.platypus import (
     Spacer,
     Image as RLImage,
 )
+
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+
+# pdfmetrics.registerFont(
+#     TTFont("DejaVuSans", "path/to/DejaVuSans.ttf")
+# )
 
 Action = audit.Action
 VIEW, MANAGE = "accounts.view_products", "accounts.manage_products"
@@ -598,6 +605,17 @@ def product_export(request):
     fmt = "xlsx" if request.GET.get("format") == "xlsx" else "csv"
     return export_response(fmt, "products", headers, rows, sheet_title="Products")
 
+
+DEJAVU_FONT_PATH = (
+    Path(__file__).resolve().parent
+    / "fonts"
+    / "DejaVuSans.ttf"
+)
+
+if "DejaVuSans" not in pdfmetrics.getRegisteredFontNames():
+    pdfmetrics.registerFont(
+        TTFont("DejaVuSans", str(DEJAVU_FONT_PATH))
+    )
 @access_required(MANAGE)
 def product_export_pdf(request):
     qs = _filtered_product_queryset(request)
@@ -774,6 +792,7 @@ def product_export_pdf(request):
 
         table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#263449")),
+            ("FONTNAME", (0, 0), (-1, -1), "DejaVuSans"),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#dce2e8")),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [
