@@ -1,0 +1,24 @@
+EXPIRY TRACKING ENHANCEMENT
+
+Copy the files in this archive into the matching paths in your local project:
+D:\django\store_management
+
+This patch replaces the inventory expiry page with a responsive card-based layout,
+adds product/variant images with a fallback placeholder, summary cards, store /
+warehouse / expiry filters, and CSV / Excel / PDF exports. It also fixes the
+missing 90-day filter and includes regression tests.
+
+After copying, run from PowerShell in your project folder:
+
+  python manage.py check
+  $env:DB_ENGINE = "sqlite"
+  python manage.py test apps.inventory.tests.test_expiry -v 2
+  Remove-Item Env:DB_ENGINE
+
+Then open /inventory/expiry/ and verify the filters, images, pagination and all
+three export formats. The export endpoints use the same authorized store and
+warehouse scope as the page.
+
+This is a source-code patch only. It intentionally excludes .env, .git, .venv,
+media files, database files and private_uploads. Keep your existing local data
+and environment files untouched.

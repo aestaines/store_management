@@ -27,8 +27,12 @@ if not SECRET_KEY:
 
 DEBUG = env_bool("DJANGO_DEBUG", False)
 # ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS","localhost,127.0.0.1").split(",") if h.strip(), ".trycloudflare.com"]
-ALLOWED_HOSTS = ['localhost', '127.0.0.1', '.trycloudflare.com']
-CSRF_TRUSTED_ORIGINS = ['https://*.trycloudflare.com']
+ALLOWED_HOSTS = ['localhost', '127.0.0.1', '.trycloudflare.com',"tlm3r2bk-8000.asse.devtunnels.ms",]
+CSRF_TRUSTED_ORIGINS = [
+    "http://localhost:8000",
+    'https://*.trycloudflare.com', 
+    "https://tlm3r2bk-8000.asse.devtunnels.ms"
+    ]
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 USE_HTTPS = env_bool("USE_HTTPS", False)

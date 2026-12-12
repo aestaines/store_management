@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.db.models import Case, Count, DecimalField, ExpressionWrapper, F, Q, Value, When, CharField
 from django.shortcuts import get_object_or_404, redirect, render
+from django.http import HttpResponse
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
@@ -12,7 +13,8 @@ from apps.core.crud import render_list
 from apps.core.decorators import access_required
 from apps.core.scope import scope_store, scoped_store_id
 from apps.core.tables import Column, choice_filter
-from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines
+from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines, paginate
+from apps.core.exporting import export_response
 from apps.stores.models import Warehouse, Store
 from apps.stores.selectors import get_active_store
 
@@ -21,6 +23,10 @@ from .forms import AdjustForm, CountForm, TransferForm
 from .models import StockCount, StockCountItem, StockMovement, StockTransfer
 from .selectors import (allowed_warehouses, expiring_levels, inventory_valuation, variant_stock_total)
 from .services import StockError
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 
 VIEW, MANAGE = "accounts.view_inventory", "accounts.manage_inventory"
 
@@ -650,129 +656,182 @@ def count_detail(request, pk):
 #     )
 
 
-@access_required(VIEW)
-def expiry(request):
+def _expiry_report_data(request):
+    """Build the scoped, filtered expiry rows shared by the page and exports."""
     today = dt.date.today()
 
-    # Store options available to the current user.
     stores = Store.objects.filter(is_active=True)
     user_store_id = scoped_store_id(request.user)
-
     if user_store_id:
         stores = stores.filter(pk=user_store_id)
 
-    # Validate the selected store.
     store_id = request.GET.get("store") or None
     if store_id and not stores.filter(pk=store_id).exists():
         store_id = None
 
-    # Only show warehouses the current user is allowed to access.
     warehouses = allowed_warehouses(request.user)
-
     if store_id:
         warehouses = warehouses.filter(store_id=store_id)
 
-    # Validate the selected warehouse.
     warehouse_id = request.GET.get("warehouse") or None
     if warehouse_id and not warehouses.filter(pk=warehouse_id).exists():
         warehouse_id = None
 
-    # Expiry status filter.
     status = request.GET.get("status", "30")
+    if status not in {"expired", "7", "30", "60", "90", "all"}:
+        status = "30"
 
-    if status == "expired":
-        days = 36500
-        include_expired = True
-    elif status == "7":
-        days = 7
-        include_expired = False
-    elif status == "30":
-        days = 30
-        include_expired = False
-    elif status == "60":
-        days = 60
-        include_expired = False
-    else:
-        status = "all"
-        days = 36500
-        include_expired = False
-
+    # Load all dated, positive-quantity batches in the authorized location scope.
+    # The same base set drives the summary cards, page, and exports.
     levels = expiring_levels(
-        days=days,
+        days=36500,
         store_id=store_id or user_store_id,
         warehouse_id=warehouse_id,
-        include_expired=include_expired,
+        include_expired=True,
     )
 
-    # Apply the expired-only filter.
-    if status == "expired":
-        levels = levels.filter(batch__expiry_date__lt=today)
-
-    levels = list(levels)
-
-    for lvl in levels:
-        left = (lvl.batch.expiry_date - today).days
-        lvl.days_left = left
-
-        if left < 0:
-            lvl.expiry_state = "Expired"
-        elif left <= 7:
-            lvl.expiry_state = "Expires soon"
+    rows = []
+    for level in levels:
+        days_left = (level.batch.expiry_date - today).days
+        level.days_left = days_left
+        level.days_overdue = abs(days_left) if days_left < 0 else 0
+        if days_left < 0:
+            level.expiry_state = "Expired"
+        elif days_left <= 7:
+            level.expiry_state = "Expires soon"
+        elif days_left <= 30:
+            level.expiry_state = "Upcoming"
         else:
-            lvl.expiry_state = "Within window"
+            level.expiry_state = "Within window"
+        rows.append(level)
 
-    return render_list(
-        request,
-        levels,
-        title="Expiration tracking",
-        icon="fa-hourglass-half",
-        searchable=False,
-        per_page=40,
-        subtitle="Monitor expired and upcoming stock batches by store and warehouse.",
-        filters=[
-            {
-                "name": "store",
-                "label": "All stores",
-                "selected": store_id or "",
-                "options": stores.values_list("pk", "name"),
-                "auto_submit": True,
-                "clear_field": "warehouse",
-            },
-            {
-                "name": "warehouse",
-                "label": "All warehouses",
-                "selected": warehouse_id or "",
-                "options": warehouses.values_list("pk", "name"),
-            },
-            {
-                "name": "status",
-                "label": "1 Month",
-                "selected": status,
-                "options": [
-                    ("expired", "Expired"),
-                    ("7", "Expiring within 7 days"),
-                    ("30", "Expiring within 30 days"),
-                    ("60", "Expiring within 60 days"),
-                    ("90", "Expiring within 90 days"),
-                    ("all", "All upcoming batches"),
-                ],
-            },
-        ],
-        columns=[
-            Column("Product", "variant.display_name"),
-            Column("SKU", "variant.sku", "badge"),
-            Column("Location", "warehouse.name"),
-            Column("Batch", "batch.batch_number"),
-            Column("Expiry date", "batch.expiry_date", "date"),
-            Column("Days left", "days_left", align="end"),
-            Column(
-                "Quantity",
-                "quantity",
-                "qty",
-                "end",
-                suffix="variant.product.base_unit.abbreviation",
-            ),
-            Column("Status", "expiry_state", "badge"),
-        ],
-        empty_text="No batches match the selected expiry filters.",
-    )
+    # Summary values intentionally ignore the status selector, but respect the
+    # selected store and warehouse so the cards remain useful while filtering.
+    summary = [
+        ("Batches with expiry dates", len(rows), "fa-boxes-stacked", "primary"),
+        ("Expired", sum(row.days_left < 0 for row in rows), "fa-triangle-exclamation", "danger"),
+        ("Expiring in 7 days", sum(0 <= row.days_left <= 7 for row in rows), "fa-clock", "warning"),
+        ("Expiring in 30 days", sum(0 <= row.days_left <= 30 for row in rows), "fa-calendar-days", "info"),
+    ]
+
+    if status == "expired":
+        filtered = [row for row in rows if row.days_left < 0]
+    elif status == "all":
+        filtered = [row for row in rows if row.days_left >= 0]
+    else:
+        window = int(status)
+        filtered = [row for row in rows if 0 <= row.days_left <= window]
+
+    return {
+        "today": today,
+        "stores": stores,
+        "warehouses": warehouses,
+        "store_id": store_id,
+        "warehouse_id": warehouse_id,
+        "status": status,
+        "rows": filtered,
+        "summary": summary,
+    }
+
+
+@access_required(VIEW)
+def expiry(request):
+    data = _expiry_report_data(request)
+    page_obj, querystring = paginate(request, data["rows"], per_page=24)
+    export_query = request.GET.urlencode()
+
+    return render(request, "inventory/expiry.html", {
+        **data,
+        "page_obj": page_obj,
+        "querystring": querystring,
+        "per_page": 24,
+        "per_page_options": [12, 24, 48, 96],
+        "title": "Expiry tracking",
+        "icon": "fa-hourglass-half",
+        "subtitle": "Monitor product batches approaching their expiry date across your authorized stores and warehouses.",
+        "export_query": export_query,
+    })
+
+
+@access_required(VIEW)
+def expiry_export(request):
+    data = _expiry_report_data(request)
+    rows = data["rows"]
+    headers = [
+        "Product", "SKU", "Store", "Warehouse", "Batch", "Expiry date",
+        "Days remaining", "Quantity", "Unit", "Status",
+    ]
+    export_rows = [[
+        row.variant.display_name,
+        row.variant.sku,
+        row.warehouse.store.name,
+        row.warehouse.name,
+        row.batch.batch_number,
+        row.batch.expiry_date,
+        row.days_left,
+        row.quantity,
+        row.variant.product.base_unit.abbreviation,
+        row.expiry_state,
+    ] for row in rows]
+
+    fmt = request.GET.get("format", "csv").lower()
+    if fmt in {"csv", "xlsx"}:
+        return export_response(fmt, "expiry_tracking", headers, export_rows, sheet_title="Expiry Tracking")
+
+    if fmt == "pdf":
+        from io import BytesIO
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4, landscape
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.units import mm
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+
+        buffer = BytesIO()
+        document = SimpleDocTemplate(
+            buffer, pagesize=landscape(A4), rightMargin=10 * mm,
+            leftMargin=10 * mm, topMargin=12 * mm, bottomMargin=12 * mm,
+        )
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            "ExpiryTitle", parent=styles["Title"], alignment=TA_CENTER,
+            textColor=colors.HexColor("#312e81"), spaceAfter=4,
+        )
+        story = [
+            Paragraph("Expiry Tracking Report", title_style),
+            Paragraph(f"Generated {data['today'].strftime('%B %d, %Y')} · {len(rows)} batch(es)", styles["Normal"]),
+            Spacer(1, 6 * mm),
+        ]
+        table_data = [["Product / SKU", "Store / Warehouse", "Batch", "Expiry", "Days", "Quantity", "Status"]]
+        for row in rows:
+            table_data.append([
+                f"{row.variant.display_name}\n{row.variant.sku}",
+                f"{row.warehouse.store.name}\n{row.warehouse.name}",
+                row.batch.batch_number,
+                row.batch.expiry_date.strftime("%Y-%m-%d"),
+                str(row.days_left),
+                f"{row.quantity:,.3f} {row.variant.product.base_unit.abbreviation}",
+                row.expiry_state,
+            ])
+        table = Table(table_data, repeatRows=1, colWidths=[58 * mm, 48 * mm, 30 * mm, 25 * mm, 15 * mm, 35 * mm, 30 * mm])
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef2ff")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#312e81")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("LEADING", (0, 0), (-1, -1), 10),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#dbe1ea")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ]))
+        story.append(table)
+        document.build(story)
+        response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
+        response["Content-Disposition"] = 'attachment; filename="expiry_tracking.pdf"'
+        return response
+
+    return HttpResponse("Unsupported export format.", status=400)
+

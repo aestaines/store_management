@@ -15,4 +15,5 @@ urlpatterns = [
     path("counts/new/", views.count_create, name="count_create"),
     path("counts/<int:pk>/", views.count_detail, name="count_detail"),
     path("expiry/", views.expiry, name="expiry"),
+    path("expiry/export/", views.expiry_export, name="expiry_export"),
 ]
