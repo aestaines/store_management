@@ -89,9 +89,20 @@
         <div class="d-flex gap-3">
           <div class="expiry-product-image flex-shrink-0">
             {% if row.variant.image %}
-              <img src="{{ row.variant.image.url }}" alt="{{ row.variant.display_name }}">
+              <img
+                src="{{ row.variant.image.url }}"
+                {% if row.variant.product.image %}
+                  data-fallback-src="{{ row.variant.product.image.url }}"
+                {% endif %}
+                alt="{{ row.variant.display_name }}"
+                loading="lazy"
+              >
             {% elif row.variant.product.image %}
-              <img src="{{ row.variant.product.image.url }}" alt="{{ row.variant.display_name }}">
+              <img
+                src="{{ row.variant.product.image.url }}"
+                alt="{{ row.variant.display_name }}"
+                loading="lazy"
+              >
             {% else %}
               <span><i class="fa-solid fa-box-open"></i></span>
             {% endif %}
@@ -149,4 +160,25 @@
 </div>
 
 {% include "partials/_pagination.html" %}
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll(".expiry-product-image img").forEach(function (img) {
+      img.addEventListener("error", function () {
+        const fallback = this.dataset.fallbackSrc;
+  
+        // Try the product image if the variant image is unavailable.
+        if (fallback && !this.dataset.fallbackAttempted) {
+          this.dataset.fallbackAttempted = "true";
+          this.src = fallback;
+          return;
+        }
+  
+        // Both images are unavailable: show the default placeholder.
+        const placeholder = document.createElement("span");
+        placeholder.innerHTML = '<i class="fa-solid fa-box-open"></i>';
+        this.replaceWith(placeholder);
+      });
+    });
+  });
+  </script>
 {% endblock %}
