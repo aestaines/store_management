@@ -218,7 +218,7 @@ class PaymentProof(TimeStampedModel):
         default=Status.PENDING,
         db_index=True,
     )
-
+    
     class Meta:
         ordering = ["-created_at", "-id"]
         constraints = [

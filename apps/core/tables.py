@@ -7,9 +7,19 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 STATUS_COLORS = {
-    "draft": "secondary", "pending": "warning", "approved": "info", "partial": "warning",
-    "received": "success", "cancelled": "danger", "completed": "success", "returned": "danger",
-    "partially_returned": "warning", "open": "primary", "applied": "success",
+    "draft": "secondary", 
+    "pending": "warning", 
+    "verified": "success",
+    "rejected": "danger",
+    "approved": "info", 
+    "partial": "warning",
+    "received": "success", 
+    "cancelled": "danger", 
+    "completed": "success", 
+    "returned": "danger",
+    "partially_returned": "warning", 
+    "open": "primary", 
+    "applied": "success",
 }
 
 

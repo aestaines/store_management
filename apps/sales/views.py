@@ -557,7 +557,7 @@ def payment_proof_list(request):
             Column("Store", "store.name"),
             Column("Payment Method", "get_method_display"),
             Column("Amount",  "amount", "money", "end"),
-            Column("Status", "get_status_display", "badge"),
+            Column("Status", "status", "status"),
             Column("Uploaded By", "uploaded_by.username"),
             Column("Uploaded At", "created_at", "datetime"),
         ],
