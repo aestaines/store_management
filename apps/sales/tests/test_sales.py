@@ -2,6 +2,13 @@ import datetime as dt
 import json
 import uuid
 
+from io import BytesIO
+
+from PIL import Image
+from django.core.files.uploadedfile import SimpleUploadedFile
+from unittest.mock import patch
+
+from apps.sales.models import PaymentProof
 
 from apps.promotions.models import Promotion
 from apps.sales.models import BNPCWeeklyUsage
@@ -828,3 +835,177 @@ class PosViewTests(SalesBase):
         self.assertEqual(BNPCWeeklyUsage.objects.count(), 0)
         self.assertEqual(Sale.objects.count(), 0)
         self.assertEqual(on_hand(self.item), D("10"))
+
+
+
+
+class PaymentProofUploadTests(SalesBase):
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.cashier)
+
+        # Use the test store and warehouse for the POS endpoint.
+        self.location_patcher = patch(
+            "apps.sales.views.pos_location",
+            return_value=(self.store, self.wh),
+        )
+        self.location_patcher.start()
+        self.addCleanup(self.location_patcher.stop)
+
+        self.url = reverse("sales:api_payment_proof_upload")
+        self.checkout_key = uuid.uuid4()
+        self.payment_key = uuid.uuid4()
+
+    def make_image(self, name="proof.png", image_format="PNG"):
+        buffer = BytesIO()
+        Image.new("RGB", (10, 10), color="red").save(
+            buffer,
+            format=image_format,
+        )
+        return SimpleUploadedFile(
+            name,
+            buffer.getvalue(),
+            content_type=f"image/{image_format.lower()}",
+        )
+
+    def upload_data(self, **overrides):
+        data = {
+            "checkout_key": str(self.checkout_key),
+            "payment_key": str(self.payment_key),
+            "method": Payment.Method.GCASH,
+            "amount": "224.00",
+            "reference": "GC123456",
+            "image": self.make_image(),
+        }
+        data.update(overrides)
+        return data
+
+    def test_valid_gcash_proof_upload_creates_pending_record(self):
+        response = self.client.post(
+            self.url,
+            self.upload_data(),
+        )
+
+        self.assertEqual(response.status_code, 201)
+
+        proof = PaymentProof.objects.get(
+            checkout_key=self.checkout_key,
+            payment_key=self.payment_key,
+        )
+
+        self.assertEqual(proof.store, self.store)
+        self.assertEqual(proof.uploaded_by, self.cashier)
+        self.assertEqual(proof.method, Payment.Method.GCASH)
+        self.assertEqual(proof.amount, D("224.00"))
+        self.assertEqual(proof.reference, "GC123456")
+        self.assertEqual(proof.status, PaymentProof.Status.PENDING)
+        self.assertTrue(proof.image.storage.exists(proof.image.name))
+
+    def test_all_supported_digital_payment_methods_are_accepted(self):
+        for method in (
+            Payment.Method.GCASH,
+            Payment.Method.MAYA,
+            Payment.Method.BANK,
+        ):
+            with self.subTest(method=method):
+                response = self.client.post(
+                    self.url,
+                    self.upload_data(
+                        method=method,
+                        checkout_key=str(uuid.uuid4()),
+                        payment_key=str(uuid.uuid4()),
+                    ),
+                )
+                self.assertEqual(response.status_code, 201)
+
+    def test_cash_payment_method_is_rejected(self):
+        response = self.client.post(
+            self.url,
+            self.upload_data(method=Payment.Method.CASH),
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(PaymentProof.objects.exists())
+
+    def test_invalid_image_is_rejected(self):
+        invalid_file = SimpleUploadedFile(
+            "fake.png",
+            b"this is not an actual image",
+            content_type="image/png",
+        )
+
+        response = self.client.post(
+            self.url,
+            self.upload_data(image=invalid_file),
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(PaymentProof.objects.exists())
+
+    def test_missing_or_invalid_checkout_uuid_is_rejected(self):
+        response = self.client.post(
+            self.url,
+            self.upload_data(checkout_key="invalid-uuid"),
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(PaymentProof.objects.exists())
+
+    def test_zero_or_negative_amount_is_rejected(self):
+        for amount in ("0", "-10"):
+            with self.subTest(amount=amount):
+                response = self.client.post(
+                    self.url,
+                    self.upload_data(
+                        amount=amount,
+                        checkout_key=str(uuid.uuid4()),
+                        payment_key=str(uuid.uuid4()),
+                    ),
+                )
+
+                self.assertEqual(response.status_code, 400)
+
+        self.assertFalse(PaymentProof.objects.exists())
+
+    def test_oversized_image_is_rejected(self):
+        oversized_file = SimpleUploadedFile(
+            "large.png",
+            b"x" * (5 * 1024 * 1024 + 1),
+            content_type="image/png",
+        )
+
+        response = self.client.post(
+            self.url,
+            self.upload_data(image=oversized_file),
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(PaymentProof.objects.exists())
+
+    def test_existing_pending_proof_can_be_replaced_by_same_cashier(self):
+        first_response = self.client.post(
+            self.url,
+            self.upload_data(),
+        )
+        self.assertEqual(first_response.status_code, 201)
+
+        proof = PaymentProof.objects.get()
+        old_image_name = proof.image.name
+
+        second_response = self.client.post(
+            self.url,
+            self.upload_data(
+                image=self.make_image("replacement.png"),
+                reference="UPDATED-REF",
+            ),
+        )
+
+        self.assertEqual(second_response.status_code, 201)
+
+        proof.refresh_from_db()
+
+        self.assertEqual(PaymentProof.objects.count(), 1)
+        self.assertEqual(proof.reference, "UPDATED-REF")
+        self.assertNotEqual(proof.image.name, old_image_name)
+        self.assertFalse(proof.image.storage.exists(old_image_name))
+        self.assertTrue(proof.image.storage.exists(proof.image.name))
