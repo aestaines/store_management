@@ -44,6 +44,8 @@ import mimetypes
 from django.http import Http404
 from apps.audit_logs import services as audit
 
+from apps.audit_logs.models import AuditLog
+
 User = get_user_model()
 Action = audit.Action
 USE_POS, VIEW_SALES, RETURNS = "accounts.use_pos", "accounts.view_sales", "accounts.manage_sales_returns"
@@ -565,7 +567,7 @@ def payment_proof_list(request):
             {
                 "url": "sales:payment_proof_image",
                 "label": "View Proof",
-                "icon": "fa-eye",
+                "icon": "fa-paperclip",
                 "class": "btn-outline-primary",
                 "perm": "accounts.verify_payment_proofs",
             },
@@ -588,6 +590,11 @@ def payment_proof_list(request):
                 "modal_post": True,
                 "when": "is_pending",
             },
+            {
+                "label": "View Details",
+                "icon": "fa-file-lines",
+                "url": "sales:payment_proof_detail",
+            }
         ],
         empty_text="No pending payment proofs.",
         rejection_modal=True,
@@ -634,6 +641,63 @@ def payment_proof_image(request, pk):
 
     return response
 
+
+
+@access_required("accounts.verify_payment_proofs")
+@require_GET
+def payment_proof_detail(request, pk):
+    user = request.user
+
+    # Only Owner and Super Administrator have cross-store access.
+    can_view_all_stores = (
+        user.is_superuser
+        or user.groups.filter(
+            name__in=[roles.SUPER_ADMIN, roles.OWNER]
+        ).exists()
+    )
+
+    proofs = PaymentProof.objects.select_related(
+        "store",
+        "uploaded_by",
+        "payment__sale",
+    )
+
+    if not can_view_all_stores:
+        store_id = getattr(user, "store_id", None)
+
+        if not store_id:
+            raise Http404
+
+        proofs = proofs.filter(store_id=store_id)
+
+    proof = get_object_or_404(proofs, pk=pk)
+
+    review_log = None
+
+    if proof.status in (
+        PaymentProof.Status.VERIFIED,
+        PaymentProof.Status.REJECTED,
+    ):
+        review_log = AuditLog.objects.filter(
+            module="sales",
+            record_type=PaymentProof._meta.label,
+            record_id=str(proof.pk),
+            new_values__status=proof.status,
+        ).first()
+
+    return render(
+        request,
+        "sales/payment_proof_detail.html",
+        {
+            "proof": proof,
+            "review_log": review_log,
+            "proof_image_url": reverse(
+                "sales:payment_proof_image",
+                args=[proof.pk],
+            ),
+            "title": f"Payment Proof #{proof.pk}",
+        },
+    )
 
 @access_required("accounts.verify_payment_proofs")
 @require_POST

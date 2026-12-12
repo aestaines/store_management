@@ -1,12 +1,80 @@
+
 {% extends request.user.is_authenticated|yesno:"base.html,base_auth.html" %}
-{% block title %}Page not found{% endblock %}
-{% block auth_icon %}fa-circle-question{% endblock %}
-{% block auth_title %}Page not found{% endblock %}
+
+{% block title %}Page Not Found{% endblock %}
+{% block auth_icon %}fa-compass{% endblock %}
+{% block auth_title %}Page Not Found{% endblock %}
+{% block auth_subtitle %}We couldn't find the page you're looking for.{% endblock %}
+
 {% block content %}
-<div class="text-center py-5">
-  <div class="display-1 fw-bold text-secondary">404</div>
-  <h3 class="mt-2">Page not found</h3>
-  <p class="text-muted">The page you're looking for doesn't exist or has moved.</p>
-  <a class="btn btn-primary" href="{% url 'home' %}"><i class="fa-solid fa-house me-1"></i>Back to home</a>
+<div class="container-fluid py-4">
+  <div class="row justify-content-center">
+    <div class="col-12 col-lg-9 col-xl-8">
+
+      <div class="card border-0 shadow-sm overflow-hidden">
+        <div class="card-body text-center px-4 px-md-5 py-5">
+
+          <div class="mb-3">
+            <span class="d-inline-flex align-items-center justify-content-center rounded-circle bg-primary bg-opacity-10 text-primary"
+                  style="width: 100px; height: 100px;">
+              <i class="fa-solid fa-compass fa-3x"></i>
+            </span>
+          </div>
+
+          <div class="display-1 fw-bold text-primary lh-1 mb-3">
+            404
+          </div>
+
+          <h2 class="fw-bold mb-2">
+            Oops! Page not found.
+          </h2>
+
+          <p class="text-muted mx-auto mb-4" style="max-width: 480px;">
+            The page you're trying to access may have been moved,
+            deleted, or the address may be incorrect.
+            Don't worry, let's get you back on track.
+          </p>
+
+          <div class="d-flex justify-content-center gap-2 flex-wrap">
+
+            {% if request.user.is_authenticated %}
+              <a href="{% url 'dashboard:index' %}"
+                 class="btn btn-primary px-4">
+                <i class="fa-solid fa-house me-2"></i>
+                Go to Dashboard
+              </a>
+            {% else %}
+              <a href="{% url 'home' %}"
+                 class="btn btn-primary px-4">
+                <i class="fa-solid fa-house me-2"></i>
+                Back to Home
+              </a>
+            {% endif %}
+
+            <button type="button"
+                    class="btn btn-outline-secondary px-4"
+                    onclick="if (window.history.length > 1) { window.history.back(); } else { window.location.href = '{% url 'home' %}'; }">
+              <i class="fa-solid fa-arrow-left me-2"></i>
+              Go Back
+            </button>
+
+          </div>
+
+          <hr class="my-4">
+
+          <div class="text-muted small">
+            <i class="fa-solid fa-circle-info me-1"></i>
+            Error Code: 404 &middot; Requested page is unavailable
+          </div>
+
+        </div>
+      </div>
+
+      <div class="text-center text-muted small mt-3">
+        {{ APP_NAME }}
+      </div>
+
+    </div>
+  </div>
 </div>
 {% endblock %}

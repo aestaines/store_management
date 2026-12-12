@@ -37,6 +37,11 @@ urlpatterns = [
         views.payment_proof_reject,
         name="payment_proof_reject",
     ),
+    path(
+        "payment-proofs/<int:pk>/",
+        views.payment_proof_detail,
+        name="payment_proof_detail",
+    ),
 
     path("", views.sale_list, name="sale_list"),
     path("<int:pk>/", views.sale_detail, name="sale_detail"),
