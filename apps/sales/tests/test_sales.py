@@ -1009,3 +1009,205 @@ class PaymentProofUploadTests(SalesBase):
         self.assertNotEqual(proof.image.name, old_image_name)
         self.assertFalse(proof.image.storage.exists(old_image_name))
         self.assertTrue(proof.image.storage.exists(proof.image.name))
+
+
+    
+    def post_checkout(self, payments):
+        payload = {
+            "key": str(self.checkout_key),
+            "items": [
+                {"variant_id": self.item.pk, "quantity": "2"}
+            ],
+            "payments": payments,
+        }
+        return self.client.post(
+            reverse("sales:api_checkout"),
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+
+    def test_required_digital_proof_blocks_checkout_when_missing(self):
+        self.store.require_digital_payment_proof = True
+        self.store.save()
+
+        payment_key = uuid.uuid4()
+
+        response = self.post_checkout([
+            {
+                "method": Payment.Method.GCASH,
+                "amount": "224.00",
+                "payment_key": str(payment_key),
+            }
+        ])
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Sale.objects.count(), 0)
+        self.assertEqual(on_hand(self.item), D("10"))
+
+    def test_required_proof_is_linked_to_matching_payment(self):
+        self.store.require_digital_payment_proof = True
+        self.store.save()
+
+        payment_key = uuid.uuid4()
+
+        upload_response = self.client.post(
+            self.url,
+            self.upload_data(
+                payment_key=str(payment_key),
+                method=Payment.Method.GCASH,
+                amount="224.00",
+                reference="GC123456",
+            ),
+        )
+        self.assertEqual(upload_response.status_code, 201)
+
+        response = self.post_checkout([
+            {
+                "method": Payment.Method.GCASH,
+                "amount": "224.00",
+                "reference": "GC123456",
+                "payment_key": str(payment_key),
+            }
+        ])
+
+        self.assertEqual(response.status_code, 200)
+
+        sale = Sale.objects.get()
+        payment = sale.payments.get()
+        proof = PaymentProof.objects.get()
+
+        self.assertEqual(proof.payment, payment)
+        self.assertEqual(proof.status, PaymentProof.Status.PENDING)
+        self.assertEqual(payment.method, Payment.Method.GCASH)
+        self.assertEqual(payment.amount, D("224.00"))
+
+    def test_each_split_digital_payment_requires_its_own_proof(self):
+        self.store.require_digital_payment_proof = True
+        self.store.save()
+
+        gcash_key = uuid.uuid4()
+        maya_key = uuid.uuid4()
+
+        # Upload only the GCash proof.
+        response = self.client.post(
+            self.url,
+            self.upload_data(
+                payment_key=str(gcash_key),
+                method=Payment.Method.GCASH,
+                amount="100.00",
+            ),
+        )
+        self.assertEqual(response.status_code, 201)
+
+        payments = [
+            {
+                "method": Payment.Method.GCASH,
+                "amount": "100.00",
+                "reference": "GC123456",
+                "payment_key": str(gcash_key),
+            },
+            {
+                "method": Payment.Method.MAYA,
+                "amount": "124.00",
+                "reference": "GC123456",
+                "payment_key": str(maya_key),
+            },
+        ]
+
+        # Missing Maya proof must block the entire checkout.
+        blocked = self.post_checkout(payments)
+
+        self.assertEqual(blocked.status_code, 400)
+        self.assertEqual(Sale.objects.count(), 0)
+        self.assertEqual(on_hand(self.item), D("10"))
+
+        # Upload the missing Maya proof.
+        maya_response = self.client.post(
+            self.url,
+            self.upload_data(
+                payment_key=str(maya_key),
+                method=Payment.Method.MAYA,
+                amount="124.00",
+            ),
+        )
+        self.assertEqual(maya_response.status_code, 201)
+
+        completed = self.post_checkout(payments)
+
+        self.assertEqual(completed.status_code, 200)
+
+        sale = Sale.objects.get()
+        self.assertEqual(sale.payments.count(), 2)
+        self.assertEqual(PaymentProof.objects.filter(payment__sale=sale).count(), 2)
+
+    def test_optional_proof_is_linked_when_store_requirement_is_disabled(self):
+        self.store.require_digital_payment_proof = False
+        self.store.save()
+
+        payment_key = uuid.uuid4()
+
+        upload_response = self.client.post(
+            self.url,
+            self.upload_data(payment_key=str(payment_key)),
+        )
+        self.assertEqual(upload_response.status_code, 201)
+
+        response = self.post_checkout([
+            {
+                "method": Payment.Method.GCASH,
+                "amount": "224.00",
+                "reference": "GC123456",
+                "payment_key": str(payment_key),
+            }
+        ])
+
+        self.assertEqual(response.status_code, 200)
+
+        proof = PaymentProof.objects.get()
+        self.assertIsNotNone(proof.payment_id)
+
+    def test_payment_proof_mismatch_blocks_checkout(self):
+        self.store.require_digital_payment_proof = True
+        self.store.save()
+
+        payment_key = uuid.uuid4()
+
+        upload_response = self.client.post(
+            self.url,
+            self.upload_data(
+                payment_key=str(payment_key),
+                method=Payment.Method.GCASH,
+                amount="224.00",
+                reference="GC123456",
+            ),
+        )
+        self.assertEqual(upload_response.status_code, 201)
+
+        response = self.post_checkout([
+            {
+                "method": Payment.Method.MAYA,
+                "amount": "224.00",
+                "reference": "GC123456",
+                "payment_key": str(payment_key),
+            }
+        ])
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Sale.objects.count(), 0)
+
+    def test_cash_and_card_checkout_do_not_require_proof(self):
+        self.store.require_digital_payment_proof = True
+        self.store.save()
+
+        for method in (Payment.Method.CASH, Payment.Method.DEBIT, Payment.Method.CREDIT):
+            with self.subTest(method=method):
+                self.checkout_key = uuid.uuid4()
+
+                response = self.post_checkout([
+                    {
+                        "method": method,
+                        "amount": "224.00",
+                    }
+                ])
+
+                self.assertEqual(response.status_code, 200)

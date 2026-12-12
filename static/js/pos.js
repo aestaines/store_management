@@ -13,11 +13,31 @@
   let customer = cfg.initial.customer;
   let holdId = cfg.initial.hold_id;
   let busy = false;
-  let pays = [{ method: 'cash', amount: '', reference: '' }];
-
+  let pays = [{
+    method: 'cash',
+    amount: '',
+    reference: '',
+    payment_key: uuid(),
+    proof_file: null,
+    proof_uploaded: false,
+    proof_uploading: false
+  }];
+  
   let serverPreview = null;
   let previewTimer = null;
   let previewRequestId = 0;
+
+  const DIGITAL_PAYMENT_METHODS = ['gcash', 'maya', 'bank'];
+
+  function isDigitalPayment(method) {
+    return DIGITAL_PAYMENT_METHODS.includes(method);
+  }
+
+  function resetPaymentProof(payment) {
+    payment.proof_file = null;
+    payment.proof_uploaded = false;
+    payment.proof_uploading = false;
+  }
 
   cfg.initial.items.forEach(i => cart.push(normalise(i, parseFloat(i.quantity))));
   $('priceType').value = cfg.initial.price_type || 'retail';
@@ -215,34 +235,154 @@
   }
 
   function renderPayments(c) {
-    const wrap = $('payments'), f = paymentFigures(c);
+    const wrap = $('payments');
+    const f = paymentFigures(c);
+  
     if (!wrap.dataset.built || wrap.dataset.count !== String(pays.length)) {
-      wrap.innerHTML = ''; wrap.dataset.built = '1'; wrap.dataset.count = String(pays.length);
+      wrap.innerHTML = '';
+      wrap.dataset.built = '1';
+      wrap.dataset.count = String(pays.length);
+  
       pays.forEach(function (p, idx) {
-        const row = document.createElement('div'); row.className = 'mb-2';
-        row.innerHTML = '<div class="input-group input-group-sm"><select class="form-select" style="max-width:130px">' +
-          cfg.methods.map(m => '<option value="' + m[0] + '"' + (m[0] === p.method ? ' selected' : '') + '>' + esc(m[1]) + '</option>').join('') + '</select>' +
-          '<input type="number" min="1" step="1" class="form-control pay-amount" placeholder="Amount" value="' + esc(p.amount) + '">' +
-          '<button class="btn btn-outline-secondary" type="button" title="Fill the remaining amount">Exact</button>' +
-          (pays.length > 1 ? '<button class="btn btn-outline-danger" type="button" title="Remove"><i class="fa-solid fa-xmark"></i></button>' : '') + '</div>' +
-          '<input class="form-control form-control-sm mt-1 pay-ref ' + (p.method === 'cash' ? 'd-none' : '') + '" placeholder="Reference no. (optional)" value="' + esc(p.reference) + '">';
-        const sel = row.querySelector('select'), amt = row.querySelector('.pay-amount'), ref = row.querySelector('.pay-ref');
-        sel.addEventListener('change', function () { p.method = sel.value; ref.classList.toggle('d-none', p.method === 'cash'); update(); });
-        amt.addEventListener('input', function () { p.amount = amt.value; update(); });
-        ref.addEventListener('input', function () { p.reference = ref.value; });
-        row.querySelectorAll('button')[0].addEventListener('click', function () {
-          const cc = compute(); const others = pays.reduce((s, q, j) => j === idx ? s : s + (parseFloat(q.amount) || 0), 0);
-          p.amount = String(r2(Math.max(cc.total - others, 0))); amt.value = p.amount; update();
+        const row = document.createElement('div');
+        row.className = 'mb-3';
+  
+        const digital = isDigitalPayment(p.method);
+        const proofRequired = cfg.requireDigitalPaymentProof && digital;
+  
+        row.innerHTML =
+          '<div class="input-group input-group-sm">' +
+            '<select class="form-select pay-method" style="max-width:130px">' +
+              cfg.methods.map(m =>
+                '<option value="' + esc(m[0]) + '"' +
+                (m[0] === p.method ? ' selected' : '') + '>' +
+                esc(m[1]) +
+                '</option>'
+              ).join('') +
+            '</select>' +
+  
+            '<input type="number" min="1" step="1" ' +
+              'class="form-control pay-amount" ' +
+              'placeholder="Amount" value="' + esc(p.amount) + '">' +
+  
+            '<button class="btn btn-outline-secondary pay-exact" ' +
+              'type="button" title="Fill the remaining amount">Exact</button>' +
+  
+            (pays.length > 1
+              ? '<button class="btn btn-outline-danger pay-remove" ' +
+                'type="button" title="Remove">' +
+                '<i class="fa-solid fa-xmark"></i></button>'
+              : '') +
+          '</div>' +
+  
+          '<input class="form-control form-control-sm mt-1 pay-ref ' +
+            (digital ? '' : 'd-none') + '" ' +
+            'placeholder="Reference no. (optional)" ' +
+            'value="' + esc(p.reference) + '">' +
+  
+          (digital
+            ? '<div class="mt-2">' +
+                '<label class="form-label small mb-1">' +
+                  'Payment screenshot ' +
+                  (proofRequired
+                    ? '<span class="text-danger">*</span>'
+                    : '<span class="text-muted">(optional)</span>') +
+                '</label>' +
+  
+                '<input type="file" class="form-control form-control-sm pay-proof" ' +
+                  'accept="image/jpeg,image/png,image/webp">' +
+  
+                '<div class="small mt-1 pay-proof-status">' +
+                  (p.proof_uploaded
+                    ? '<span class="text-success">Proof uploaded</span>'
+                    : '<span class="text-muted">No screenshot uploaded</span>') +
+                '</div>' +
+              '</div>'
+            : '');
+  
+        const sel = row.querySelector('.pay-method');
+        const amt = row.querySelector('.pay-amount');
+        const ref = row.querySelector('.pay-ref');
+        const file = row.querySelector('.pay-proof');
+  
+        sel.addEventListener('change', function () {
+          p.method = sel.value;
+          resetPaymentProof(p);
+          wrap.dataset.built = '';
+          render();
         });
-        const rm = row.querySelectorAll('button')[1];
-        if (rm) rm.addEventListener('click', function () { pays.splice(idx, 1); wrap.dataset.built = ''; render(); });
+  
+        amt.addEventListener('input', function () {
+          p.amount = amt.value;
+          resetPaymentProof(p);
+          update();
+        });
+  
+        ref.addEventListener('input', function () {
+          p.reference = ref.value;
+          resetPaymentProof(p);
+          const status = row.querySelector('.pay-proof-status');
+  
+          if (status) {
+            status.innerHTML =
+              '<span class="text-muted">Payment details changed. Upload proof again.</span>';
+          }
+  
+          update();
+        });
+  
+        if (file) {
+          file.addEventListener('change', function () {
+            p.proof_file = file.files[0] || null;
+            p.proof_uploaded = false;
+  
+            const status = row.querySelector('.pay-proof-status');
+  
+            if (status) {
+              status.textContent = p.proof_file
+                ? 'Screenshot selected. Upload will happen before checkout.'
+                : 'No screenshot uploaded';
+            }
+  
+            update();
+          });
+        }
+  
+        row.querySelector('.pay-exact').addEventListener('click', function () {
+          const cc = compute();
+          const others = pays.reduce(
+            (s, q, j) => j === idx ? s : s + (parseFloat(q.amount) || 0),
+            0
+          );
+  
+          p.amount = String(r2(Math.max(cc.total - others, 0)));
+          resetPaymentProof(p);
+          amt.value = p.amount;
+          update();
+        });
+  
+        const rm = row.querySelector('.pay-remove');
+  
+        if (rm) {
+          rm.addEventListener('click', function () {
+            pays.splice(idx, 1);
+            wrap.dataset.built = '';
+            render();
+          });
+        }
+  
         wrap.appendChild(row);
       });
     }
-    $('sumChange').textContent = money(f.change); $('sumDue').textContent = money(f.due);
+  
+    $('sumChange').textContent = money(f.change);
+    $('sumDue').textContent = money(f.due);
     $('sumDue').className = f.due > 0 ? 'text-danger' : 'text-success';
+  
     $('chargeBtn').disabled = busy || !cart.length || !f.valid;
   }
+
+
   function update() { renderPayments(compute()); }
 
   // --------------------------------------------------------------- scanning and search
@@ -384,12 +524,62 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     return { key: key, hold_id: holdId, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
              discount_type: $('discType').value, discount_value: $('discValue').value || 0, label: $('holdLabel').value,
              items: cart.map(l => ({ variant_id: l.id, quantity: l.quantity })),
-             payments: pays.filter(p => parseFloat(p.amount) > 0).map(p => ({ method: p.method, amount: p.amount, reference: p.reference })) };
+             payments: pays
+              .filter(p => parseFloat(p.amount) > 0)
+              .map(p => ({
+                method: p.method,
+                amount: p.amount,
+                reference: p.reference,
+                ...(isDigitalPayment(p.method)
+                  ? { payment_key: p.payment_key }
+                  : {})
+              })) };
   }
   async function post(url, body) {
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': cfg.csrf }, body: JSON.stringify(body) });
     let data = {}; try { data = await res.json(); } catch (e) { data = { error: 'Unexpected response from the server.' }; }
     return { ok: res.ok, data: data };
+  }
+
+  async function uploadPaymentProof(payment) {
+    const formData = new FormData();
+  
+    formData.append('checkout_key', key);
+    formData.append('payment_key', payment.payment_key);
+    formData.append('method', payment.method);
+    formData.append('amount', payment.amount);
+    formData.append('reference', payment.reference || '');
+    formData.append('image', payment.proof_file);
+  
+    payment.proof_uploading = true;
+  
+    try {
+      const response = await fetch(cfg.paymentProofUpload, {
+        method: 'POST',
+        headers: {
+          'X-CSRFToken': cfg.csrf
+        },
+        body: formData
+      });
+  
+      let data = {};
+  
+      try {
+        data = await response.json();
+      } catch (e) {
+        data = { error: 'Unexpected response from the upload server.' };
+      }
+  
+      if (!response.ok) {
+        throw new Error(data.error || 'Payment screenshot upload failed.');
+      }
+  
+      payment.proof_uploaded = true;
+      return true;
+  
+    } finally {
+      payment.proof_uploading = false;
+    }
   }
 
   function schedulePreview() {
@@ -447,10 +637,36 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     if (busy) return; busy = true; showError(''); $('chargeBtn').disabled = true;
     $('chargeBtn').innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Processing...';
     try {
+
+      const activePayments = pays.filter(
+        p => parseFloat(p.amount) > 0
+      );
+      
+      // Upload screenshots before checkout.
+      for (const payment of activePayments) {
+        if (!isDigitalPayment(payment.method)) {
+          continue;
+        }
+      
+        if (payment.proof_file && !payment.proof_uploaded) {
+          await uploadPaymentProof(payment);
+        }
+      
+        if (cfg.requireDigitalPaymentProof && !payment.proof_uploaded) {
+          throw new Error(
+            'Please upload the payment screenshot for ' +
+            payment.method.toUpperCase() + '.'
+          );
+        }
+      }
+      
       const r = await post(cfg.urls.checkout, payload());
+
       if (r.ok) { window.location = r.data.receipt_url; return; }
       showError(r.data.error || 'The sale could not be completed.');
-    } catch (err) { showError('Could not reach the server. Press Charge again: the sale will not be duplicated.'); }
+    } catch (err) {
+      showError(err.message || 'Could not complete checkout.');
+    }
     busy = false; $('chargeBtn').innerHTML = '<i class="fa-solid fa-print me-1"></i>Charge &amp; print receipt'; render();
   });
   $('holdBtn').addEventListener('click', async function () {
@@ -461,10 +677,33 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   });
   $('clearBtn').addEventListener('click', function () {
     if (cart.length && !confirm('Clear the whole cart?')) return;
-    cart = []; customer = null; pays = [{ method: 'cash', amount: '', reference: '' }]; $('payments').dataset.built = '';
+    cart = []; customer = null; 
+    pays = [{
+      method: 'cash',
+      amount: '',
+      reference: '',
+      payment_key: uuid(),
+      proof_file: null,
+      proof_uploaded: false,
+      proof_uploading: false
+    }]; 
+    $('payments').dataset.built = '';
     $('discValue').value = ''; key = uuid(); holdId = null; showCustomer(); render(); $('scan').focus();
   });
-  $('addPay').addEventListener('click', function () { pays.push({ method: 'gcash', amount: '', reference: '' }); $('payments').dataset.built = ''; render(); });
+  $('addPay').addEventListener('click', function () {
+    pays.push({
+      method: 'gcash',
+      amount: '',
+      reference: '',
+      payment_key: uuid(),
+      proof_file: null,
+      proof_uploaded: false,
+      proof_uploading: false
+    });
+  
+    $('payments').dataset.built = '';
+    render();
+  });
   ['priceType', 'discType', 'discValue'].forEach(id => {
       $(id).addEventListener('input', function () {
           console.log('Discount input changed:', {

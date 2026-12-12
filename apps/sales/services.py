@@ -1,4 +1,5 @@
 """Checkout, held sales and returns. All money is Decimal and all totals are computed on the server."""
+import uuid
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 
 from apps.sales.bnpc import apply_bnpc_discount
@@ -16,7 +17,16 @@ from apps.inventory import services as stock
 from apps.inventory.models import StockMovement, StockReservation
 from apps.inventory.services import InsufficientStock, StockError, q3
 
-from .models import (Payment, Sale, SaleItem, SaleItemAllocation, SaleReturn, SaleReturnItem, SuspendedSale)
+from .models import (
+    Payment,
+    PaymentProof,
+    Sale,
+    SaleItem,
+    SaleItemAllocation,
+    SaleReturn,
+    SaleReturnItem,
+    SuspendedSale,
+)
 
 Action = audit.Action
 CENT = Decimal("0.01")
@@ -359,7 +369,13 @@ def settle_payments(total, payments):
         if method == "cash":
             cash += amount
         else:
-            others.append({"method": method, "amount": amount, "reference": str(p.get("reference", ""))[:80]})
+            # others.append({"method": method, "amount": amount, "reference": str(p.get("reference", ""))[:80]})
+            others.append({
+                "method": method,
+                "amount": amount,
+                "reference": str(p.get("reference", ""))[:80],
+                "payment_key": p.get("payment_key"),
+            })
     other_total = sum((o["amount"] for o in others), Decimal("0"))
     if other_total > total:
         raise SaleError("The card / e-wallet / bank payments are more than the total.")
@@ -374,7 +390,96 @@ def settle_payments(total, payments):
     rows.extend(others)
     return rows, cash, cash - cash_due
 
+DIGITAL_PAYMENT_METHODS = {
+    Payment.Method.GCASH,
+    Payment.Method.MAYA,
+    Payment.Method.BANK,
+}
 
+
+def validate_checkout_payment_proofs(
+    *,
+    store,
+    user,
+    checkout_key,
+    payment_rows,
+):
+    """
+    Validate uploaded proofs for digital payments.
+
+    Returns a mapping of payment_key to PaymentProof.
+    """
+    require_proof = store.require_digital_payment_proof
+    linked_proofs = {}
+    used_payment_keys = set()
+
+    for row in payment_rows:
+        if row["method"] not in DIGITAL_PAYMENT_METHODS:
+            continue
+
+        raw_key = row.get("payment_key")
+
+        if not raw_key:
+            if require_proof:
+                raise SaleError(
+                    f"A payment screenshot is required for "
+                    f"{PAYMENT_METHODS[row['method']]}."
+                )
+            continue
+
+        try:
+            payment_key = (
+                raw_key
+                if hasattr(raw_key, "hex")
+                else uuid.UUID(str(raw_key))
+            )
+        except (ValueError, TypeError, AttributeError):
+            raise SaleError("Invalid digital payment key.")
+
+        if payment_key in used_payment_keys:
+            raise SaleError("Each digital payment must have its own payment key.")
+
+        used_payment_keys.add(payment_key)
+
+        proof = (
+            PaymentProof.objects.select_for_update()
+            .filter(
+                checkout_key=checkout_key,
+                payment_key=payment_key,
+            )
+            .first()
+        )
+
+        if proof is None:
+            if require_proof:
+                raise SaleError(
+                    f"Please upload the payment screenshot for "
+                    f"{PAYMENT_METHODS[row['method']]}."
+                )
+            continue
+
+        if (
+            proof.store_id != store.pk
+            or proof.uploaded_by_id != user.pk
+            or proof.payment_id is not None
+            or proof.status != PaymentProof.Status.PENDING
+        ):
+            raise SaleError(
+                "The uploaded payment screenshot is unavailable or cannot be used."
+            )
+
+        if (
+            proof.method != row["method"]
+            or proof.amount != row["amount"]
+            or proof.reference != row["reference"]
+        ):
+            raise SaleError(
+                "The payment details do not match the uploaded screenshot."
+            )
+
+        linked_proofs[payment_key] = proof
+
+    return linked_proofs
 # ------------------------------------------------------------------ checkout
 def checkout(*, user, store, warehouse, lines, payments, idempotency_key, customer=None, price_type="retail",
              discount_type="", discount_value=0, hold_id=None, can_discount=True, request=None):
@@ -452,7 +557,12 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
 
     # Only validate payments after stock availability is confirmed.
     rows, tendered, change = settle_payments(totals["total"], payments)
-    
+    payment_proofs = validate_checkout_payment_proofs(
+        store=store,
+        user=user,
+        checkout_key=idempotency_key,
+        payment_rows=rows,
+    )
     # Record BNPC usage only for lines where BNPC won.
     # The surrounding checkout transaction rolls this back if checkout fails.
     for p in prepared:
@@ -537,7 +647,25 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
             SaleItemAllocation.objects.create(item=item, batch=batch, base_quantity=part)
 
     for row in rows:
-        Payment.objects.create(sale=sale, **row)
+        payment_data = {
+            key: value
+            for key, value in row.items()
+            if key != "payment_key"
+        }
+
+        payment = Payment.objects.create(
+            sale=sale,
+            **payment_data,
+        )
+
+        payment_key = row.get("payment_key")
+
+        if payment_key:
+            proof = payment_proofs.get(uuid.UUID(str(payment_key)))
+
+            if proof:
+                proof.payment = payment
+                proof.save(update_fields=["payment"])
 
     per_point = Decimal(store.loyalty_amount_per_point or 0)
     if customer is not None and per_point > 0:

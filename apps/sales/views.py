@@ -117,6 +117,7 @@ def pos(request):
         return render(request, "sales/pos_unavailable.html", status=200)
     initial = {"items": [], "customer": None, "price_type": "retail", "discount_type": "percent",
                "discount_value": "", "hold_id": None, "hold_label": ""}
+    
     hold_id = request.GET.get("hold")
     if hold_id:
         hold = get_object_or_404(SuspendedSale.objects.select_related("customer"), pk=hold_id, store=store)
@@ -134,11 +135,14 @@ def pos(request):
         "urls": {"lookup": reverse("sales:api_lookup"), "search": reverse("sales:api_search"),
                  "customers": reverse("customers:api_search"), "preview": reverse("sales:api_preview"),
                  "checkout": reverse("sales:api_checkout"),
-                 "paymentProofUpload": reverse("sales:api_payment_proof_upload"),
                  "hold": reverse("sales:api_hold"), "holds": reverse("sales:hold_list")},
         "currency": store.currency_symbol, "vatRate": str(store.vat_rate), "includeTax": store.prices_include_tax,
-        "canDiscount": request.user.has_perm("accounts.apply_discounts"), "initial": initial,
-        "methods": [[v, l] for v, l in Payment.Method.choices], "csrf": get_token(request),
+        "canDiscount": request.user.has_perm("accounts.apply_discounts"),
+        "requireDigitalPaymentProof": store.require_digital_payment_proof,
+        "initial": initial,
+        "methods": [[v, l] for v, l in Payment.Method.choices],
+        "csrf": get_token(request),
+        "paymentProofUpload": reverse("sales:api_payment_proof_upload"),
         
     }
     return render(request, "sales/pos.html", {"store": store, "warehouse": warehouse, "config": config,
