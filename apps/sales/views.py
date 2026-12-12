@@ -1,6 +1,7 @@
 import json
 import uuid
 from decimal import Decimal, InvalidOperation
+from apps.accounts import roles
 
 import warnings
 
@@ -484,6 +485,52 @@ def hold_discard(request, pk):
     messages.success(request, "Held sale discarded and its stock released.")
     return redirect("sales:hold_list")
 
+
+@access_required("accounts.verify_payment_proofs")
+def payment_proof_list(request):
+    user = request.user
+
+    qs = PaymentProof.objects.select_related(
+        "store",
+        "uploaded_by",
+        "payment__sale",
+    ).filter(
+        status=PaymentProof.Status.PENDING,
+    )
+
+    # Only these roles have cross-store access.
+    can_view_all_stores = (
+        user.is_superuser
+        or user.groups.filter(
+            name__in=[roles.SUPER_ADMIN, roles.OWNER]
+        ).exists()
+    )
+
+    if not can_view_all_stores:
+        store_id = getattr(user, "store_id", None)
+
+        if store_id:
+            qs = qs.filter(store_id=store_id)
+        else:
+            qs = qs.none()
+
+    return render_list(
+        request,
+        qs,
+        title="Payment Proof Verification",
+        icon="fa-file-circle-check",
+        searchable=True,
+        search_placeholder="Search receipt, store or uploader",
+        columns=[
+            Column("Receipt", "payment.sale.number"),
+            Column("Store", "store.name"),
+            Column("Payment Method", "get_method_display"),
+            Column("Amount", "amount", "money", "end"),
+            Column("Uploaded By", "uploaded_by.username"),
+            Column("Uploaded At", "created_at", "datetime"),
+        ],
+        empty_text="No pending payment proofs.",
+    )
 
 # ================================================================== transactions
 @access_required(VIEW_SALES)

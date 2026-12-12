@@ -21,6 +21,8 @@ urlpatterns = [
     path("held/<int:pk>/resume/", views.hold_resume, name="hold_resume"),
     path("held/<int:pk>/discard/", views.hold_discard, name="hold_discard"),
 
+    path("payment-proofs/", views.payment_proof_list, name="payment_proof_list"),
+
     path("", views.sale_list, name="sale_list"),
     path("<int:pk>/", views.sale_detail, name="sale_detail"),
     path("<int:pk>/receipt/", views.receipt, name="receipt"),
