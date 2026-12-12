@@ -2,6 +2,13 @@ import json
 import uuid
 from decimal import Decimal, InvalidOperation
 
+import warnings
+
+from django.conf import settings
+from django.db import IntegrityError, transaction
+
+from PIL import Image, UnidentifiedImageError
+
 from apps.promotions.services import get_best_promotion
 from django.contrib import messages
 from django.contrib.auth import get_user_model
@@ -25,7 +32,7 @@ from apps.inventory.services import StockError
 from apps.stores.selectors import get_active_store
 
 from . import services
-from .models import Payment, Sale, SaleReturn, SuspendedSale
+from .models import Payment, PaymentProof, Sale, SaleReturn, SuspendedSale
 from .services import SaleError
 
 User = get_user_model()
@@ -127,6 +134,7 @@ def pos(request):
         "urls": {"lookup": reverse("sales:api_lookup"), "search": reverse("sales:api_search"),
                  "customers": reverse("customers:api_search"), "preview": reverse("sales:api_preview"),
                  "checkout": reverse("sales:api_checkout"),
+                 "paymentProofUpload": reverse("sales:api_payment_proof_upload"),
                  "hold": reverse("sales:api_hold"), "holds": reverse("sales:hold_list")},
         "currency": store.currency_symbol, "vatRate": str(store.vat_rate), "includeTax": store.prices_include_tax,
         "canDiscount": request.user.has_perm("accounts.apply_discounts"), "initial": initial,
@@ -156,6 +164,152 @@ def api_search(request):
         return JsonResponse({"results": []})
     return JsonResponse({"results": [variant_json(v, store, warehouse) for v in search_variants(request.GET.get("q", ""), limit=10)]})
 
+
+DIGITAL_PAYMENT_METHODS = {
+    Payment.Method.GCASH,
+    Payment.Method.MAYA,
+    Payment.Method.BANK,
+}
+
+
+def validate_payment_proof_image(upload):
+    """Validate the actual image content, not the filename or MIME type."""
+
+    if not upload:
+        raise ValueError("Please select a payment screenshot.")
+
+    max_bytes = getattr(settings, "UPLOAD_MAX_BYTES", 5 * 1024 * 1024)
+
+    if upload.size > max_bytes:
+        raise ValueError("Payment screenshot must not exceed 5 MB.")
+
+    try:
+        upload.seek(0)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+
+            with Image.open(upload) as image:
+                image_format = image.format
+                image.verify()
+
+        if image_format not in {"JPEG", "PNG", "WEBP"}:
+            raise ValueError("Only JPEG, PNG, and WebP images are allowed.")
+
+        upload.seek(0)
+
+    except ValueError:
+        raise
+    except (
+        UnidentifiedImageError,
+        OSError,
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+    ):
+        raise ValueError("The uploaded file is not a valid supported image.")
+
+
+@access_required(USE_POS)
+@require_POST
+def api_payment_proof_upload(request):
+    store, warehouse = pos_location(request.user)
+
+    if store is None or warehouse is None:
+        return JsonResponse(
+            {"error": "No sales location is set up."},
+            status=400,
+        )
+
+    try:
+        checkout_key = uuid.UUID(request.POST.get("checkout_key", ""))
+        payment_key = uuid.UUID(request.POST.get("payment_key", ""))
+
+        method = request.POST.get("method", "").strip()
+        amount = Decimal(request.POST.get("amount", ""))
+
+        reference = request.POST.get("reference", "").strip()
+        image = request.FILES.get("image")
+
+        if method not in DIGITAL_PAYMENT_METHODS:
+            raise ValueError("Unsupported digital payment method.")
+
+        if not amount.is_finite() or amount <= 0:
+            raise ValueError("Payment amount must be greater than zero.")
+
+        if amount > Decimal("999999999999.99") or amount.as_tuple().exponent < -2:
+            raise ValueError("Payment amount must have at most 12 integer digits and 2 decimal places.")
+
+        if len(reference) > 80:
+            raise ValueError("Reference number cannot exceed 80 characters.")
+
+        validate_payment_proof_image(image)
+
+    except (ValueError, InvalidOperation, TypeError, AttributeError) as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+
+    old_image_name = None
+
+    try:
+        with transaction.atomic():
+            proof = (
+                PaymentProof.objects.select_for_update()
+                .filter(
+                    checkout_key=checkout_key,
+                    payment_key=payment_key,
+                )
+                .first()
+            )
+
+            if proof:
+                if (
+                    proof.store_id != store.pk
+                    or proof.uploaded_by_id != request.user.pk
+                    or proof.payment_id is not None
+                    or proof.status != PaymentProof.Status.PENDING
+                ):
+                    return JsonResponse(
+                        {"error": "This payment proof cannot be replaced."},
+                        status=409,
+                    )
+
+                old_image_name = proof.image.name if proof.image else None
+
+                proof.image = image
+                proof.method = method
+                proof.amount = amount
+                proof.reference = reference
+                proof.save()
+
+            else:
+                proof = PaymentProof.objects.create(
+                    store=store,
+                    uploaded_by=request.user,
+                    checkout_key=checkout_key,
+                    payment_key=payment_key,
+                    image=image,
+                    method=method,
+                    amount=amount,
+                    reference=reference,
+                )
+
+    except IntegrityError:
+        return JsonResponse(
+            {"error": "A payment proof already exists for this payment. Please retry."},
+            status=409,
+        )
+
+    if old_image_name and old_image_name != proof.image.name:
+        proof.image.storage.delete(old_image_name)
+
+    return JsonResponse(
+        {
+            "ok": True,
+            "proof_id": proof.pk,
+            "status": proof.status,
+            "message": "Payment proof uploaded successfully.",
+        },
+        status=201,
+    )
 
 
 @access_required(USE_POS)

@@ -9,6 +9,11 @@ urlpatterns = [
     path("api/lookup/", views.api_lookup, name="api_lookup"),
     path("api/search/", views.api_search, name="api_search"),
     path("api/preview/", views.api_preview, name="api_preview"),
+    path(
+        "api/payment-proof/upload/",
+        views.api_payment_proof_upload,
+        name="api_payment_proof_upload",
+    ),
     path("api/checkout/", views.api_checkout, name="api_checkout"),
     path("api/hold/", views.api_hold, name="api_hold"),
 
