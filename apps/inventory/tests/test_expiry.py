@@ -76,3 +76,50 @@ class ExpiryTrackingTests(RoleTestCase):
         self.client.force_login(self.cashier)
         self.assertEqual(self.client.get(reverse("inventory:expiry")).status_code, 403)
         self.assertEqual(self.client.get(reverse("inventory:expiry_export")).status_code, 403)
+
+
+    def test_expiry_summary_counts_are_correct(self):
+        self.client.force_login(self.manager)
+
+        response = self.client.get(reverse("inventory:expiry"))
+
+        self.assertEqual(response.status_code, 200)
+
+        summary = {
+            item[0]: item[1]
+            for item in response.context["summary"]
+        }
+
+        self.assertEqual(summary["Batches with expiry dates"], 6)
+        self.assertEqual(summary["Expired"], 1)
+        self.assertEqual(summary["Expiring in 7 days"], 1)
+        self.assertEqual(summary["Expiring in 30 days"], 2)
+
+
+    def test_expiry_summary_does_not_change_with_period_filter(self):
+        self.client.force_login(self.manager)
+
+        all_response = self.client.get(
+            reverse("inventory:expiry"),
+            {"status": "all"},
+        )
+
+        seven_response = self.client.get(
+            reverse("inventory:expiry"),
+            {"status": "7"},
+        )
+
+        self.assertEqual(
+            all_response.context["summary"],
+            seven_response.context["summary"],
+        )
+
+        self.assertEqual(
+            all_response.context["page_obj"].paginator.count,
+            5,
+        )
+
+        self.assertEqual(
+            seven_response.context["page_obj"].paginator.count,
+            1,
+        )
