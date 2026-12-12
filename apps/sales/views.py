@@ -36,7 +36,16 @@ from . import services
 from .models import Payment, PaymentProof, Sale, SaleReturn, SuspendedSale
 from .services import SaleError
 
+from django.http import FileResponse, JsonResponse
+from django.views.decorators.http import require_GET, require_POST
+
+import mimetypes
+
+from django.http import Http404
+from apps.audit_logs import services as audit
+
 User = get_user_model()
+Action = audit.Action
 USE_POS, VIEW_SALES, RETURNS = "accounts.use_pos", "accounts.view_sales", "accounts.manage_sales_returns"
 
 
@@ -529,8 +538,178 @@ def payment_proof_list(request):
             Column("Uploaded By", "uploaded_by.username"),
             Column("Uploaded At", "created_at", "datetime"),
         ],
+        actions=[
+            {
+                "url": "sales:payment_proof_image",
+                "label": "View Proof",
+                "icon": "fa-eye",
+                "class": "btn-outline-primary",
+                "perm": "accounts.verify_payment_proofs",
+            },
+            {
+                "url": "sales:payment_proof_approve",
+                "label": "Approve",
+                "icon": "fa-check",
+                "class": "btn-outline-success",
+                "perm": "accounts.verify_payment_proofs",
+                "post": True,
+                "confirm": "Are you sure you want to approve this payment proof?",
+            },
+        ],
         empty_text="No pending payment proofs.",
     )
+
+
+@access_required("accounts.verify_payment_proofs")
+@require_GET
+def payment_proof_image(request, pk):
+    user = request.user
+
+    # Only the Owner and Super Administrator have cross-store access.
+    can_view_all_stores = (
+        user.is_superuser
+        or user.groups.filter(
+            name__in=[roles.SUPER_ADMIN, roles.OWNER]
+        ).exists()
+    )
+
+    proofs = PaymentProof.objects.select_related("store")
+
+    if not can_view_all_stores:
+        store_id = getattr(user, "store_id", None)
+
+        if not store_id:
+            raise Http404
+
+        proofs = proofs.filter(store_id=store_id)
+
+    proof = get_object_or_404(proofs, pk=pk)
+
+    image_file = proof.image.open("rb")
+
+    content_type = mimetypes.guess_type(proof.image.name)[0]
+    response = FileResponse(
+        image_file,
+        content_type=content_type or "application/octet-stream",
+    )
+
+    response["Content-Disposition"] = "inline"
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "private, no-store"
+
+    return response
+
+
+@access_required("accounts.verify_payment_proofs")
+@require_POST
+def payment_proof_approve(request, pk):
+    user = request.user
+
+    can_view_all_stores = (
+        user.is_superuser
+        or user.groups.filter(
+            name__in=[roles.SUPER_ADMIN, roles.OWNER]
+        ).exists()
+    )
+
+    proofs = PaymentProof.objects.all()
+
+    if not can_view_all_stores:
+        store_id = getattr(user, "store_id", None)
+
+        if not store_id:
+            raise Http404
+
+        proofs = proofs.filter(store_id=store_id)
+
+    with transaction.atomic():
+        proof = get_object_or_404(
+            proofs.select_for_update(),
+            pk=pk,
+        )
+
+        if proof.status != PaymentProof.Status.PENDING:
+            messages.error(request, "This payment proof has already been reviewed.")
+            return redirect("sales:payment_proof_list")
+
+        old_status = proof.status
+        proof.status = PaymentProof.Status.VERIFIED
+        proof.save(update_fields=["status", "updated_at"])
+
+        audit.record(
+            Action.UPDATE,
+            "sales",
+            request=request,
+            instance=proof,
+            old={"status": old_status},
+            new={"status": proof.status},
+            message=f"Payment proof #{proof.pk} verified",
+        )
+
+    messages.success(request, "Payment proof verified successfully.")
+    return redirect("sales:payment_proof_list")
+
+
+@access_required("accounts.verify_payment_proofs")
+@require_POST
+def payment_proof_reject(request, pk):
+    user = request.user
+    reason = request.POST.get("reason", "").strip()
+
+    if not reason:
+        messages.error(request, "A rejection reason is required.")
+        return redirect("sales:payment_proof_list")
+
+    if len(reason) > 500:
+        messages.error(request, "The rejection reason cannot exceed 500 characters.")
+        return redirect("sales:payment_proof_list")
+
+    can_view_all_stores = (
+        user.is_superuser
+        or user.groups.filter(
+            name__in=[roles.SUPER_ADMIN, roles.OWNER]
+        ).exists()
+    )
+
+    proofs = PaymentProof.objects.all()
+
+    if not can_view_all_stores:
+        store_id = getattr(user, "store_id", None)
+
+        if not store_id:
+            raise Http404
+
+        proofs = proofs.filter(store_id=store_id)
+
+    with transaction.atomic():
+        proof = get_object_or_404(
+            proofs.select_for_update(),
+            pk=pk,
+        )
+
+        if proof.status != PaymentProof.Status.PENDING:
+            messages.error(request, "This payment proof has already been reviewed.")
+            return redirect("sales:payment_proof_list")
+
+        old_status = proof.status
+        proof.status = PaymentProof.Status.REJECTED
+        proof.save(update_fields=["status", "updated_at"])
+
+        audit.record(
+            Action.UPDATE,
+            "sales",
+            request=request,
+            instance=proof,
+            old={"status": old_status},
+            new={
+                "status": proof.status,
+                "rejection_reason": reason,
+            },
+            message=f"Payment proof #{proof.pk} rejected: {reason}",
+        )
+
+    messages.success(request, "Payment proof rejected.")
+    return redirect("sales:payment_proof_list")
 
 # ================================================================== transactions
 @access_required(VIEW_SALES)
