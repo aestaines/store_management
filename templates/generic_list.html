@@ -85,6 +85,7 @@
         </tr>
       </thead>
 
+
       <tbody>
         {% for obj in page_obj %}
           <tr>
@@ -93,12 +94,11 @@
                 {% render_cell obj c %}
               </td>
             {% endfor %}
-
+      
             {% if actions %}
               <td class="text-end text-nowrap">
                 {% for a in actions %}
                   {% if not a.when or obj|attr:a.when %}
-
                     {% if a.modal_post %}
                       <button
                         type="button"
@@ -109,39 +109,37 @@
                         data-action="{% url a.url obj.pk %}">
                         <i class="fa-solid {{ a.icon }}"></i>
                       </button>
-
                     {% elif a.post %}
                       <form method="post"
                             action="{% url a.url obj.pk %}"
                             class="d-inline"
                             {% if a.confirm %}data-confirm="{{ a.confirm }}"{% endif %}>
                         {% csrf_token %}
-                        <button
-                          class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}"
-                          type="submit"
-                          title="{{ a.label }}">
+                        <button class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}"
+                                type="submit"
+                                title="{{ a.label }}">
                           <i class="fa-solid {{ a.icon }}"></i>
                         </button>
                       </form>
-
                     {% else %}
-                      <a
-                        class="btn btn-sm {{ a.class|default:'btn-outline-primary' }}"
-                        href="{% url a.url obj.pk %}"
-                        title="{{ a.label }}">
+                      <a class="btn btn-sm {{ a.class|default:'btn-outline-primary' }}"
+                         href="{% url a.url obj.pk %}"
+                         title="{{ a.label }}">
                         <i class="fa-solid {{ a.icon }}"></i>
                       </a>
                     {% endif %}
-
                   {% endif %}
                 {% endfor %}
               </td>
             {% endif %}
           </tr>
         {% empty %}
-          {# Empty state is rendered below the table. #}
+          <tr>
+            <td colspan="{{ columns|length|add:1 }}" class="p-0 border-0"></td>
+          </tr>
         {% endfor %}
       </tbody>
+      
     </table>
   </div>
 
@@ -150,7 +148,6 @@
   {% endif %}
 </div>
 
-{% if not page_obj.object_list %}{% include "partials/_empty.html" with icon=icon text=empty_text %}{% endif %}
 {% include "partials/_pagination.html" %}
 
 {% if rejection_modal %}

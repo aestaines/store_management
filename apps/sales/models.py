@@ -231,7 +231,10 @@ class PaymentProof(TimeStampedModel):
     def __str__(self):
         return f"Payment proof #{self.pk} - {self.get_status_display()}"
 
-
+    @property
+    def is_pending(self):
+        return self.status == self.Status.PENDING
+    
 class SuspendedSale(TimeStampedModel):
     """A cart put on hold at the POS. Its quantities are reserved until it is resumed or discarded."""
 

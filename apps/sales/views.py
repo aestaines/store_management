@@ -503,9 +503,31 @@ def payment_proof_list(request):
         "store",
         "uploaded_by",
         "payment__sale",
-    ).filter(
-        status=PaymentProof.Status.PENDING,
     )
+
+    # Default to Pending. An empty status means All.
+    selected_status = request.GET.get(
+        "status",
+        PaymentProof.Status.PENDING,
+    )
+
+    valid_statuses = {
+        value for value, label in PaymentProof.Status.choices
+    }
+
+    if selected_status not in valid_statuses and selected_status != "":
+        selected_status = PaymentProof.Status.PENDING
+
+    if selected_status:
+        qs = qs.filter(status=selected_status)
+
+    status_filter = choice_filter(
+        request,
+        "status",
+        "All statuses",
+        PaymentProof.Status.choices,
+    )
+    status_filter["selected"] = selected_status
 
     # Only these roles have cross-store access.
     can_view_all_stores = (
@@ -535,6 +557,7 @@ def payment_proof_list(request):
             Column("Store", "store.name"),
             Column("Payment Method", "get_method_display"),
             Column("Amount",  "amount", "money", "end"),
+            Column("Status", "get_status_display", "badge"),
             Column("Uploaded By", "uploaded_by.username"),
             Column("Uploaded At", "created_at", "datetime"),
         ],
@@ -554,6 +577,7 @@ def payment_proof_list(request):
                 "perm": "accounts.verify_payment_proofs",
                 "post": True,
                 "confirm": "Are you sure you want to approve this payment proof?",
+                "when": "is_pending",
             },
             {
                 "url": "sales:payment_proof_reject",
@@ -562,10 +586,12 @@ def payment_proof_list(request):
                 "class": "btn-outline-danger",
                 "perm": "accounts.verify_payment_proofs",
                 "modal_post": True,
+                "when": "is_pending",
             },
         ],
         empty_text="No pending payment proofs.",
         rejection_modal=True,
+        filters=[status_filter],
     )
 
 

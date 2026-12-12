@@ -19,6 +19,10 @@ NAVIGATION = [
          "perms": [P + "use_pos"], "match": ["sales:hold"]},
         {"label": "Sales returns", "icon": "fa-rotate-left", "url": "sales:return_list",
          "perms": [P + "manage_sales_returns"], "match": ["sales:return"]},
+        {"label": "Payment Proofs", "icon": "fa-file-circle-check",
+            "url": "sales:payment_proof_list",
+            "perms": [P + "verify_payment_proofs"],
+            "match": ["sales:payment_proof"]},
     ]},
     {"section": "Catalog", "items": [
         {"label": "Products", "icon": "fa-box-open", "url": "catalog:product_list",
