@@ -160,8 +160,19 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
+
+# MEDIA_URL = "media/"
+# MEDIA_ROOT = BASE_DIR / "media"
+# FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
+# UPLOAD_MAX_BYTES = 5 * 1024 * 1024
+
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# Private payment proof storage.
+# This directory is not served through MEDIA_URL.
+PRIVATE_PAYMENT_PROOF_ROOT = BASE_DIR / "private_uploads" / "payment_proofs"
+
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 UPLOAD_MAX_BYTES = 5 * 1024 * 1024
 

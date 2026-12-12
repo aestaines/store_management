@@ -1,6 +1,7 @@
 import uuid
 from decimal import Decimal
 
+from .storage import PrivatePaymentProofStorage
 from django.conf import settings
 from django.db import models
 
@@ -192,7 +193,8 @@ class PaymentProof(TimeStampedModel):
     payment_key = models.UUIDField()
 
     image = models.ImageField(
-        upload_to="sales/payment_proofs/%Y/%m/",
+        storage=PrivatePaymentProofStorage(),
+        upload_to="%Y/%m/",
     )
 
     method = models.CharField(
