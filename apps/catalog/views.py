@@ -594,7 +594,7 @@ def product_list(request):
             {"name": "stock", "label": "All stock levels", "selected": stock or "",
             "options": [("in", "In stock"), ("low", "Low stock"), ("out", "Out of stock")]},
             {"name": "status", "label": "Active only", "selected": request.GET.get("status", ""),
-            "options": [("archived", "Archived"), ("all", "All products")]},
+            "options": [("archived", "Inactive only"), ("all", "All products")]},
             ],
         columns=columns, actions=[
             {"label": "View", "url": "catalog:product_detail", "icon": "fa-eye"},
