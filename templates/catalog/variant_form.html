@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="container-fluid px-0">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
+    <div>
+      <a href="{{ back_url }}" class="small text-decoration-none"><i class="fa-solid fa-arrow-left me-1"></i>{{ product.name }}</a>
+      <h3 class="page-title mb-1">{{ title }}</h3>
+      <p class="text-muted mb-0">Manage this sellable product variant, its barcode, pricing, and availability.</p>
+    </div>
+    <a href="{{ back_url }}" class="btn btn-light border"><i class="fa-solid fa-arrow-left me-1"></i>Back to product</a>
+  </div>
+
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body py-3">
+      <div class="row g-3 align-items-center">
+        <div class="col-12 col-md">
+          <div class="text-muted small">Parent product</div>
+          <div class="fw-semibold">{{ product.name }}</div>
+        </div>
+        {% if variant %}
+        <div class="col-6 col-md">
+          <div class="text-muted small">Current SKU</div>
+          <div class="fw-semibold text-break">{{ variant.sku }}</div>
+        </div>
+        <div class="col-6 col-md">
+          <div class="text-muted small">Variant status</div>
+          {% if variant.is_active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}
+          {% if variant.is_default %}<span class="badge text-bg-primary">Default</span>{% endif %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <form method="post" enctype="multipart/form-data" novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <div class="alert alert-danger">{% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}</div>
+    {% endif %}
+    <div class="row g-4">
+      <div class="col-12 col-xl-7">
+        <div class="card border-0 shadow-sm mb-4">
+          <div class="card-header bg-white py-3"><h5 class="mb-0"><i class="fa-solid fa-tag text-primary me-2"></i>Variant information</h5></div>
+          <div class="card-body">
+            {% include "partials/_product_field.html" with f=form.name %}
+            <div class="row g-3">
+              <div class="col-12 col-md-6">{% include "partials/_product_field.html" with f=form.sku %}</div>
+              <div class="col-12 col-md-6">{% include "partials/_product_field.html" with f=form.barcode %}</div>
+            </div>
+            {% include "partials/_product_field.html" with f=form.generate_barcode %}
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm mb-4">
+          <div class="card-header bg-white py-3"><h5 class="mb-0"><i class="fa-solid fa-peso-sign text-primary me-2"></i>Pricing</h5></div>
+          <div class="card-body">
+            {% if form.cost_price %}
+              {% include "partials/_product_field.html" with f=form.cost_price %}
+            {% endif %}
+            <div class="row g-3">
+              <div class="col-12 col-md-6">{% include "partials/_product_field.html" with f=form.selling_price %}</div>
+              <div class="col-12 col-md-6">{% include "partials/_product_field.html" with f=form.wholesale_price %}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="col-12 col-xl-5">
+        <div class="card border-0 shadow-sm mb-4">
+          <div class="card-header bg-white py-3"><h5 class="mb-0"><i class="fa-solid fa-image text-primary me-2"></i>Variant image</h5></div>
+          <div class="card-body">
+            <div class="text-center mb-3">
+              {% if variant and variant.image %}
+                <img id="variantImagePreview" src="{{ variant.image.url }}" class="img-fluid rounded border p-2" style="max-height:200px;object-fit:contain" alt="{{ variant.name }}">
+              {% else %}
+                <img id="variantImagePreview" class="img-fluid rounded border p-2 d-none" style="max-height:200px;object-fit:contain" alt="Variant preview">
+                <div id="variantImagePlaceholder" class="border rounded p-5 text-muted"><i class="fa-solid fa-image fa-3x mb-2"></i><div>No image selected</div></div>
+              {% endif %}
+            </div>
+            {% include "partials/_product_field.html" with f=form.image %}
+          </div>
+        </div>
+        <div class="card border-0 shadow-sm mb-4">
+          <div class="card-header bg-white py-3"><h5 class="mb-0"><i class="fa-solid fa-toggle-on text-primary me-2"></i>Availability</h5></div>
+          <div class="card-body">
+            {% include "partials/_product_field.html" with f=form.is_active %}
+            <small class="text-muted">Inactive variants are unavailable for normal sales. The default variant follows the parent product status.</small>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card border-0 shadow-sm">
+      <div class="card-body d-flex flex-column flex-sm-row justify-content-end gap-2">
+        <a href="{{ back_url }}" class="btn btn-light border">Cancel</a>
+        <button type="submit" class="btn btn-primary px-4"><i class="fa-solid fa-check me-1"></i>{{ submit_label|default:"Save variant" }}</button>
+      </div>
+    </div>
+  </form>
+</div>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const input = document.getElementById("id_image");
+  const preview = document.getElementById("variantImagePreview");
+  const placeholder = document.getElementById("variantImagePlaceholder");
+  if (input && preview) {
+    input.addEventListener("change", function () {
+      const file = this.files && this.files[0];
+      if (!file || !file.type.startsWith("image/")) return;
+      const reader = new FileReader();
+      reader.onload = function (event) {
+        preview.src = event.target.result;
+        preview.classList.remove("d-none");
+        if (placeholder) placeholder.classList.add("d-none");
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+});
+</script>
+{% endblock %}
