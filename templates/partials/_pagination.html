@@ -1,68 +1,139 @@
+<div class="d-flex justify-content-between align-items-center
+            flex-wrap gap-3 mt-3 pt-3 border-top">
 
-<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
+    <!-- Records per page -->
+    <div class="d-flex align-items-center gap-2">
+        <span class="text-muted small">Show</span>
 
-  <div class="d-flex align-items-center gap-2">
-    <span class="text-muted small">Show</span>
+        <form method="get" class="d-flex align-items-center gap-2">
+            {% for key, value in request.GET.items %}
+                {% if key != "page" and key != "per_page" %}
+                    <input type="hidden" name="{{ key }}" value="{{ value }}">
+                {% endif %}
+            {% endfor %}
 
-    <form method="get" class="d-flex align-items-center gap-2">
-      {% for key, value in request.GET.items %}
-        {% if key != "page" and key != "per_page" %}
-          <input type="hidden" name="{{ key }}" value="{{ value }}">
-        {% endif %}
-      {% endfor %}
+            <select name="per_page"
+                    class="form-select form-select-sm"
+                    style="width: 75px;"
+                    onchange="this.form.submit()">
 
-      <select name="per_page"
-              class="form-select form-select-sm"
-              style="width: auto;"
-              onchange="this.form.submit()">
-        {% for size in per_page_options %}
-          <option value="{{ size }}"
-            {% if per_page == size %}selected{% endif %}>
-            {{ size }}
-          </option>
-        {% endfor %}
-      </select>
+                {% for size in per_page_options %}
+                    <option value="{{ size }}"
+                        {% if per_page == size %}selected{% endif %}>
+                        {{ size }}
+                    </option>
+                {% endfor %}
 
-    </form>
+            </select>
+        </form>
 
-    <span class="text-muted small">entries per page</span>
-  </div>
+        <span class="text-muted small">entries per page</span>
+    </div>
 
-  <div class="text-muted small">
-    Showing {{ page_obj.start_index }}–{{ page_obj.end_index }}
-    of {{ page_obj.paginator.count }} records
-  </div>
+    <!-- Record information -->
+    <div class="text-muted small text-center">
+        Showing
+        <strong class="text-dark">{{ page_obj.start_index }}</strong>
+        –
+        <strong class="text-dark">{{ page_obj.end_index }}</strong>
+        of
+        <strong class="text-dark">{{ page_obj.paginator.count }}</strong>
+        records
+    </div>
 
-  {% if page_obj.paginator.num_pages > 1 %}
-  <nav aria-label="Pages">
-    <ul class="pagination pagination-sm mb-0">
+    <!-- Page navigation -->
+    {% if page_obj.paginator.num_pages > 1 %}
+        <nav aria-label="Table pagination">
+            <ul class="pagination pagination-sm mb-0">
 
-      {% if page_obj.has_previous %}
-      <li class="page-item">
-        <a class="page-link"
-           href="?{% if querystring %}{{ querystring }}&{% endif %}page={{ page_obj.previous_page_number }}">
-          &laquo;
-        </a>
-      </li>
-      {% endif %}
+                <!-- First page -->
+                <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
+                    {% if page_obj.has_previous %}
+                        <a class="page-link"
+                           href="?{% if querystring %}{{ querystring }}&{% endif %}page=1"
+                           aria-label="First page"
+                           title="First page">
+                            <i class="fa-solid fa-angles-left"></i>
+                        </a>
+                    {% else %}
+                        <span class="page-link">
+                            <i class="fa-solid fa-angles-left"></i>
+                        </span>
+                    {% endif %}
+                </li>
 
-      <li class="page-item disabled">
-        <span class="page-link">
-          Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}
-        </span>
-      </li>
+                <!-- Previous page -->
+                <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
+                    {% if page_obj.has_previous %}
+                        <a class="page-link"
+                           href="?{% if querystring %}{{ querystring }}&{% endif %}page={{ page_obj.previous_page_number }}"
+                           aria-label="Previous page">
+                            <i class="fa-solid fa-angle-left"></i>
+                        </a>
+                    {% else %}
+                        <span class="page-link">
+                            <i class="fa-solid fa-angle-left"></i>
+                        </span>
+                    {% endif %}
+                </li>
 
-      {% if page_obj.has_next %}
-      <li class="page-item">
-        <a class="page-link"
-           href="?{% if querystring %}{{ querystring }}&{% endif %}page={{ page_obj.next_page_number }}">
-          &raquo;
-        </a>
-      </li>
-      {% endif %}
+                <!-- Numbered pages -->
+                {% for page_number in page_range %}
 
-    </ul>
-  </nav>
-  {% endif %}
+                    {% if page_number == "…" %}
+                        <li class="page-item disabled">
+                            <span class="page-link border-0">…</span>
+                        </li>
+                    {% elif page_number == page_obj.number %}
+                        <li class="page-item active" aria-current="page">
+                            <span class="page-link bg-primary border-primary">
+                                {{ page_number }}
+                            </span>
+                        </li>
+                    {% else %}
+                        <li class="page-item">
+                            <a class="page-link text-primary"
+                               href="?{% if querystring %}{{ querystring }}&{% endif %}page={{ page_number }}">
+                                {{ page_number }}
+                            </a>
+                        </li>
+                    {% endif %}
+
+                {% endfor %}
+
+                <!-- Next page -->
+                <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
+                    {% if page_obj.has_next %}
+                        <a class="page-link"
+                           href="?{% if querystring %}{{ querystring }}&{% endif %}page={{ page_obj.next_page_number }}"
+                           aria-label="Next page">
+                            <i class="fa-solid fa-angle-right"></i>
+                        </a>
+                    {% else %}
+                        <span class="page-link">
+                            <i class="fa-solid fa-angle-right"></i>
+                        </span>
+                    {% endif %}
+                </li>
+
+                <!-- Last page -->
+                <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
+                    {% if page_obj.has_next %}
+                        <a class="page-link"
+                           href="?{% if querystring %}{{ querystring }}&{% endif %}page={{ page_obj.paginator.num_pages }}"
+                           aria-label="Last page"
+                           title="Last page">
+                            <i class="fa-solid fa-angles-right"></i>
+                        </a>
+                    {% else %}
+                        <span class="page-link">
+                            <i class="fa-solid fa-angles-right"></i>
+                        </span>
+                    {% endif %}
+                </li>
+
+            </ul>
+        </nav>
+    {% endif %}
 
 </div>

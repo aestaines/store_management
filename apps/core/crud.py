@@ -60,6 +60,9 @@ def apply_search(queryset, text, fields):
 
 def render_list(request, queryset, **kwargs):
     """Paginate queryset and render generic_list.html."""
+    
+    template_name = kwargs.pop("template_name", "generic_list.html")
+    
     from .tables import visible_actions
     from .utils import paginate
 
@@ -86,11 +89,16 @@ def render_list(request, queryset, **kwargs):
         querystring=querystring,
         per_page=per_page,
         per_page_options=allowed_page_sizes,
+        page_range=page_obj.paginator.get_elided_page_range(
+            page_obj.number,
+            on_each_side=2,
+            on_ends=1,
+        ),
     )
 
     ctx["actions"] = visible_actions(request.user, ctx["actions"])
 
-    return render(request, "generic_list.html", ctx)
+    return render(request, template_name, ctx)
 
 
 

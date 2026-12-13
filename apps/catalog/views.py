@@ -355,7 +355,9 @@ def product_list(request):
     columns += [Column("Stock", "stock_total", "qty", "end", suffix="base_unit.abbreviation"), Column("Status", "is_active", "bool")]
     manage = _can_manage(request)
     return render_list(
-        request, qs.order_by("name"), title="Products", icon="fa-box-open",
+        request, qs.order_by("name"), 
+        template_name="catalog/product_list.html",
+        title="Products", icon="fa-box-open",
         search_placeholder="Search name, SKU, barcode or brand",
         create_url=reverse("catalog:product_create") if manage else None, create_label="Add product",
         toolbar=(
