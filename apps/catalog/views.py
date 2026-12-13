@@ -1000,10 +1000,10 @@ def variant_create(request, pk):
                      new=audit.snapshot(variant, ["name", "sku", "selling_price"]), message="Variant created")
         messages.success(request, f"Variant '{variant.name}' added (SKU {variant.sku}).")
         return redirect("catalog:product_detail", pk=product.pk)
-    return render(request, "form_page.html", {
-        "form": form, "title": f"Add variant to {product.name}", "submit_label": "Add variant",
+    return render(request, "catalog/variant_form.html", {
+        "form": form, "product": product, "variant": None,
+        "title": f"Add variant to {product.name}", "submit_label": "Add variant",
         "back_url": reverse("catalog:product_detail", args=[product.pk]),
-        "subtitle": "Each variant has its own SKU, barcode, price and stock (for example 250ml, 500ml, 1L).",
     })
 
 
@@ -1020,8 +1020,9 @@ def variant_edit(request, pk):
                          message=f"Price changed for {variant.display_name}")
         messages.success(request, "Variant saved.")
         return redirect("catalog:product_detail", pk=variant.product_id)
-    return render(request, "form_page.html", {
-        "form": form, "title": f"Edit variant: {variant.display_name}",
+    return render(request, "catalog/variant_form.html", {
+        "form": form, "product": variant.product, "variant": variant,
+        "title": f"Edit variant: {variant.display_name}", "submit_label": "Save variant",
         "back_url": reverse("catalog:product_detail", args=[variant.product_id]),
     })
 
