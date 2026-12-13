@@ -325,6 +325,26 @@ def _filtered_product_queryset(request):
     if category_ids:
         qs = qs.filter(category_id__in=category_ids)
 
+    subcategory_ids = [
+        value
+        for value in request.GET.getlist("subcategory")
+        if value.isdigit()
+    ]
+
+    if subcategory_ids:
+        valid_subcategory_ids = Subcategory.objects.filter(
+            pk__in=subcategory_ids,
+        )
+
+        if category_ids:
+            valid_subcategory_ids = valid_subcategory_ids.filter(
+                category_id__in=category_ids,
+            )
+
+        qs = qs.filter(
+            subcategory_id__in=valid_subcategory_ids.values("pk")
+        )
+    
     if request.GET.get("brand"):
         qs = qs.filter(brand_id=request.GET["brand"])
 
@@ -454,17 +474,41 @@ def product_list(request):
         )
     manage = _can_manage(request)
     
-    categories = Category.objects.order_by("name").values("id", "name")
+    # categories = Category.objects.order_by("name").values("id", "name")
     selected_category_ids = [
         value
         for value in request.GET.getlist("category")
         if value.isdigit()
     ]
+
+    selected_subcategory_ids = [
+        value
+        for value in request.GET.getlist("subcategory")
+        if value.isdigit()
+    ]
+
+    categories = Category.objects.order_by("name").values(
+        "id",
+        "name",
+    )
+
+    subcategories = Subcategory.objects.select_related(
+        "category"
+    ).order_by(
+        "category__name",
+        "name",
+    ).values(
+        "id",
+        "name",
+        "category_id",
+    )
     
     return render_list(
         request, qs, 
         categories=categories,
         selected_category_ids=selected_category_ids,
+        subcategories=subcategories,
+        selected_subcategory_ids=selected_subcategory_ids,
         template_name="catalog/product_list.html",
         title="Products", icon="fa-box-open",
         search_placeholder="Search name, SKU, barcode or brand",
@@ -515,8 +559,14 @@ def product_list(request):
             if manage else []
         ),
         filters=[
-            choice_filter(request, "category", "All categories", Category.objects.values_list("pk", "name")),
-            choice_filter(request, "brand", "All brands", Brand.objects.values_list("pk", "name")),
+        choice_filter(request, "category", "All categories", Category.objects.values_list("pk", "name")),
+        {
+            "name": "subcategory",
+            "label": "All subcategories",
+            "selected": "",
+            "options": [],
+        },
+        choice_filter(request, "brand", "All brands", Brand.objects.values_list("pk", "name")),
             {"name": "stock", "label": "Any stock level", "selected": stock or "",
              "options": [("in", "In stock"), ("low", "Low stock"), ("out", "Out of stock")]},
             {"name": "status", "label": "Active only", "selected": request.GET.get("status", ""),

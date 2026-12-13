@@ -145,7 +145,101 @@
             </div>
           </div>
         </div>
-    
+
+      {% elif f.name == "subcategory" %}
+        <div class="col-md-3">
+          <div class="dropdown" id="subcategoryFilter">
+      
+            <button
+              class="form-control text-start d-flex justify-content-between align-items-center"
+              type="button"
+              data-bs-toggle="dropdown"
+              data-bs-auto-close="outside"
+              aria-expanded="false"
+            >
+              <span>
+                <i class="fa-solid fa-layer-group me-1 text-muted"></i>
+                Subcategories
+                <span
+                  class="badge bg-primary ms-1"
+                  id="subcategorySelectedCount"
+                >0</span>
+              </span>
+              <i class="fa-solid fa-chevron-down small"></i>
+            </button>
+      
+            <div
+              class="dropdown-menu p-3 shadow w-100"
+              style="min-width: 280px; max-height: 380px; overflow-y: auto;"
+            >
+      
+              <!-- Search -->
+              <div class="input-group input-group-sm mb-2">
+                <span class="input-group-text">
+                  <i class="fa-solid fa-magnifying-glass"></i>
+                </span>
+                <input
+                  type="search"
+                  class="form-control"
+                  id="subcategorySearch"
+                  placeholder="Search subcategories..."
+                  autocomplete="off"
+                >
+              </div>
+      
+              <!-- Select all / Clear -->
+              <div class="d-flex justify-content-between mb-2">
+                <button
+                  type="button"
+                  class="btn btn-sm btn-link text-decoration-none p-0"
+                  id="subcategorySelectAll"
+                >
+                  Select all
+                </button>
+      
+                <button
+                  type="button"
+                  class="btn btn-sm btn-link text-danger text-decoration-none p-0"
+                  id="subcategoryClearAll"
+                >
+                  Clear
+                </button>
+              </div>
+      
+              <hr class="my-2">
+      
+              <!-- Subcategory options -->
+              <div id="subcategoryOptions">
+                {% for subcategory in subcategories %}
+                  <label
+                    class="d-flex align-items-center gap-2 py-1 subcategory-option"
+                    data-subcategory-name="{{ subcategory.name|lower }}"
+                    data-category-id="{{ subcategory.category_id }}"
+                  >
+                    <input
+                      type="checkbox"
+                      class="form-check-input subcategory-checkbox mt-0"
+                      name="subcategory"
+                      value="{{ subcategory.id }}"
+                      {% if subcategory.id|stringformat:"s" in selected_subcategory_ids %}
+                        checked
+                      {% endif %}
+                    >
+                    <span>{{ subcategory.name }}</span>
+                    <small class="text-muted ms-auto">
+                      {{ subcategory.category.name }}
+                    </small>
+                  </label>
+                {% empty %}
+                  <p class="text-muted small mb-0">
+                    No subcategories available.
+                  </p>
+                {% endfor %}
+              </div>
+      
+            </div>
+          </div>
+        </div>
       {% else %}
         <div class="col-md-2">
           <select
@@ -299,31 +393,82 @@
 {% endblock %}
 {% block extra_js %}
   {{ block.super }}
+
   <script>
     document.addEventListener("DOMContentLoaded", function () {
-        const filter = document.getElementById("categoryFilter");
     
-        if (!filter) return;
+        // ==========================================
+        // CATEGORY FILTER
+        // ==========================================
     
-        const search = document.getElementById("categorySearch");
-        const checkboxes = filter.querySelectorAll(".category-checkbox");
-        const options = filter.querySelectorAll(".category-option");
-        const count = document.getElementById("categorySelectedCount");
+        const categoryFilter = document.getElementById("categoryFilter");
     
-        const selectAll = document.getElementById("categorySelectAll");
-        const clearAll = document.getElementById("categoryClearAll");
+        if (!categoryFilter) return;
+    
+        const categorySearch = document.getElementById("categorySearch");
+        const categoryCheckboxes = categoryFilter.querySelectorAll(".category-checkbox");
+        const categoryOptions = categoryFilter.querySelectorAll(".category-option");
+        const categoryCount = document.getElementById("categorySelectedCount");
+    
+        const categorySelectAll = document.getElementById("categorySelectAll");
+        const categoryClearAll = document.getElementById("categoryClearAll");
+    
+    
+        // ==========================================
+        // SUBCATEGORY FILTER
+        // ==========================================
+    
+        const subcategoryFilter = document.getElementById("subcategoryFilter");
+    
+        const subcategorySearch = document.getElementById("subcategorySearch");
+        const subcategoryCount = document.getElementById("subcategorySelectedCount");
+    
+        const subcategorySelectAll = document.getElementById("subcategorySelectAll");
+        const subcategoryClearAll = document.getElementById("subcategoryClearAll");
+    
+        const subcategoryCheckboxes = subcategoryFilter
+            ? subcategoryFilter.querySelectorAll(".subcategory-checkbox")
+            : [];
+    
+        const subcategoryOptions = subcategoryFilter
+            ? subcategoryFilter.querySelectorAll(".subcategory-option")
+            : [];
+    
+    
+        function getSelectedCategoryIds() {
+            return [...categoryCheckboxes]
+                .filter(cb => cb.checked)
+                .map(cb => cb.value);
+        }
+
+        let previousCategoryIds = getSelectedCategoryIds();
     
         function updateCategoryDisplay() {
-            const selected = [...checkboxes].filter(cb => cb.checked);
-            count.textContent = selected.length;
+            const selected = [...categoryCheckboxes].filter(cb => cb.checked);
+            categoryCount.textContent = selected.length;
         }
     
-        // Search categories
-        search.addEventListener("input", function () {
+    
+        function updateSubcategoryDisplay() {
+            if (!subcategoryFilter) return;
+    
+            const selected = [...subcategoryCheckboxes]
+                .filter(cb => cb.checked);
+    
+            subcategoryCount.textContent = selected.length;
+        }
+    
+    
+        // ==========================================
+        // CATEGORY SEARCH
+        // ==========================================
+    
+        categorySearch.addEventListener("input", function () {
             const term = this.value.toLowerCase().trim();
     
-            options.forEach(option => {
+            categoryOptions.forEach(option => {
                 const name = option.dataset.categoryName || "";
+    
                 option.classList.toggle(
                     "d-none",
                     !name.includes(term)
@@ -331,34 +476,178 @@
             });
         });
     
-        // Select all currently visible categories
-        selectAll.addEventListener("click", function () {
-            options.forEach(option => {
+    
+        // ==========================================
+        // CATEGORY SELECT ALL
+        // ==========================================
+    
+        categorySelectAll.addEventListener("click", function () {
+            categoryOptions.forEach(option => {
                 if (!option.classList.contains("d-none")) {
                     option.querySelector("input").checked = true;
                 }
             });
     
             updateCategoryDisplay();
+            updateSubcategoryAvailability();
         });
     
-        // Clear all selected categories
-        clearAll.addEventListener("click", function () {
-            checkboxes.forEach(checkbox => {
+    
+        // ==========================================
+        // CATEGORY CLEAR
+        // ==========================================
+    
+        categoryClearAll.addEventListener("click", function () {
+            categoryCheckboxes.forEach(checkbox => {
                 checkbox.checked = false;
             });
     
             updateCategoryDisplay();
+            updateSubcategoryAvailability();
         });
     
-        // Update count and chips when a checkbox changes
-        checkboxes.forEach(checkbox => {
-            checkbox.addEventListener("change", updateCategoryDisplay);
+    
+        // ==========================================
+        // CATEGORY CHANGE
+        // ==========================================
+    
+        categoryCheckboxes.forEach(checkbox => {
+            checkbox.addEventListener("change", function () {
+                updateCategoryDisplay();
+                updateSubcategoryAvailability();
+            });
         });
+    
+    
+        // ==========================================
+        // SUBCATEGORY DEPENDENCY
+        // ==========================================
+    
+        function updateSubcategoryAvailability() {
+            if (!subcategoryFilter) return;
+
+            const selectedCategories = getSelectedCategoryIds();
+
+            // Detect when all categories have been cleared.
+            const categoriesCleared =
+                previousCategoryIds.length > 0 &&
+                selectedCategories.length === 0;
+
+            if (categoriesCleared) {
+                subcategoryCheckboxes.forEach(checkbox => {
+                    checkbox.checked = false;
+                });
+            }
+
+            subcategoryOptions.forEach(option => {
+                const categoryId = option.dataset.categoryId;
+                const checkbox = option.querySelector("input");
+
+                const visible =
+                    selectedCategories.length === 0 ||
+                    selectedCategories.includes(categoryId);
+
+                option.dataset.categoryVisible = visible ? "true" : "false";
+
+                if (!visible) {
+                    checkbox.checked = false;
+                }
+            });
+
+            // Remember current category selection.
+            previousCategoryIds = [...selectedCategories];
+
+            filterSubcategories();
+            updateSubcategoryDisplay();
+        }
+    
+    
+        // ==========================================
+        // SUBCATEGORY SEARCH
+        // ==========================================
+    
+        function filterSubcategories() {
+            if (!subcategoryFilter) return;
+
+            const term = subcategorySearch.value.toLowerCase().trim();
+
+            subcategoryOptions.forEach(option => {
+                const name = option.dataset.subcategoryName || "";
+                const matchesSearch = name.includes(term);
+
+                const matchesCategory =
+                    option.dataset.categoryVisible !== "false";
+
+                option.classList.toggle(
+                    "d-none",
+                    !matchesSearch || !matchesCategory
+                );
+            });
+        }
+
+
+    
+    
+        if (subcategorySearch) {
+            subcategorySearch.addEventListener("input", filterSubcategories);
+        }
+    
+    
+        // ==========================================
+        // SUBCATEGORY SELECT ALL
+        // ==========================================
+    
+        if (subcategorySelectAll) {
+            subcategorySelectAll.addEventListener("click", function () {
+    
+                subcategoryOptions.forEach(option => {
+    
+                    if (!option.classList.contains("d-none")) {
+                        option.querySelector("input").checked = true;
+                    }
+    
+                });
+    
+                updateSubcategoryDisplay();
+            });
+        }
+    
+    
+        // ==========================================
+        // SUBCATEGORY CLEAR
+        // ==========================================
+    
+        if (subcategoryClearAll) {
+            subcategoryClearAll.addEventListener("click", function () {
+    
+                subcategoryCheckboxes.forEach(checkbox => {
+                    checkbox.checked = false;
+                });
+    
+                updateSubcategoryDisplay();
+            });
+        }
+    
+    
+        // ==========================================
+        // SUBCATEGORY CHECKBOX CHANGE
+        // ==========================================
+    
+        subcategoryCheckboxes.forEach(checkbox => {
+            checkbox.addEventListener("change", updateSubcategoryDisplay);
+        });
+    
+    
+        // ==========================================
+        // INITIALIZE
+        // ==========================================
     
         updateCategoryDisplay();
+        updateSubcategoryAvailability();
+    
     });
     </script>
+
   {% if rejection_modal %}
     <script>
   document.addEventListener("DOMContentLoaded", function () {
