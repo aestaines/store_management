@@ -1,10 +1,54 @@
 import datetime as dt
+from decimal import Decimal
+from types import SimpleNamespace
 
 from django.test import RequestFactory, SimpleTestCase
 
 from apps.core.navigation import build_navigation
+from apps.core.tables import Column, render_cell
 from apps.core.testing import RoleTestCase
 from apps.core.utils import day_start, next_day_start, paginate, parse_date, short_user_agent
+
+
+class TableBadgeTests(SimpleTestCase):
+    def test_active_status_uses_green_pill_badge(self):
+        html = str(render_cell(SimpleNamespace(is_active=True), Column("Status", "is_active", "bool")))
+        self.assertIn("rounded-pill", html)
+        self.assertIn("text-bg-success-subtle", html)
+        self.assertIn("Active", html)
+
+    def test_inactive_status_uses_secondary_badge(self):
+        html = str(render_cell(SimpleNamespace(is_active=False), Column("Status", "is_active", "bool")))
+        self.assertIn("text-bg-secondary", html)
+        self.assertIn("Inactive", html)
+
+    def test_stock_and_unit_render_as_separate_badges(self):
+        product = SimpleNamespace(
+            stock_total=Decimal("8"),
+            reorder_level=Decimal("5"),
+            base_unit=SimpleNamespace(abbreviation="pcs"),
+        )
+        html = str(render_cell(product, Column("Stock", "stock_total", "stock", suffix="base_unit.abbreviation")))
+        self.assertIn("text-bg-success-subtle", html)
+        self.assertIn(">8</span>", html)
+        self.assertIn(">pcs</span>", html)
+
+    def test_low_and_out_of_stock_use_warning_and_danger_badges(self):
+        low = SimpleNamespace(stock_total=Decimal("3"), reorder_level=Decimal("5"), base_unit=SimpleNamespace(abbreviation="pcs"))
+        out = SimpleNamespace(stock_total=Decimal("0"), reorder_level=Decimal("5"), base_unit=SimpleNamespace(abbreviation="pcs"))
+        self.assertIn("text-bg-warning-subtle", str(render_cell(low, Column("Stock", "stock_total", "stock", suffix="base_unit.abbreviation"))))
+        self.assertIn("text-bg-danger-subtle", str(render_cell(out, Column("Stock", "stock_total", "stock", suffix="base_unit.abbreviation"))))
+
+    def test_tax_types_use_distinct_semantic_colors(self):
+        class Product:
+            tax_type = "vat"
+
+            def get_tax_type_display(self):
+                return "VAT (taxable)"
+
+        html = str(render_cell(Product(), Column("Tax type", "get_tax_type_display", "tax_type")))
+        self.assertIn("text-bg-info-subtle", html)
+        self.assertIn("VAT (taxable)", html)
 
 
 class UtilsTests(SimpleTestCase):
