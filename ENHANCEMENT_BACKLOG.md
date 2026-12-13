@@ -43,7 +43,7 @@
 | ENH-018 | Global UI/UX | Tables | Consistent status badges | High | Planned |  |
 | ENH-019 | Global UI/UX | Tables | Responsive table behavior on mobile | High | Planned |  |
 | ENH-020 | Global UI/UX | Tables | Sticky headers where useful | High | Planned |  |
-| ENH-021 | Global UI/UX | Tables | Consistent pagination and page-size options (10, 25, 50, 100) | High | Planned |  |
+| ENH-021 | Global UI/UX | Tables | Consistent pagination with page-size options, numbered navigation, first/last, record range, and responsive layout | High | Completed | Shared `partials/_pagination.html` enhanced with elided numbered pages, first/last and previous/next controls, active-page styling, record range, and page-size selector. User verified mobile layout and behavior. |
 | ENH-022 | Global UI/UX | Tables | Bulk selection and bulk actions where safe | High | Planned |  |
 | ENH-023 | Global UI/UX | Tables | Clear display of long text, currency, and quantities | High | Planned |  |
 | ENH-024 | Global UI/UX | Toolbars & Actions | Consistent toolbar layout | High | Planned |  |
@@ -73,7 +73,7 @@
 | ENH-048 | Global UI/UX | Consistency & Accessibility | Accessible labels, focus states, and contrast | High | Planned |  |
 | ENH-049 | Global UI/UX | Consistency & Accessibility | Preserve navigation and scroll position where appropriate | High | Planned |  |
 | ENH-050 | Global UI/UX | Consistency & Accessibility | Test key workflows on phone and tablet | High | Planned |  |
-| ENH-051 | Catalog / Products | Product List | Dedicated Product List template, separate from generic list | High | Planned |  |
+| ENH-051 | Catalog / Products | Product List | Dedicated Product List template, separate from generic list | High | Completed | Product List now uses `catalog/product_list.html`; `render_list()` supports an optional template name while other modules retain the generic default. |
 | ENH-052 | Catalog / Products | Product List | Sortable product columns | High | Planned |  |
 | ENH-053 | Catalog / Products | Product List | Searchable multi-select Category filter | High | Planned |  |
 | ENH-054 | Catalog / Products | Product List | Searchable multi-select Subcategory filter | High | Planned |  |
@@ -87,13 +87,13 @@
 | ENH-062 | Catalog / Products | Product List | Improved product image presentation | High | Planned |  |
 | ENH-063 | Catalog / Products | Product List | Bulk archive/restore with safe confirmation | High | Planned |  |
 | ENH-064 | Catalog / Products | Product List | Filtered product exports | High | Planned |  |
-| ENH-065 | Catalog / Products | Product Add/Edit | Review and refine product field grouping | High | Planned |  |
+| ENH-065 | Catalog / Products | Product Add/Edit | Review and refine product field grouping | High | Completed | Product form redesigned with responsive, clearly grouped sections for product information, identification, units, pricing, tax, inventory, image, and status. |
 | ENH-066 | Catalog / Products | Product Add/Edit | Improve SKU and barcode handling | High | Planned |  |
 | ENH-067 | Catalog / Products | Product Add/Edit | Barcode generation preview | High | Planned |  |
 | ENH-068 | Catalog / Products | Product Add/Edit | Improve unit-of-measure selection and conversion clarity | High | Planned |  |
 | ENH-069 | Catalog / Products | Product Add/Edit | Improve product variant management | High | Planned |  |
 | ENH-070 | Catalog / Products | Product Add/Edit | Show cost, selling price, and margin clearly where permitted | High | Planned |  |
-| ENH-071 | Catalog / Products | Product Add/Edit | Improve image upload and preview | High | Planned |  |
+| ENH-071 | Catalog / Products | Product Add/Edit | Improve image upload and preview | High | Completed | Product form includes an image preview as part of the redesigned product form. |
 | ENH-072 | Catalog / Products | Product Add/Edit | Clarify inventory tracking settings | High | Planned |  |
 | ENH-073 | Catalog / Products | Product Add/Edit | Preserve existing product validation and save behavior | High | Planned |  |
 | ENH-074 | Catalog / Products | Catalog Administration | Review Category management UX | Medium | Planned |  |
@@ -102,7 +102,7 @@
 | ENH-077 | Catalog / Products | Catalog Administration | Review Unit-of-Measure management UX | Medium | Planned |  |
 | ENH-078 | Catalog / Products | Catalog Administration | Improve product import workflow and validation feedback | Medium | Planned |  |
 | ENH-079 | Catalog / Products | Catalog Administration | Improve import error report with row-level reasons | Medium | Planned |  |
-| ENH-080 | Catalog / Products | Catalog Administration | Review Product Cleanup workflow and eligibility filters | Medium | Planned |  |
+| ENH-080 | Catalog / Products | Catalog Administration | Review Product Cleanup workflow and eligibility filters | Medium | Completed | Product Cleanup supports search, All/Safe/Protected eligibility filters, pagination, safe selection, protected-item safeguards, confirmation, execution-time rechecks, and audit logging. Product deletion test suite passed (34 tests). |
 | ENH-081 | Inventory | Stock Overview | Searchable multi-select Warehouse filter | High | Planned |  |
 | ENH-082 | Inventory | Stock Overview | Searchable multi-select Category/Subcategory filters | High | Planned |  |
 | ENH-083 | Inventory | Stock Overview | Searchable multi-select Brand filter | High | Planned |  |
@@ -299,3 +299,4 @@
 | ENH-274 | Offline-First (Future) | Architecture Planning | Define conflict detection and resolution rules | Future | Planned |  |
 | ENH-275 | Offline-First (Future) | Architecture Planning | Show clear synchronization status to users | Future | Planned |  |
 | ENH-276 | Offline-First (Future) | Architecture Planning | Plan recovery behavior for interrupted synchronization | Future | Planned |  |
+| ENH-277 | Catalog / Products | Product Add/Edit | Dependent Category → Subcategory dropdown with server-side validation | High | Completed | Product form loads subcategories for the selected category and validates that the selected subcategory belongs to that category. |
