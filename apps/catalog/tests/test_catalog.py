@@ -280,6 +280,85 @@ class ProductViewTests(RoleTestCase):
         names = {product.name for product in response.context["page_obj"].object_list}
         self.assertEqual(names, {"Expiry tracked", "Not expiry tracked"})
 
+    def test_product_list_filters_by_tax_type(self):
+        taxable = make_product("VAT taxable")
+        exempt = make_product("VAT exempt")
+        zero_rated = make_product("Zero rated")
+        exempt.product.tax_type = Product.TaxType.EXEMPT
+        exempt.product.save()
+        zero_rated.product.tax_type = Product.TaxType.ZERO
+        zero_rated.product.save()
+
+        self.client.force_login(self.manager)
+        for tax_type, expected in (
+            (Product.TaxType.VAT, {"VAT taxable"}),
+            (Product.TaxType.EXEMPT, {"VAT exempt"}),
+            (Product.TaxType.ZERO, {"Zero rated"}),
+        ):
+            with self.subTest(tax_type=tax_type):
+                response = self.client.get(
+                    reverse("catalog:product_list"),
+                    {"tax_type": tax_type},
+                )
+                self.assertEqual(response.status_code, 200)
+                names = {product.name for product in response.context["page_obj"].object_list}
+                self.assertEqual(names, expected)
+
+    def test_invalid_tax_type_filter_does_not_hide_products(self):
+        make_product("VAT taxable")
+        make_product("VAT exempt").product.__class__.objects.filter(
+            name="VAT exempt"
+        ).update(tax_type=Product.TaxType.EXEMPT)
+
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("catalog:product_list"),
+            {"tax_type": "invalid"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        names = {product.name for product in response.context["page_obj"].object_list}
+        self.assertEqual(names, {"VAT taxable", "VAT exempt"})
+
+    def test_product_list_displays_tax_type(self):
+        taxable = make_product("Tax display")
+        exempt = make_product("Exempt display")
+        exempt.product.tax_type = Product.TaxType.EXEMPT
+        exempt.product.save()
+
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("catalog:product_list"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Tax type")
+        self.assertContains(response, "VAT (taxable)")
+        self.assertContains(response, "VAT-exempt")
+
+    def test_product_list_combines_product_setting_filters(self):
+        match = make_product("Matching settings")
+        no_match = make_product("Different settings")
+        match.product.track_expiry = True
+        match.product.tax_type = Product.TaxType.EXEMPT
+        match.product.is_sc_pwd_20_eligible = True
+        match.product.is_bnpc_5_eligible = True
+        match.product.save()
+
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("catalog:product_list"),
+            {
+                "expiry_tracking": "tracked",
+                "tax_type": Product.TaxType.EXEMPT,
+                "sc_pwd_eligible": "yes",
+                "bnpc_eligible": "yes",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        names = {product.name for product in response.context["page_obj"].object_list}
+        self.assertEqual(names, {"Matching settings"})
+        self.assertNotIn(no_match.product.name, names)
+
     def test_product_list_filters_senior_pwd_eligibility(self):
         eligible = make_product("Senior PWD eligible")
         other = make_product("Not eligible")
