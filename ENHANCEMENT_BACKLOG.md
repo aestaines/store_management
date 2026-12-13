@@ -74,7 +74,7 @@
 | ENH-049 | Global UI/UX | Consistency & Accessibility | Preserve navigation and scroll position where appropriate | High | Planned |  |
 | ENH-050 | Global UI/UX | Consistency & Accessibility | Test key workflows on phone and tablet | High | Planned |  |
 | ENH-051 | Catalog / Products | Product List | Dedicated Product List template, separate from generic list | High | Completed | Product List now uses `catalog/product_list.html`; `render_list()` supports an optional template name while other modules retain the generic default. |
-| ENH-052 | Catalog / Products | Product List | Sortable product columns | High | Planned |  |
+| ENH-052 | Catalog / Products | Product List | Sortable product columns | High | Completed | Product List supports ascending/descending sorting for Product, Category, Brand, Price, Cost (only for users with cost-price permission), and Stock. Sort indicators are displayed; search and filters are preserved, and sorting resets pagination to page 1. User verified functionality and pushed changes. |
 | ENH-053 | Catalog / Products | Product List | Searchable multi-select Category filter | High | Planned |  |
 | ENH-054 | Catalog / Products | Product List | Searchable multi-select Subcategory filter | High | Planned |  |
 | ENH-055 | Catalog / Products | Product List | Category → Subcategory dependent filtering | High | Planned |  |
