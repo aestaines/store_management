@@ -81,9 +81,12 @@ def render_cell(obj, col):
     
     
     if col.kind == "bool":
-        return format_html('<span class="badge {}">{}</span>',
-                           "text-bg-success-subtle text-success-emphasis" if value else "text-bg-secondary",
-                           "Active" if value else "Inactive")
+        return format_html(
+            '<span class="badge rounded-pill {}"><i class="fa-solid {} me-1"></i>{}</span>',
+            "text-bg-success-subtle text-success-emphasis" if value else "text-bg-secondary",
+            "fa-circle-check" if value else "fa-circle-minus",
+            "Active" if value else "Inactive",
+        )
     if col.kind == "setting":
         return format_html(
             '<span class="badge rounded-pill {}"><i class="fa-solid {} me-1"></i>{}</span>',
@@ -120,7 +123,40 @@ def render_cell(obj, col):
         label = key.replace("_", " ").title()
         return format_html('<span class="badge text-bg-{}">{}</span>', STATUS_COLORS.get(key, "secondary"), label)
     if col.kind == "badge":
-        return format_html('<span class="badge text-bg-light border">{}</span>', value)
+        return format_html('<span class="badge rounded-pill text-bg-light border text-secondary-emphasis">{}</span>', value)
+    if col.kind == "stock":
+        quantity = format_qty(value)
+        reorder_level = resolve(obj, "reorder_level")
+        try:
+            numeric_value = Decimal(value)
+            threshold = Decimal(reorder_level or 0)
+        except (InvalidOperation, TypeError, ValueError):
+            numeric_value = Decimal("0")
+            threshold = Decimal("0")
+        if numeric_value <= 0:
+            color, icon = "danger-subtle text-danger-emphasis", "fa-circle-xmark"
+        elif numeric_value <= threshold:
+            color, icon = "warning-subtle text-warning-emphasis", "fa-triangle-exclamation"
+        else:
+            color, icon = "success-subtle text-success-emphasis", "fa-circle-check"
+        unit = resolve(obj, col.suffix) if col.suffix else ""
+        return format_html(
+            '<span class="badge rounded-pill text-bg-{}"><i class="fa-solid {} me-1"></i>{}</span> '
+            '<span class="badge rounded-pill text-bg-light border text-secondary-emphasis">{}</span>',
+            color, icon, quantity, unit or "—",
+        )
+    if col.kind == "tax_type":
+        key = str(resolve(obj, "tax_type") or "").lower()
+        styles = {
+            "vat": ("info-subtle text-info-emphasis", "fa-percent"),
+            "exempt": ("success-subtle text-success-emphasis", "fa-leaf"),
+            "zero": ("primary-subtle text-primary-emphasis", "fa-circle-zero"),
+        }
+        color, icon = styles.get(key, ("secondary-subtle text-secondary-emphasis", "fa-tag"))
+        return format_html(
+            '<span class="badge rounded-pill text-bg-{}"><i class="fa-solid {} me-1"></i>{}</span>',
+            color, icon, value,
+        )
     if col.kind == "link":
         return format_html('<a href="{}" class="text-decoration-none fw-semibold">{}</a>',
                            reverse(col.link, args=[obj.pk]), value)
