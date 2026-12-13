@@ -160,6 +160,76 @@ class ProductViewTests(RoleTestCase):
         self.assertEqual(self.client.get(reverse("catalog:product_edit", args=[v.product.pk])).status_code, 403)
         self.assertEqual(self.client.post(reverse("catalog:product_create"), product_post(self.cat, self.unit)).status_code, 403)
 
+    def test_product_list_filters_by_minimum_selling_price(self):
+        cheap = make_product("Cheap item")
+        expensive = make_product("Expensive item")
+        cheap.selling_price = Decimal("99.00")
+        cheap.save()
+        expensive.selling_price = Decimal("100.00")
+        expensive.save()
+
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("catalog:product_list"), {"min_price": "100"})
+
+        self.assertEqual(response.status_code, 200)
+        names = {product.name for product in response.context["page_obj"].object_list}
+        self.assertIn("Expensive item", names)
+        self.assertNotIn("Cheap item", names)
+
+    def test_product_list_filters_by_maximum_selling_price(self):
+        affordable = make_product("Affordable item")
+        expensive = make_product("Expensive item")
+        affordable.selling_price = Decimal("100.00")
+        affordable.save()
+        expensive.selling_price = Decimal("100.01")
+        expensive.save()
+
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("catalog:product_list"), {"max_price": "100"})
+
+        self.assertEqual(response.status_code, 200)
+        names = {product.name for product in response.context["page_obj"].object_list}
+        self.assertIn("Affordable item", names)
+        self.assertNotIn("Expensive item", names)
+
+    def test_product_list_applies_both_price_bounds_inclusively(self):
+        below = make_product("Below range")
+        minimum = make_product("At minimum")
+        maximum = make_product("At maximum")
+        above = make_product("Above range")
+        for variant, price in (
+            (below, "99.99"),
+            (minimum, "100.00"),
+            (maximum, "200.00"),
+            (above, "200.01"),
+        ):
+            variant.selling_price = Decimal(price)
+            variant.save()
+
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("catalog:product_list"),
+            {"min_price": "100", "max_price": "200"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        names = {product.name for product in response.context["page_obj"].object_list}
+        self.assertEqual(names, {"At minimum", "At maximum"})
+
+    def test_invalid_or_negative_price_bounds_are_ignored(self):
+        item = make_product("Visible item")
+        self.client.force_login(self.manager)
+
+        for params in (
+            {"min_price": "not-a-number"},
+            {"max_price": "-1"},
+        ):
+            with self.subTest(params=params):
+                response = self.client.get(reverse("catalog:product_list"), params)
+                self.assertEqual(response.status_code, 200)
+                names = {product.name for product in response.context["page_obj"].object_list}
+                self.assertIn(item.product.name, names)
+
     def test_archive_hides_product_from_lookup(self):
         v = make_product("Archive me")
         self.client.force_login(self.manager)
