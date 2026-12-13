@@ -82,9 +82,8 @@ def render_cell(obj, col):
     
     if col.kind == "bool":
         return format_html(
-            '<span class="badge rounded-pill {}"><i class="fa-solid {} me-1"></i>{}</span>',
-            "text-bg-success-subtle text-success-emphasis" if value else "text-bg-secondary",
-            "fa-circle-check" if value else "fa-circle-minus",
+            '<span class="badge text-bg-{}">{}</span>',
+            "success" if value else "secondary",
             "Active" if value else "Inactive",
         )
     if col.kind == "setting":
