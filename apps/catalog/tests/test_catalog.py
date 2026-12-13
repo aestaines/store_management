@@ -150,6 +150,41 @@ class ProductViewTests(RoleTestCase):
         self.assertTrue(product.is_sc_pwd_20_eligible)
         self.assertFalse(product.is_bnpc_5_eligible)
 
+    def test_product_detail_displays_discount_eligibility_and_tracking(self):
+        item = make_product("Eligible product")
+        product = item.product
+        product.is_sc_pwd_20_eligible = True
+        product.is_bnpc_5_eligible = False
+        product.track_expiry = True
+        product.track_batches = False
+        product.save()
+        self.client.force_login(self.manager)
+
+        response = self.client.get(reverse("catalog:product_detail", args=[product.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Senior Citizen / PWD 20%")
+        self.assertContains(response, "BNPC 5%")
+        self.assertContains(response, "Eligible")
+        self.assertContains(response, "Not eligible")
+        self.assertContains(response, "Expiry tracking")
+        self.assertContains(response, "Batch tracking")
+
+    def test_variant_edit_uses_responsive_variant_form(self):
+        item = make_product("Variant product")
+        variant = item
+        self.client.force_login(self.manager)
+
+        response = self.client.get(reverse("catalog:variant_edit", args=[variant.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "catalog/variant_form.html")
+        self.assertContains(response, "Variant information")
+        self.assertContains(response, "Pricing")
+        self.assertContains(response, "Variant image")
+        self.assertContains(response, "Availability")
+        self.assertContains(response, "col-12 col-xl-7")
+
     def test_duplicate_sku_and_barcode_are_rejected(self):
         self.client.force_login(self.manager)
         self.client.post(reverse("catalog:product_create"), product_post(self.cat, self.unit, sku="ABC-1", barcode="123456"))
