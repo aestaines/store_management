@@ -86,8 +86,31 @@
       <thead>
         <tr>
           {% for c in columns %}
-            <th class="text-{{ c.align }}">{{ c.label }}</th>
+            <th class="text-{{ c.align }} text-nowrap">
+              {% if c.sort_url %}
+                <a href="{{ c.sort_url }}"
+                   class="text-decoration-none text-reset d-inline-flex align-items-center gap-2">
+      
+                  <span>{{ c.label }}</span>
+      
+                  {% if c.sort_direction == "asc" %}
+                    <i class="fa-solid fa-sort-up text-primary"
+                       title="Sorted ascending"></i>
+                  {% elif c.sort_direction == "desc" %}
+                    <i class="fa-solid fa-sort-down text-primary"
+                       title="Sorted descending"></i>
+                  {% else %}
+                    <i class="fa-solid fa-sort text-muted opacity-50"
+                       aria-hidden="true"></i>
+                  {% endif %}
+      
+                </a>
+              {% else %}
+                {{ c.label }}
+              {% endif %}
+            </th>
           {% endfor %}
+      
           {% if actions %}<th></th>{% endif %}
         </tr>
       </thead>

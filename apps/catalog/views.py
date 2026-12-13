@@ -3,7 +3,7 @@ import datetime as dt
 from decimal import Decimal
 from pathlib import Path
 from django.contrib import messages
-from django.db.models import Count, F, Prefetch, Q
+from django.db.models import Count, F, OuterRef, Prefetch, Q, Subquery
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -341,9 +341,64 @@ def _filtered_product_queryset(request):
 
     return qs.order_by("name")
 
+
+def _sort_product_queryset(request, queryset):
+    """
+    Apply an approved product-list sort before pagination.
+    """
+
+    sort_options = {
+        "name": "name",
+        "category": "category__name",
+        "brand": "brand__name",
+        "price": "default_selling_price",
+        "cost": "default_cost_price",
+        "stock": "stock_total",
+    }
+
+    sort_key = request.GET.get("sort", "name")
+    direction = request.GET.get("direction", "asc")
+
+    if sort_key not in sort_options:
+        sort_key = "name"
+
+    if direction not in ("asc", "desc"):
+        direction = "asc"
+
+    # Sort by the default variant's prices, not by arbitrary variants.
+    if sort_key in ("price", "cost"):
+        queryset = queryset.annotate(
+            default_selling_price=Subquery(
+                ProductVariant.objects.filter(
+                    product_id=OuterRef("pk"),
+                    is_default=True,
+                ).values("selling_price")[:1]
+            ),
+            default_cost_price=Subquery(
+                ProductVariant.objects.filter(
+                    product_id=OuterRef("pk"),
+                    is_default=True,
+                ).values("cost_price")[:1]
+            ),
+        )
+
+    field = sort_options[sort_key]
+
+    ordering = (
+        F(field).desc(nulls_last=True)
+        if direction == "desc"
+        else F(field).asc(nulls_last=True)
+    )
+
+    queryset = queryset.order_by(ordering, "name", "pk")
+
+    return queryset, sort_key, direction
+
+
 @access_required(VIEW)
 def product_list(request):
     qs = _filtered_product_queryset(request)
+    qs, sort_key, sort_direction = _sort_product_queryset(request, qs)
     stock = request.GET.get("stock")
     columns = [
         Column("Image", "image", "image", "center"),
@@ -353,9 +408,47 @@ def product_list(request):
     if request.user.has_perm("accounts.view_cost_price"):
         columns.append(Column("Cost", "default_variant.cost_price", "money", "end"))
     columns += [Column("Stock", "stock_total", "qty", "end", suffix="base_unit.abbreviation"), Column("Status", "is_active", "bool")]
+        # Configure sortable Product List columns.
+    sortable_columns = {
+        "name": "name",
+        "category.name": "category",
+        "brand.name": "brand",
+        "default_variant.selling_price": "price",
+        "stock_total": "stock",
+    }
+
+    if request.user.has_perm("accounts.view_cost_price"):
+        sortable_columns["default_variant.cost_price"] = "cost"
+
+    for column in columns:
+        sort_key_for_column = sortable_columns.get(column.attr)
+
+        if not sort_key_for_column:
+            continue
+
+        params = request.GET.copy()
+        params.pop("page", None)
+
+        if sort_key == sort_key_for_column:
+            next_direction = (
+                "desc" if sort_direction == "asc" else "asc"
+            )
+        else:
+            next_direction = "asc"
+
+        params["sort"] = sort_key_for_column
+        params["direction"] = next_direction
+
+        column.sort_url = f"?{params.urlencode()}"
+
+        column.sort_direction = (
+            sort_direction
+            if sort_key == sort_key_for_column
+            else ""
+        )
     manage = _can_manage(request)
     return render_list(
-        request, qs.order_by("name"), 
+        request, qs, 
         template_name="catalog/product_list.html",
         title="Products", icon="fa-box-open",
         search_placeholder="Search name, SKU, barcode or brand",
