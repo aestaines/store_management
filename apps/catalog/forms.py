@@ -16,8 +16,8 @@ SUBCATEGORY_FIELDS = ["category", "name", "description", "is_active"]
 BRAND_FIELDS = ["name", "description", "is_active"]
 UNIT_FIELDS = ["name", "abbreviation", "allow_decimal", "is_active"]
 PRODUCT_FIELDS = ["name", "description", "category", "subcategory", "brand", "base_unit", "purchase_unit",
-                  "selling_unit", "tax_type", "min_stock_level", "reorder_level", "track_expiry",
-                  "track_batches", "is_active"]
+                  "selling_unit", "tax_type", "is_sc_pwd_20_eligible", "is_bnpc_5_eligible",
+                  "min_stock_level", "reorder_level", "track_expiry", "track_batches", "is_active"]
 
 
 class UpperCharField(forms.CharField):
@@ -121,7 +121,8 @@ class ProductForm(_PriceBarcodeMixin, BootstrapFormMixin, forms.ModelForm):
 
     field_order = ["name", "description", "category", "subcategory", "brand", "sku", "barcode", "generate_barcode",
                    "base_unit", "purchase_unit", "selling_unit", "cost_price", "selling_price", "wholesale_price",
-                   "tax_type", "min_stock_level", "reorder_level", "track_expiry", "track_batches", "image", "is_active"]
+                   "tax_type", "is_sc_pwd_20_eligible", "is_bnpc_5_eligible", "min_stock_level",
+                   "reorder_level", "track_expiry", "track_batches", "image", "is_active"]
 
     class Meta:
         model = Product
