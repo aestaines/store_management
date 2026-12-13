@@ -11,15 +11,14 @@ from apps.core.utils import day_start, next_day_start, paginate, parse_date, sho
 
 
 class TableBadgeTests(SimpleTestCase):
-    def test_active_status_uses_green_pill_badge(self):
+    def test_active_status_uses_compact_green_badge(self):
         html = str(render_cell(SimpleNamespace(is_active=True), Column("Status", "is_active", "bool")))
-        self.assertIn("rounded-pill", html)
-        self.assertIn("text-bg-success-subtle", html)
+        self.assertIn('class="badge text-bg-success"', html)
         self.assertIn("Active", html)
 
     def test_inactive_status_uses_secondary_badge(self):
         html = str(render_cell(SimpleNamespace(is_active=False), Column("Status", "is_active", "bool")))
-        self.assertIn("text-bg-secondary", html)
+        self.assertIn('class="badge text-bg-secondary"', html)
         self.assertIn("Inactive", html)
 
     def test_stock_and_unit_render_as_separate_badges(self):
@@ -31,7 +30,7 @@ class TableBadgeTests(SimpleTestCase):
         html = str(render_cell(product, Column("Stock", "stock_total", "stock", suffix="base_unit.abbreviation")))
         self.assertIn("text-bg-success-subtle", html)
         self.assertIn(">8</span>", html)
-        self.assertIn(">pcs</span>", html)
+        self.assertIn('class="badge text-bg-light border text-secondary-emphasis">pcs</span>', html)
 
     def test_low_and_out_of_stock_use_warning_and_danger_badges(self):
         low = SimpleNamespace(stock_total=Decimal("3"), reorder_level=Decimal("5"), base_unit=SimpleNamespace(abbreviation="pcs"))
@@ -47,7 +46,7 @@ class TableBadgeTests(SimpleTestCase):
                 return "VAT (taxable)"
 
         html = str(render_cell(Product(), Column("Tax type", "get_tax_type_display", "tax_type")))
-        self.assertIn("text-bg-info-subtle", html)
+        self.assertIn("text-bg-info", html)
         self.assertIn("VAT (taxable)", html)
 
 
