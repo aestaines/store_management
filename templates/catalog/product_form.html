@@ -191,6 +191,29 @@
                     </div>
                 </div>
 
+                <!-- Discount Eligibility -->
+                <div class="card border-0 shadow-sm mb-4">
+
+                    <div class="card-header bg-white py-3">
+                        <h5 class="mb-0">
+                            <i class="fa-solid fa-tags text-primary me-2"></i>
+                            Discount Eligibility
+                        </h5>
+                    </div>
+
+                    <div class="card-body">
+
+                        <div class="alert alert-info py-2">
+                            Enable these only for products that qualify under applicable Philippine discount rules.
+                        </div>
+
+                        {% include "partials/_product_field.html" with f=form.is_sc_pwd_20_eligible %}
+
+                        {% include "partials/_product_field.html" with f=form.is_bnpc_5_eligible %}
+
+                    </div>
+                </div>
+
             </div>
 
 
