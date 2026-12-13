@@ -366,6 +366,10 @@ def _filtered_product_queryset(request):
     elif expiry_tracking == "not_tracked":
         qs = qs.filter(track_expiry=False)
 
+    tax_type = request.GET.get("tax_type")
+    if tax_type in Product.TaxType.values:
+        qs = qs.filter(tax_type=tax_type)
+
     sc_pwd_eligible = request.GET.get("sc_pwd_eligible")
     if sc_pwd_eligible == "yes":
         qs = qs.filter(is_sc_pwd_20_eligible=True)
@@ -486,6 +490,7 @@ def product_list(request):
         columns.append(Column("Cost", "default_variant.cost_price", "money", "end"))
     columns += [
         Column("Expiry tracking", "track_expiry", "setting", "center"),
+        Column("Tax type", "get_tax_type_display", "badge", "center"),
         Column("Senior/PWD 20%", "is_sc_pwd_20_eligible", "setting", "center"),
         Column("BNPC 5%", "is_bnpc_5_eligible", "setting", "center"),
         Column("Stock", "stock_total", "qty", "end", suffix="base_unit.abbreviation"),
@@ -652,6 +657,9 @@ def product_list(request):
             {"name": "expiry_tracking", "label": "All expiry settings",
             "selected": request.GET.get("expiry_tracking", ""),
             "options": [("tracked", "Expiry-tracked"), ("not_tracked", "Not expiry-tracked")]},
+            {"name": "tax_type", "label": "All tax types",
+            "selected": request.GET.get("tax_type", ""),
+            "options": list(Product.TaxType.choices)},
             {"name": "sc_pwd_eligible", "label": "All Senior/PWD eligibility",
             "selected": request.GET.get("sc_pwd_eligible", ""),
             "options": [("yes", "Eligible"), ("no", "Not eligible")]},
