@@ -88,9 +88,8 @@ def render_cell(obj, col):
         )
     if col.kind == "setting":
         return format_html(
-            '<span class="badge rounded-pill {}"><i class="fa-solid {} me-1"></i>{}</span>',
-            "text-bg-success-subtle text-success-emphasis" if value else "text-bg-secondary",
-            "fa-toggle-on" if value else "fa-toggle-off",
+            '<span class="badge text-bg-{}">{}</span>',
+            "success" if value else "secondary",
             "On" if value else "Off",
         )
     if value is None or value == "":
@@ -122,7 +121,7 @@ def render_cell(obj, col):
         label = key.replace("_", " ").title()
         return format_html('<span class="badge text-bg-{}">{}</span>', STATUS_COLORS.get(key, "secondary"), label)
     if col.kind == "badge":
-        return format_html('<span class="badge rounded-pill text-bg-light border text-secondary-emphasis">{}</span>', value)
+        return format_html('<span class="badge text-bg-light border text-secondary-emphasis">{}</span>', value)
     if col.kind == "stock":
         quantity = format_qty(value)
         reorder_level = resolve(obj, "reorder_level")
@@ -147,13 +146,13 @@ def render_cell(obj, col):
     if col.kind == "tax_type":
         key = str(resolve(obj, "tax_type") or "").lower()
         styles = {
-            "vat": ("text-bg-info-subtle text-info-emphasis", "fa-percent"),
-            "exempt": ("text-bg-success-subtle text-success-emphasis", "fa-leaf"),
-            "zero": ("text-bg-primary-subtle text-primary-emphasis", "fa-circle-dot"),
+            "vat": ("info", "fa-percent"),
+            "exempt": ("success", "fa-leaf"),
+            "zero": ("primary", "fa-circle-dot"),
         }
-        color, icon = styles.get(key, ("text-bg-secondary-subtle text-secondary-emphasis", "fa-tag"))
+        color, icon = styles.get(key, ("secondary", "fa-tag"))
         return format_html(
-            '<span class="badge rounded-pill {}"><i class="fa-solid {} me-1"></i>{}</span>',
+            '<span class="badge text-bg-{}"><i class="fa-solid {} me-1"></i>{}</span>',
             color, icon, value,
         )
     if col.kind == "link":
