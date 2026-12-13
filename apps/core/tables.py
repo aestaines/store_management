@@ -84,6 +84,13 @@ def render_cell(obj, col):
         return format_html('<span class="badge {}">{}</span>',
                            "text-bg-success-subtle text-success-emphasis" if value else "text-bg-secondary",
                            "Active" if value else "Inactive")
+    if col.kind == "setting":
+        return format_html(
+            '<span class="badge rounded-pill {}"><i class="fa-solid {} me-1"></i>{}</span>',
+            "text-bg-success-subtle text-success-emphasis" if value else "text-bg-secondary",
+            "fa-toggle-on" if value else "fa-toggle-off",
+            "On" if value else "Off",
+        )
     if value is None or value == "":
         return "-"
     if col.kind == "money":
