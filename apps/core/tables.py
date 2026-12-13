@@ -134,27 +134,27 @@ def render_cell(obj, col):
             numeric_value = Decimal("0")
             threshold = Decimal("0")
         if numeric_value <= 0:
-            color, icon = "danger-subtle text-danger-emphasis", "fa-circle-xmark"
+            color, icon = "text-bg-danger-subtle text-danger-emphasis", "fa-circle-xmark"
         elif numeric_value <= threshold:
-            color, icon = "warning-subtle text-warning-emphasis", "fa-triangle-exclamation"
+            color, icon = "text-bg-warning-subtle text-warning-emphasis", "fa-triangle-exclamation"
         else:
-            color, icon = "success-subtle text-success-emphasis", "fa-circle-check"
+            color, icon = "text-bg-success-subtle text-success-emphasis", "fa-circle-check"
         unit = resolve(obj, col.suffix) if col.suffix else ""
         return format_html(
-            '<span class="badge rounded-pill text-bg-{}"><i class="fa-solid {} me-1"></i>{}</span> '
+            '<span class="badge rounded-pill {}"><i class="fa-solid {} me-1"></i>{}</span> '
             '<span class="badge rounded-pill text-bg-light border text-secondary-emphasis">{}</span>',
             color, icon, quantity, unit or "—",
         )
     if col.kind == "tax_type":
         key = str(resolve(obj, "tax_type") or "").lower()
         styles = {
-            "vat": ("info-subtle text-info-emphasis", "fa-percent"),
-            "exempt": ("success-subtle text-success-emphasis", "fa-leaf"),
-            "zero": ("primary-subtle text-primary-emphasis", "fa-circle-zero"),
+            "vat": ("text-bg-info-subtle text-info-emphasis", "fa-percent"),
+            "exempt": ("text-bg-success-subtle text-success-emphasis", "fa-leaf"),
+            "zero": ("text-bg-primary-subtle text-primary-emphasis", "fa-circle-dot"),
         }
-        color, icon = styles.get(key, ("secondary-subtle text-secondary-emphasis", "fa-tag"))
+        color, icon = styles.get(key, ("text-bg-secondary-subtle text-secondary-emphasis", "fa-tag"))
         return format_html(
-            '<span class="badge rounded-pill text-bg-{}"><i class="fa-solid {} me-1"></i>{}</span>',
+            '<span class="badge rounded-pill {}"><i class="fa-solid {} me-1"></i>{}</span>',
             color, icon, value,
         )
     if col.kind == "link":
