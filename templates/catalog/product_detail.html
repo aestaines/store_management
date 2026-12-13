@@ -18,6 +18,18 @@
     <div class="col-sm-4"><div class="text-muted small">Purchase unit</div>{{ product.unit_for_purchase }}</div>
     <div class="col-sm-4"><div class="text-muted small">Selling unit</div>{{ product.unit_for_sale }}</div>
     <div class="col-sm-4"><div class="text-muted small">Tax</div>{{ product.get_tax_type_display }}</div>
+    <div class="col-sm-4"><div class="text-muted small">Senior Citizen / PWD 20%</div>
+      {% if product.is_sc_pwd_20_eligible %}<span class="badge text-bg-success">Eligible</span>{% else %}<span class="badge text-bg-secondary">Not eligible</span>{% endif %}
+    </div>
+    <div class="col-sm-4"><div class="text-muted small">BNPC 5%</div>
+      {% if product.is_bnpc_5_eligible %}<span class="badge text-bg-success">Eligible</span>{% else %}<span class="badge text-bg-secondary">Not eligible</span>{% endif %}
+    </div>
+    <div class="col-sm-4"><div class="text-muted small">Expiry tracking</div>
+      {% if product.track_expiry %}<span class="badge text-bg-success">On</span>{% else %}<span class="badge text-bg-secondary">Off</span>{% endif %}
+    </div>
+    <div class="col-sm-4"><div class="text-muted small">Batch tracking</div>
+      {% if product.track_batches %}<span class="badge text-bg-success">On</span>{% else %}<span class="badge text-bg-secondary">Off</span>{% endif %}
+    </div>
     <div class="col-sm-4"><div class="text-muted small">Reorder level</div>{{ product.reorder_level|qty }} {{ product.base_unit.abbreviation }}</div>
     <div class="col-sm-4"><div class="text-muted small">Tracking</div>{% if product.track_expiry %}Expiry + batches{% elif product.track_batches %}Batches{% else %}None{% endif %}</div>
     {% if product.description %}<div class="col-12"><div class="text-muted small">Description</div>{{ product.description }}</div>{% endif %}
