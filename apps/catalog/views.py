@@ -490,7 +490,7 @@ def product_list(request):
         columns.append(Column("Cost", "default_variant.cost_price", "money", "end"))
     columns += [
         Column("Expiry tracking", "track_expiry", "setting", "center"),
-        Column("Tax type", "get_tax_type_display", "badge", "center"),
+        Column("Tax type", "get_tax_type_display", "tax_type", "center"),
         Column("Senior/PWD 20%", "is_sc_pwd_20_eligible", "setting", "center"),
         Column("BNPC 5%", "is_bnpc_5_eligible", "setting", "center"),
         Column("Stock", "stock_total", "stock", "end", suffix="base_unit.abbreviation"),
