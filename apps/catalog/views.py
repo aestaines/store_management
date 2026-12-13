@@ -366,6 +366,18 @@ def _filtered_product_queryset(request):
     elif expiry_tracking == "not_tracked":
         qs = qs.filter(track_expiry=False)
 
+    sc_pwd_eligible = request.GET.get("sc_pwd_eligible")
+    if sc_pwd_eligible == "yes":
+        qs = qs.filter(is_sc_pwd_20_eligible=True)
+    elif sc_pwd_eligible == "no":
+        qs = qs.filter(is_sc_pwd_20_eligible=False)
+
+    bnpc_eligible = request.GET.get("bnpc_eligible")
+    if bnpc_eligible == "yes":
+        qs = qs.filter(is_bnpc_5_eligible=True)
+    elif bnpc_eligible == "no":
+        qs = qs.filter(is_bnpc_5_eligible=False)
+
     stock = request.GET.get("stock")
     if stock == "in":
         qs = qs.filter(stock_total__gt=0)
@@ -472,7 +484,13 @@ def product_list(request):
                Column("Price", "default_variant.selling_price", "money", "end")]
     if request.user.has_perm("accounts.view_cost_price"):
         columns.append(Column("Cost", "default_variant.cost_price", "money", "end"))
-    columns += [Column("Stock", "stock_total", "qty", "end", suffix="base_unit.abbreviation"), Column("Status", "is_active", "bool")]
+    columns += [
+        Column("Expiry tracking", "track_expiry", "setting", "center"),
+        Column("Senior/PWD 20%", "is_sc_pwd_20_eligible", "setting", "center"),
+        Column("BNPC 5%", "is_bnpc_5_eligible", "setting", "center"),
+        Column("Stock", "stock_total", "qty", "end", suffix="base_unit.abbreviation"),
+        Column("Status", "is_active", "bool"),
+    ]
         # Configure sortable Product List columns.
     sortable_columns = {
         "name": "name",
@@ -634,6 +652,12 @@ def product_list(request):
             {"name": "expiry_tracking", "label": "All expiry settings",
             "selected": request.GET.get("expiry_tracking", ""),
             "options": [("tracked", "Expiry-tracked"), ("not_tracked", "Not expiry-tracked")]},
+            {"name": "sc_pwd_eligible", "label": "All Senior/PWD eligibility",
+            "selected": request.GET.get("sc_pwd_eligible", ""),
+            "options": [("yes", "Eligible"), ("no", "Not eligible")]},
+            {"name": "bnpc_eligible", "label": "All BNPC eligibility",
+            "selected": request.GET.get("bnpc_eligible", ""),
+            "options": [("yes", "Eligible"), ("no", "Not eligible")]},
             {"name": "status", "label": "Active only", "selected": request.GET.get("status", ""),
             "options": [("archived", "Inactive only"), ("all", "All products")]},
             ],
