@@ -75,9 +75,9 @@
 | ENH-050 | Global UI/UX | Consistency & Accessibility | Test key workflows on phone and tablet | High | Planned |  |
 | ENH-051 | Catalog / Products | Product List | Dedicated Product List template, separate from generic list | High | Completed | Product List now uses `catalog/product_list.html`; `render_list()` supports an optional template name while other modules retain the generic default. |
 | ENH-052 | Catalog / Products | Product List | Sortable product columns | High | Completed | Product List supports ascending/descending sorting for Product, Category, Brand, Price, Cost (only for users with cost-price permission), and Stock. Sort indicators are displayed; search and filters are preserved, and sorting resets pagination to page 1. User verified functionality and pushed changes. |
-| ENH-053 | Catalog / Products | Product List | Searchable multi-select Category filter | High | Planned |  |
-| ENH-054 | Catalog / Products | Product List | Searchable multi-select Subcategory filter | High | Planned |  |
-| ENH-055 | Catalog / Products | Product List | Category → Subcategory dependent filtering | High | Planned |  |
+| ENH-053 | Catalog / Products | Product List | Searchable multi-select Category filter | High | Completed | Product List Category filter supports searchable multi-select, Select All/Clear, selected count, and dropdown-contained selections. Server-side filtering remains in Django. User tested successfully and pushed changes. |
+| ENH-054 | Catalog / Products | Product List | Searchable multi-select Subcategory filter | High | Completed | Product List Subcategory filter supports searchable multi-select, Select All/Clear, selected count, and dropdown-contained selections. User tested successfully and pushed changes. |
+| ENH-055 | Catalog / Products | Product List | Category → Subcategory dependent filtering | High | Completed | Subcategory options respond to selected categories; deselected categories hide and clear their subcategories, and clearing all categories clears subcategory selections while making all subcategories available. User tested successfully and pushed changes. |
 | ENH-056 | Catalog / Products | Product List | Searchable multi-select Brand filter | High | Planned |  |
 | ENH-057 | Catalog / Products | Product List | Stock availability filter | High | Planned |  |
 | ENH-058 | Catalog / Products | Product List | Active/Inactive filter | High | Planned |  |
