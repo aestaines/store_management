@@ -140,7 +140,7 @@ def render_cell(obj, col):
         unit = resolve(obj, col.suffix) if col.suffix else ""
         return format_html(
             '<span class="badge rounded-pill {}"><i class="fa-solid {} me-1"></i>{}</span> '
-            '<span class="badge rounded-pill text-bg-light border text-secondary-emphasis">{}</span>',
+            '<span class="badge text-bg-light border text-secondary-emphasis">{}</span>',
             color, icon, quantity, unit or "—",
         )
     if col.kind == "tax_type":
