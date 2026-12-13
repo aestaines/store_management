@@ -61,6 +61,7 @@ INSTALLED_APPS = [
     "apps.expenses",
     "apps.reports",
     "apps.dashboard",
+    'django.contrib.humanize'
     
 ]
 

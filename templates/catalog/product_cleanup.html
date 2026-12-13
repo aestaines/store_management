@@ -1,0 +1,267 @@
+{% extends "base.html" %}
+{% load ui humanize %}
+
+{% block title %}Product Cleanup{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h3 class="page-title mb-1">
+            <i class="fa-solid fa-broom text-primary me-2"></i>
+            Product Cleanup
+        </h3>
+        <p class="text-muted mb-0">
+            Review products before permanently deleting unused records.
+        </p>
+    </div>
+
+    <a href="{% url 'catalog:product_list' %}" class="btn btn-outline-secondary">
+        <i class="fa-solid fa-arrow-left me-1"></i>
+        Back to Products
+    </a>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-sm-6 col-lg-3">
+        <div class="card border-success h-100">
+            <div class="card-body">
+                <div class="text-muted small">Safe to Delete</div>
+                <div class="fs-3 fw-semibold text-success">{{ eligible_count }}</div>
+                <div class="small text-muted">On this page</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6 col-lg-3">
+        <div class="card border-danger h-100">
+            <div class="card-body">
+                <div class="text-muted small">Protected</div>
+                <div class="fs-3 fw-semibold text-danger">{{ blocked_count }}</div>
+                <div class="small text-muted">On this page</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <form method="get" class="row g-2">
+            <div class="col-md-5">
+                <input
+                    type="search"
+                    name="q"
+                    value="{{ search_query }}"
+                    class="form-control"
+                    placeholder="Search product, brand, SKU, or barcode..."
+                >
+            </div>
+        
+            <div class="col-md-3">
+                <select name="eligibility" class="form-select">
+                    <option value="all" {% if eligibility == "all" %}selected{% endif %}>
+                        All Products
+                    </option>
+                    <option value="safe" {% if eligibility == "safe" %}selected{% endif %}>
+                        Safe to Delete
+                    </option>
+                    <option value="protected" {% if eligibility == "protected" %}selected{% endif %}>
+                        Protected
+                    </option>
+                </select>
+            </div>
+        
+            <div class="col-md-auto">
+                <button type="submit" class="btn btn-primary">
+                    <i class="fa-solid fa-search me-1"></i>
+                    Apply
+                </button>
+            </div>
+        
+            <div class="col-md-auto">
+                <a href="{% url 'catalog:product_cleanup' %}"
+                   class="btn btn-outline-secondary">
+                    Reset
+                </a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>Product Eligibility</strong>
+        <span class="text-muted small">
+            {{ page_obj.paginator.count }} product(s)
+        </span>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th style="width: 65px;">Image</th>
+                    <th>Product</th>
+                    <th>SKU</th>
+                    <th>Category</th>
+                    <th class="text-end">Stock</th>
+                    <th>Status</th>
+                    <th style="min-width: 260px;">Deletion Eligibility</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for product in products %}
+                    <tr>
+                        <td>
+                            {% if product.image %}
+                                <img
+                                    src="{{ product.image.url }}"
+                                    alt="{{ product.name }}"
+                                    class="rounded border"
+                                    style="width: 48px; height: 48px; object-fit: cover;"
+                                >
+                            {% else %}
+                                <div class="bg-light border rounded d-flex align-items-center justify-content-center text-muted"
+                                     style="width: 48px; height: 48px;">
+                                    <i class="fa-solid fa-image"></i>
+                                </div>
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            <div class="fw-semibold">{{ product.name }}</div>
+                            {% if product.brand %}
+                                <small class="text-muted">{{ product.brand.name }}</small>
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            {% with variant=product.prefetched_default %}
+                                {% if variant %}
+                                    {{ variant.sku|default:"—" }}
+                                {% else %}
+                                    —
+                                {% endif %}
+                            {% endwith %}
+                        </td>
+
+                        <td>{{ product.category.name|default:"—" }}</td>
+
+                        <td class="text-end text-nowrap">
+                            {{ product.stock_total|default:0| floatformat:2 | intcomma }}
+                            <small class="text-muted">{{ product.base_unit.abbreviation }}</small>
+                        </td>
+
+                        <td>
+                            {% if product.is_active %}
+                                <span class="badge bg-success">Active</span>
+                            {% else %}
+                                <span class="badge bg-secondary">Archived</span>
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            {% if product.deletion_check.can_delete %}
+                                <span class="badge bg-success mb-1">
+                                    <i class="fa-solid fa-check me-1"></i>
+                                    Safe to delete
+                                </span>
+                                <div class="small text-muted">
+                                    No blocking transaction or inventory history found.
+                                </div>
+                            {% else %}
+                                <span class="badge bg-danger mb-1">
+                                    <i class="fa-solid fa-lock me-1"></i>
+                                    Protected
+                                </span>
+                                <ul class="small text-muted mb-0 ps-3">
+                                    {% for reason in product.deletion_check.reasons %}
+                                        <li>{{ reason }}</li>
+                                    {% endfor %}
+                                </ul>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="7" class="text-center text-muted py-4">
+                            No products found.
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card-footer">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+    
+            <!-- Page size -->
+            <form method="get" class="d-flex align-items-center gap-2">
+                <input type="hidden" name="q" value="{{ search_query }}">
+                <input type="hidden" name="eligibility" value="{{ eligibility }}">
+    
+                <label class="text-muted mb-0">Show</label>
+    
+                <select
+                    name="per_page"
+                    class="form-select form-select-sm"
+                    style="width: 80px;"
+                    onchange="this.form.submit()"
+                >
+                    <option value="10" {% if per_page == "10" %}selected{% endif %}>10</option>
+                    <option value="25" {% if per_page == "25" %}selected{% endif %}>25</option>
+                    <option value="50" {% if per_page == "50" %}selected{% endif %}>50</option>
+                    <option value="100" {% if per_page == "100" %}selected{% endif %}>100</option>
+                </select>
+    
+                <span class="text-muted">entries per page</span>
+            </form>
+    
+            <!-- Record information -->
+            <div class="text-muted small">
+                Showing {{ page_obj.start_index }}–{{ page_obj.end_index }}
+                of {{ page_obj.paginator.count }} records
+            </div>
+    
+            <!-- Pagination -->
+            {% if page_obj.has_other_pages %}
+                <nav aria-label="Product cleanup pagination">
+                    <ul class="pagination pagination-sm mb-0">
+    
+                        <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
+                            {% if page_obj.has_previous %}
+                                <a class="page-link"
+                                   href="?q={{ search_query|urlencode }}&eligibility={{ eligibility }}&per_page={{ per_page }}&page={{ page_obj.previous_page_number }}">
+                                    &laquo;
+                                </a>
+                            {% else %}
+                                <span class="page-link">&laquo;</span>
+                            {% endif %}
+                        </li>
+    
+                        <li class="page-item disabled">
+                            <span class="page-link">
+                                Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}
+                            </span>
+                        </li>
+    
+                        <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
+                            {% if page_obj.has_next %}
+                                <a class="page-link"
+                                   href="?q={{ search_query|urlencode }}&eligibility={{ eligibility }}&per_page={{ per_page }}&page={{ page_obj.next_page_number }}">
+                                    &raquo;
+                                </a>
+                            {% else %}
+                                <span class="page-link">&raquo;</span>
+                            {% endif %}
+                        </li>
+    
+                    </ul>
+                </nav>
+            {% endif %}
+    
+        </div>
+    </div>
+</div>
+{% endblock %}

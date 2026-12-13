@@ -9,6 +9,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
+from django.core.paginator import Paginator
+from .product_deletion import get_product_deletion_checks
+
 from apps.audit_logs import services as audit
 from apps.core.crud import (apply_search, delete_with_audit, model_form_view, render_list, save_form_with_audit)
 from apps.core.decorators import access_any, access_required
@@ -400,6 +403,86 @@ def product_list(request):
         empty_text="No products match. Run: python manage.py seed_products for sample data.",
     )
 
+
+# ================================================================== product cleanup
+
+@access_required(MANAGE)
+def product_cleanup(request):
+    """
+    Display products and their permanent deletion eligibility.
+    """
+    qs = _product_queryset()
+
+    # Search products by name, brand, SKU, or barcode.
+    q = request.GET.get("q", "").strip()
+
+    if q:
+        qs = qs.filter(
+            Q(name__icontains=q)
+            | Q(brand__name__icontains=q)
+            | Q(
+                pk__in=ProductVariant.objects.filter(
+                    Q(sku__icontains=q)
+                    | Q(barcodes__code__icontains=q)
+                ).values("product_id")
+            )
+        )
+
+    qs = qs.order_by("name")
+
+    # Check eligibility before filtering and pagination.
+    all_products = list(qs)
+    checks = get_product_deletion_checks(all_products)
+
+    for product in all_products:
+        product.deletion_check = checks[product.pk]
+
+    # Apply eligibility filter.
+    eligibility = request.GET.get("eligibility", "all")
+
+    if eligibility == "safe":
+        all_products = [
+            product for product in all_products
+            if product.deletion_check.can_delete
+        ]
+    elif eligibility == "protected":
+        all_products = [
+            product for product in all_products
+            if not product.deletion_check.can_delete
+        ]
+    else:
+        eligibility = "all"
+
+    # Paginate after filtering.
+    per_page = request.GET.get("per_page", "25")
+
+    if per_page not in {"10", "25", "50", "100"}:
+        per_page = "25"
+
+    paginator = Paginator(all_products, int(per_page))
+    page_obj = paginator.get_page(request.GET.get("page"))
+    
+    products = list(page_obj.object_list)
+
+    return render(
+        request,
+        "catalog/product_cleanup.html",
+        {
+            "products": products,
+            "page_obj": page_obj,
+            "search_query": q,
+            "eligible_count": sum(
+                1 for product in products
+                if product.deletion_check.can_delete
+            ),
+            "blocked_count": sum(
+                1 for product in products
+                if not product.deletion_check.can_delete
+            ),
+            "eligibility": eligibility,
+            "per_page": per_page,
+        },
+    )
 
 def _price_snapshot(variant):
     if variant is None:

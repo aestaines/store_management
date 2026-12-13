@@ -35,6 +35,7 @@ urlpatterns = [
     path("products/import/template/", views.product_import_template, name="product_import_template"),
     path("products/export/pdf/",views.product_export_pdf,name="product_export_pdf"),
     path("products/export/", views.product_export, name="product_export"),
+    path("products/cleanup/",views.product_cleanup,name="product_cleanup",),
     path("products/<int:pk>/", views.product_detail, name="product_detail"),
     path("products/<int:pk>/edit/", views.product_edit, name="product_edit"),
     path("products/<int:pk>/toggle/", views.product_toggle, name="product_toggle"),
