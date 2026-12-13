@@ -339,6 +339,46 @@
         </div>
       </div>
 
+    {# PRICE RANGE FILTER #}
+    {% elif f.name == "price_range" %}
+      <div class="col-md-2">
+        <label for="minPriceFilter" class="visually-hidden">Minimum price</label>
+        <div class="input-group">
+          <span class="input-group-text text-muted">₱ Min</span>
+          <input
+            type="number"
+            id="minPriceFilter"
+            name="min_price"
+            class="form-control"
+            value="{{ f.min_value }}"
+            min="0"
+            step="1"
+            placeholder="0.00"
+            inputmode="decimal"
+            aria-label="Minimum selling price"
+          >
+        </div>
+      </div>
+
+      <div class="col-md-2">
+        <label for="maxPriceFilter" class="visually-hidden">Maximum price</label>
+        <div class="input-group">
+          <span class="input-group-text text-muted">₱ Max</span>
+          <input
+            type="number"
+            id="maxPriceFilter"
+            name="max_price"
+            class="form-control"
+            value="{{ f.max_value }}"
+            min="0"
+            step="1"
+            placeholder="0.00"
+            inputmode="decimal"
+            aria-label="Maximum selling price"
+          >
+        </div>
+      </div>
+
     {# OTHER FILTERS: STOCK AND STATUS #}
     {% else %}
       <div class="col-md-2">
