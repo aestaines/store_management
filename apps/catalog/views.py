@@ -360,6 +360,12 @@ def _filtered_product_queryset(request):
     elif status == "archived":
         qs = qs.filter(is_active=False)
 
+    expiry_tracking = request.GET.get("expiry_tracking")
+    if expiry_tracking == "tracked":
+        qs = qs.filter(track_expiry=True)
+    elif expiry_tracking == "not_tracked":
+        qs = qs.filter(track_expiry=False)
+
     stock = request.GET.get("stock")
     if stock == "in":
         qs = qs.filter(stock_total__gt=0)
@@ -625,6 +631,9 @@ def product_list(request):
             },
             {"name": "stock", "label": "All stock levels", "selected": stock or "",
             "options": [("in", "In stock"), ("low", "Low stock"), ("out", "Out of stock")]},
+            {"name": "expiry_tracking", "label": "All expiry settings",
+            "selected": request.GET.get("expiry_tracking", ""),
+            "options": [("tracked", "Expiry-tracked"), ("not_tracked", "Not expiry-tracked")]},
             {"name": "status", "label": "Active only", "selected": request.GET.get("status", ""),
             "options": [("archived", "Inactive only"), ("all", "All products")]},
             ],
