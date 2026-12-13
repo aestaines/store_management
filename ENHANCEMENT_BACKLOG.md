@@ -1,0 +1,301 @@
+# Store Management System — Enhancement Backlog
+
+> Working roadmap for UX, functionality, quality, and commercial readiness.
+> Update status only after implementation and verification. Keep detailed implementation notes and test results.
+
+## Status definitions
+- [ ] Planned
+- [ ] In Progress
+- [x] Completed
+- [ ] Deferred
+- [ ] Needs Review
+
+## Working agreement
+1. Inspect current code before changing it.
+2. Preserve existing business rules, permissions, and store/branch scoping.
+3. Use dedicated templates for specialized workflows; share stable components rather than forcing every page into one generic template.
+4. Keep filtering, sorting, pagination, validation, and authorization server-side. JavaScript improves interaction only.
+5. Implement one logical improvement at a time; test it before marking complete.
+6. Verify desktop and mobile behavior and check related modules for regressions.
+7. Record test results and commit references in the relevant item.
+
+## Backlog
+
+| ID | Module / Area | Category | Enhancement | Priority | Status | Notes / Evidence |
+|---|---|---|---|---|---|---|
+| ENH-001 | Global UI/UX | Search & Filtering | Searchable dropdown filters | High | Planned |  |
+| ENH-002 | Global UI/UX | Search & Filtering | Searchable multi-select filters where appropriate | High | Planned |  |
+| ENH-003 | Global UI/UX | Search & Filtering | Select All and Clear actions in multi-select filters | High | Planned |  |
+| ENH-004 | Global UI/UX | Search & Filtering | Search within multi-select options | High | Planned |  |
+| ENH-005 | Global UI/UX | Search & Filtering | Show selected-item count | High | Planned |  |
+| ENH-006 | Global UI/UX | Search & Filtering | Show selected filters as removable chips/tags | High | Planned |  |
+| ENH-007 | Global UI/UX | Search & Filtering | Clear All Filters action | High | Planned |  |
+| ENH-008 | Global UI/UX | Search & Filtering | Dependent filters (for example Category → Subcategory) | High | Planned |  |
+| ENH-009 | Global UI/UX | Search & Filtering | Combine filters correctly using AND/OR rules as intended | High | Planned |  |
+| ENH-010 | Global UI/UX | Search & Filtering | Preserve filters across pagination | High | Planned |  |
+| ENH-011 | Global UI/UX | Search & Filtering | Preserve filters when sorting | High | Planned |  |
+| ENH-012 | Global UI/UX | Search & Filtering | Useful empty state when no records match | High | Planned |  |
+| ENH-013 | Global UI/UX | Search & Filtering | Date-range filters where relevant | High | Planned |  |
+| ENH-014 | Global UI/UX | Search & Filtering | Quick date presets: Today, This Week, This Month, Custom | High | Planned |  |
+| ENH-015 | Global UI/UX | Tables | Sortable table headers with direction indicator | High | Planned |  |
+| ENH-016 | Global UI/UX | Tables | Configurable visible columns where useful | High | Planned |  |
+| ENH-017 | Global UI/UX | Tables | Consistent column alignment, spacing, and truncation | High | Planned |  |
+| ENH-018 | Global UI/UX | Tables | Consistent status badges | High | Planned |  |
+| ENH-019 | Global UI/UX | Tables | Responsive table behavior on mobile | High | Planned |  |
+| ENH-020 | Global UI/UX | Tables | Sticky headers where useful | High | Planned |  |
+| ENH-021 | Global UI/UX | Tables | Consistent pagination and page-size options (10, 25, 50, 100) | High | Planned |  |
+| ENH-022 | Global UI/UX | Tables | Bulk selection and bulk actions where safe | High | Planned |  |
+| ENH-023 | Global UI/UX | Tables | Clear display of long text, currency, and quantities | High | Planned |  |
+| ENH-024 | Global UI/UX | Toolbars & Actions | Consistent toolbar layout | High | Planned |  |
+| ENH-025 | Global UI/UX | Toolbars & Actions | Consistent button colors, labels, and icons | High | Planned |  |
+| ENH-026 | Global UI/UX | Toolbars & Actions | Clearly distinguish primary, secondary, and destructive actions | High | Planned |  |
+| ENH-027 | Global UI/UX | Toolbars & Actions | Group related actions into dropdowns where useful | High | Planned |  |
+| ENH-028 | Global UI/UX | Toolbars & Actions | Show actions according to user permissions | High | Planned |  |
+| ENH-029 | Global UI/UX | Toolbars & Actions | Confirmation dialogs for destructive operations | High | Planned |  |
+| ENH-030 | Global UI/UX | Toolbars & Actions | Loading indicators for long-running actions | High | Planned |  |
+| ENH-031 | Global UI/UX | Toolbars & Actions | Prevent duplicate submissions | High | Planned |  |
+| ENH-032 | Global UI/UX | Forms | Consistent form layout and field grouping | High | Planned |  |
+| ENH-033 | Global UI/UX | Forms | Searchable dropdowns for large datasets | High | Planned |  |
+| ENH-034 | Global UI/UX | Forms | Dependent dropdowns | High | Planned |  |
+| ENH-035 | Global UI/UX | Forms | Multi-select controls where appropriate | High | Planned |  |
+| ENH-036 | Global UI/UX | Forms | Clear labels, help text, and required-field indicators | High | Planned |  |
+| ENH-037 | Global UI/UX | Forms | Inline validation and clear error messages | High | Planned |  |
+| ENH-038 | Global UI/UX | Forms | Image/file previews where applicable | High | Planned |  |
+| ENH-039 | Global UI/UX | Forms | Warn about unsaved changes when leaving a form | High | Planned |  |
+| ENH-040 | Global UI/UX | Forms | Prevent accidental duplicate submissions | High | Planned |  |
+| ENH-041 | Global UI/UX | Forms | Responsive mobile form layouts | High | Planned |  |
+| ENH-042 | Global UI/UX | Consistency & Accessibility | Consistent typography, colors, spacing, and icons | High | Planned |  |
+| ENH-043 | Global UI/UX | Consistency & Accessibility | Consistent page headings and breadcrumbs | High | Planned |  |
+| ENH-044 | Global UI/UX | Consistency & Accessibility | Consistent success/error/warning notifications | High | Planned |  |
+| ENH-045 | Global UI/UX | Consistency & Accessibility | Helpful empty states and loading states | High | Planned |  |
+| ENH-046 | Global UI/UX | Consistency & Accessibility | Tooltips for unfamiliar controls | High | Planned |  |
+| ENH-047 | Global UI/UX | Consistency & Accessibility | Keyboard-friendly navigation | High | Planned |  |
+| ENH-048 | Global UI/UX | Consistency & Accessibility | Accessible labels, focus states, and contrast | High | Planned |  |
+| ENH-049 | Global UI/UX | Consistency & Accessibility | Preserve navigation and scroll position where appropriate | High | Planned |  |
+| ENH-050 | Global UI/UX | Consistency & Accessibility | Test key workflows on phone and tablet | High | Planned |  |
+| ENH-051 | Catalog / Products | Product List | Dedicated Product List template, separate from generic list | High | Planned |  |
+| ENH-052 | Catalog / Products | Product List | Sortable product columns | High | Planned |  |
+| ENH-053 | Catalog / Products | Product List | Searchable multi-select Category filter | High | Planned |  |
+| ENH-054 | Catalog / Products | Product List | Searchable multi-select Subcategory filter | High | Planned |  |
+| ENH-055 | Catalog / Products | Product List | Category → Subcategory dependent filtering | High | Planned |  |
+| ENH-056 | Catalog / Products | Product List | Searchable multi-select Brand filter | High | Planned |  |
+| ENH-057 | Catalog / Products | Product List | Stock availability filter | High | Planned |  |
+| ENH-058 | Catalog / Products | Product List | Active/Inactive filter | High | Planned |  |
+| ENH-059 | Catalog / Products | Product List | Price-range filter | High | Planned |  |
+| ENH-060 | Catalog / Products | Product List | Expiry-tracking filter | High | Planned |  |
+| ENH-061 | Catalog / Products | Product List | Batch-tracking filter | High | Planned |  |
+| ENH-062 | Catalog / Products | Product List | Improved product image presentation | High | Planned |  |
+| ENH-063 | Catalog / Products | Product List | Bulk archive/restore with safe confirmation | High | Planned |  |
+| ENH-064 | Catalog / Products | Product List | Filtered product exports | High | Planned |  |
+| ENH-065 | Catalog / Products | Product Add/Edit | Review and refine product field grouping | High | Planned |  |
+| ENH-066 | Catalog / Products | Product Add/Edit | Improve SKU and barcode handling | High | Planned |  |
+| ENH-067 | Catalog / Products | Product Add/Edit | Barcode generation preview | High | Planned |  |
+| ENH-068 | Catalog / Products | Product Add/Edit | Improve unit-of-measure selection and conversion clarity | High | Planned |  |
+| ENH-069 | Catalog / Products | Product Add/Edit | Improve product variant management | High | Planned |  |
+| ENH-070 | Catalog / Products | Product Add/Edit | Show cost, selling price, and margin clearly where permitted | High | Planned |  |
+| ENH-071 | Catalog / Products | Product Add/Edit | Improve image upload and preview | High | Planned |  |
+| ENH-072 | Catalog / Products | Product Add/Edit | Clarify inventory tracking settings | High | Planned |  |
+| ENH-073 | Catalog / Products | Product Add/Edit | Preserve existing product validation and save behavior | High | Planned |  |
+| ENH-074 | Catalog / Products | Catalog Administration | Review Category management UX | Medium | Planned |  |
+| ENH-075 | Catalog / Products | Catalog Administration | Review Subcategory management UX | Medium | Planned |  |
+| ENH-076 | Catalog / Products | Catalog Administration | Review Brand management UX | Medium | Planned |  |
+| ENH-077 | Catalog / Products | Catalog Administration | Review Unit-of-Measure management UX | Medium | Planned |  |
+| ENH-078 | Catalog / Products | Catalog Administration | Improve product import workflow and validation feedback | Medium | Planned |  |
+| ENH-079 | Catalog / Products | Catalog Administration | Improve import error report with row-level reasons | Medium | Planned |  |
+| ENH-080 | Catalog / Products | Catalog Administration | Review Product Cleanup workflow and eligibility filters | Medium | Planned |  |
+| ENH-081 | Inventory | Stock Overview | Searchable multi-select Warehouse filter | High | Planned |  |
+| ENH-082 | Inventory | Stock Overview | Searchable multi-select Category/Subcategory filters | High | Planned |  |
+| ENH-083 | Inventory | Stock Overview | Searchable multi-select Brand filter | High | Planned |  |
+| ENH-084 | Inventory | Stock Overview | In Stock / Low Stock / Out of Stock filters | High | Planned |  |
+| ENH-085 | Inventory | Stock Overview | Expiry status filters | High | Planned |  |
+| ENH-086 | Inventory | Stock Overview | Batch filters | High | Planned |  |
+| ENH-087 | Inventory | Stock Overview | Sortable stock columns | High | Planned |  |
+| ENH-088 | Inventory | Stock Overview | Stock valuation display where appropriate | High | Planned |  |
+| ENH-089 | Inventory | Stock Overview | Useful stock summary cards | High | Planned |  |
+| ENH-090 | Inventory | Stock Movements | Filter by movement type | Medium | Planned |  |
+| ENH-091 | Inventory | Stock Movements | Filter by warehouse | Medium | Planned |  |
+| ENH-092 | Inventory | Stock Movements | Filter by product | Medium | Planned |  |
+| ENH-093 | Inventory | Stock Movements | Date-range filtering | Medium | Planned |  |
+| ENH-094 | Inventory | Stock Movements | Reference number search | Medium | Planned |  |
+| ENH-095 | Inventory | Stock Movements | Sortable movement history | Medium | Planned |  |
+| ENH-096 | Inventory | Stock Movements | Clear movement descriptions and references | Medium | Planned |  |
+| ENH-097 | Inventory | Stock Movements | Export filtered movement history | Medium | Planned |  |
+| ENH-098 | Inventory | Transfers & Counts | Transfer filters for source/destination warehouse and status | Medium | Planned |  |
+| ENH-099 | Inventory | Transfers & Counts | Clear transfer status and approval/receiving workflow | Medium | Planned |  |
+| ENH-100 | Inventory | Transfers & Counts | Clear partial receiving quantities and remaining quantities | Medium | Planned |  |
+| ENH-101 | Inventory | Transfers & Counts | Physical count filters by warehouse and status | Medium | Planned |  |
+| ENH-102 | Inventory | Transfers & Counts | Improve count-entry interface | Medium | Planned |  |
+| ENH-103 | Inventory | Transfers & Counts | Highlight stock variances | Medium | Planned |  |
+| ENH-104 | Inventory | Transfers & Counts | Show expected versus counted quantities clearly | Medium | Planned |  |
+| ENH-105 | Inventory | Transfers & Counts | Review count approval workflow | Medium | Planned |  |
+| ENH-106 | Inventory | Transfers & Counts | Improve physical count reports | Medium | Planned |  |
+| ENH-107 | Inventory | Additional Inventory | Expiry Monitoring | High | Planned |  |
+| ENH-108 | Inventory | Additional Inventory | Stock Adjustments | High | Planned |  |
+| ENH-109 | Inventory | Additional Inventory | Stock Alerts | High | Planned |  |
+| ENH-110 | Inventory | Additional Inventory | Reorder Suggestions | High | Planned |  |
+| ENH-111 | Inventory | Additional Inventory | Inventory Valuation Reports | High | Planned |  |
+| ENH-112 | Inventory | Additional Inventory | Inventory Aging Reports | High | Planned |  |
+| ENH-113 | Suppliers | Supplier Management | Searchable supplier list | Medium | Planned |  |
+| ENH-114 | Suppliers | Supplier Management | Active/Inactive filter | Medium | Planned |  |
+| ENH-115 | Suppliers | Supplier Management | Location filter where useful | Medium | Planned |  |
+| ENH-116 | Suppliers | Supplier Management | Improve supplier details page | Medium | Planned |  |
+| ENH-117 | Suppliers | Supplier Management | Supplier product catalog and supplier-specific product codes | Medium | Planned |  |
+| ENH-118 | Suppliers | Supplier Management | Supplier purchase history | Medium | Planned |  |
+| ENH-119 | Suppliers | Supplier Management | Outstanding payable visibility where applicable | Medium | Planned |  |
+| ENH-120 | Suppliers | Supplier Management | Improve supplier contact information | Medium | Planned |  |
+| ENH-121 | Suppliers | Supplier Management | Supplier performance summary | Medium | Planned |  |
+| ENH-122 | Purchasing | Purchase Orders | Searchable supplier filter | High | Planned |  |
+| ENH-123 | Purchasing | Purchase Orders | Warehouse filter | High | Planned |  |
+| ENH-124 | Purchasing | Purchase Orders | Status filter | High | Planned |  |
+| ENH-125 | Purchasing | Purchase Orders | Date-range filter | High | Planned |  |
+| ENH-126 | Purchasing | Purchase Orders | Purchase order number search | High | Planned |  |
+| ENH-127 | Purchasing | Purchase Orders | Sortable columns | High | Planned |  |
+| ENH-128 | Purchasing | Purchase Orders | Improve purchase order creation workflow | High | Planned |  |
+| ENH-129 | Purchasing | Purchase Orders | Improve product search within purchase orders | High | Planned |  |
+| ENH-130 | Purchasing | Purchase Orders | Clear quantity, cost, and totals presentation | High | Planned |  |
+| ENH-131 | Purchasing | Receiving & Returns | Improve receiving interface | Medium | Planned |  |
+| ENH-132 | Purchasing | Receiving & Returns | Show partial receiving status and remaining quantities | Medium | Planned |  |
+| ENH-133 | Purchasing | Receiving & Returns | Batch and expiry-date entry during receiving | Medium | Planned |  |
+| ENH-134 | Purchasing | Receiving & Returns | Highlight receiving discrepancies | Medium | Planned |  |
+| ENH-135 | Purchasing | Receiving & Returns | Improve receiving history | Medium | Planned |  |
+| ENH-136 | Purchasing | Receiving & Returns | Filter purchase returns by supplier, order, and status | Medium | Planned |  |
+| ENH-137 | Purchasing | Receiving & Returns | Improve purchase return workflow and quantity/value visibility | Medium | Planned |  |
+| ENH-138 | Sales / POS | POS Workflow | Improve product search and barcode scanning | High | Planned |  |
+| ENH-139 | Sales / POS | POS Workflow | Improve mobile barcode/manual input | High | Planned |  |
+| ENH-140 | Sales / POS | POS Workflow | Product category navigation | High | Planned |  |
+| ENH-141 | Sales / POS | POS Workflow | Product image display where useful | High | Planned |  |
+| ENH-142 | Sales / POS | POS Workflow | Improve cart layout and quantity adjustments | High | Planned |  |
+| ENH-143 | Sales / POS | POS Workflow | Clear discount presentation | High | Planned |  |
+| ENH-144 | Sales / POS | POS Workflow | Improve split-payment interface | High | Planned |  |
+| ENH-145 | Sales / POS | POS Workflow | Clearly show amount due, balance, and change | High | Planned |  |
+| ENH-146 | Sales / POS | POS Workflow | Improve digital payment proof upload experience | High | Planned |  |
+| ENH-147 | Sales / POS | POS Workflow | Prevent duplicate checkout | High | Planned |  |
+| ENH-148 | Sales / POS | POS Workflow | Improve held-sale management | High | Planned |  |
+| ENH-149 | Sales / POS | POS Workflow | Improve customer selection | High | Planned |  |
+| ENH-150 | Sales / POS | POS Workflow | Review complete mobile checkout usability | High | Planned |  |
+| ENH-151 | Sales / POS | Sales List & Receipts | Searchable customer filter | High | Planned |  |
+| ENH-152 | Sales / POS | Sales List & Receipts | Cashier filter | High | Planned |  |
+| ENH-153 | Sales / POS | Sales List & Receipts | Payment method filter | High | Planned |  |
+| ENH-154 | Sales / POS | Sales List & Receipts | Sale status filter | High | Planned |  |
+| ENH-155 | Sales / POS | Sales List & Receipts | Date-range filter | High | Planned |  |
+| ENH-156 | Sales / POS | Sales List & Receipts | Reference number search | High | Planned |  |
+| ENH-157 | Sales / POS | Sales List & Receipts | Sortable sales columns | High | Planned |  |
+| ENH-158 | Sales / POS | Sales List & Receipts | Improve receipt preview and printing | High | Planned |  |
+| ENH-159 | Sales / POS | Returns & Payment Proofs | Improve sales return interface | Medium | Planned |  |
+| ENH-160 | Sales / POS | Returns & Payment Proofs | Search original transaction | Medium | Planned |  |
+| ENH-161 | Sales / POS | Returns & Payment Proofs | Clearly show return eligibility | Medium | Planned |  |
+| ENH-162 | Sales / POS | Returns & Payment Proofs | Improve returned quantity handling | Medium | Planned |  |
+| ENH-163 | Sales / POS | Returns & Payment Proofs | Clearly show refund method and return history | Medium | Planned |  |
+| ENH-164 | Sales / POS | Returns & Payment Proofs | Improve payment proof preview | Medium | Planned |  |
+| ENH-165 | Sales / POS | Returns & Payment Proofs | Payment proof filters by method, store, and status | Medium | Planned |  |
+| ENH-166 | Sales / POS | Returns & Payment Proofs | Improve approval/rejection workflow and rejection reason visibility | Medium | Planned |  |
+| ENH-167 | Sales / POS | Returns & Payment Proofs | Ensure payment proof actions are audited | Medium | Planned |  |
+| ENH-168 | Customers | Customer Management | Searchable customer list | Medium | Planned |  |
+| ENH-169 | Customers | Customer Management | Customer type filter | Medium | Planned |  |
+| ENH-170 | Customers | Customer Management | Active/Inactive filter | Medium | Planned |  |
+| ENH-171 | Customers | Customer Management | Improve customer details page | Medium | Planned |  |
+| ENH-172 | Customers | Customer Management | Customer purchase history | Medium | Planned |  |
+| ENH-173 | Customers | Customer Management | Customer lifetime spending summary | Medium | Planned |  |
+| ENH-174 | Customers | Customer Management | Outstanding balance visibility where applicable | Medium | Planned |  |
+| ENH-175 | Customers | Customer Management | Loyalty points history | Medium | Planned |  |
+| ENH-176 | Customers | Customer Management | Improve customer selection in POS | Medium | Planned |  |
+| ENH-177 | Customers | Customer Management | Customer import/export | Medium | Planned |  |
+| ENH-178 | Promotions | Promotion Management | Searchable product filter | Medium | Planned |  |
+| ENH-179 | Promotions | Promotion Management | Searchable category filter | Medium | Planned |  |
+| ENH-180 | Promotions | Promotion Management | Store filter | Medium | Planned |  |
+| ENH-181 | Promotions | Promotion Management | Promotion status filter | Medium | Planned |  |
+| ENH-182 | Promotions | Promotion Management | Date-range filter | Medium | Planned |  |
+| ENH-183 | Promotions | Promotion Management | Improve promotion creation workflow | Medium | Planned |  |
+| ENH-184 | Promotions | Promotion Management | Clear promotion coverage display | Medium | Planned |  |
+| ENH-185 | Promotions | Promotion Management | Improve conflict warnings | Medium | Planned |  |
+| ENH-186 | Promotions | Promotion Management | Clear activation status | Medium | Planned |  |
+| ENH-187 | Promotions | Promotion Management | Improve promotion performance reports | Medium | Planned |  |
+| ENH-188 | Promotions | Promotion Management | Improve discount presentation in POS | Medium | Planned |  |
+| ENH-189 | Expenses | Expense Management | Searchable expense category | Medium | Planned |  |
+| ENH-190 | Expenses | Expense Management | Store/branch filter | Medium | Planned |  |
+| ENH-191 | Expenses | Expense Management | Payment method filter | Medium | Planned |  |
+| ENH-192 | Expenses | Expense Management | Date-range filter | Medium | Planned |  |
+| ENH-193 | Expenses | Expense Management | Approval status filter if workflow is introduced | Medium | Planned |  |
+| ENH-194 | Expenses | Expense Management | Improve expense creation | Medium | Planned |  |
+| ENH-195 | Expenses | Expense Management | Receipt attachment preview | Medium | Planned |  |
+| ENH-196 | Expenses | Expense Management | Expense summary cards | Medium | Planned |  |
+| ENH-197 | Expenses | Expense Management | Monthly expense reports | Medium | Planned |  |
+| ENH-198 | Expenses | Expense Management | Export filtered expenses | Medium | Planned |  |
+| ENH-199 | Stores / Branches / Warehouses | Administration | Improve store management interface | Medium | Planned |  |
+| ENH-200 | Stores / Branches / Warehouses | Administration | Improve branch details | Medium | Planned |  |
+| ENH-201 | Stores / Branches / Warehouses | Administration | Searchable store and warehouse dropdowns | Medium | Planned |  |
+| ENH-202 | Stores / Branches / Warehouses | Administration | Improve warehouse assignment | Medium | Planned |  |
+| ENH-203 | Stores / Branches / Warehouses | Administration | Clear active/inactive status | Medium | Planned |  |
+| ENH-204 | Stores / Branches / Warehouses | Administration | Improve default warehouse configuration | Medium | Planned |  |
+| ENH-205 | Stores / Branches / Warehouses | Administration | Branch-level reporting | Medium | Planned |  |
+| ENH-206 | Stores / Branches / Warehouses | Administration | Improve store settings presentation | Medium | Planned |  |
+| ENH-207 | Stores / Branches / Warehouses | Administration | Clarify store-level configuration | Medium | Planned |  |
+| ENH-208 | Accounts / Users / Permissions | User & Access Management | Searchable user list | Medium | Planned |  |
+| ENH-209 | Accounts / Users / Permissions | User & Access Management | Role filter | Medium | Planned |  |
+| ENH-210 | Accounts / Users / Permissions | User & Access Management | Store/branch filter | Medium | Planned |  |
+| ENH-211 | Accounts / Users / Permissions | User & Access Management | Active/Inactive filter | Medium | Planned |  |
+| ENH-212 | Accounts / Users / Permissions | User & Access Management | Improve user profile | Medium | Planned |  |
+| ENH-213 | Accounts / Users / Permissions | User & Access Management | Improve role assignment UX | Medium | Planned |  |
+| ENH-214 | Accounts / Users / Permissions | User & Access Management | Clear permission descriptions | Medium | Planned |  |
+| ENH-215 | Accounts / Users / Permissions | User & Access Management | Improve role-based navigation | Medium | Planned |  |
+| ENH-216 | Accounts / Users / Permissions | User & Access Management | Improve access management | Medium | Planned |  |
+| ENH-217 | Accounts / Users / Permissions | User & Access Management | Review password and account security UX | Medium | Planned |  |
+| ENH-218 | Audit Logs | Audit & Traceability | Filter by user | Medium | Planned |  |
+| ENH-219 | Audit Logs | Audit & Traceability | Filter by module | Medium | Planned |  |
+| ENH-220 | Audit Logs | Audit & Traceability | Filter by action | Medium | Planned |  |
+| ENH-221 | Audit Logs | Audit & Traceability | Date-range filter | Medium | Planned |  |
+| ENH-222 | Audit Logs | Audit & Traceability | Search by reference or affected record | Medium | Planned |  |
+| ENH-223 | Audit Logs | Audit & Traceability | Improve before-and-after presentation | Medium | Planned |  |
+| ENH-224 | Audit Logs | Audit & Traceability | Improve audit detail view | Medium | Planned |  |
+| ENH-225 | Audit Logs | Audit & Traceability | Export filtered audit history | Medium | Planned |  |
+| ENH-226 | Audit Logs | Audit & Traceability | Verify important business actions are audited | Medium | Planned |  |
+| ENH-227 | Dashboard & Reports | Reporting & Analytics | Consistent report filters | Medium | Planned |  |
+| ENH-228 | Dashboard & Reports | Reporting & Analytics | Searchable multi-select filters where useful | Medium | Planned |  |
+| ENH-229 | Dashboard & Reports | Reporting & Analytics | Date-range presets | Medium | Planned |  |
+| ENH-230 | Dashboard & Reports | Reporting & Analytics | Store/branch comparison | Medium | Planned |  |
+| ENH-231 | Dashboard & Reports | Reporting & Analytics | Improve charts and visual summaries | Medium | Planned |  |
+| ENH-232 | Dashboard & Reports | Reporting & Analytics | Improve report tables | Medium | Planned |  |
+| ENH-233 | Dashboard & Reports | Reporting & Analytics | Ensure exports respect active filters | Medium | Planned |  |
+| ENH-234 | Dashboard & Reports | Reporting & Analytics | Printable reports | Medium | Planned |  |
+| ENH-235 | Dashboard & Reports | Reporting & Analytics | Role-appropriate dashboard metrics | Medium | Planned |  |
+| ENH-236 | Dashboard & Reports | Reporting & Analytics | Avoid exposing metrics without permission | Medium | Planned |  |
+| ENH-237 | Cross-Module | Shared Capabilities | Global search across products, customers, suppliers, and transactions | Medium | Planned |  |
+| ENH-238 | Cross-Module | Shared Capabilities | Saved filters for frequently used filter combinations | Medium | Planned |  |
+| ENH-239 | Cross-Module | Shared Capabilities | Recent records / recently viewed items | Medium | Planned |  |
+| ENH-240 | Cross-Module | Shared Capabilities | Safe bulk operations where appropriate | Medium | Planned |  |
+| ENH-241 | Cross-Module | Shared Capabilities | Consistent CSV, Excel, and PDF export behavior | Medium | Planned |  |
+| ENH-242 | Cross-Module | Shared Capabilities | Relevant low-stock, expiry, and operational notifications | Medium | Planned |  |
+| ENH-243 | Cross-Module | Shared Capabilities | Role-based dashboard customization | Medium | Planned |  |
+| ENH-244 | Cross-Module | Shared Capabilities | Keyboard shortcuts for frequent workflows | Medium | Planned |  |
+| ENH-245 | Cross-Module | Shared Capabilities | Record activity history for important changes | Medium | Planned |  |
+| ENH-246 | Cross-Module | Shared Capabilities | Consistent responsive behavior across modules | Medium | Planned |  |
+| ENH-247 | Technical Quality | Architecture & Performance | Consistent server-side filtering architecture | High | Planned |  |
+| ENH-248 | Technical Quality | Architecture & Performance | Consistent server-side sorting architecture | High | Planned |  |
+| ENH-249 | Technical Quality | Architecture & Performance | Reusable searchable multi-select component | High | Planned |  |
+| ENH-250 | Technical Quality | Architecture & Performance | Reusable date-range filter component | High | Planned |  |
+| ENH-251 | Technical Quality | Architecture & Performance | Reusable status filter component | High | Planned |  |
+| ENH-252 | Technical Quality | Architecture & Performance | Reusable table/toolbar/pagination components | High | Planned |  |
+| ENH-253 | Technical Quality | Architecture & Performance | Reusable confirmation dialogs | High | Planned |  |
+| ENH-254 | Technical Quality | Architecture & Performance | Consistent URL query parameter conventions | High | Planned |  |
+| ENH-255 | Technical Quality | Architecture & Performance | Review query efficiency and prevent N+1 queries | High | Planned |  |
+| ENH-256 | Technical Quality | Architecture & Performance | Add database indexes for proven high-use filter/sort fields | High | Planned |  |
+| ENH-257 | Technical Quality | Architecture & Performance | Server-side validation for all important operations | High | Planned |  |
+| ENH-258 | Technical Quality | Architecture & Performance | Preserve permissions and store/branch scoping in every query | High | Planned |  |
+| ENH-259 | Technical Quality | Architecture & Performance | Test large datasets and server-side pagination | High | Planned |  |
+| ENH-260 | Technical Quality | Architecture & Performance | Maintain MySQL/MariaDB compatibility | High | Planned |  |
+| ENH-261 | Testing & Release Quality | Regression & Verification | Automated tests for filtering combinations | High | Planned |  |
+| ENH-262 | Testing & Release Quality | Regression & Verification | Automated tests for sorting and pagination | High | Planned |  |
+| ENH-263 | Testing & Release Quality | Regression & Verification | Automated tests for exports respecting filters | High | Planned |  |
+| ENH-264 | Testing & Release Quality | Regression & Verification | Permission and store-scope regression tests | High | Planned |  |
+| ENH-265 | Testing & Release Quality | Regression & Verification | Test important workflows on desktop | High | Planned |  |
+| ENH-266 | Testing & Release Quality | Regression & Verification | Test important workflows on mobile | High | Planned |  |
+| ENH-267 | Testing & Release Quality | Regression & Verification | Check related modules for regressions after shared-component changes | High | Planned |  |
+| ENH-268 | Testing & Release Quality | Regression & Verification | Run Django system checks and relevant test suites before completion | High | Planned |  |
+| ENH-269 | Testing & Release Quality | Regression & Verification | Update enhancement backlog after each completed task | High | Planned |  |
+| ENH-270 | Offline-First (Future) | Architecture Planning | Document offline-first requirements and constraints | Future | Planned |  |
+| ENH-271 | Offline-First (Future) | Architecture Planning | Evaluate local data storage strategy | Future | Planned |  |
+| ENH-272 | Offline-First (Future) | Architecture Planning | Plan offline POS transaction capture | Future | Planned |  |
+| ENH-273 | Offline-First (Future) | Architecture Planning | Plan transaction synchronization and retry behavior | Future | Planned |  |
+| ENH-274 | Offline-First (Future) | Architecture Planning | Define conflict detection and resolution rules | Future | Planned |  |
+| ENH-275 | Offline-First (Future) | Architecture Planning | Show clear synchronization status to users | Future | Planned |  |
+| ENH-276 | Offline-First (Future) | Architecture Planning | Plan recovery behavior for interrupted synchronization | Future | Planned |  |
