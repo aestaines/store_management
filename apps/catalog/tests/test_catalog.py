@@ -120,6 +120,36 @@ class ProductViewTests(RoleTestCase):
         self.assertTrue(ean.is_valid_ean13(variant.primary_barcode))
         self.assertTrue(AuditLog.objects.filter(module="catalog", action="create").exists())
 
+    def test_product_create_and_edit_save_senior_pwd_and_bnpc_eligibility(self):
+        self.client.force_login(self.manager)
+        response = self.client.post(
+            reverse("catalog:product_create"),
+            product_post(
+                self.cat,
+                self.unit,
+                is_sc_pwd_20_eligible="on",
+                is_bnpc_5_eligible="on",
+            ),
+        )
+        product = Product.objects.get(name="Test Noodles")
+        self.assertRedirects(response, reverse("catalog:product_detail", args=[product.pk]))
+        self.assertTrue(product.is_sc_pwd_20_eligible)
+        self.assertTrue(product.is_bnpc_5_eligible)
+
+        response = self.client.post(
+            reverse("catalog:product_edit", args=[product.pk]),
+            product_post(
+                self.cat,
+                self.unit,
+                sku=product.default_variant.sku,
+                is_sc_pwd_20_eligible="on",
+            ),
+        )
+        self.assertRedirects(response, reverse("catalog:product_detail", args=[product.pk]))
+        product.refresh_from_db()
+        self.assertTrue(product.is_sc_pwd_20_eligible)
+        self.assertFalse(product.is_bnpc_5_eligible)
+
     def test_duplicate_sku_and_barcode_are_rejected(self):
         self.client.force_login(self.manager)
         self.client.post(reverse("catalog:product_create"), product_post(self.cat, self.unit, sku="ABC-1", barcode="123456"))
