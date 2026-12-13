@@ -129,19 +129,53 @@ class ProductForm(_PriceBarcodeMixin, BootstrapFormMixin, forms.ModelForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
+
         self.user = user
-        self.can_edit_cost = user is None or user.has_perm("accounts.view_cost_price")
-        self.variant = self.instance.default_variant if self.instance.pk else None
+        self.can_edit_cost = user is None or user.has_perm(
+            "accounts.view_cost_price"
+        )
+
+        self.variant = (
+            self.instance.default_variant
+            if self.instance.pk else None
+        )
+
         if not self.can_edit_cost:
             del self.fields["cost_price"]
+
+        # Only show subcategories belonging to the selected category.
+        category_id = None
+
+        if self.is_bound:
+            category_id = self.data.get("category")
+        elif self.instance.pk:
+            category_id = self.instance.category_id
+
+        subcategories = Subcategory.objects.select_related("category").filter(
+            is_active=True
+        )
+
+        if category_id:
+            subcategories = subcategories.filter(
+                category_id=category_id
+            )
+        else:
+            subcategories = subcategories.none()
+
+        self.fields["subcategory"].queryset = subcategories
+
         if self.variant:
             self.fields["sku"].initial = self.variant.sku
             self.fields["barcode"].initial = self.variant.primary_barcode
             self.fields["selling_price"].initial = self.variant.selling_price
-            self.fields["wholesale_price"].initial = self.variant.wholesale_price
-            if self.can_edit_cost:
-                self.fields["cost_price"].initial = self.variant.cost_price
+            self.fields["wholesale_price"].initial = (
+                self.variant.wholesale_price
+            )
 
+            if self.can_edit_cost:
+                self.fields["cost_price"].initial = (
+                    self.variant.cost_price
+                )
     def clean(self):
         data = super().clean()
         category, sub = data.get("category"), data.get("subcategory")

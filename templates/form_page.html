@@ -48,43 +48,132 @@
 </div></div>
 
 <script>
-document.addEventListener("DOMContentLoaded", function () {
-
-    const store = document.getElementById("id_store");
-    const warehouse = document.getElementById("id_warehouse");
-
-    if (!store || !warehouse) return;
-
-    function filterWarehouses(resetSelection = false) {
-
-        const selectedStore = store.value;
-
-        if (resetSelection) {
-            warehouse.value = "";
-        }
-
-        Array.from(warehouse.options).forEach(function (option) {
-
-            if (!option.value) {
-                option.hidden = false;
-                return;
-            }
-
-            option.hidden =
-                option.dataset.storeId !== selectedStore;
-        });
-
-        if (!selectedStore) {
-            warehouse.value = "";
-        }
-    }
-
-    filterWarehouses();
-
-    store.addEventListener("change", function () {
-        filterWarehouses(true);
-    });
-
-});
-</script>
+  document.addEventListener("DOMContentLoaded", function () {
+  
+      // Store -> Warehouse dependency
+      const store = document.getElementById("id_store");
+      const warehouse = document.getElementById("id_warehouse");
+  
+      if (store && warehouse) {
+  
+          function filterWarehouses(resetSelection = false) {
+  
+              const selectedStore = store.value;
+  
+              if (resetSelection) {
+                  warehouse.value = "";
+              }
+  
+              Array.from(warehouse.options).forEach(function (option) {
+  
+                  if (!option.value) {
+                      option.hidden = false;
+                      return;
+                  }
+  
+                  option.hidden =
+                      option.dataset.storeId !== selectedStore;
+              });
+  
+              if (!selectedStore) {
+                  warehouse.value = "";
+              }
+          }
+  
+          filterWarehouses();
+  
+          store.addEventListener("change", function () {
+              filterWarehouses(true);
+          });
+      }
+  
+  
+      // Category -> Subcategory dependency
+      const categoryField = document.getElementById("id_category");
+      const subcategoryField = document.getElementById("id_subcategory");
+  
+      if (categoryField && subcategoryField) {
+  
+          const subcategoryApiUrl =
+              "{% url 'catalog:api_category_subcategories' 0 %}";
+  
+          async function loadSubcategories(
+              categoryId,
+              selectedSubcategory = "",
+              resetSelection = false
+          ) {
+  
+              if (resetSelection) {
+                  subcategoryField.value = "";
+              }
+  
+              subcategoryField.innerHTML =
+                  '<option value="">Select a subcategory</option>';
+  
+              subcategoryField.disabled = true;
+  
+              if (!categoryId) {
+                  subcategoryField.innerHTML =
+                      '<option value="">Select a category first</option>';
+                  return;
+              }
+  
+              try {
+                  const response = await fetch(
+                      subcategoryApiUrl.replace("/0/", `/${categoryId}/`)
+                  );
+  
+                  if (!response.ok) {
+                      throw new Error("Unable to load subcategories.");
+                  }
+  
+                  const data = await response.json();
+  
+                  if (data.results.length === 0) {
+                      subcategoryField.innerHTML =
+                          '<option value="">No subcategories available</option>';
+                      return;
+                  }
+  
+                  data.results.forEach(function (subcategory) {
+  
+                      const option = document.createElement("option");
+  
+                      option.value = subcategory.id;
+                      option.textContent = subcategory.name;
+  
+                      if (
+                          String(subcategory.id) ===
+                          String(selectedSubcategory)
+                      ) {
+                          option.selected = true;
+                      }
+  
+                      subcategoryField.appendChild(option);
+                  });
+  
+                  subcategoryField.disabled = false;
+  
+              } catch (error) {
+  
+                  console.error(error);
+  
+                  subcategoryField.innerHTML =
+                      '<option value="">Unable to load subcategories</option>';
+              }
+          }
+  
+          categoryField.addEventListener("change", function () {
+              loadSubcategories(this.value, "", true);
+          });
+  
+          // Initial load for edit forms and validation errors.
+          loadSubcategories(
+              categoryField.value,
+              subcategoryField.value
+          );
+      }
+  
+  });
+  </script>
 {% endblock %}

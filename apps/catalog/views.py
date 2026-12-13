@@ -7,7 +7,7 @@ from django.db.models import Count, F, Prefetch, Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_GET
 
 from django.core.paginator import Paginator
 from .product_deletion import (
@@ -49,6 +49,8 @@ from reportlab.platypus import (
 
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+
+
 
 # pdfmetrics.registerFont(
 #     TTFont("DejaVuSans", "path/to/DejaVuSans.ttf")
@@ -661,7 +663,7 @@ def _product_form(request, product):
             messages.warning(request, f"Add a conversion between {unit.abbreviation} and "
                                       f"{saved.base_unit.abbreviation} for this product before using {unit.abbreviation}.")
         return redirect("catalog:product_detail", pk=saved.pk)
-    return render(request, "form_page.html", {
+    return render(request, "catalog/product_form.html", {
         "form": form, "back_url": reverse("catalog:product_detail", args=[product.pk]) if product else reverse("catalog:product_list"),
         "title": f"Edit product: {product.name}" if product else "Add product",
         "subtitle": "Stock is counted in the base unit. Prices are per selling unit; cost is per base unit.",
@@ -707,6 +709,26 @@ def product_detail(request, pk):
         "can_inventory": request.user.has_perm("accounts.view_inventory"),
     })
 
+
+
+# ================================================================== product category/subcategory API
+
+@access_required(MANAGE)
+@require_GET
+def api_category_subcategories(request, category_id):
+    """
+    Return active subcategories belonging to a selected category.
+    """
+    subcategories = Subcategory.objects.filter(
+        category_id=category_id,
+        is_active=True,
+    ).order_by("name").values("id", "name")
+
+    return JsonResponse({
+        "results": list(subcategories)
+    })
+    
+    
 
 # ================================================================== variants and barcodes
 @access_required(MANAGE)

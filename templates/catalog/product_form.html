@@ -1,0 +1,443 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid px-0">
+
+    <!-- Page Header -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+        <div>
+            <h3 class="page-title mb-1">
+                <i class="fa-solid fa-box-open text-primary me-2"></i>
+                {{ title }}
+            </h3>
+
+            <p class="text-muted mb-0">
+                {{ subtitle }}
+            </p>
+        </div>
+
+        <a href="{{ back_url }}" class="btn btn-light border">
+            <i class="fa-solid fa-arrow-left me-1"></i>
+            Back
+        </a>
+    </div>
+
+    <form method="post"
+          enctype="multipart/form-data"
+          novalidate>
+
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+            <div class="alert alert-danger">
+                {% for error in form.non_field_errors %}
+                    <div>{{ error }}</div>
+                {% endfor %}
+            </div>
+        {% endif %}
+
+        <div class="row g-4">
+
+            <!-- LEFT COLUMN -->
+            <div class="col-xl-8">
+
+                <!-- Product Information -->
+                <div class="card border-0 shadow-sm mb-4">
+
+                    <div class="card-header bg-white py-3">
+                        <h5 class="mb-0">
+                            <i class="fa-solid fa-circle-info text-primary me-2"></i>
+                            Product Information
+                        </h5>
+                    </div>
+
+                    <div class="card-body">
+
+                        {% include "partials/_product_field.html" with f=form.name %}
+
+                        {% include "partials/_product_field.html" with f=form.description %}
+
+                        <div class="row">
+                            <div class="col-md-6">
+                                {% include "partials/_product_field.html" with f=form.category %}
+                            </div>
+
+                            <div class="col-md-6">
+                                {% include "partials/_product_field.html" with f=form.subcategory %}
+                            </div>
+                        </div>
+
+                        {% include "partials/_product_field.html" with f=form.brand %}
+
+                    </div>
+                </div>
+
+
+                <!-- Product Identification -->
+                <div class="card border-0 shadow-sm mb-4">
+
+                    <div class="card-header bg-white py-3">
+                        <h5 class="mb-0">
+                            <i class="fa-solid fa-barcode text-primary me-2"></i>
+                            Product Identification
+                        </h5>
+                    </div>
+
+                    <div class="card-body">
+
+                        <div class="row">
+                            <div class="col-md-6">
+                                {% include "partials/_product_field.html" with f=form.sku %}
+                            </div>
+
+                            <div class="col-md-6">
+                                {% include "partials/_product_field.html" with f=form.barcode %}
+                            </div>
+                        </div>
+
+                        {% include "partials/_product_field.html" with f=form.generate_barcode %}
+
+                    </div>
+                </div>
+
+
+                <!-- Units of Measurement -->
+                <div class="card border-0 shadow-sm mb-4">
+
+                    <div class="card-header bg-white py-3">
+                        <h5 class="mb-0">
+                            <i class="fa-solid fa-scale-balanced text-primary me-2"></i>
+                            Units of Measurement
+                        </h5>
+                    </div>
+
+                    <div class="card-body">
+
+                        <div class="alert alert-info py-2">
+                            <i class="fa-solid fa-circle-info me-1"></i>
+                            Stock is counted in the base unit. Purchase and selling
+                            units may require conversion settings.
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-4">
+                                {% include "partials/_product_field.html" with f=form.base_unit %}
+                            </div>
+
+                            <div class="col-md-4">
+                                {% include "partials/_product_field.html" with f=form.purchase_unit %}
+                            </div>
+
+                            <div class="col-md-4">
+                                {% include "partials/_product_field.html" with f=form.selling_unit %}
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+
+                <!-- Pricing -->
+                <div class="card border-0 shadow-sm mb-4">
+
+                    <div class="card-header bg-white py-3">
+                        <h5 class="mb-0">
+                            <i class="fa-solid fa-peso-sign text-primary me-2"></i>
+                            Product Pricing
+                        </h5>
+                    </div>
+
+                    <div class="card-body">
+
+                        <div class="row">
+
+                            {% if form.cost_price %}
+                                <div class="col-md-4">
+                                    {% include "partials/_product_field.html" with f=form.cost_price %}
+                                </div>
+                            {% endif %}
+
+                            <div class="col-md-4">
+                                {% include "partials/_product_field.html" with f=form.selling_price %}
+                            </div>
+
+                            <div class="col-md-4">
+                                {% include "partials/_product_field.html" with f=form.wholesale_price %}
+                            </div>
+
+                        </div>
+
+                    </div>
+                </div>
+
+
+                <!-- Tax -->
+                <div class="card border-0 shadow-sm mb-4">
+
+                    <div class="card-header bg-white py-3">
+                        <h5 class="mb-0">
+                            <i class="fa-solid fa-receipt text-primary me-2"></i>
+                            Tax Settings
+                        </h5>
+                    </div>
+
+                    <div class="card-body">
+
+                        {% include "partials/_product_field.html" with f=form.tax_type %}
+
+                    </div>
+                </div>
+
+            </div>
+
+
+            <!-- RIGHT COLUMN -->
+            <div class="col-xl-4">
+
+                <!-- Inventory Settings -->
+                <div class="card border-0 shadow-sm mb-4">
+
+                    <div class="card-header bg-white py-3">
+                        <h5 class="mb-0">
+                            <i class="fa-solid fa-warehouse text-primary me-2"></i>
+                            Inventory Settings
+                        </h5>
+                    </div>
+
+                    <div class="card-body">
+
+                        {% include "partials/_product_field.html" with f=form.min_stock_level %}
+
+                        {% include "partials/_product_field.html" with f=form.reorder_level %}
+
+                        <hr>
+
+                        {% include "partials/_product_field.html" with f=form.track_expiry %}
+
+                        {% include "partials/_product_field.html" with f=form.track_batches %}
+
+                    </div>
+                </div>
+
+
+                <!-- Product Image -->
+                <div class="card border-0 shadow-sm mb-4">
+
+                    <div class="card-header bg-white py-3">
+                        <h5 class="mb-0">
+                            <i class="fa-solid fa-image text-primary me-2"></i>
+                            Product Image
+                        </h5>
+                    </div>
+
+                    <div class="card-body">
+
+                        <div class="text-center mb-3">
+
+                            <img
+                                id="productImagePreview"
+                                src="{% if form.instance.pk and form.instance.image %}{{ form.instance.image.url }}{% endif %}"
+                                class="img-fluid rounded border p-2 {% if not form.instance.image %}d-none{% endif %}"
+                                style="max-height: 220px; object-fit: contain;"
+                                alt="Product preview"
+                            >
+
+                            <div id="productImagePlaceholder"
+                                 class="border rounded p-5 text-muted {% if form.instance.image %}d-none{% endif %}">
+
+                                <i class="fa-solid fa-image fa-3x mb-2"></i>
+
+                                <div>No image selected</div>
+
+                            </div>
+
+                        </div>
+
+                        {% include "partials/_product_field.html" with f=form.image %}
+
+                    </div>
+                </div>
+
+
+                <!-- Product Status -->
+                <div class="card border-0 shadow-sm mb-4">
+
+                    <div class="card-header bg-white py-3">
+                        <h5 class="mb-0">
+                            <i class="fa-solid fa-toggle-on text-primary me-2"></i>
+                            Product Status
+                        </h5>
+                    </div>
+
+                    <div class="card-body">
+
+                        {% include "partials/_product_field.html" with f=form.is_active %}
+
+                        <small class="text-muted">
+                            Inactive products are archived and cannot be used
+                            for normal sales.
+                        </small>
+
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+
+
+        <!-- Form Actions -->
+        <div class="card border-0 shadow-sm">
+            <div class="card-body d-flex flex-wrap justify-content-end gap-2">
+
+                <a href="{{ back_url }}" class="btn btn-light border">
+                    Cancel
+                </a>
+
+                <button type="submit" class="btn btn-primary px-4">
+                    <i class="fa-solid fa-check me-1"></i>
+                    {{ submit_label|default:"Save Product" }}
+                </button>
+
+            </div>
+        </div>
+
+    </form>
+
+</div>
+
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+
+    // Category -> Subcategory dependency
+    const categoryField = document.getElementById("id_category");
+    const subcategoryField = document.getElementById("id_subcategory");
+
+    if (categoryField && subcategoryField) {
+
+        const subcategoryApiUrl =
+            "{% url 'catalog:api_category_subcategories' 0 %}";
+
+        async function loadSubcategories(
+            categoryId,
+            selectedSubcategory = "",
+            resetSelection = false
+        ) {
+
+            if (resetSelection) {
+                subcategoryField.value = "";
+            }
+
+            subcategoryField.innerHTML =
+                '<option value="">Select a subcategory</option>';
+
+            subcategoryField.disabled = true;
+
+            if (!categoryId) {
+                subcategoryField.innerHTML =
+                    '<option value="">Select a category first</option>';
+                return;
+            }
+
+            try {
+
+                const response = await fetch(
+                    subcategoryApiUrl.replace("/0/", `/${categoryId}/`)
+                );
+
+                if (!response.ok) {
+                    throw new Error("Unable to load subcategories.");
+                }
+
+                const data = await response.json();
+
+                if (!data.results.length) {
+                    subcategoryField.innerHTML =
+                        '<option value="">No subcategories available</option>';
+                    return;
+                }
+
+                data.results.forEach(function (subcategory) {
+
+                    const option = document.createElement("option");
+
+                    option.value = subcategory.id;
+                    option.textContent = subcategory.name;
+
+                    if (
+                        String(subcategory.id) ===
+                        String(selectedSubcategory)
+                    ) {
+                        option.selected = true;
+                    }
+
+                    subcategoryField.appendChild(option);
+
+                });
+
+                subcategoryField.disabled = false;
+
+            } catch (error) {
+
+                console.error(error);
+
+                subcategoryField.innerHTML =
+                    '<option value="">Unable to load subcategories</option>';
+
+            }
+        }
+
+        categoryField.addEventListener("change", function () {
+            loadSubcategories(this.value, "", true);
+        });
+
+        loadSubcategories(
+            categoryField.value,
+            subcategoryField.value
+        );
+    }
+
+
+    // Product image preview
+    const imageInput = document.getElementById("id_image");
+    const imagePreview = document.getElementById("productImagePreview");
+    const imagePlaceholder = document.getElementById("productImagePlaceholder");
+
+    if (imageInput && imagePreview && imagePlaceholder) {
+
+        imageInput.addEventListener("change", function () {
+
+            const file = this.files[0];
+
+            if (!file) {
+                return;
+            }
+
+            if (!file.type.startsWith("image/")) {
+                return;
+            }
+
+            const reader = new FileReader();
+
+            reader.onload = function (event) {
+
+                imagePreview.src = event.target.result;
+
+                imagePreview.classList.remove("d-none");
+                imagePlaceholder.classList.add("d-none");
+
+            };
+
+            reader.readAsDataURL(file);
+
+        });
+    }
+
+});
+</script>
+
+{% endblock %}
