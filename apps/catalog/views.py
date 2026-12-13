@@ -591,7 +591,7 @@ def product_list(request):
                 "selected": "",
                 "options": [],
             },
-            {"name": "stock", "label": "Any stock level", "selected": stock or "",
+            {"name": "stock", "label": "All stock levels", "selected": stock or "",
             "options": [("in", "In stock"), ("low", "Low stock"), ("out", "Out of stock")]},
             {"name": "status", "label": "Active only", "selected": request.GET.get("status", ""),
             "options": [("archived", "Archived"), ("all", "All products")]},
