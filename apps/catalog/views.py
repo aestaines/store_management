@@ -493,7 +493,7 @@ def product_list(request):
         Column("Tax type", "get_tax_type_display", "badge", "center"),
         Column("Senior/PWD 20%", "is_sc_pwd_20_eligible", "setting", "center"),
         Column("BNPC 5%", "is_bnpc_5_eligible", "setting", "center"),
-        Column("Stock", "stock_total", "qty", "end", suffix="base_unit.abbreviation"),
+        Column("Stock", "stock_total", "stock", "end", suffix="base_unit.abbreviation"),
         Column("Status", "is_active", "bool"),
     ]
         # Configure sortable Product List columns.
