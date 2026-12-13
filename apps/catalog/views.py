@@ -10,7 +10,10 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from django.core.paginator import Paginator
-from .product_deletion import get_product_deletion_checks
+from .product_deletion import (
+    get_product_deletion_checks,
+    permanently_delete_product,
+)
 
 from apps.audit_logs import services as audit
 from apps.core.crud import (apply_search, delete_with_audit, model_form_view, render_list, save_form_with_audit)
@@ -359,11 +362,21 @@ def product_list(request):
                     "url": "catalog:product_import",
                     "icon": "fa-file-import",
                     "label": "Import",
+                    "class": "btn-outline-primary",
+
+                },
+                {
+                    "url": "catalog:product_cleanup",
+                    "icon": "fa-trash-can",
+                    "label": "Product Cleanup",
+                    "class": "btn-outline-danger",
+
                 },
                 {
                     "url": "catalog:product_export",
                     "icon": "fa-file-export",
                     "label": "Export",
+                    "class": "btn-outline-success",
                     "dropdown": [
                         {
                             "url": "catalog:product_export",
@@ -483,6 +496,146 @@ def product_cleanup(request):
             "per_page": per_page,
         },
     )
+
+
+# ================================================================== product cleanup confirmation
+
+@access_required(MANAGE)
+@require_POST
+def product_cleanup_confirm(request):
+    """
+    Review selected products and recheck deletion eligibility.
+    No products are deleted here.
+    """
+    selected_ids = list(dict.fromkeys(
+        request.POST.getlist("selected_products")
+    ))
+
+    if not selected_ids:
+        messages.warning(request, "Please select at least one product.")
+        return redirect("catalog:product_cleanup")
+
+    # Validate IDs before querying.
+    if not all(value.isdigit() for value in selected_ids):
+        messages.error(request, "Invalid product selection.")
+        return redirect("catalog:product_cleanup")
+
+    products = list(
+        _product_queryset().filter(
+            pk__in=selected_ids
+        ).order_by("name")
+    )
+
+    checks = get_product_deletion_checks(products)
+
+    eligible_products = []
+    protected_products = []
+
+    for product in products:
+        product.deletion_check = checks[product.pk]
+
+        if product.deletion_check.can_delete:
+            eligible_products.append(product)
+        else:
+            protected_products.append(product)
+
+    missing_count = len(selected_ids) - len(products)
+
+    return render(
+        request,
+        "catalog/product_cleanup_confirm.html",
+        {
+            "eligible_products": eligible_products,
+            "protected_products": protected_products,
+            "missing_count": missing_count,
+            "selected_count": len(selected_ids),
+        },
+    )
+    
+
+# ================================================================== product cleanup execution
+
+@access_required(MANAGE)
+@require_POST
+def product_cleanup_execute(request):
+    """
+    Permanently delete selected products that remain eligible.
+
+    The deletion service independently rechecks eligibility
+    before deleting each product.
+    """
+    selected_ids = list(dict.fromkeys(
+        request.POST.getlist("selected_products")
+    ))
+
+    if not selected_ids:
+        messages.warning(request, "No products were selected for deletion.")
+        return redirect("catalog:product_cleanup")
+
+    if not all(value.isdigit() for value in selected_ids):
+        messages.error(request, "Invalid product selection.")
+        return redirect("catalog:product_cleanup")
+
+    # Respect the existing catalog queryset and visibility rules.
+    products = list(
+        _product_queryset()
+        .filter(pk__in=selected_ids)
+        .order_by("name")
+    )
+
+    if not products:
+        messages.warning(
+            request,
+            "None of the selected products could be found."
+        )
+        return redirect("catalog:product_cleanup")
+
+    deleted_count = 0
+    skipped_count = 0
+    skipped_details = []
+
+    for product in products:
+        result = permanently_delete_product(product.pk)
+
+        if result.deleted:
+            deleted_count += 1
+        else:
+            skipped_count += 1
+
+            reasons = "; ".join(result.reasons) or (
+                "The product is no longer eligible for deletion."
+            )
+
+            skipped_details.append(
+                f"{product.name}: {reasons}"
+            )
+
+    if deleted_count:
+        messages.success(
+            request,
+            f"{deleted_count} product(s) permanently deleted."
+        )
+
+    if skipped_count:
+        messages.warning(
+            request,
+            f"{skipped_count} product(s) were not deleted because "
+            "they are no longer eligible."
+        )
+
+        for detail in skipped_details:
+            messages.warning(request, detail)
+
+    missing_count = len(selected_ids) - len(products)
+
+    if missing_count:
+        messages.warning(
+            request,
+            f"{missing_count} selected product(s) could not be found."
+        )
+
+    return redirect("catalog:product_cleanup")
+
 
 def _price_snapshot(variant):
     if variant is None:

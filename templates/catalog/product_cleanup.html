@@ -88,111 +88,156 @@
 </div>
 
 <div class="card">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <strong>Product Eligibility</strong>
-        <span class="text-muted small">
-            {{ page_obj.paginator.count }} product(s)
-        </span>
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <strong>Product Eligibility</strong>
+            <span class="text-muted small ms-2">
+                {{ page_obj.paginator.count }} product(s)
+            </span>
+        </div>
+        <button
+            type="submit"
+            form="cleanupSelectionForm"
+            class="btn btn-primary btn-sm"
+            id="continueCleanup"
+            disabled
+        >
+            <i class="fa-solid fa-arrow-right me-1"></i>
+            Continue to Confirmation
+        </button>
+        <div class="small text-primary fw-semibold">
+            Selected: <span id="selectedCount">0</span>
+        </div>
     </div>
-
-    <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
-                <tr>
-                    <th style="width: 65px;">Image</th>
-                    <th>Product</th>
-                    <th>SKU</th>
-                    <th>Category</th>
-                    <th class="text-end">Stock</th>
-                    <th>Status</th>
-                    <th style="min-width: 260px;">Deletion Eligibility</th>
-                </tr>
-            </thead>
-
-            <tbody>
-                {% for product in products %}
+    <form method="post"
+        action="{% url 'catalog:product_cleanup_confirm' %}"
+        id="cleanupSelectionForm">
+    {% csrf_token %}
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
                     <tr>
-                        <td>
-                            {% if product.image %}
-                                <img
-                                    src="{{ product.image.url }}"
-                                    alt="{{ product.name }}"
-                                    class="rounded border"
-                                    style="width: 48px; height: 48px; object-fit: cover;"
-                                >
-                            {% else %}
-                                <div class="bg-light border rounded d-flex align-items-center justify-content-center text-muted"
-                                     style="width: 48px; height: 48px;">
-                                    <i class="fa-solid fa-image"></i>
-                                </div>
-                            {% endif %}
-                        </td>
+                        <th style="width: 45px;">
+                            <input
+                                type="checkbox"
+                                class="form-check-input"
+                                id="selectAllEligible"
+                                title="Select all eligible products on this page"
+                            >
+                        </th>
+                        <th style="width: 65px;">Image</th>
+                        <th>Product</th>
+                        <th>SKU</th>
+                        <th>Category</th>
+                        <th class="text-end">Stock</th>
+                        <th>Status</th>
+                        <th style="min-width: 260px;">Deletion Eligibility</th>
+                    </tr>
+                </thead>
 
-                        <td>
-                            <div class="fw-semibold">{{ product.name }}</div>
-                            {% if product.brand %}
-                                <small class="text-muted">{{ product.brand.name }}</small>
-                            {% endif %}
-                        </td>
-
-                        <td>
-                            {% with variant=product.prefetched_default %}
-                                {% if variant %}
-                                    {{ variant.sku|default:"—" }}
+                <tbody>
+                    {% for product in products %}
+                        <tr>
+                            <td>
+                                {% if product.deletion_check.can_delete %}
+                                    <input
+                                        type="checkbox"
+                                        class="form-check-input product-checkbox"
+                                        name="selected_products"
+                                        value="{{ product.pk }}"
+                                        aria-label="Select {{ product.name }}"
+                                    >
                                 {% else %}
-                                    —
+                                    <input
+                                        type="checkbox"
+                                        class="form-check-input"
+                                        disabled
+                                        title="This product is protected"
+                                    >
                                 {% endif %}
-                            {% endwith %}
-                        </td>
+                            </td>
+                        
+                            <td>
+                                {% if product.image %}
+                                    <img
+                                        src="{{ product.image.url }}"
+                                        alt="{{ product.name }}"
+                                        class="rounded border"
+                                        style="width: 48px; height: 48px; object-fit: cover;"
+                                    >
+                                {% else %}
+                                    <div class="bg-light border rounded d-flex align-items-center justify-content-center text-muted"
+                                        style="width: 48px; height: 48px;">
+                                        <i class="fa-solid fa-image"></i>
+                                    </div>
+                                {% endif %}
+                            </td>
 
-                        <td>{{ product.category.name|default:"—" }}</td>
+                            <td>
+                                <div class="fw-semibold">{{ product.name }}</div>
+                                {% if product.brand %}
+                                    <small class="text-muted">{{ product.brand.name }}</small>
+                                {% endif %}
+                            </td>
 
-                        <td class="text-end text-nowrap">
-                            {{ product.stock_total|default:0| floatformat:2 | intcomma }}
-                            <small class="text-muted">{{ product.base_unit.abbreviation }}</small>
-                        </td>
+                            <td>
+                                {% with variant=product.prefetched_default %}
+                                    {% if variant %}
+                                        {{ variant.sku|default:"—" }}
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                {% endwith %}
+                            </td>
 
-                        <td>
-                            {% if product.is_active %}
-                                <span class="badge bg-success">Active</span>
-                            {% else %}
-                                <span class="badge bg-secondary">Archived</span>
-                            {% endif %}
-                        </td>
+                            <td>{{ product.category.name|default:"—" }}</td>
 
-                        <td>
-                            {% if product.deletion_check.can_delete %}
-                                <span class="badge bg-success mb-1">
-                                    <i class="fa-solid fa-check me-1"></i>
-                                    Safe to delete
-                                </span>
-                                <div class="small text-muted">
-                                    No blocking transaction or inventory history found.
-                                </div>
-                            {% else %}
-                                <span class="badge bg-danger mb-1">
-                                    <i class="fa-solid fa-lock me-1"></i>
-                                    Protected
-                                </span>
-                                <ul class="small text-muted mb-0 ps-3">
-                                    {% for reason in product.deletion_check.reasons %}
-                                        <li>{{ reason }}</li>
-                                    {% endfor %}
-                                </ul>
-                            {% endif %}
-                        </td>
-                    </tr>
-                {% empty %}
-                    <tr>
-                        <td colspan="7" class="text-center text-muted py-4">
-                            No products found.
-                        </td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
+                            <td class="text-end text-nowrap">
+                                {{ product.stock_total|default:0| floatformat:2 | intcomma }}
+                                <small class="text-muted">{{ product.base_unit.abbreviation }}</small>
+                            </td>
 
+                            <td>
+                                {% if product.is_active %}
+                                    <span class="badge bg-success">Active</span>
+                                {% else %}
+                                    <span class="badge bg-secondary">Archived</span>
+                                {% endif %}
+                            </td>
+
+                            <td>
+                                {% if product.deletion_check.can_delete %}
+                                    <span class="badge bg-success mb-1">
+                                        <i class="fa-solid fa-check me-1"></i>
+                                        Safe to delete
+                                    </span>
+                                    <div class="small text-muted">
+                                        No blocking transaction or inventory history found.
+                                    </div>
+                                {% else %}
+                                    <span class="badge bg-danger mb-1">
+                                        <i class="fa-solid fa-lock me-1"></i>
+                                        Protected
+                                    </span>
+                                    <ul class="small text-muted mb-0 ps-3">
+                                        {% for reason in product.deletion_check.reasons %}
+                                            <li>{{ reason }}</li>
+                                        {% endfor %}
+                                    </ul>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr>
+                            <td colspan="8" class="text-center text-muted py-4">
+                                No products found.
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </form>
     <div class="card-footer">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
     
@@ -264,4 +309,41 @@
         </div>
     </div>
 </div>
+
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        const selectAll = document.getElementById("selectAllEligible");
+        const checkboxes = document.querySelectorAll(".product-checkbox");
+        const selectedCount = document.getElementById("selectedCount");
+    
+        function updateSelection() {
+            const checked = document.querySelectorAll(
+                ".product-checkbox:checked"
+            );
+    
+            selectedCount.textContent = checked.length;
+            document.getElementById("continueCleanup").disabled = checked.length === 0;
+            const total = checkboxes.length;
+    
+            selectAll.checked = total > 0 && checked.length === total;
+            selectAll.indeterminate =
+                checked.length > 0 && checked.length < total;
+        }
+    
+        selectAll.addEventListener("change", function () {
+            checkboxes.forEach(function (checkbox) {
+                checkbox.checked = selectAll.checked;
+            });
+    
+            updateSelection();
+        });
+    
+        checkboxes.forEach(function (checkbox) {
+            checkbox.addEventListener("change", updateSelection);
+        });
+    
+        updateSelection();
+    });
+</script>
+
 {% endblock %}

@@ -1,0 +1,289 @@
+{% extends "base.html" %}
+{% load ui %}
+
+{% block title %}Confirm Product Cleanup{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h3 class="page-title mb-1">
+            <i class="fa-solid fa-trash-can text-danger me-2"></i>
+            Confirm Product Cleanup
+        </h3>
+        <p class="text-muted mb-0">
+            Review the selected products before permanent deletion.
+        </p>
+    </div>
+
+    <a href="{% url 'catalog:product_cleanup' %}"
+       class="btn btn-outline-secondary">
+        <i class="fa-solid fa-arrow-left me-1"></i>
+        Back to Product Cleanup
+    </a>
+</div>
+
+<div class="alert alert-warning">
+    <i class="fa-solid fa-triangle-exclamation me-2"></i>
+    <strong>Important:</strong>
+    Permanent deletion cannot be undone. Only products that pass
+    the eligibility checks may proceed to deletion.
+    No products have been deleted at this stage.
+</div>
+
+{% if missing_count %}
+<div class="alert alert-secondary">
+    {{ missing_count }} selected product(s) could not be found
+    or are no longer available.
+</div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card border-success h-100">
+            <div class="card-body">
+                <div class="text-muted small">Safe to Delete</div>
+                <h3 class="text-success mb-0">
+                    {{ eligible_products|length }}
+                </h3>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card border-danger h-100">
+            <div class="card-body">
+                <div class="text-muted small">Protected</div>
+                <h3 class="text-danger mb-0">
+                    {{ protected_products|length }}
+                </h3>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card h-100">
+            <div class="card-body">
+                <div class="text-muted small">Selected Products</div>
+                <h3 class="mb-0">{{ selected_count }}</h3>
+            </div>
+        </div>
+    </div>
+</div>
+
+{# Safe products #}
+<div class="card mb-4">
+    <form method="post"
+      action="{% url 'catalog:product_cleanup_execute' %}"
+      id="cleanupExecuteForm">
+
+    {% csrf_token %}
+
+    {% for product in eligible_products %}
+        <input type="hidden"
+               name="selected_products"
+               value="{{ product.pk }}">
+    {% endfor %}
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>
+            <i class="fa-solid fa-circle-check text-success me-2"></i>
+            Products Eligible for Deletion
+        </strong>
+        <span class="badge bg-success">
+            {{ eligible_products|length }}
+        </span>
+    </div>
+
+    <div class="card-body p-0">
+        {% if eligible_products %}
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width: 60px;">#</th>
+                            <th>Product</th>
+                            <th>SKU</th>
+                            <th>Category</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for product in eligible_products %}
+                        <tr>
+                            <td>{{ forloop.counter }}</td>
+                            <td>
+                                <strong>{{ product.name }}</strong>
+                            </td>
+                            <td>{{ product.sku|default:"—" }}</td>
+                            <td>
+                                {{ product.category|default:"—" }}
+                            </td>
+                            <td>
+                                <span class="badge bg-success">
+                                    Safe to Delete
+                                </span>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="p-4 text-center text-muted">
+                No products are currently eligible for deletion.
+            </div>
+        {% endif %}
+    </div>
+
+    {% if eligible_products %}
+        <div class="card-footer bg-light text-end mb-4">
+            <button type="button"
+                    class="btn btn-danger"
+                    data-bs-toggle="modal"
+                    data-bs-target="#confirmDeleteModal">
+                <i class="fa-solid fa-trash-can me-1"></i>
+                Permanently Delete ({{ eligible_products|length }})
+            </button>
+        </div>
+        
+        <!-- Permanent Delete Confirmation Modal -->
+        <div class="modal fade"
+             id="confirmDeleteModal"
+             tabindex="-1"
+             aria-labelledby="confirmDeleteModalLabel"
+             aria-hidden="true">
+        
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow">
+        
+                    <div class="modal-header border-0 pb-0">
+                        <h5 class="modal-title fw-bold"
+                            id="confirmDeleteModalLabel">
+                            Confirm Permanent Deletion
+                        </h5>
+        
+                        <button type="button"
+                                class="btn-close"
+                                data-bs-dismiss="modal"
+                                aria-label="Close">
+                        </button>
+                    </div>
+        
+                    <div class="modal-body text-center px-4">
+        
+                        <div class="mb-3">
+                            <div class="rounded-circle bg-danger bg-opacity-10
+                                        d-inline-flex align-items-center
+                                        justify-content-center"
+                                 style="width: 75px; height: 75px;">
+                                <i class="fa-solid fa-trash-can text-danger fa-2x"></i>
+                            </div>
+                        </div>
+        
+                        <h5 class="fw-bold mb-2">
+                            Are you absolutely sure?
+                        </h5>
+        
+                        <p class="text-muted mb-3">
+                            You are about to permanently delete
+                            <strong class="text-danger">
+                                {{ eligible_products|length }} product(s)
+                            </strong>.
+                        </p>
+        
+                        <div class="alert alert-danger text-start mb-0">
+                            <i class="fa-solid fa-triangle-exclamation me-2"></i>
+                            <strong>Warning:</strong>
+                            This action cannot be undone. The selected products
+                            will be permanently removed from your catalog.
+                        </div>
+        
+                    </div>
+        
+                    <div class="modal-footer border-0 justify-content-center pt-0 pb-4">
+        
+                        <button type="button"
+                                class="btn btn-light px-4"
+                                data-bs-dismiss="modal">
+                            Cancel
+                        </button>
+        
+                        <button type="submit"
+                                class="btn btn-danger px-4">
+                            <i class="fa-solid fa-trash-can me-1"></i>
+                            Yes, Permanently Delete
+                        </button>
+        
+                    </div>
+        
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    
+    </form>
+</div>
+
+{# Protected products #}
+{% if protected_products %}
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>
+            <i class="fa-solid fa-shield-halved text-danger me-2"></i>
+            Protected Products
+        </strong>
+        <span class="badge bg-danger">
+            {{ protected_products|length }}
+        </span>
+    </div>
+
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width: 60px;">#</th>
+                        <th>Product</th>
+                        <th>SKU</th>
+                        <th>Reason(s) Protected</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for product in protected_products %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td>
+                            <strong>{{ product.name }}</strong>
+                        </td>
+                        <td>{{ product.sku|default:"—" }}</td>
+                        <td>
+                            {% for reason in product.deletion_check.reasons %}
+                                <div class="text-danger small mb-1">
+                                    <i class="fa-solid fa-lock me-1"></i>
+                                    {{ reason }}
+                                </div>
+                            {% endfor %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<div class="alert alert-info mb-0">
+    <i class="fa-solid fa-circle-info me-2"></i>
+    This is a review screen only. The permanent deletion action
+    will be implemented separately after the confirmation workflow
+    has been tested.
+</div>
+
+<div class="mt-3">
+    <a href="{% url 'catalog:product_cleanup' %}"
+       class="btn btn-outline-secondary">
+        <i class="fa-solid fa-arrow-left me-1"></i>
+        Back to Product Cleanup
+    </a>
+</div>
+{% endblock %}
