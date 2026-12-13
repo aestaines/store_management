@@ -2,189 +2,365 @@
 {% load ui %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-  <h3 class="page-title mb-0"><i class="fa-solid {{ icon }} text-primary me-2"></i>{{ title }}</h3>
-  <div class="d-flex gap-2 flex-wrap">
-    {% for t in toolbar %}
-      {% if t.dropdown %}
-        <div class="dropdown">
-          <button class="btn {{ t.class|default:'btn-outline-secondary' }} dropdown-toggle"
-                  type="button"
-                  data-bs-toggle="dropdown"
-                  aria-expanded="false">
+  <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h3 class="page-title mb-0"><i class="fa-solid {{ icon }} text-primary me-2"></i>{{ title }}</h3>
+    <div class="d-flex gap-2 flex-wrap">
+      {% for t in toolbar %}
+        {% if t.dropdown %}
+          <div class="dropdown">
+            <button class="btn {{ t.class|default:'btn-outline-secondary' }} dropdown-toggle"
+                    type="button"
+                    data-bs-toggle="dropdown"
+                    aria-expanded="false">
+              <i class="fa-solid {{ t.icon }} me-1"></i>{{ t.label }}
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              {% for item in t.dropdown %}
+                <li>
+                  <a class="btn btn-primary dropdown-item"
+                     href="{% url item.url %}{{ item.query|default:'' }}"
+                     {% if item.url == "catalog:product_export_pdf" %} target="_blank" rel="noopener" {% endif %}>
+                    <i class="fa-solid {{ item.icon }} me-2"></i>
+                    {{ item.label }}
+                  </a>
+                </li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% else %}
+          <a href="{% url t.url %}{{ t.query|default:'' }}"
+             class="btn {{ t.class|default:'btn-outline-secondary' }}">
             <i class="fa-solid {{ t.icon }} me-1"></i>{{ t.label }}
-          </button>
-    
-          <ul class="dropdown-menu dropdown-menu-end">
-            {% for item in t.dropdown %}
-              <li>
-                <a
-                    class=" btn btn-primary dropdown-item"
-                    href="{% url item.url %}{{ item.query|default:'' }}"
-                    {% if item.url == "catalog:product_export_pdf" %}
-                      target="_blank"
-                      rel="noopener"
-                    {% endif %}
-                >
-                  <i class="fa-solid {{ item.icon }} me-2"></i>
-                  {{ item.label }}
-                </a>
-              </li>
-            {% endfor %}
-          </ul>
-        </div>
-      {% else %}
-        <a href="{% url t.url %}{{ t.query|default:'' }}"
-          class="btn {{ t.class|default:'btn-outline-secondary' }}">
-          <i class="fa-solid {{ t.icon }} me-1"></i>{{ t.label }}
-        </a>
-      {% endif %}
-    {% endfor %}
-    {% if create_url %}<a href="{{ create_url }}" class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i>{{ create_label }}</a>{% endif %}
+          </a>
+        {% endif %}
+      {% endfor %}
+      {% if create_url %}<a href="{{ create_url }}"
+                            class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i>{{ create_label }}</a>{% endif %}
+    </div>
   </div>
-</div>
-{% if subtitle %}<p class="text-muted">{{ subtitle }}</p>{% endif %}
-
+  {% if subtitle %}<p class="text-muted">{{ subtitle }}</p>{% endif %}
   <form class="row g-2 mb-3" method="get">
     <input type="hidden" name="per_page" value="{{ per_page }}">
-  {% if searchable %}<div class="col-md-4"><div class="input-group"><span class="input-group-text"><i class="fa-solid fa-magnifying-glass"></i></span>
-    <input name="q" value="{{ q }}" class="form-control" placeholder="{{ search_placeholder }}"></div></div>{% endif %}
-  {% for f in filters %}
-  <div class="col-md-2">
-    <select name="{{ f.name }}" class="form-select" aria-label="{{ f.label }}" 
-      data-auto-submit="{{ f.auto_submit|yesno:'true,false' }}"
-      data-clear-field="{{ f.clear_field|default:'' }}"
-      onchange=" 
-        if (this.dataset.clearField) {
-            const dependent = this.form.elements[this.dataset.clearField];
-            if (dependent) dependent.value = '';
-        }
-        if (this.dataset.autoSubmit === 'true') {
-            this.form.submit();
-        }
-      "
-    >
-    <option value="">{{ f.label }}</option>
-    {% for value, label in f.options %}
-    <option value="{{ value }}" {% if f.selected == value|stringformat:"s" %}selected{% endif %}>{{ label }}</option>{% endfor %}
-  </select></div>
-  {% endfor %}
-  {% if date_filters %}
-  <div class="col-md-2"><input type="date" name="from" value="{{ date_from }}" class="form-control" aria-label="From"></div>
-  <div class="col-md-2"><input type="date" name="to" value="{{ date_to }}" class="form-control" aria-label="To"></div>
+    {% if searchable %}
+      <div class="col-md-4">
+        <div class="input-group">
+          <span class="input-group-text"><i class="fa-solid fa-magnifying-glass"></i></span>
+          <input name="q"
+                 value="{{ q }}"
+                 class="form-control"
+                 placeholder="{{ search_placeholder }}">
+        </div>
+      </div>
+    {% endif %}
+
+    {% for f in filters %}
+      {% if f.name == "category" %}
+        <div class="col-md-3">
+          <div class="dropdown" id="categoryFilter">
+    
+            <button
+              class="form-control text-start d-flex justify-content-between align-items-center"
+              type="button"
+              data-bs-toggle="dropdown"
+              data-bs-auto-close="outside"
+              aria-expanded="false"
+              id="categoryDropdownButton"
+            >
+              <span>
+                <i class="fa-solid fa-tags me-1 text-muted"></i>
+                Categories
+                <span
+                  class="badge bg-primary ms-1"
+                  id="categorySelectedCount"
+                >0</span>
+              </span>
+              <i class="fa-solid fa-chevron-down small"></i>
+            </button>
+    
+            <div
+              class="dropdown-menu p-3 shadow w-100"
+              style="min-width: 280px; max-height: 380px; overflow-y: auto;"
+            >
+    
+              <!-- Search -->
+              <div class="input-group input-group-sm mb-2">
+                <span class="input-group-text">
+                  <i class="fa-solid fa-magnifying-glass"></i>
+                </span>
+                <input
+                  type="search"
+                  class="form-control"
+                  id="categorySearch"
+                  placeholder="Search categories..."
+                  autocomplete="off"
+                >
+              </div>
+    
+              <!-- Select all / Clear -->
+              <div class="d-flex justify-content-between mb-2">
+                <button
+                  type="button"
+                  class="btn btn-sm btn-link text-decoration-none p-0"
+                  id="categorySelectAll"
+                >
+                  Select all
+                </button>
+    
+                <button
+                  type="button"
+                  class="btn btn-sm btn-link text-danger text-decoration-none p-0"
+                  id="categoryClearAll"
+                >
+                  Clear
+                </button>
+              </div>
+    
+              <hr class="my-2">
+    
+              <!-- Category options -->
+              <div id="categoryOptions">
+                {% for category in categories %}
+                  <label
+                    class="d-flex align-items-center gap-2 py-1 category-option"
+                    data-category-name="{{ category.name|lower }}"
+                  >
+                    <input
+                      type="checkbox"
+                      class="form-check-input category-checkbox mt-0"
+                      name="category"
+                      value="{{ category.id }}"
+                      {% if category.id|stringformat:"s" in selected_category_ids %}
+                        checked
+                      {% endif %}
+                    >
+                    <span>{{ category.name }}</span>
+                  </label>
+                {% empty %}
+                  <p class="text-muted small mb-0">
+                    No categories available.
+                  </p>
+                {% endfor %}
+              </div>
+    
+            </div>
+          </div>
+        </div>
+    
+      {% else %}
+        <div class="col-md-2">
+          <select
+            name="{{ f.name }}"
+            class="form-select"
+            aria-label="{{ f.label }}"
+            data-auto-submit="{{ f.auto_submit|yesno:'true,false' }}"
+            data-clear-field="{{ f.clear_field|default:'' }}"
+            onchange="
+              if (this.dataset.clearField) {
+                const dependent = this.form.elements[this.dataset.clearField];
+                if (dependent) dependent.value = '';
+              }
+              if (this.dataset.autoSubmit === 'true') {
+                this.form.submit();
+              }
+            "
+          >
+            <option value="">{{ f.label }}</option>
+    
+            {% for value, label in f.options %}
+              <option
+                value="{{ value }}"
+                {% if f.selected == value|stringformat:"s" %}selected{% endif %}
+              >
+                {{ label }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+      {% endif %}
+    {% endfor %}
+
+    {% if date_filters %}
+      <div class="col-md-2">
+        <input type="date"
+               name="from"
+               value="{{ date_from }}"
+               class="form-control"
+               aria-label="From">
+      </div>
+      <div class="col-md-2">
+        <input type="date"
+               name="to"
+               value="{{ date_to }}"
+               class="form-control"
+               aria-label="To">
+      </div>
+    {% endif %}
+    <div class="col-auto">
+      <button class="btn btn-outline-secondary" type="submit"><i class="fa-solid fa-filter me-1"></i>Filter</button>
+    </div>
+  </form>
+  {% if summary %}
+    <div class="row g-3 mb-3">
+      {% for s in summary %}
+        <div class="col-sm-6 col-lg-3">
+          <div class="card">
+            <div class="card-body py-2">
+              <div class="text-muted small">{{ s.0 }}</div>
+              <div class="fs-5 fw-bold">{{ s.1 }}</div>
+            </div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
   {% endif %}
-  <div class="col-auto"><button class="btn btn-outline-secondary" type="submit"><i class="fa-solid fa-filter me-1"></i>Filter</button></div>
-</form>
-
-{% if summary %}<div class="row g-3 mb-3">{% for s in summary %}
-  <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body py-2"><div class="text-muted small">{{ s.0 }}</div><div class="fs-5 fw-bold">{{ s.1 }}</div></div></div></div>
-{% endfor %}</div>{% endif %}
-
-<div class="card">
-  <div class="table-responsive">
-    <table class="table table-hover mb-0 align-middle">
-      <thead>
-        <tr>
-          {% for c in columns %}
-            <th class="text-{{ c.align }} text-nowrap">
-              {% if c.sort_url %}
-                <a href="{{ c.sort_url }}"
-                   class="text-decoration-none text-reset d-inline-flex align-items-center gap-2">
-      
-                  <span>{{ c.label }}</span>
-      
-                  {% if c.sort_direction == "asc" %}
-                    <i class="fa-solid fa-sort-up text-primary"
-                       title="Sorted ascending"></i>
-                  {% elif c.sort_direction == "desc" %}
-                    <i class="fa-solid fa-sort-down text-primary"
-                       title="Sorted descending"></i>
-                  {% else %}
-                    <i class="fa-solid fa-sort text-muted opacity-50"
-                       aria-hidden="true"></i>
-                  {% endif %}
-      
-                </a>
-              {% else %}
-                {{ c.label }}
-              {% endif %}
-            </th>
-          {% endfor %}
-      
-          {% if actions %}<th></th>{% endif %}
-        </tr>
-      </thead>
-
-      <tbody>
-        {% for obj in page_obj %}
+  <div class="card">
+    <div class="table-responsive">
+      <table class="table table-hover mb-0 align-middle">
+        <thead>
           <tr>
             {% for c in columns %}
-              <td class="text-{{ c.align }}">
-                {% render_cell obj c %}
-              </td>
+              <th class="text-{{ c.align }} text-nowrap">
+                {% if c.sort_url %}
+                  <a href="{{ c.sort_url }}"
+                     class="text-decoration-none text-reset d-inline-flex align-items-center gap-2">
+                    <span>{{ c.label }}</span>
+                    {% if c.sort_direction == "asc" %}
+                      <i class="fa-solid fa-sort-up text-primary" title="Sorted ascending"></i>
+                    {% elif c.sort_direction == "desc" %}
+                      <i class="fa-solid fa-sort-down text-primary" title="Sorted descending"></i>
+                    {% else %}
+                      <i class="fa-solid fa-sort text-muted opacity-50" aria-hidden="true"></i>
+                    {% endif %}
+                  </a>
+                {% else %}
+                  {{ c.label }}
+                {% endif %}
+              </th>
             {% endfor %}
-      
-            {% if actions %}
-              <td class="text-end text-nowrap">
-                {% for a in actions %}
-                  {% if not a.when or obj|attr:a.when %}
-                    {% if a.modal_post %}
-                      <button
-                        type="button"
-                        class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}"
-                        title="{{ a.label }}"
-                        data-bs-toggle="modal"
-                        data-bs-target="#paymentProofRejectModal"
-                        data-action="{% url a.url obj.pk %}">
-                        <i class="fa-solid {{ a.icon }}"></i>
-                      </button>
-                    {% elif a.post %}
-                      <form method="post"
-                            action="{% url a.url obj.pk %}"
-                            class="d-inline"
-                            {% if a.confirm %}data-confirm="{{ a.confirm }}"{% endif %}>
-                        {% csrf_token %}
-                        <button class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}"
-                                type="submit"
-                                title="{{ a.label }}">
+            {% if actions %}<th></th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for obj in page_obj %}
+            <tr>
+              {% for c in columns %}
+                <td class="text-{{ c.align }}">{% render_cell obj c %}</td>
+              {% endfor %}
+              {% if actions %}
+                <td class="text-end text-nowrap">
+                  {% for a in actions %}
+                    {% if not a.when or obj|attr:a.when %}
+                      {% if a.modal_post %}
+                        <button type="button"
+                                class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}"
+                                title="{{ a.label }}"
+                                data-bs-toggle="modal"
+                                data-bs-target="#paymentProofRejectModal"
+                                data-action="{% url a.url obj.pk %}">
                           <i class="fa-solid {{ a.icon }}"></i>
                         </button>
-                      </form>
-                    {% else %}
-                      <a class="btn btn-sm {{ a.class|default:'btn-outline-primary' }}"
-                         href="{% url a.url obj.pk %}"
-                         title="{{ a.label }}">
-                        <i class="fa-solid {{ a.icon }}"></i>
-                      </a>
+                      {% elif a.post %}
+                        <form method="post"
+                              action="{% url a.url obj.pk %}"
+                              class="d-inline"
+                              {% if a.confirm %}data-confirm="{{ a.confirm }}"{% endif %}>
+                          {% csrf_token %}
+                          <button class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}"
+                                  type="submit"
+                                  title="{{ a.label }}">
+                            <i class="fa-solid {{ a.icon }}"></i>
+                          </button>
+                        </form>
+                      {% else %}
+                        <a class="btn btn-sm {{ a.class|default:'btn-outline-primary' }}"
+                           href="{% url a.url obj.pk %}"
+                           title="{{ a.label }}">
+                          <i class="fa-solid {{ a.icon }}"></i>
+                        </a>
+                      {% endif %}
                     {% endif %}
-                  {% endif %}
-                {% endfor %}
-              </td>
-            {% endif %}
-          </tr>
-        {% empty %}
-          <tr>
-            <td colspan="{{ columns|length|add:1 }}" class="p-0 border-0"></td>
-          </tr>
-        {% endfor %}
-      </tbody>
-      
-    </table>
+                  {% endfor %}
+                </td>
+              {% endif %}
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="{{ columns|length|add:1 }}" class="p-0 border-0"></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if not page_obj.object_list %}
+      {% include "partials/_empty.html" with icon=icon text=empty_text %}
+    {% endif %}
   </div>
-
-  {% if not page_obj.object_list %}
-    {% include "partials/_empty.html" with icon=icon text=empty_text %}
-  {% endif %}
-</div>
-
-{% include "partials/_pagination.html" %}
-  
+  {% include "partials/_pagination.html" %}
 {% endblock %}
-
 {% block extra_js %}
   {{ block.super }}
-  {% if rejection_modal %}
   <script>
+    document.addEventListener("DOMContentLoaded", function () {
+        const filter = document.getElementById("categoryFilter");
+    
+        if (!filter) return;
+    
+        const search = document.getElementById("categorySearch");
+        const checkboxes = filter.querySelectorAll(".category-checkbox");
+        const options = filter.querySelectorAll(".category-option");
+        const count = document.getElementById("categorySelectedCount");
+    
+        const selectAll = document.getElementById("categorySelectAll");
+        const clearAll = document.getElementById("categoryClearAll");
+    
+        function updateCategoryDisplay() {
+            const selected = [...checkboxes].filter(cb => cb.checked);
+            count.textContent = selected.length;
+        }
+    
+        // Search categories
+        search.addEventListener("input", function () {
+            const term = this.value.toLowerCase().trim();
+    
+            options.forEach(option => {
+                const name = option.dataset.categoryName || "";
+                option.classList.toggle(
+                    "d-none",
+                    !name.includes(term)
+                );
+            });
+        });
+    
+        // Select all currently visible categories
+        selectAll.addEventListener("click", function () {
+            options.forEach(option => {
+                if (!option.classList.contains("d-none")) {
+                    option.querySelector("input").checked = true;
+                }
+            });
+    
+            updateCategoryDisplay();
+        });
+    
+        // Clear all selected categories
+        clearAll.addEventListener("click", function () {
+            checkboxes.forEach(checkbox => {
+                checkbox.checked = false;
+            });
+    
+            updateCategoryDisplay();
+        });
+    
+        // Update count and chips when a checkbox changes
+        checkboxes.forEach(checkbox => {
+            checkbox.addEventListener("change", updateCategoryDisplay);
+        });
+    
+        updateCategoryDisplay();
+    });
+    </script>
+  {% if rejection_modal %}
+    <script>
   document.addEventListener("DOMContentLoaded", function () {
       const modal = document.getElementById("paymentProofRejectModal");
       const form = document.getElementById("paymentProofRejectForm");
@@ -205,7 +381,6 @@
           reason.focus();
       });
   });
-  </script>
+    </script>
   {% endif %}
-  {% endblock %}
-  
+{% endblock %}

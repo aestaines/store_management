@@ -316,8 +316,14 @@ def _filtered_product_queryset(request):
             )
         )
 
-    if request.GET.get("category"):
-        qs = qs.filter(category_id=request.GET["category"])
+    category_ids = [
+        value
+        for value in request.GET.getlist("category")
+        if value.isdigit()
+    ]
+
+    if category_ids:
+        qs = qs.filter(category_id__in=category_ids)
 
     if request.GET.get("brand"):
         qs = qs.filter(brand_id=request.GET["brand"])
@@ -447,8 +453,18 @@ def product_list(request):
             else ""
         )
     manage = _can_manage(request)
+    
+    categories = Category.objects.order_by("name").values("id", "name")
+    selected_category_ids = [
+        value
+        for value in request.GET.getlist("category")
+        if value.isdigit()
+    ]
+    
     return render_list(
         request, qs, 
+        categories=categories,
+        selected_category_ids=selected_category_ids,
         template_name="catalog/product_list.html",
         title="Products", icon="fa-box-open",
         search_placeholder="Search name, SKU, barcode or brand",
