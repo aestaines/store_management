@@ -345,8 +345,14 @@ def _filtered_product_queryset(request):
             subcategory_id__in=valid_subcategory_ids.values("pk")
         )
     
-    if request.GET.get("brand"):
-        qs = qs.filter(brand_id=request.GET["brand"])
+    brand_ids = [
+        value
+        for value in request.GET.getlist("brand")
+        if value.isdigit()
+    ]
+
+    if brand_ids:
+        qs = qs.filter(brand_id__in=brand_ids)
 
     status = request.GET.get("status", "active")
     if status == "active":
@@ -487,6 +493,17 @@ def product_list(request):
         if value.isdigit()
     ]
 
+    selected_brand_ids = [
+        value
+        for value in request.GET.getlist("brand")
+        if value.isdigit()
+    ]
+    
+    brands = Brand.objects.order_by("name").values(
+        "id",
+        "name",
+    )
+        
     categories = Category.objects.order_by("name").values(
         "id",
         "name",
@@ -508,6 +525,8 @@ def product_list(request):
         categories=categories,
         selected_category_ids=selected_category_ids,
         subcategories=subcategories,
+        brands=brands,
+        selected_brand_ids=selected_brand_ids,
         selected_subcategory_ids=selected_subcategory_ids,
         template_name="catalog/product_list.html",
         title="Products", icon="fa-box-open",
@@ -559,19 +578,24 @@ def product_list(request):
             if manage else []
         ),
         filters=[
-        choice_filter(request, "category", "All categories", Category.objects.values_list("pk", "name")),
-        {
-            "name": "subcategory",
-            "label": "All subcategories",
-            "selected": "",
-            "options": [],
-        },
-        choice_filter(request, "brand", "All brands", Brand.objects.values_list("pk", "name")),
+            choice_filter(request, "category", "All categories", Category.objects.values_list("pk", "name")),
+            {
+                "name": "subcategory",
+                "label": "All subcategories",
+                "selected": "",
+                "options": [],
+            },
+            {
+                "name": "brand",
+                "label": "All brands",
+                "selected": "",
+                "options": [],
+            },
             {"name": "stock", "label": "Any stock level", "selected": stock or "",
-             "options": [("in", "In stock"), ("low", "Low stock"), ("out", "Out of stock")]},
+            "options": [("in", "In stock"), ("low", "Low stock"), ("out", "Out of stock")]},
             {"name": "status", "label": "Active only", "selected": request.GET.get("status", ""),
-             "options": [("archived", "Archived"), ("all", "All products")]},
-        ],
+            "options": [("archived", "Archived"), ("all", "All products")]},
+            ],
         columns=columns, actions=[
             {"label": "View", "url": "catalog:product_detail", "icon": "fa-eye"},
             {"label": "Edit", "url": "catalog:product_edit", "icon": "fa-pen", "perm": MANAGE},
