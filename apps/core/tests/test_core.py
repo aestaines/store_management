@@ -21,6 +21,12 @@ class TableBadgeTests(SimpleTestCase):
         self.assertIn('class="badge text-bg-secondary"', html)
         self.assertIn("Inactive", html)
 
+    def test_setting_uses_compact_green_and_gray_badges(self):
+        enabled = str(render_cell(SimpleNamespace(enabled=True), Column("Expiry tracking", "enabled", "setting")))
+        disabled = str(render_cell(SimpleNamespace(enabled=False), Column("Expiry tracking", "enabled", "setting")))
+        self.assertIn('class="badge text-bg-success">On</span>', enabled)
+        self.assertIn('class="badge text-bg-secondary">Off</span>', disabled)
+
     def test_stock_and_unit_render_as_separate_badges(self):
         product = SimpleNamespace(
             stock_total=Decimal("8"),
