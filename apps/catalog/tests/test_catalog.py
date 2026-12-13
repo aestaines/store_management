@@ -280,6 +280,56 @@ class ProductViewTests(RoleTestCase):
         names = {product.name for product in response.context["page_obj"].object_list}
         self.assertEqual(names, {"Expiry tracked", "Not expiry tracked"})
 
+    def test_product_list_filters_senior_pwd_eligibility(self):
+        eligible = make_product("Senior PWD eligible")
+        other = make_product("Not eligible")
+        eligible.product.is_sc_pwd_20_eligible = True
+        eligible.product.save()
+
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("catalog:product_list"),
+            {"sc_pwd_eligible": "yes"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        names = {product.name for product in response.context["page_obj"].object_list}
+        self.assertEqual(names, {"Senior PWD eligible"})
+        self.assertNotIn(other.product.name, names)
+
+    def test_product_list_filters_bnpc_eligibility(self):
+        eligible = make_product("BNPC eligible")
+        other = make_product("Not BNPC eligible")
+        eligible.product.is_bnpc_5_eligible = True
+        eligible.product.save()
+
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("catalog:product_list"),
+            {"bnpc_eligible": "yes"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        names = {product.name for product in response.context["page_obj"].object_list}
+        self.assertEqual(names, {"BNPC eligible"})
+        self.assertNotIn(other.product.name, names)
+
+    def test_product_list_displays_product_settings(self):
+        variant = make_product("Settings display")
+        variant.product.track_expiry = True
+        variant.product.is_sc_pwd_20_eligible = True
+        variant.product.is_bnpc_5_eligible = True
+        variant.product.save()
+
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("catalog:product_list"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Expiry tracking")
+        self.assertContains(response, "Senior/PWD 20%")
+        self.assertContains(response, "BNPC 5%")
+        self.assertContains(response, "On")
+
     def test_archive_hides_product_from_lookup(self):
         v = make_product("Archive me")
         self.client.force_login(self.manager)
