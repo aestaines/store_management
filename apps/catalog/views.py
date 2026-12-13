@@ -1,6 +1,6 @@
 
 import datetime as dt
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from django.contrib import messages
 from django.db.models import Count, F, OuterRef, Prefetch, Q, Subquery
@@ -371,6 +371,33 @@ def _filtered_product_queryset(request):
     elif stock == "out":
         qs = qs.filter(stock_total__lte=0)
 
+    # Price filtering uses the same default variant price shown in the list.
+    def parse_price(value):
+        if not value:
+            return None
+        try:
+            price = Decimal(value)
+        except (InvalidOperation, TypeError, ValueError):
+            return None
+        return price if price.is_finite() and price >= 0 else None
+
+    min_price = parse_price(request.GET.get("min_price", "").strip())
+    max_price = parse_price(request.GET.get("max_price", "").strip())
+
+    if min_price is not None or max_price is not None:
+        qs = qs.annotate(
+            filter_selling_price=Subquery(
+                ProductVariant.objects.filter(
+                    product_id=OuterRef("pk"),
+                    is_default=True,
+                ).values("selling_price")[:1]
+            )
+        )
+        if min_price is not None:
+            qs = qs.filter(filter_selling_price__gte=min_price)
+        if max_price is not None:
+            qs = qs.filter(filter_selling_price__lte=max_price)
+
     return qs.order_by("name")
 
 
@@ -590,6 +617,11 @@ def product_list(request):
                 "label": "All brands",
                 "selected": "",
                 "options": [],
+            },
+            {
+                "name": "price_range",
+                "min_value": request.GET.get("min_price", ""),
+                "max_value": request.GET.get("max_price", ""),
             },
             {"name": "stock", "label": "All stock levels", "selected": stock or "",
             "options": [("in", "In stock"), ("low", "Low stock"), ("out", "Out of stock")]},
