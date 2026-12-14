@@ -636,6 +636,8 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
             manual_discount_amount=p["manual_discount_amount"],
 
             net_amount=p["net"],
+            tax_type=p["product"].tax_type,
+            tax_rate=(store.vat_rate if p["product"].tax_type == "vat" else Decimal("0.00")),
             tax_amount=p["tax"],
             line_total=p["line_total"],
             )
