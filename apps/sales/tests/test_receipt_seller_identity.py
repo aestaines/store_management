@@ -53,6 +53,45 @@ class ReceiptSellerIdentityTests(RoleTestCase):
         self.assertContains(response, "Registered Branch Address")
         self.assertNotContains(response, "999-999-999")
 
+    def test_receipt_shows_vat_breakdown_and_uses_checkout_tax_snapshots(self):
+        exempt_product = make_product("Exempt item", price="50.00", tax="exempt")
+        zero_product = make_product("Zero-rated item", price="25.00", tax="zero")
+        stock_in(exempt_product, self.warehouse, 5)
+        stock_in(zero_product, self.warehouse, 5)
+
+        sale, _ = services.checkout(
+            user=self.cashier,
+            store=self.store,
+            warehouse=self.warehouse,
+            lines=[
+                {"variant": self.product, "quantity": 1},
+                {"variant": exempt_product, "quantity": 1},
+                {"variant": zero_product, "quantity": 1},
+            ],
+            payments=[{"method": "cash", "amount": "187.00"}],
+            idempotency_key=uuid.uuid4(),
+        )
+
+        # Changing product setup later must not rewrite the tax classification
+        # that was applied to this completed transaction.
+        self.product.product.tax_type = "exempt"
+        self.product.product.save(update_fields=["tax_type"])
+
+        response = self.client.get(reverse("sales:receipt", args=[sale.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "VATable Sales (net of VAT)")
+        self.assertContains(response, "100.00")
+        self.assertContains(response, "VAT (12.00%)")
+        self.assertContains(response, "12.00")
+        self.assertContains(response, "Zero-Rated Sales")
+        self.assertContains(response, "25.00")
+        self.assertContains(response, "VAT-Exempt Sales")
+        self.assertContains(response, "50.00")
+        self.assertContains(response, "Total Sales (VAT Inclusive)")
+        self.assertContains(response, "187.00")
+        self.assertNotContains(response, "Subtotal")
+
     def test_receipt_uses_legacy_store_identity_when_entity_is_unassigned(self):
         self.store.tin = "987-654-321"
         self.store.address = "Legacy Store Address"
