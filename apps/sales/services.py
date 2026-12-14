@@ -90,6 +90,12 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
         variant = line["variant"]
         product = variant.product
 
+        if product.tax_type not in {"vat", "zero", "exempt"}:
+            raise SaleError(
+                f"{product.name} has an invalid tax classification. "
+                "Please correct the product tax setting before completing this sale."
+            )
+
         if not variant.is_active or not product.is_active:
             raise SaleError(f"{variant.display_name} is not available for sale.")
 
