@@ -551,7 +551,7 @@
                       '<i class="fa-regular fa-images me-2"></i>Choose from gallery</button></li>' +
                   '</ul>' +
                   '<input type="file" class="pay-proof-camera-input visually-hidden" ' +
-                    'accept="image/*" capture="environment" tabindex="-1" aria-label="Capture payment proof" ' +
+                    'accept="image/jpeg,image/png,image/webp" capture="environment" tabindex="-1" aria-label="Capture payment proof" ' +
                     (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
                   '<input type="file" class="pay-proof-gallery-input visually-hidden" ' +
                     'accept="image/jpeg,image/png,image/webp" tabindex="-1" aria-label="Choose payment proof image" ' +
