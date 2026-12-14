@@ -6,8 +6,31 @@ from django.urls import reverse
 
 from apps.audit_logs.models import AuditLog
 from apps.core.testing import RoleTestCase
-from apps.stores.models import Store, Warehouse
+from apps.stores.models import BusinessEntity, Store, Warehouse
 from apps.stores.selectors import get_active_store
+
+
+class BusinessEntityModelTests(TestCase):
+    def test_existing_store_can_remain_unassigned_during_migration(self):
+        store = Store.objects.create(name="Legacy Store", code="LEGACY")
+        self.assertIsNone(store.business_entity_id)
+
+    def test_business_entity_can_own_multiple_stores(self):
+        entity = BusinessEntity.objects.create(
+            code="ABC",
+            registered_name="ABC Retail Corporation",
+            tin="12345678900000",
+        )
+        first = Store.objects.create(name="Head Office", code="HO", business_entity=entity)
+        second = Store.objects.create(name="Branch 001", code="BR001", business_entity=entity)
+        self.assertEqual(entity.stores.count(), 2)
+        self.assertEqual(first.business_entity, second.business_entity)
+
+    def test_business_entity_is_protected_while_stores_are_linked(self):
+        entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail Corporation")
+        Store.objects.create(name="Head Office", code="HO", business_entity=entity)
+        with self.assertRaises(ProtectedError):
+            entity.delete()
 
 
 class StoreModelTests(TestCase):
