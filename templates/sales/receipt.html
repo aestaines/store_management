@@ -56,6 +56,10 @@
       {% if tax_summary.reconciliation_difference %}<br>Reconciliation difference: {{ tax_summary.reconciliation_difference|floatformat:2 }}{% endif %}
     </div>
   {% endif %}
+  {% if store.receipt_policy_enabled and store.receipt_policy_text %}
+    <hr>
+    <div class="text-center" style="white-space: pre-line;">{{ store.receipt_policy_text }}</div>
+  {% endif %}
   <hr>
   <div class="text-center">{% if sale.loyalty_points_earned %}Points earned: {{ sale.loyalty_points_earned }}<br>{% endif %}{{ store.receipt_footer }}</div>
 </div>
