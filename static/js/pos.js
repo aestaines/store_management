@@ -568,11 +568,13 @@
           update();
         });
   
-        ref.addEventListener('input', function () {
-          p.reference = ref.value;
-          resetPaymentProof(p);
-          update();
-        });
+        if (ref) {
+          ref.addEventListener('input', function () {
+            p.reference = ref.value;
+            resetPaymentProof(p);
+            update();
+          });
+        }
   
         if (file) {
           file.addEventListener('change', async function () {
