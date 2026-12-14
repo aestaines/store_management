@@ -39,10 +39,10 @@
   <hr>
   <table>
     {% if tax_summary.vatable_sales %}<tr><td>VATable Sales (net of VAT)</td><td class="r">{{ tax_summary.vatable_sales|floatformat:2 }}</td></tr>{% endif %}
-    {% if tax_summary.vat_amount %}<tr><td>VAT ({{ store.vat_rate|floatformat:2 }}%)</td><td class="r">{{ tax_summary.vat_amount|floatformat:2 }}</td></tr>{% endif %}
+    {% if tax_summary.vat_amount %}<tr><td>VAT{% if tax_summary.vat_rate_label %} ({{ tax_summary.vat_rate_label }}){% endif %}</td><td class="r">{{ tax_summary.vat_amount|floatformat:2 }}</td></tr>{% endif %}
     {% if tax_summary.zero_rated_sales %}<tr><td>Zero-Rated Sales</td><td class="r">{{ tax_summary.zero_rated_sales|floatformat:2 }}</td></tr>{% endif %}
     {% if tax_summary.vat_exempt_sales %}<tr><td>VAT-Exempt Sales</td><td class="r">{{ tax_summary.vat_exempt_sales|floatformat:2 }}</td></tr>{% endif %}
-    {% if sale.discount_total %}<tr><td>Discounts (deducted from items)</td><td class="r">-{{ sale.discount_total|floatformat:2 }}</td></tr>{% endif %}
+    {% if sale.discount_total %}<tr><td>Total Discounts (already deducted)</td><td class="r">{{ sale.discount_total|floatformat:2 }}</td></tr>{% endif %}
     <tr><td><strong>Total Sales (VAT Inclusive)</strong></td><td class="r"><strong>{{ tax_summary.total_sales|floatformat:2 }}</strong></td></tr>
     <tr><td><strong>TOTAL AMOUNT DUE</strong></td><td class="r"><strong>{{ store.currency_symbol }}{{ sale.total|floatformat:2 }}</strong></td></tr>
     {% for p in payments %}<tr><td>{{ p.get_method_display }}{% if p.reference %} ({{ p.reference }}){% endif %}</td><td class="r">{{ p.tendered|default:p.amount|floatformat:2 }}</td></tr>{% endfor %}
