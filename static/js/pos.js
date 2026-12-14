@@ -10,6 +10,7 @@
 
   let activeTerminal = null;
   let terminalHeartbeat = null;
+  let terminalResumeAttempted = false;
 
   function setWorkspaceEnabled(enabled) {
     const workspace = $('posWorkspace');
@@ -40,6 +41,7 @@
     setWorkspaceEnabled(false);
     $('terminalRelease').classList.add('d-none');
     $('activeTerminalNav').classList.add('d-none');
+    $('activeTerminalNav').classList.remove('d-flex');
     $('terminalConnect').classList.remove('d-none');
     $('terminalSelect').disabled = false;
     $('terminalConnect').disabled = false;
@@ -71,6 +73,7 @@
     $('terminalRelease').classList.remove('d-none');
     $('activeTerminalLabel').textContent = activeTerminal.code + ' — ' + activeTerminal.name;
     $('activeTerminalNav').classList.remove('d-none');
+    $('activeTerminalNav').classList.add('d-flex');
     showTerminalMessage('', false);
     setWorkspaceEnabled(true);
     render();
@@ -125,6 +128,16 @@
       else if (defaultTerminal) select.value = String(defaultTerminal.id);
       else if (available.length === 1) select.value = String(available[0].id);
       else select.value = '';
+
+      // A live lease owned by this exact browser session means this is a
+      // refresh/re-entry, so renew it and restore the POS without another prompt.
+      if (currentTerminal && !terminalResumeAttempted) {
+        terminalResumeAttempted = true;
+        select.disabled = true;
+        connect.disabled = true;
+        await acquireSelectedTerminal();
+        return;
+      }
 
       select.disabled = available.length === 0;
       connect.disabled = available.length === 0 || !select.value;
