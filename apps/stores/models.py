@@ -126,9 +126,13 @@ class Store(TimeStampedModel):
         # other databases can enforce one head office per taxpayer without
         # relying on unsupported conditional unique constraints.
         self.head_office_entity_id = self.business_entity_id if self.is_head_office else None
+        if not self.branch_code:
+            self.branch_code = None
         update_fields = kwargs.get("update_fields")
+        if update_fields is not None and "branch_code" in update_fields:
+            kwargs["update_fields"] = set(update_fields)
         if update_fields is not None and {"business_entity", "is_head_office"} & set(update_fields):
-            kwargs["update_fields"] = set(update_fields) | {"head_office_entity"}
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"head_office_entity"}
         with transaction.atomic():
             if self.is_default:
                 Store.objects.exclude(pk=self.pk).filter(is_default=True).update(is_default=False)
