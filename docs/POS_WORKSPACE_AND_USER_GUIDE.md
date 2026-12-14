@@ -2,7 +2,7 @@
 
 > Purpose: preserve the agreed POS redesign decisions as the implementation reference and the basis for the cashier/supervisor user manual.
 >
-> **Documentation status:** This document describes the agreed target workflow. Items marked **Planned** are not yet part of the live user interface unless separately confirmed as implemented. Do not use this document as proof of regulatory compliance or as a substitute for the final in-app instructions.
+> **Documentation status (14 December 2026):** This guide distinguishes implemented POS behavior from work still in progress. Terminal selection, terminal-aware navigation, desktop/mobile workspace, barcode Enter/Go behavior, and selectable product search fields are implemented and user-verified. Compact digital payment-proof controls remain in progress pending final verification. This guide is operational documentation, not evidence of BIR compliance.
 
 ## 1. Goals
 
@@ -16,7 +16,7 @@ The POS workspace should prioritize:
 - Compact payment-proof controls that do not waste vertical space.
 - Consistent behavior across devices without weakening server-side authorization.
 
-## 2. Terminal selection and session workflow — Planned entry-gate redesign
+## 2. Terminal selection and session workflow — Implemented
 
 ### Target cashier workflow
 
@@ -48,9 +48,9 @@ If every terminal is occupied, explain that no terminal is available and do not 
 
 ### Current implementation note
 
-The terminal lease foundation and POS API/server-side guards have been integrated. The user reported **175 tests passed** after the terminal integration. The dedicated full-screen selection gate and the redesigned workspace described below remain planned UI work. Preserve the existing lease services, heartbeat, release, and server-side checks when implementing the redesign.
+The terminal lease foundation, API/server-side guards, dedicated selection gate, and redesigned workspace have been integrated. The user reported **175 tests passed** after terminal integration. Preserve the existing lease services, heartbeat, release, and server-side checks in future work.
 
-## 3. POS navbar — Planned
+## 3. POS navbar — Implemented
 
 After a terminal is acquired, keep the navbar compact and show:
 - Active terminal name/code.
@@ -61,7 +61,7 @@ After a terminal is acquired, keep the navbar compact and show:
 
 Do not keep the terminal-selection panel inside the sales workspace after acquisition. The terminal indicator is informational; server-side lease validation remains authoritative.
 
-## 4. Desktop workspace — Planned
+## 4. Desktop workspace — Implemented
 
 Use the available viewport height (including modern dynamic viewport sizing where supported) and normal browser zoom.
 
@@ -91,7 +91,9 @@ Current behavior:
 
 The user verified the responsive layout and reported that `python manage.py test apps.sales` passed with 132 tests. Continue checking phone portrait/landscape, narrow phones, and tablet orientations when making related changes.
 
-## 6. Product search and barcode entry — Planned search improvements
+## 6. Product search and barcode entry — Implemented
+
+The user verified selectable All fields, SKU, product name, barcode, brand, and category search. Scanner input remains an exact barcode/SKU lookup independent of the manual search selector.
 
 ### Search-field selector
 
@@ -120,7 +122,9 @@ A physical barcode scanner (including a Bluetooth scanner paired with a phone) a
 - Scanning an item already in the cart should update quantity according to existing POS behavior; do not create inconsistent duplicate cart lines.
 - Prevent accidental form submission or checkout from the barcode field.
 
-## 7. Split payments and digital payment proof — Planned compact layout
+## 7. Split payments and digital payment proof — In Progress
+
+The compact reference/upload/status arrangement has been implemented in stages, including mobile camera/gallery capture and desktop webcam capture. Final cross-device verification is still required.
 
 For each digital split-payment row (GCash, Maya, or bank transfer), place these controls on one horizontal line where screen width permits:
 1. Reference-number textbox.
@@ -148,7 +152,7 @@ A green check means the proof image was successfully uploaded; it does **not** m
 - If proof is not required for the store, do not force an upload.
 - Keep the existing private storage and proof-verification workflow. Do not expose private proof files through public media URLs.
 
-## 8. Suggested cashier quick guide — Target workflow after implementation
+## 8. Cashier quick guide — Current workflow
 
 ### Start a POS session
 1. Sign in with your assigned account.
