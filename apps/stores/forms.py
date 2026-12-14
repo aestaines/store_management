@@ -61,6 +61,16 @@ class StoreForm(BootstrapFormMixin, forms.ModelForm):
             "Legacy store-level TIN fallback. For invoice identity, the assigned Business "
             "Entity's TIN is authoritative; avoid maintaining conflicting values here."
         )
+        self.fields["vat_rate"].help_text = (
+            "VAT rate used for VATable products. This does not change a product's tax classification; "
+            "VAT-exempt and zero-rated products retain their respective treatment."
+        )
+        self.fields["prices_include_tax"].label = "Product prices include VAT"
+        self.fields["prices_include_tax"].help_text = (
+            "When enabled, VATable product selling prices already include VAT and the POS extracts "
+            "the VAT portion. When disabled, the POS adds applicable VAT to VATable product prices. "
+            "This setting does not automatically change catalog prices and applies to future sales."
+        )
         self.fields["receipt_policy_enabled"].label = "Show exchange / return policy on receipt"
         self.fields["receipt_policy_text"].label = "Customer exchange / return policy"
         self.fields["receipt_policy_text"].help_text = (
