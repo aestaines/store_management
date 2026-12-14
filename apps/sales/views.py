@@ -893,6 +893,28 @@ def receipt(request, pk):
     )
     store = sale.store
     entity = store.business_entity
+    items = list(sale.items.select_related("variant__product"))
+
+    # Use tax classification captured at checkout. Older sales use a best-effort product fallback.
+    vatable_sales = Decimal("0.00")
+    zero_rated_sales = Decimal("0.00")
+    vat_exempt_sales = Decimal("0.00")
+    for item in items:
+        tax_type = item.tax_type or item.variant.product.tax_type
+        if tax_type == "vat":
+            vatable_sales += item.net_amount
+        elif tax_type == "zero":
+            zero_rated_sales += item.net_amount
+        elif tax_type == "exempt":
+            vat_exempt_sales += item.net_amount
+
+    tax_summary = {
+        "vatable_sales": vatable_sales,
+        "vat_amount": sum((item.tax_amount for item in items), Decimal("0.00")),
+        "zero_rated_sales": zero_rated_sales,
+        "vat_exempt_sales": vat_exempt_sales,
+        "total_sales": sum((item.line_total for item in items), Decimal("0.00")),
+    }
 
     # The registered taxpayer identity belongs to the Business Entity.
     # The store supplies the address and branch code for the location issuing
@@ -911,10 +933,11 @@ def receipt(request, pk):
     }
     return render(request, "sales/receipt.html", {
         "sale": sale,
-        "items": sale.items.all(),
+        "items": items,
         "payments": sale.payments.all(),
         "store": store,
         "seller": seller,
+        "tax_summary": tax_summary,
     })
 
 
