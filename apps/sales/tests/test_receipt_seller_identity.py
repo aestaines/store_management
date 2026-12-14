@@ -1,3 +1,5 @@
+import uuid
+
 from django.urls import reverse
 
 from apps.core.factories import make_product, make_store, stock_in
@@ -18,6 +20,7 @@ class ReceiptSellerIdentityTests(RoleTestCase):
             warehouse=self.warehouse,
             lines=[{"variant": self.product, "quantity": 1}],
             payments=[{"method": "cash", "amount": "112.00"}],
+            idempotency_key=uuid.uuid4(),
         )
         self.client.force_login(self.cashier)
 
