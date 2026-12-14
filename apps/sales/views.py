@@ -31,6 +31,7 @@ from apps.customers.models import Customer
 from apps.inventory import services as stock
 from apps.inventory.services import StockError
 from apps.stores.selectors import get_active_store
+from .terminal_views import require_owned_terminal
 
 from . import services
 from .models import Payment, PaymentProof, Sale, SaleReturn, SuspendedSale
@@ -240,6 +241,10 @@ def api_payment_proof_upload(request):
             status=400,
         )
 
+    terminal_error = require_owned_terminal(request, store)
+    if terminal_error:
+        return terminal_error
+
     try:
         checkout_key = uuid.UUID(request.POST.get("checkout_key", ""))
         payment_key = uuid.UUID(request.POST.get("payment_key", ""))
@@ -421,6 +426,11 @@ def api_checkout(request):
         key = uuid.UUID(str(data.get("key")))
     except (ValueError, TypeError, AttributeError):
         return JsonResponse({"error": "Invalid request."}, status=400)
+
+    terminal_error = require_owned_terminal(request, store)
+    if terminal_error:
+        return terminal_error
+
     try:
         if warehouse is None:
             raise SaleError("No sales location is set up.")
@@ -448,6 +458,11 @@ def api_hold(request):
         data = json.loads(request.body)
     except (ValueError, TypeError):
         return JsonResponse({"error": "Invalid request."}, status=400)
+
+    terminal_error = require_owned_terminal(request, store)
+    if terminal_error:
+        return terminal_error
+
     try:
         if warehouse is None:
             raise SaleError("No sales location is set up.")
