@@ -283,6 +283,7 @@
       const fileInput = payment.proof_row.querySelector('.pay-proof');
       if (preview) {
         preview.removeAttribute('src');
+        preview.hidden = true;
         preview.classList.add('d-none');
       }
       if (fileInput) fileInput.value = '';
@@ -593,6 +594,7 @@
             p.proof_preview_url = URL.createObjectURL(p.proof_file);
             if (preview) {
               preview.src = p.proof_preview_url;
+              preview.hidden = false;
               preview.classList.remove('d-none');
             }
 
@@ -644,8 +646,14 @@
     $('sumChange').textContent = money(f.change);
     $('sumDue').textContent = money(f.due);
     $('sumDue').className = f.due > 0 ? 'text-danger' : 'text-success';
-  
-    $('chargeBtn').disabled = busy || !cart.length || !f.valid || pays.some(p => p.proof_uploading);
+
+    const hasItems = cart.length > 0;
+    const checkoutPanel = $('posCheckoutPanel');
+    checkoutPanel.classList.toggle('is-empty', !hasItems);
+    checkoutPanel.querySelectorAll('input, select, textarea, button').forEach(control => {
+      control.disabled = !hasItems || (control.id === 'discType' || control.id === 'discValue') && !cfg.canDiscount;
+    });
+    $('chargeBtn').disabled = !hasItems || busy || !f.valid || pays.some(p => p.proof_uploading);
   }
 
 
