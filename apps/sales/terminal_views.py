@@ -5,7 +5,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.core.decorators import access_required
 from apps.stores.selectors import get_active_store
-from apps.stores.models import POSTerminal
+from apps.stores.models import POSTerminal, POSTerminalLease
 from apps.stores.terminal_services import (
     TerminalLeaseError,
     acquire_terminal,
@@ -105,10 +105,20 @@ def api_terminal_acquire(request):
         terminal_id = int(data.get("terminal_id"))
         current_terminal_id = request.session.get("pos_terminal_id")
         if current_terminal_id and int(current_terminal_id) != terminal_id:
-            return JsonResponse(
-                {"error": "Release your currently acquired terminal before switching to another terminal."},
-                status=409,
-            )
+            current_lease = POSTerminalLease.objects.filter(
+                terminal_id=current_terminal_id,
+                user=request.user,
+                session_key=session_key,
+                token=request.session.get("pos_terminal_token"),
+                expires_at__gt=timezone.now(),
+            ).exists()
+            if current_lease:
+                return JsonResponse(
+                    {"error": "Release your currently acquired terminal before switching to another terminal."},
+                    status=409,
+                )
+            request.session.pop("pos_terminal_id", None)
+            request.session.pop("pos_terminal_token", None)
         terminal = POSTerminal.objects.get(pk=terminal_id, store=store, is_active=True)
         lease, acquired = acquire_terminal(
             terminal_id=terminal.pk,
