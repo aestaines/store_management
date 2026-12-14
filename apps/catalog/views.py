@@ -3,6 +3,7 @@ import datetime as dt
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from django.contrib import messages
+from django.db import transaction
 from django.db.models import Count, F, OuterRef, Prefetch, Q, Subquery
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -591,6 +592,9 @@ def product_list(request):
         selected_brand_ids=selected_brand_ids,
         selected_subcategory_ids=selected_subcategory_ids,
         template_name="catalog/product_list.html",
+        can_manage_products=manage,
+        bulk_status_url=reverse("catalog:product_bulk_status"),
+        current_url=request.get_full_path(),
         title="Products", icon="fa-box-open",
         search_placeholder="Search name, SKU, barcode or brand",
         create_url=reverse("catalog:product_create") if manage else None, create_label="Add product",
@@ -959,6 +963,64 @@ def product_toggle(request, pk):
                  new={"is_active": product.is_active}, message=f"Product '{product.name}' {'restored' if product.is_active else 'archived'}")
     messages.success(request, f"'{product.name}' was {'restored' if product.is_active else 'archived'}.")
     return redirect("catalog:product_detail", pk=pk)
+
+
+@access_required(MANAGE)
+@require_POST
+def product_bulk_status(request):
+    """Archive or restore selected products without deleting their history."""
+    action = request.POST.get("action")
+    if action not in {"archive", "restore"}:
+        messages.error(request, "Choose a valid bulk action.")
+        return redirect("catalog:product_list")
+
+    raw_ids = request.POST.getlist("product_ids")
+    selected_ids = list(dict.fromkeys(
+        int(value) for value in raw_ids if value.isdigit()
+    ))
+    if not selected_ids:
+        messages.warning(request, "Select at least one product.")
+        return redirect(request.POST.get("next_url") or reverse("catalog:product_list"))
+    if len(selected_ids) > 500:
+        messages.error(request, "You can update up to 500 products at a time.")
+        return redirect(request.POST.get("next_url") or reverse("catalog:product_list"))
+
+    target_status = action == "restore"
+    products = list(Product.objects.filter(pk__in=selected_ids).order_by("pk"))
+    if not products:
+        messages.warning(request, "No selected products were found.")
+        return redirect(request.POST.get("next_url") or reverse("catalog:product_list"))
+
+    changed = 0
+    with transaction.atomic():
+        for product in products:
+            if product.is_active == target_status:
+                continue
+            old = {"is_active": product.is_active}
+            product.is_active = target_status
+            product.save(update_fields=["is_active", "updated_at"])
+            product.variants.filter(is_default=True).update(is_active=target_status)
+            audit.record(
+                Action.UPDATE,
+                "catalog",
+                request=request,
+                instance=product,
+                old=old,
+                new={"is_active": target_status},
+                message=f"Product '{product.name}' {'restored' if target_status else 'archived'} (bulk action)",
+            )
+            changed += 1
+
+    label = "restored" if target_status else "archived"
+    if changed:
+        messages.success(request, f"{changed} product(s) {label}.")
+    else:
+        messages.info(request, f"No products needed to be {label}.")
+
+    next_url = request.POST.get("next_url", "")
+    if not next_url.startswith("/") or next_url.startswith("//"):
+        next_url = reverse("catalog:product_list")
+    return redirect(next_url)
 
 
 @access_required(VIEW)
