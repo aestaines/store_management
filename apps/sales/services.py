@@ -592,6 +592,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
 
     sale = Sale.objects.create(
         store=store, warehouse=warehouse, cashier=user, customer=customer, price_type=price_type,
+        prices_include_tax=store.prices_include_tax,
         
         subtotal=totals["subtotal"],
         discount_type=(
