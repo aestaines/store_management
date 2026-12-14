@@ -29,6 +29,37 @@ def _terminal_context(request):
     return store, _session_key(request)
 
 
+def require_owned_terminal(request, store):
+    """Return an error response unless this exact browser session owns a live terminal."""
+    terminal_id = request.session.get("pos_terminal_id")
+    token = request.session.get("pos_terminal_token")
+    session_key = _session_key(request)
+    if not terminal_id or not token or store is None:
+        return JsonResponse({"error": "Acquire an available POS terminal before continuing."}, status=423)
+
+    terminal = POSTerminal.objects.filter(
+        pk=terminal_id,
+        store=store,
+        is_active=True,
+        store__is_active=True,
+    ).first()
+    if terminal is None:
+        return JsonResponse({"error": "Your selected POS terminal is unavailable. Please reconnect."}, status=409)
+
+    try:
+        renew_terminal_lease(
+            terminal_id=terminal.pk,
+            user=request.user,
+            session_key=session_key,
+            token=token,
+        )
+    except TerminalLeaseError as exc:
+        request.session.pop("pos_terminal_id", None)
+        request.session.pop("pos_terminal_token", None)
+        return JsonResponse({"error": str(exc)}, status=409)
+    return None
+
+
 @access_required(USE_POS)
 @require_GET
 def api_terminal_options(request):
