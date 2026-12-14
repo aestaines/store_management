@@ -1,6 +1,18 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
+{% block topbar_extra %}
+  <div id="activeTerminalNav" class="d-none align-items-center gap-2 me-2">
+    <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
+      <i class="fa-solid fa-cash-register text-primary"></i>
+      <span class="d-none d-sm-inline">Terminal:</span>
+      <strong id="activeTerminalLabel" class="fw-semibold"></strong>
+    </span>
+    <button type="button" id="terminalRelease" class="btn btn-outline-secondary btn-sm text-nowrap" title="Release this terminal and choose another">
+      <i class="fa-solid fa-right-left me-sm-1"></i><span class="d-none d-sm-inline">Switch</span>
+    </button>
+  </div>
+{% endblock %}
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
   <h4 class="page-title mb-0"><i class="fa-solid fa-cash-register text-primary me-2"></i>POS Terminal
@@ -30,11 +42,6 @@
     </div>
   </div>
 </section>
-<div id="activeTerminalBar" class="d-none d-flex justify-content-end align-items-center gap-2 mb-2">
-  <span class="small text-muted">Active terminal:</span>
-  <strong id="activeTerminalLabel" class="small"></strong>
-  <button type="button" id="terminalRelease" class="btn btn-outline-secondary btn-sm">Release terminal</button>
-</div>
 <div class="row g-3 d-none" id="posWorkspace">
   <div class="col-xl-8">
     <div class="card mb-3"><div class="card-body">
