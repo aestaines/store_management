@@ -6,6 +6,8 @@ app_name = "stores"
 
 urlpatterns = [
     path("settings/", views.settings_view, name="settings"),
+    path("business-entities/new/", views.business_entity_create, name="business_entity_create"),
+    path("business-entities/<int:pk>/edit/", views.business_entity_edit, name="business_entity_edit"),
     path("new/", views.store_create, name="store_create"),
     path("<int:pk>/edit/", views.store_edit, name="store_edit"),
     path("warehouses/new/", views.warehouse_create, name="warehouse_create"),
