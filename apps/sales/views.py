@@ -887,9 +887,35 @@ def sale_detail(request, pk):
 
 @access_any(VIEW_SALES, USE_POS)
 def receipt(request, pk):
-    sale = get_object_or_404(visible_sales(request.user), pk=pk)
+    sale = get_object_or_404(
+        visible_sales(request.user).select_related("store", "store__business_entity"),
+        pk=pk,
+    )
+    store = sale.store
+    entity = store.business_entity
+
+    # The registered taxpayer identity belongs to the Business Entity.
+    # The store supplies the address and branch code for the location issuing
+    # this document. Legacy store-level TIN remains a fallback for unassigned
+    # entities while existing customer records are being migrated.
+    seller = {
+        "registered_name": entity.registered_name if entity else store.name,
+        "business_name": entity.business_name if entity else "",
+        "tax_registration_status": entity.tax_registration_status if entity else "",
+        "tin": (entity.tin if entity and entity.tin else store.tin),
+        "branch_code": store.branch_code or "",
+        "registered_address": store.address,
+        "city": store.city,
+        "province": store.province,
+        "postal_code": store.postal_code,
+    }
     return render(request, "sales/receipt.html", {
-        "sale": sale, "items": sale.items.all(), "payments": sale.payments.all(), "store": sale.store})
+        "sale": sale,
+        "items": sale.items.all(),
+        "payments": sale.payments.all(),
+        "store": store,
+        "seller": seller,
+    })
 
 
 # ================================================================== returns
