@@ -38,6 +38,38 @@ class BusinessEntityModelTests(TestCase):
         with self.assertRaises(IntegrityError), transaction.atomic():
             Store.objects.create(name="Another Head Office", code="HO2", business_entity=entity, is_head_office=True)
 
+    def test_head_office_slot_tracks_entity_assignment(self):
+        first_entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
+        second_entity = BusinessEntity.objects.create(code="XYZ", registered_name="XYZ Trading")
+        store = Store.objects.create(
+            name="Head Office", code="HO", business_entity=first_entity, is_head_office=True
+        )
+        self.assertEqual(store.head_office_entity_id, first_entity.pk)
+
+        store.business_entity = second_entity
+        store.save(update_fields=["business_entity"])
+        store.refresh_from_db()
+        self.assertEqual(store.head_office_entity_id, second_entity.pk)
+
+        store.is_head_office = False
+        store.save(update_fields=["is_head_office"])
+        store.refresh_from_db()
+        self.assertIsNone(store.head_office_entity_id)
+
+    def test_multiple_stores_can_leave_branch_code_unassigned(self):
+        entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
+        first = Store.objects.create(name="Store 1", code="S1", business_entity=entity)
+        second = Store.objects.create(name="Store 2", code="S2", business_entity=entity)
+        self.assertIsNone(first.branch_code)
+        self.assertIsNone(second.branch_code)
+
+    def test_non_head_office_stores_can_share_the_same_entity(self):
+        entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
+        first = Store.objects.create(name="Branch 1", code="B1", business_entity=entity)
+        second = Store.objects.create(name="Branch 2", code="B2", business_entity=entity)
+        self.assertIsNone(first.head_office_entity_id)
+        self.assertIsNone(second.head_office_entity_id)
+
     def test_different_entities_can_reuse_branch_codes(self):
         first = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
         second = BusinessEntity.objects.create(code="XYZ", registered_name="XYZ Trading")
