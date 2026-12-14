@@ -8,6 +8,162 @@
   const uuid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() :
     'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
 
+  let activeTerminal = null;
+  let terminalHeartbeat = null;
+
+  function setWorkspaceEnabled(enabled) {
+    const workspace = $('posWorkspace');
+    if (!workspace) return;
+    workspace.querySelectorAll('input, button, select, textarea').forEach(el => {
+      el.disabled = !enabled;
+    });
+    workspace.classList.toggle('opacity-50', !enabled);
+    workspace.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+  }
+
+  function showTerminalMessage(message, isError) {
+    const el = $('terminalMessage');
+    el.textContent = message || '';
+    el.className = 'small mt-1 ' + (isError ? 'text-danger' : 'text-muted');
+  }
+
+  function stopTerminalHeartbeat() {
+    if (terminalHeartbeat) window.clearInterval(terminalHeartbeat);
+    terminalHeartbeat = null;
+  }
+
+  function loseTerminal(message) {
+    stopTerminalHeartbeat();
+    activeTerminal = null;
+    setWorkspaceEnabled(false);
+    $('terminalCurrent').textContent = 'No terminal acquired';
+    $('terminalStatus').className = 'badge text-bg-danger';
+    $('terminalStatus').textContent = 'Disconnected';
+    $('terminalRelease').classList.add('d-none');
+    $('terminalSelect').disabled = false;
+    $('terminalConnect').disabled = false;
+    showTerminalMessage(message, true);
+    refreshTerminalOptions(false);
+  }
+
+  async function acquireSelectedTerminal() {
+    const terminalId = $('terminalSelect').value;
+    if (!terminalId) return;
+    $('terminalConnect').disabled = true;
+    showTerminalMessage('Acquiring terminal...', false);
+    const result = await post(cfg.urls.terminalAcquire, { terminal_id: Number(terminalId) });
+    if (!result.ok) {
+      showTerminalMessage(result.data.error || 'Could not acquire this terminal.', true);
+      $('terminalConnect').disabled = false;
+      await refreshTerminalOptions(false);
+      return;
+    }
+
+    activeTerminal = {
+      id: result.data.terminal.id,
+      code: result.data.terminal.code,
+      name: result.data.terminal.name,
+      token: result.data.token
+    };
+    $('terminalCurrent').textContent = activeTerminal.code + ' — ' + activeTerminal.name;
+    $('terminalStatus').className = 'badge text-bg-success';
+    $('terminalStatus').textContent = 'Acquired';
+    $('terminalSelect').disabled = true;
+    $('terminalConnect').classList.add('d-none');
+    $('terminalRelease').classList.remove('d-none');
+    showTerminalMessage('This browser session owns the terminal. Keep this POS tab open while selling.', false);
+    setWorkspaceEnabled(true);
+    render();
+    stopTerminalHeartbeat();
+    terminalHeartbeat = window.setInterval(async function () {
+      if (!activeTerminal) return;
+      const heartbeat = await post(cfg.urls.terminalHeartbeat, {
+        terminal_id: activeTerminal.id,
+        token: activeTerminal.token
+      });
+      if (!heartbeat.ok) {
+        loseTerminal(heartbeat.data.error || 'Terminal ownership could not be renewed. Sales have been paused.');
+      }
+    }, 30000);
+  }
+
+  async function refreshTerminalOptions(autoAcquire) {
+    const select = $('terminalSelect');
+    const connect = $('terminalConnect');
+    try {
+      const response = await fetch(cfg.urls.terminals, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not load POS terminals.');
+
+      const terminals = data.terminals || [];
+      const available = terminals.filter(t => !t.in_use);
+      select.innerHTML = '';
+      if (!terminals.length) {
+        select.add(new Option('No active terminals configured', ''));
+        select.disabled = true;
+        connect.disabled = true;
+        showTerminalMessage('Ask a manager to add and activate a POS terminal in Store Settings.', true);
+        return;
+      }
+
+      terminals.forEach(t => {
+        let label = t.label;
+        if (t.in_use) label += ' — In Use' + (t.occupied_by ? ' (' + t.occupied_by + ')' : '');
+        const option = new Option(label, t.id);
+        option.disabled = t.in_use;
+        option.dataset.default = t.is_default ? '1' : '0';
+        select.add(option);
+      });
+
+      const defaultTerminal = available.find(t => t.is_default);
+      if (defaultTerminal) select.value = String(defaultTerminal.id);
+      else if (available.length === 1) select.value = String(available[0].id);
+      else select.value = '';
+
+      select.disabled = available.length === 0;
+      connect.disabled = available.length === 0 || !select.value;
+      if (!available.length) {
+        showTerminalMessage('All active POS terminals are currently in use. You cannot start a sale until one is released.', true);
+      } else if (autoAcquire && available.length === 1) {
+        await acquireSelectedTerminal();
+      } else {
+        showTerminalMessage('Select an available terminal, then choose Use terminal.', false);
+      }
+    } catch (error) {
+      select.innerHTML = '';
+      select.add(new Option('Unable to load terminals', ''));
+      select.disabled = true;
+      connect.disabled = true;
+      showTerminalMessage(error.message || 'Could not load POS terminals.', true);
+    }
+  }
+
+  $('terminalSelect').addEventListener('change', function () {
+    $('terminalConnect').disabled = !this.value || this.selectedOptions[0].disabled;
+  });
+  $('terminalConnect').addEventListener('click', acquireSelectedTerminal);
+  $('terminalRelease').addEventListener('click', async function () {
+    if (!activeTerminal || !confirm('Release this POS terminal? The cart will remain in this browser, but checkout will be disabled.')) return;
+    const released = await post(cfg.urls.terminalRelease, {
+      terminal_id: activeTerminal.id,
+      token: activeTerminal.token
+    });
+    if (!released.ok || !released.data.ok) {
+      showTerminalMessage(released.data.error || 'The terminal could not be released.', true);
+      return;
+    }
+    stopTerminalHeartbeat();
+    activeTerminal = null;
+    setWorkspaceEnabled(false);
+    $('terminalCurrent').textContent = 'No terminal acquired';
+    $('terminalStatus').className = 'badge text-bg-secondary';
+    $('terminalStatus').textContent = 'Not connected';
+    $('terminalRelease').classList.add('d-none');
+    $('terminalSelect').disabled = false;
+    $('terminalConnect').classList.remove('d-none');
+    await refreshTerminalOptions(false);
+  });
+
   let key = uuid();                 // one key per sale: sending it twice can never charge twice
   let cart = [];
   let customer = cfg.initial.customer;
@@ -521,7 +677,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
 
   // --------------------------------------------------------------- actions
   function payload() {
-    return { key: key, hold_id: holdId, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
+    return { key: key, terminal_id: activeTerminal ? activeTerminal.id : null, terminal_token: activeTerminal ? activeTerminal.token : null, hold_id: holdId, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
              discount_type: $('discType').value, discount_value: $('discValue').value || 0, label: $('holdLabel').value,
              items: cart.map(l => ({ variant_id: l.id, quantity: l.quantity })),
              payments: pays
@@ -716,5 +872,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'F2') { e.preventDefault(); $('scan').focus(); } });
 
+  setWorkspaceEnabled(false);
+  refreshTerminalOptions(true);
   showCustomer(); render();
 })();
