@@ -957,7 +957,11 @@ def receipt(request, pk):
         "store": store,
         "seller": seller,
         "tax_summary": tax_summary,
-        "prices_include_tax": store.prices_include_tax,
+        "prices_include_tax": (
+            sale.prices_include_tax
+            if sale.prices_include_tax is not None
+            else store.prices_include_tax
+        ),
     })
 
 
