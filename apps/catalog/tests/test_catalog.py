@@ -225,6 +225,82 @@ class ProductViewTests(RoleTestCase):
         self.assertEqual(self.client.get(reverse("catalog:product_edit", args=[v.product.pk])).status_code, 403)
         self.assertEqual(self.client.post(reverse("catalog:product_create"), product_post(self.cat, self.unit)).status_code, 403)
 
+    def test_bulk_archive_updates_products_variants_and_audit_logs(self):
+        first = make_product("Bulk archive one")
+        second = make_product("Bulk archive two")
+        self.client.force_login(self.manager)
+
+        response = self.client.post(
+            reverse("catalog:product_bulk_status"),
+            {
+                "action": "archive",
+                "product_ids": [first.product.pk, second.product.pk],
+                "next_url": reverse("catalog:product_list") + "?status=all",
+            },
+        )
+
+        self.assertRedirects(response, reverse("catalog:product_list") + "?status=all")
+        for item in (first, second):
+            item.product.refresh_from_db()
+            item.refresh_from_db()
+            self.assertFalse(item.product.is_active)
+            self.assertFalse(item.is_active)
+        self.assertEqual(
+            AuditLog.objects.filter(module="catalog", action="update",
+                                    message__contains="(bulk action)").count(),
+            2,
+        )
+
+    def test_bulk_restore_updates_products_variants_and_audit_logs(self):
+        item = make_product("Bulk restore")
+        item.product.is_active = False
+        item.product.save(update_fields=["is_active", "updated_at"])
+        item.is_active = False
+        item.save(update_fields=["is_active", "updated_at"])
+        self.client.force_login(self.manager)
+
+        response = self.client.post(
+            reverse("catalog:product_bulk_status"),
+            {"action": "restore", "product_ids": [item.product.pk]},
+        )
+
+        self.assertRedirects(response, reverse("catalog:product_list"))
+        item.product.refresh_from_db()
+        item.refresh_from_db()
+        self.assertTrue(item.product.is_active)
+        self.assertTrue(item.is_active)
+        self.assertTrue(AuditLog.objects.filter(
+            module="catalog", action="update", message__contains="restored (bulk action)"
+        ).exists())
+
+    def test_bulk_status_requires_manage_permission_and_post(self):
+        item = make_product("Protected bulk action")
+        self.client.force_login(self.cashier)
+
+        response = self.client.post(
+            reverse("catalog:product_bulk_status"),
+            {"action": "archive", "product_ids": [item.product.pk]},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.client.get(reverse("catalog:product_bulk_status")).status_code,
+            405,
+        )
+        item.product.refresh_from_db()
+        self.assertTrue(item.product.is_active)
+
+    def test_bulk_status_rejects_empty_selection_and_invalid_action(self):
+        self.client.force_login(self.manager)
+        url = reverse("catalog:product_bulk_status")
+
+        response = self.client.post(url, {"action": "archive"})
+        self.assertRedirects(response, reverse("catalog:product_list"))
+
+        response = self.client.post(
+            url, {"action": "delete", "product_ids": ["1"]}
+        )
+        self.assertRedirects(response, reverse("catalog:product_list"))
+
     def test_product_list_filters_by_minimum_selling_price(self):
         cheap = make_product("Cheap item")
         expensive = make_product("Expensive item")
