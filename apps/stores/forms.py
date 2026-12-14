@@ -47,7 +47,7 @@ class StoreForm(BootstrapFormMixin, forms.ModelForm):
         return self.cleaned_data["code"].strip().upper()
 
     def clean_branch_code(self):
-        return self.cleaned_data["branch_code"].strip()
+        return self.cleaned_data["branch_code"].strip() or None
 
     def clean(self):
         cleaned = super().clean()
