@@ -248,10 +248,37 @@
     return DIGITAL_PAYMENT_METHODS.includes(method);
   }
 
+  function setPaymentProofStatus(row, state, message) {
+    if (!row) return;
+    const status = row.querySelector('.pay-proof-status');
+    if (!status) return;
+    const classes = {
+      idle: 'text-muted',
+      selected: 'text-muted',
+      uploading: 'text-primary',
+      uploaded: 'text-success',
+      error: 'text-danger'
+    };
+    status.className = 'small pay-proof-status ' + (classes[state] || 'text-muted');
+    status.textContent = message;
+    status.title = message;
+  }
+
   function resetPaymentProof(payment) {
+    payment.proof_upload_version = (payment.proof_upload_version || 0) + 1;
     payment.proof_file = null;
     payment.proof_uploaded = false;
     payment.proof_uploading = false;
+    if (payment.proof_preview_url) URL.revokeObjectURL(payment.proof_preview_url);
+    payment.proof_preview_url = null;
+    if (payment.proof_row) {
+      const preview = payment.proof_row.querySelector('.pay-proof-thumb');
+      if (preview) {
+        preview.removeAttribute('src');
+        preview.classList.add('d-none');
+      }
+      setPaymentProofStatus(payment.proof_row, 'idle', 'No proof uploaded');
+    }
   }
 
   cfg.initial.items.forEach(i => cart.push(normalise(i, parseFloat(i.quantity))));
@@ -493,28 +520,23 @@
               : '') +
           '</div>' +
   
-          '<input class="form-control form-control-sm mt-1 pay-ref ' +
-            (digital ? '' : 'd-none') + '" ' +
-            'placeholder="Reference no. (optional)" ' +
-            'value="' + esc(p.reference) + '">' +
-  
           (digital
-            ? '<div class="mt-2">' +
-                '<label class="form-label small mb-1">' +
-                  'Payment screenshot ' +
-                  (proofRequired
-                    ? '<span class="text-danger">*</span>'
-                    : '<span class="text-muted">(optional)</span>') +
+            ? '<div class="pay-proof-controls mt-1">' +
+                '<input class="form-control form-control-sm pay-ref" ' +
+                  'placeholder="Reference no. (optional)" aria-label="Payment reference number" ' +
+                  'value="' + esc(p.reference) + '">' +
+                '<label class="btn btn-outline-secondary btn-sm pay-proof-picker mb-0" ' +
+                  'title="Choose or replace payment screenshot" aria-label="Choose or replace payment screenshot">' +
+                  '<i class="fa-solid fa-paperclip"></i>' +
+                  '<input type="file" class="pay-proof visually-hidden" ' +
+                    'accept="image/jpeg,image/png,image/webp" aria-label="Payment screenshot">' +
                 '</label>' +
-  
-                '<input type="file" class="form-control form-control-sm pay-proof" ' +
-                  'accept="image/jpeg,image/png,image/webp">' +
-  
-                '<div class="small mt-1 pay-proof-status">' +
-                  (p.proof_uploaded
-                    ? '<span class="text-success">Proof uploaded</span>'
-                    : '<span class="text-muted">No screenshot uploaded</span>') +
-                '</div>' +
+                '<span class="small pay-proof-status ' +
+                  (p.proof_uploaded ? 'text-success' : 'text-muted') + '" ' +
+                  'role="status" aria-live="polite">' +
+                  (p.proof_uploaded ? 'Uploaded' : (proofRequired ? 'Proof required' : 'Optional proof')) +
+                '</span>' +
+                '<img class="pay-proof-thumb d-none" alt="Payment proof preview">' +
               '</div>'
             : '');
   
@@ -522,6 +544,7 @@
         const amt = row.querySelector('.pay-amount');
         const ref = row.querySelector('.pay-ref');
         const file = row.querySelector('.pay-proof');
+        p.proof_row = row;
   
         sel.addEventListener('change', function () {
           p.method = sel.value;
@@ -539,29 +562,34 @@
         ref.addEventListener('input', function () {
           p.reference = ref.value;
           resetPaymentProof(p);
-          const status = row.querySelector('.pay-proof-status');
-  
-          if (status) {
-            status.innerHTML =
-              '<span class="text-muted">Payment details changed. Upload proof again.</span>';
-          }
-  
           update();
         });
   
         if (file) {
-          file.addEventListener('change', function () {
+          file.addEventListener('change', async function () {
+            resetPaymentProof(p);
             p.proof_file = file.files[0] || null;
-            p.proof_uploaded = false;
-  
-            const status = row.querySelector('.pay-proof-status');
-  
-            if (status) {
-              status.textContent = p.proof_file
-                ? 'Screenshot selected. Upload will happen before checkout.'
-                : 'No screenshot uploaded';
+            const preview = row.querySelector('.pay-proof-thumb');
+
+            if (!p.proof_file) {
+              setPaymentProofStatus(row, 'idle', proofRequired ? 'Proof required' : 'Optional proof');
+              update();
+              return;
             }
-  
+
+            p.proof_preview_url = URL.createObjectURL(p.proof_file);
+            if (preview) {
+              preview.src = p.proof_preview_url;
+              preview.classList.remove('d-none');
+            }
+            setPaymentProofStatus(row, 'selected', 'Image selected');
+            update();
+
+            try {
+              await uploadPaymentProof(p);
+            } catch (error) {
+              setPaymentProofStatus(row, 'error', error.message || 'Upload failed. Choose the file to retry.');
+            }
             update();
           });
         }
@@ -779,43 +807,56 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   }
 
   async function uploadPaymentProof(payment) {
+    if (!payment.proof_file) {
+      throw new Error('Choose a payment screenshot first.');
+    }
+
+    const uploadVersion = payment.proof_upload_version || 0;
     const formData = new FormData();
-  
     formData.append('checkout_key', key);
     formData.append('payment_key', payment.payment_key);
     formData.append('method', payment.method);
     formData.append('amount', payment.amount);
     formData.append('reference', payment.reference || '');
     formData.append('image', payment.proof_file);
-  
+
     payment.proof_uploading = true;
-  
+    setPaymentProofStatus(payment.proof_row, 'uploading', 'Uploading…');
+    update();
+
     try {
       const response = await fetch(cfg.paymentProofUpload, {
         method: 'POST',
-        headers: {
-          'X-CSRFToken': cfg.csrf
-        },
+        headers: { 'X-CSRFToken': cfg.csrf },
         body: formData
       });
-  
+
       let data = {};
-  
       try {
         data = await response.json();
       } catch (e) {
         data = { error: 'Unexpected response from the upload server.' };
       }
-  
+
       if (!response.ok) {
         throw new Error(data.error || 'Payment screenshot upload failed.');
       }
-  
-      payment.proof_uploaded = true;
+
+      if (uploadVersion === (payment.proof_upload_version || 0)) {
+        payment.proof_uploaded = true;
+        setPaymentProofStatus(payment.proof_row, 'uploaded', 'Uploaded');
+      }
       return true;
-  
+    } catch (error) {
+      if (uploadVersion === (payment.proof_upload_version || 0)) {
+        payment.proof_uploaded = false;
+        setPaymentProofStatus(payment.proof_row, 'error', error.message || 'Upload failed');
+      }
+      throw error;
     } finally {
-      payment.proof_uploading = false;
+      if (uploadVersion === (payment.proof_upload_version || 0)) {
+        payment.proof_uploading = false;
+      }
     }
   }
 
@@ -914,7 +955,8 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   });
   $('clearBtn').addEventListener('click', function () {
     if (cart.length && !confirm('Clear the whole cart?')) return;
-    cart = []; customer = null; 
+    cart = []; customer = null;
+    pays.forEach(resetPaymentProof);
     pays = [{
       method: 'cash',
       amount: '',
