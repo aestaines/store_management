@@ -44,7 +44,7 @@
     $('terminalSelect').disabled = false;
     $('terminalConnect').disabled = false;
     showTerminalMessage(message, true);
-    refreshTerminalOptions(false);
+    refreshTerminalOptions();
   }
 
   async function acquireSelectedTerminal() {
@@ -91,7 +91,7 @@
     }, 30000);
   }
 
-  async function refreshTerminalOptions(autoAcquire) {
+  async function refreshTerminalOptions() {
     const select = $('terminalSelect');
     const connect = $('terminalConnect');
     try {
@@ -876,5 +876,5 @@ $('scanBtn').addEventListener('click', lookupBarcode);
 
   showCustomer(); render();
   setWorkspaceEnabled(false);
-  refreshTerminalOptions(true);
+  refreshTerminalOptions();
 })();
