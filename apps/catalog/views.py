@@ -1207,7 +1207,7 @@ def _product_export_data(request):
     if request.GET.get("selection") == "selected":
         selected_ids = [value for value in request.GET.getlist("product_ids") if value.isdigit()]
         if not selected_ids:
-            return HttpResponseBadRequest("Select at least one product to export.")
+            return HttpResponseBadRequest("Select at least one product to export."), None, None
         qs = qs.filter(pk__in=set(selected_ids))
 
     can_view_cost = request.user.has_perm("accounts.view_cost_price")
