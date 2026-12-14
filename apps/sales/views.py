@@ -904,7 +904,6 @@ def receipt(request, pk):
         tax_type = item.tax_type or item.variant.product.tax_type
         if tax_type == "vat":
             vat_rates.add(item.tax_rate if item.tax_rate is not None else store.vat_rate)
-        if tax_type == "vat":
             vatable_sales += item.net_amount
         elif tax_type == "zero":
             zero_rated_sales += item.net_amount
