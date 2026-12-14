@@ -1,0 +1,134 @@
+import json
+import uuid
+
+from django.http import JsonResponse
+from django.views.decorators.http import require_GET, require_POST
+
+from apps.core.decorators import access_required
+from apps.stores.selectors import get_active_store
+from apps.stores.models import POSTerminal, POSTerminalLease
+from apps.stores.terminal_services import (
+    TerminalLeaseError,
+    acquire_terminal,
+    release_terminal,
+    renew_terminal_lease,
+)
+
+USE_POS = "accounts.use_pos"
+
+
+def _session_key(request):
+    if not request.session.session_key:
+        request.session.save()
+    return request.session.session_key
+
+
+def _terminal_context(request):
+    store = get_active_store(request.user)
+    if store is None:
+        return None, None
+    return store, _session_key(request)
+
+
+@access_required(USE_POS)
+@require_GET
+def api_terminal_options(request):
+    store, _ = _terminal_context(request)
+    if store is None:
+        return JsonResponse({"error": "No active store is assigned."}, status=400)
+
+    terminals = POSTerminal.objects.filter(store=store, is_active=True).select_related(
+        "active_lease__user"
+    )
+    now = __import__("django.utils.timezone", fromlist=["now"]).now()
+    results = []
+    for terminal in terminals:
+        lease = getattr(terminal, "active_lease", None)
+        in_use = bool(lease and lease.expires_at > now)
+        results.append({
+            "id": terminal.pk,
+            "code": terminal.code,
+            "name": terminal.name,
+            "label": f"{terminal.code} — {terminal.name}",
+            "is_default": terminal.is_default,
+            "in_use": in_use,
+            "occupied_by": lease.user.get_username() if in_use else None,
+        })
+    return JsonResponse({"terminals": results})
+
+
+@access_required(USE_POS)
+@require_POST
+def api_terminal_acquire(request):
+    store, session_key = _terminal_context(request)
+    if store is None:
+        return JsonResponse({"error": "No active store is assigned."}, status=400)
+    try:
+        data = json.loads(request.body or "{}")
+        terminal_id = int(data.get("terminal_id"))
+        terminal = POSTerminal.objects.get(pk=terminal_id, store=store, is_active=True)
+        lease, acquired = acquire_terminal(
+            terminal_id=terminal.pk,
+            user=request.user,
+            session_key=session_key,
+        )
+    except (ValueError, TypeError, json.JSONDecodeError, POSTerminal.DoesNotExist):
+        return JsonResponse({"error": "Please select an available POS terminal."}, status=400)
+    except TerminalLeaseError as exc:
+        return JsonResponse({"error": str(exc)}, status=409)
+
+    request.session["pos_terminal_id"] = terminal.pk
+    request.session["pos_terminal_token"] = str(lease.token)
+    return JsonResponse({
+        "ok": True,
+        "acquired": acquired,
+        "terminal": {"id": terminal.pk, "code": terminal.code, "name": terminal.name},
+        "token": str(lease.token),
+        "expires_at": lease.expires_at.isoformat(),
+    })
+
+
+@access_required(USE_POS)
+@require_POST
+def api_terminal_heartbeat(request):
+    store, session_key = _terminal_context(request)
+    try:
+        data = json.loads(request.body or "{}")
+        terminal_id = int(data.get("terminal_id"))
+        token = str(data.get("token") or "")
+        terminal = POSTerminal.objects.get(pk=terminal_id, store=store, is_active=True)
+        lease = renew_terminal_lease(
+            terminal_id=terminal.pk,
+            user=request.user,
+            session_key=session_key,
+            token=token,
+        )
+    except (ValueError, TypeError, json.JSONDecodeError, POSTerminal.DoesNotExist):
+        return JsonResponse({"error": "Invalid terminal session."}, status=400)
+    except TerminalLeaseError as exc:
+        return JsonResponse({"error": str(exc)}, status=409)
+    return JsonResponse({"ok": True, "expires_at": lease.expires_at.isoformat()})
+
+
+@access_required(USE_POS)
+@require_POST
+def api_terminal_release(request):
+    store, session_key = _terminal_context(request)
+    try:
+        data = json.loads(request.body or "{}")
+        terminal_id = int(data.get("terminal_id"))
+        token = str(data.get("token") or "")
+        terminal = POSTerminal.objects.get(pk=terminal_id, store=store)
+    except (ValueError, TypeError, json.JSONDecodeError, POSTerminal.DoesNotExist):
+        return JsonResponse({"error": "Invalid terminal session."}, status=400)
+
+    released = release_terminal(
+        terminal_id=terminal.pk,
+        user=request.user,
+        session_key=session_key,
+        token=token,
+    )
+    if released:
+        request.session.pop("pos_terminal_id", None)
+        request.session.pop("pos_terminal_token", None)
+    return JsonResponse({"ok": released})
