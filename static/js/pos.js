@@ -174,6 +174,7 @@
     setWorkspaceEnabled(false);
     $('terminalRelease').classList.add('d-none');
     $('activeTerminalNav').classList.add('d-none');
+    $('activeTerminalNav').classList.remove('d-flex');
     $('terminalSelect').disabled = false;
     $('terminalConnect').classList.remove('d-none');
     await refreshTerminalOptions(false);
