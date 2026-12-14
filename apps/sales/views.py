@@ -899,8 +899,11 @@ def receipt(request, pk):
     vatable_sales = Decimal("0.00")
     zero_rated_sales = Decimal("0.00")
     vat_exempt_sales = Decimal("0.00")
+    vat_rates = set()
     for item in items:
         tax_type = item.tax_type or item.variant.product.tax_type
+        if tax_type == "vat":
+            vat_rates.add(item.tax_rate if item.tax_rate is not None else store.vat_rate)
         if tax_type == "vat":
             vatable_sales += item.net_amount
         elif tax_type == "zero":
@@ -911,6 +914,7 @@ def receipt(request, pk):
     tax_summary = {
         "vatable_sales": vatable_sales,
         "vat_amount": sum((item.tax_amount for item in items), Decimal("0.00")),
+        "vat_rate_label": ", ".join(f"{rate:.2f}%" for rate in sorted(vat_rates)),
         "zero_rated_sales": zero_rated_sales,
         "vat_exempt_sales": vat_exempt_sales,
         "total_sales": sum((item.line_total for item in items), Decimal("0.00")),
