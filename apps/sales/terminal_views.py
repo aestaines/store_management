@@ -125,7 +125,7 @@ def api_terminal_acquire(request):
             user=request.user,
             session_key=session_key,
         )
-    except (ValueError, TypeError, json.JSONDecodeError, POSTerminal.DoesNotExist):
+    except (ValueError, TypeError, AttributeError, json.JSONDecodeError, POSTerminal.DoesNotExist):
         return JsonResponse({"error": "Please select an available POS terminal."}, status=400)
     except TerminalLeaseError as exc:
         return JsonResponse({"error": str(exc)}, status=409)
