@@ -684,7 +684,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
 
   // --------------------------------------------------------------- actions
   function payload() {
-    return { key: key, terminal_id: activeTerminal ? activeTerminal.id : null, terminal_token: activeTerminal ? activeTerminal.token : null, hold_id: holdId, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
+    return { key: key, hold_id: holdId, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
              discount_type: $('discType').value, discount_value: $('discValue').value || 0, label: $('holdLabel').value,
              items: cart.map(l => ({ variant_id: l.id, quantity: l.quantity })),
              payments: pays
