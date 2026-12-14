@@ -1,0 +1,240 @@
+# POS Workspace Design and User Guide
+
+> Purpose: preserve the agreed POS redesign decisions as the implementation reference and the basis for the cashier/supervisor user manual.
+>
+> **Documentation status:** This document describes the agreed target workflow. Items marked **Planned** are not yet part of the live user interface unless separately confirmed as implemented. Do not use this document as proof of regulatory compliance or as a substitute for the final in-app instructions.
+
+## 1. Goals
+
+The POS should be fast, readable, and practical for cashiers using desktop computers, laptops, tablets, and phones. The cashier should not need browser full-screen mode (F11) or reduced browser zoom just to see the important controls.
+
+The POS workspace should prioritize:
+- Fast product lookup and barcode entry.
+- Clear cart lines, quantities, prices, and totals.
+- Checkout and payment controls that remain easy to reach.
+- A clear indication of which terminal the browser session owns.
+- Compact payment-proof controls that do not waste vertical space.
+- Consistent behavior across devices without weakening server-side authorization.
+
+## 2. Terminal selection and session workflow — Planned entry-gate redesign
+
+### Target cashier workflow
+
+1. The cashier signs in normally.
+2. The cashier opens POS from the sidebar or enters the POS URL directly.
+3. A dedicated **Select POS Terminal** screen appears before the sales workspace.
+4. The screen lists active terminals belonging to the user's active/authorized store.
+5. Available terminals can be selected. Occupied terminals remain visible but disabled and display **In Use**; where appropriate, show the occupying username.
+6. A sensible available/default terminal may be preselected, but the cashier explicitly confirms with **Start POS**.
+7. The server atomically acquires the terminal for that Django browser session.
+8. Only after successful acquisition does the application display the POS workspace.
+9. The navbar shows the active terminal beside the logged-in user.
+10. The cashier can explicitly release the terminal or use the supported switch-terminal flow.
+
+If every terminal is occupied, explain that no terminal is available and do not expose checkout actions. If acquisition fails because another browser wins the race, refresh the availability state and ask the cashier to select an available terminal.
+
+### Terminal occupancy and security rules
+
+- A terminal lease belongs to a specific authenticated user **and** Django browser session, not merely to a username.
+- The same account may have multiple browser/device sessions. Each session must acquire its own terminal lease.
+- A second browser cannot use a terminal already held by the first browser, even if both browsers belong to the same user.
+- One browser session may own only one terminal at a time unless a deliberate, audited switching workflow releases the first lease.
+- Occupied terminals stay visible but cannot be selected.
+- Inactive terminals are not offered.
+- Heartbeats renew the lease. If ownership cannot be confirmed, disable sales actions and require the cashier to reconnect/reacquire.
+- The server must validate ownership for checkout and other state-changing POS operations. Hiding or disabling a button in JavaScript is not a security boundary.
+- Do not automatically release a lease merely because a tab is refreshed or the browser closes; lease expiry is the fallback for crashes and unexpected disconnections.
+- Terminal lease, cashier shift, and business-day/Z-reading closure are separate concepts.
+
+### Current implementation note
+
+The terminal lease foundation and POS API/server-side guards have been integrated. The user reported **175 tests passed** after the terminal integration. The dedicated full-screen selection gate and the redesigned workspace described below remain planned UI work. Preserve the existing lease services, heartbeat, release, and server-side checks when implementing the redesign.
+
+## 3. POS navbar — Planned
+
+After a terminal is acquired, keep the navbar compact and show:
+- Active terminal name/code.
+- Store/branch where space permits.
+- Logged-in user.
+- A clear terminal status indicator.
+- An explicit release/switch action where authorized.
+
+Do not keep the terminal-selection panel inside the sales workspace after acquisition. The terminal indicator is informational; server-side lease validation remains authoritative.
+
+## 4. Desktop workspace — Planned
+
+Use the available viewport height (including modern dynamic viewport sizing where supported) and normal browser zoom.
+
+Recommended structure:
+- Compact navbar.
+- Product search and barcode input near the top.
+- Product results/catalog area.
+- Cart area with readable product descriptions, quantities, unit prices, and line totals.
+- Persistent subtotal, discount, tax, and grand-total summary.
+- Checkout/payment actions anchored within the cart area.
+
+The product results and cart items should scroll independently. Avoid unnecessary page-level scrolling. Keep the cart sufficiently wide and tall to make line items easy to inspect. Do not hide essential prices, quantities, or checkout actions to save space.
+
+## 5. Mobile and tablet workspace — Planned
+
+Mobile is a first-class POS experience, not just a scaled desktop page.
+
+Target behavior:
+- Compact top bar with the active terminal.
+- Search/barcode field readily accessible.
+- Responsive product grid, typically two columns when the available width permits.
+- No horizontal page scrolling.
+- A prominent Cart control showing item count and total.
+- Cart shown in a dedicated view or full-height drawer on narrow screens.
+- Checkout and payment actions reachable without scrolling through the entire product catalog.
+- Touch-friendly controls and readable text.
+- Product results and cart contents scroll independently where appropriate.
+
+Test phone portrait and landscape, tablet, and desktop/laptop sizes. The interface should remain usable at normal browser zoom.
+
+## 6. Product search and barcode entry — Planned search improvements
+
+### Search-field selector
+
+Default search mode: **All fields**.
+
+Allow the cashier to choose:
+- All fields
+- SKU
+- Product name
+- Barcode
+- Brand
+- Category
+
+Manual search should respect the selected field. Partial matching should be useful for product names and other appropriate text fields. Results should display enough information to identify the correct item, such as product name, SKU, barcode, selling price, and available stock where appropriate.
+
+Preserve the current store/branch scope and product eligibility rules. Do not expose products the cashier is not allowed to sell.
+
+### Scanner behavior
+
+A physical barcode scanner (including a Bluetooth scanner paired with a phone) and manual on-screen keyboard entry must both work.
+
+- Scanner input is always interpreted as a barcode, regardless of the manual search-field selector.
+- Handle Enter explicitly on the barcode input. Enter/Go must submit the barcode/search value; it must not merely move focus to the next textbox or submit the whole checkout form.
+- Provide a visible Search/Add fallback because some mobile keyboards do not expose an Enter key.
+- After a successful scan, add the item using existing cart rules and return focus to the barcode input for the next scan.
+- Scanning an item already in the cart should update quantity according to existing POS behavior; do not create inconsistent duplicate cart lines.
+- Prevent accidental form submission or checkout from the barcode field.
+
+## 7. Split payments and digital payment proof — Planned compact layout
+
+For each digital split-payment row (GCash, Maya, or bank transfer), place these controls on one horizontal line where screen width permits:
+1. Reference-number textbox.
+2. Compact image/file-picker icon.
+3. Upload-status indicator.
+
+The reference field receives most of the available width. The upload and status controls remain compact. On very narrow phones, adapt without clipping or forcing horizontal scrolling.
+
+### Upload states
+
+- Not uploaded / required: visible warning or X state.
+- Uploading: progress state.
+- Successfully uploaded: green check state.
+- Upload error: clear error state and retry option.
+- Uploaded image: allow preview and replacement.
+
+A green check means the proof image was successfully uploaded; it does **not** mean the payment has been verified or approved.
+
+### Payment-proof rules
+
+- Respect the store's `require_digital_payment_proof` setting.
+- If proof is required, every digital split-payment component must have its own successfully uploaded proof before checkout.
+- Each digital payment retains its own reference number and proof association.
+- Cash payments do not require digital payment proof.
+- If proof is not required for the store, do not force an upload.
+- Keep the existing private storage and proof-verification workflow. Do not expose private proof files through public media URLs.
+
+## 8. Suggested cashier quick guide — Target workflow after implementation
+
+### Start a POS session
+1. Sign in with your assigned account.
+2. Open **POS**.
+3. Select an available terminal.
+4. Confirm **Start POS**.
+5. Check that the correct terminal appears in the navbar before accepting a sale.
+
+### Find and add products
+1. Leave search mode at **All fields** for ordinary lookup, or choose SKU, Product name, Barcode, Brand, or Category for a targeted search.
+2. Type a search value and press Enter/Go or use the visible Search/Add control.
+3. For a barcode scanner, scan the product barcode. Scanner input is treated as a barcode regardless of the selected manual search mode.
+4. Confirm the product and price in the cart.
+5. Repeat for additional items.
+
+### Review the cart
+1. Confirm item descriptions and quantities.
+2. Adjust quantities using the existing POS controls.
+3. Review discounts, tax, subtotal, and grand total.
+4. Confirm the amount due before payment.
+
+### Accept split payments
+1. Choose the required payment methods and enter each amount.
+2. For GCash, Maya, or bank transfer, enter the reference number.
+3. If the store requires proof, use the image icon to upload the proof for that specific digital payment.
+4. Wait for the successful-upload check before checkout.
+5. Remember that upload success is not payment approval; verification follows the separate authorized workflow.
+6. Confirm that the split-payment amounts reconcile to the amount due, then complete checkout.
+
+### Finish or leave the terminal
+1. Complete checkout and follow the existing receipt/printing workflow.
+2. When finished, use the explicit terminal release action.
+3. Do not assume logging out, closing a tab, or losing connectivity immediately releases a lease; an expired lease may remain occupied until its timeout.
+
+> The final cashier manual must be updated to match the actual implemented controls and labels. Do not instruct users to follow steps that have not shipped.
+
+## 9. Acceptance and regression checklist
+
+### Terminal workflow
+- [ ] Sidebar and direct-URL entry both show the terminal gate.
+- [ ] Available/default terminal preselection behaves consistently.
+- [ ] Occupied terminal remains visible and disabled.
+- [ ] Two browser sessions cannot acquire the same terminal.
+- [ ] Same user in separate sessions can acquire different terminals.
+- [ ] One session cannot silently acquire a second terminal.
+- [ ] Lease heartbeat, expiry, reconnect, release, and switching are safe.
+- [ ] Checkout is rejected server-side without valid ownership.
+
+### Workspace and devices
+- [ ] Desktop/laptop fits at normal zoom without requiring F11.
+- [ ] Cart lines and totals remain readable.
+- [ ] Product and cart areas scroll independently.
+- [ ] Phone portrait/landscape and tablet layouts have no horizontal overflow.
+- [ ] Mobile cart and checkout remain easy to reach.
+- [ ] Active terminal is visible in the navbar.
+
+### Search and barcode
+- [ ] All fields is the default.
+- [ ] SKU, product name, barcode, brand, and category searches work.
+- [ ] Manual Enter/Go submits instead of moving focus unexpectedly.
+- [ ] Visible Search/Add fallback works on mobile keyboards.
+- [ ] Physical and Bluetooth barcode scanners work.
+- [ ] Scanner input is always treated as barcode.
+- [ ] Focus returns to barcode input after successful scan.
+- [ ] Existing cart quantity/duplicate-line rules remain correct.
+
+### Payment proof and checkout
+- [ ] Reference, upload control, and status share a compact row where possible.
+- [ ] Not-uploaded, uploading, uploaded, and error states are clear.
+- [ ] Preview/replacement works.
+- [ ] Proof-required stores enforce a separate proof for every digital split payment.
+- [ ] Proof-optional stores do not force upload.
+- [ ] Cash does not require proof.
+- [ ] Upload success is not confused with payment verification.
+- [ ] Checkout, held sales, discounts, returns, receipts, and permissions regressions are tested.
+
+## 10. Related backlog items
+
+- ENH-305 — Dedicated terminal selection gate.
+- ENH-306 — Active terminal in navbar.
+- ENH-307 — Full-height desktop POS workspace.
+- ENH-308 — Responsive mobile/tablet POS.
+- ENH-309 — Mobile Enter/Go and barcode submission.
+- ENH-310 — Selectable product search fields.
+- ENH-311 — Compact split-payment reference and proof controls.
+- ENH-312 — Cross-device QA and documentation.
+
+Related existing roadmap items include ENH-281 to ENH-292 (BIR/invoice and receipt work), ENH-293 to ENH-298 (X/Z readings and cashier/day closing), and ENH-299 to ENH-304 (customer portal and loyalty).
