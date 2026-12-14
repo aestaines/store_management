@@ -543,7 +543,7 @@
                 '<span class="small pay-proof-status ' +
                   (p.proof_uploaded ? 'text-success' : 'text-muted') + '" ' +
                   'role="status" aria-live="polite">' +
-                  (p.proof_uploaded ? 'Uploaded' : (proofRequired ? 'Proof required' : 'Optional proof')) +
+                  (p.proof_uploaded ? 'Uploaded' : (proofRequired ? 'Not uploaded · Required' : 'Not uploaded · Optional')) +
                 '</span>' +
                 '<img class="pay-proof-thumb d-none" alt="Payment proof preview">' +
               '</div>'
@@ -585,7 +585,7 @@
             const preview = row.querySelector('.pay-proof-thumb');
 
             if (!p.proof_file) {
-              setPaymentProofStatus(row, 'idle', proofRequired ? 'Proof required' : 'Optional proof');
+              setPaymentProofStatus(row, 'idle', proofRequired ? 'Not uploaded · Required' : 'Not uploaded · Optional');
               update();
               return;
             }
