@@ -7,7 +7,24 @@
     <small class="text-muted fs-6 ms-2">{{ store.name }} &middot; {{ warehouse.name }}</small></h4>
   <a href="{% url 'sales:hold_list' %}" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-pause me-1"></i>Held sales <span class="badge text-bg-secondary">{{ held_count }}</span></a>
 </div>
-<div class="row g-3">
+<div class="card mb-3" id="terminalPanel">
+  <div class="card-body py-2">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <strong class="me-1">POS terminal:</strong>
+      <span id="terminalCurrent" class="text-muted">Checking available terminals...</span>
+      <span id="terminalStatus" class="badge text-bg-secondary">Not connected</span>
+      <div class="ms-auto d-flex flex-wrap align-items-center gap-2">
+        <select id="terminalSelect" class="form-select form-select-sm" style="min-width:220px" aria-label="Select POS terminal" disabled>
+          <option value="">Loading terminals...</option>
+        </select>
+        <button type="button" id="terminalConnect" class="btn btn-primary btn-sm" disabled>Use terminal</button>
+        <button type="button" id="terminalRelease" class="btn btn-outline-danger btn-sm d-none">Release terminal</button>
+      </div>
+    </div>
+    <div id="terminalMessage" class="small text-muted mt-1" role="status" aria-live="polite"></div>
+  </div>
+</div>
+<div class="row g-3" id="posWorkspace">
   <div class="col-xl-8">
     <div class="card mb-3"><div class="card-body">
       <label class="form-label fw-bold" for="scan">Scan a barcode or type the code, then press Enter</label>
@@ -95,5 +112,5 @@
 {{ config|json_script:"pos-config" }}
 {% endblock %}
 {% block extra_js %}
-<script src="{% static 'js/pos.js' %}?v=2"></script>
+<script src="{% static 'js/pos.js' %}?v=3"></script>
 {% endblock %}
