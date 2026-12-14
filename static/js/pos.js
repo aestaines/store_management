@@ -272,6 +272,7 @@
   }
 
   function resetPaymentProof(payment) {
+    clearTimeout(payment.proof_reference_timer);
     payment.proof_upload_version = (payment.proof_upload_version || 0) + 1;
     payment.proof_file = null;
     payment.proof_uploaded = false;
@@ -517,7 +518,7 @@
             '</select>' +
   
             '<input type="number" min="1" step="1" ' +
-              'class="form-control pay-amount" ' +
+              'class="form-control pay-amount text-end" ' +
               'placeholder="Amount" value="' + esc(p.amount) + '">' +
   
             '<button class="btn btn-outline-secondary pay-exact" ' +
@@ -539,7 +540,8 @@
                   'title="Choose or replace payment screenshot" aria-label="Choose or replace payment screenshot">' +
                   '<i class="fa-solid fa-paperclip"></i>' +
                   '<input type="file" class="pay-proof visually-hidden" ' +
-                    'accept="image/jpeg,image/png,image/webp" aria-label="Payment screenshot">' +
+                    'accept="image/jpeg,image/png,image/webp" aria-label="Payment screenshot" ' +
+                    (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
                 '</label>' +
                 '<span class="small pay-proof-status ' +
                   (p.proof_uploaded ? 'text-success' : 'text-muted') + '" ' +
@@ -566,13 +568,31 @@
         amt.addEventListener('input', function () {
           p.amount = amt.value;
           resetPaymentProof(p);
+          if (file) file.disabled = !(parseFloat(p.amount) > 0);
           update();
         });
   
         if (ref) {
           ref.addEventListener('input', function () {
             p.reference = ref.value;
-            resetPaymentProof(p);
+
+            // Keep the selected/uploaded image. If its reference metadata changes,
+            // update the existing pending proof with the same file after typing pauses.
+            if (p.proof_uploaded && p.proof_file) {
+              clearTimeout(p.proof_reference_timer);
+              p.proof_upload_version = (p.proof_upload_version || 0) + 1;
+              p.proof_uploading = true;
+              setPaymentProofStatus(row, 'uploading', 'Updating reference…');
+              p.proof_reference_timer = setTimeout(async function () {
+                p.proof_uploading = false;
+                try {
+                  await uploadPaymentProof(p);
+                } catch (error) {
+                  setPaymentProofStatus(row, 'error', error.message || 'Could not update reference.');
+                }
+                update();
+              }, 500);
+            }
             update();
           });
         }
@@ -599,7 +619,15 @@
             }
 
             if (!(parseFloat(p.amount) > 0)) {
-              setPaymentProofStatus(row, 'selected', 'Enter an amount, then select the screenshot again');
+              p.proof_file = null;
+              if (p.proof_preview_url) URL.revokeObjectURL(p.proof_preview_url);
+              p.proof_preview_url = null;
+              if (preview) {
+                preview.removeAttribute('src');
+                preview.hidden = true;
+                preview.classList.add('d-none');
+              }
+              setPaymentProofStatus(row, 'error', 'Enter a payment amount before choosing proof.');
               update();
               return;
             }
