@@ -75,22 +75,21 @@ Recommended structure:
 
 The product results and cart items should scroll independently. Avoid unnecessary page-level scrolling. Keep the cart sufficiently wide and tall to make line items easy to inspect. Do not hide essential prices, quantities, or checkout actions to save space.
 
-## 5. Mobile and tablet workspace — Planned
+## 5. Mobile and tablet workspace — Implemented
 
-Mobile is a first-class POS experience, not just a scaled desktop page.
+The POS now uses a dedicated mobile workflow rather than shrinking the desktop layout.
 
-Target behavior:
-- Compact top bar with the active terminal.
-- Search/barcode field readily accessible.
-- Responsive product grid, typically two columns when the available width permits.
-- No horizontal page scrolling.
-- A prominent Cart control showing item count and total.
-- Cart shown in a dedicated view or full-height drawer on narrow screens.
-- Checkout and payment actions reachable without scrolling through the entire product catalog.
-- Touch-friendly controls and readable text.
-- Product results and cart contents scroll independently where appropriate.
+Current behavior:
+- Compact top bar with the active terminal and terminal-switch control.
+- Search and barcode controls remain accessible in the product view.
+- Product results use two columns when the phone width permits and one column on very narrow screens.
+- A fixed bottom Cart control displays the current item count and total.
+- The Cart control switches to a dedicated cart and checkout view; the control then returns the cashier to product search.
+- Tablet landscape uses a side-by-side cart and checkout layout. Tablet portrait uses a vertically flowing layout.
+- Checkout and payment actions are reachable from the cart view without returning through the product catalog.
+- Mobile cart contents can scroll independently; the cart table has its own horizontal scrolling area where needed.
 
-Test phone portrait and landscape, tablet, and desktop/laptop sizes. The interface should remain usable at normal browser zoom.
+The user verified the responsive layout and reported that `python manage.py test apps.sales` passed with 132 tests. Continue checking phone portrait/landscape, narrow phones, and tablet orientations when making related changes.
 
 ## 6. Product search and barcode entry — Planned search improvements
 
