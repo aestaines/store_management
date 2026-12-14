@@ -1,6 +1,7 @@
 // POS terminal. Totals shown here are only a preview; the server recalculates everything at checkout.
 (function () {
   const cfg = JSON.parse(document.getElementById('pos-config').textContent);
+  document.body.classList.add('pos-page');
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -159,9 +160,23 @@
     $('terminalConnect').disabled = !this.value || this.selectedOptions[0].disabled;
   });
   $('terminalConnect').addEventListener('click', acquireSelectedTerminal);
-  $('terminalRelease').addEventListener('click', async function () {
-    if (!activeTerminal || !confirm('Release this POS terminal? The cart will remain in this browser, but checkout will be disabled.')) return;
-    const released = await post(cfg.urls.terminalRelease, {
+  $('terminalRelease').addEventListener('click', function () {
+    if (!activeTerminal) return;
+    const modalElement = document.getElementById('confirmModal');
+    const confirmButton = document.getElementById('confirmOk');
+    const messageElement = document.getElementById('confirmMessage');
+    if (!modalElement || !confirmButton || !messageElement || !window.bootstrap) return;
+    messageElement.textContent = 'Release this POS terminal? The cart will remain in this browser, but checkout will be disabled.';
+    confirmButton.textContent = 'Switch terminal';
+    confirmButton.classList.remove('btn-danger');
+    confirmButton.classList.add('btn-primary');
+    const modal = bootstrap.Modal.getOrCreateInstance(modalElement);
+    const confirmRelease = async function () {
+      confirmButton.removeEventListener('click', confirmRelease);
+      confirmButton.textContent = 'Yes, continue';
+      confirmButton.classList.remove('btn-primary');
+      confirmButton.classList.add('btn-danger');
+      const released = await post(cfg.urls.terminalRelease, {
       terminal_id: activeTerminal.id,
       token: activeTerminal.token
     });
@@ -177,7 +192,17 @@
     $('activeTerminalNav').classList.remove('d-flex');
     $('terminalSelect').disabled = false;
     $('terminalConnect').classList.remove('d-none');
-    await refreshTerminalOptions(false);
+      await refreshTerminalOptions(false);
+    };
+    confirmButton.addEventListener('click', confirmRelease);
+    modalElement.addEventListener('hidden.bs.modal', function cleanup() {
+      confirmButton.removeEventListener('click', confirmRelease);
+      confirmButton.textContent = 'Yes, continue';
+      confirmButton.classList.remove('btn-primary');
+      confirmButton.classList.add('btn-danger');
+      modalElement.removeEventListener('hidden.bs.modal', cleanup);
+    }, { once: true });
+    modal.show();
   });
 
   let key = uuid();                 // one key per sale: sending it twice can never charge twice
