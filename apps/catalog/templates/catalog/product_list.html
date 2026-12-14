@@ -562,12 +562,46 @@
   {% endif %}
 </div>
 
+<div class="modal fade" id="productImagePreviewModal" tabindex="-1" aria-labelledby="productImagePreviewTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="productImagePreviewTitle">Product image</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body text-center p-2 p-md-3">
+        <img id="productImagePreview" class="product-image-preview-large" src="" alt="">
+      </div>
+    </div>
+  </div>
+</div>
+
 {% include "partials/_pagination.html" %}
 
 {% endblock %}
 
 
 {% block extra_js %}
+  {{ block.super }}
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      const previewModal = document.getElementById("productImagePreviewModal");
+      const previewImage = document.getElementById("productImagePreview");
+      if (!previewModal || !previewImage) return;
+
+      previewModal.addEventListener("show.bs.modal", function (event) {
+        const trigger = event.relatedTarget;
+        if (!trigger) return;
+        previewImage.src = trigger.dataset.imageUrl || "";
+        previewImage.alt = trigger.dataset.imageAlt || "Product image";
+      });
+
+      previewModal.addEventListener("hidden.bs.modal", function () {
+        previewImage.src = "";
+        previewImage.alt = "";
+      });
+    });
+  </script>
   {{ block.super }}
 
   <script>
