@@ -899,6 +899,8 @@ def receipt(request, pk):
     vatable_sales = Decimal("0.00")
     zero_rated_sales = Decimal("0.00")
     vat_exempt_sales = Decimal("0.00")
+    unclassified_sales = Decimal("0.00")
+    unclassified_items = []
     vat_rates = set()
     for item in items:
         tax_type = item.tax_type or item.variant.product.tax_type
@@ -909,14 +911,28 @@ def receipt(request, pk):
             zero_rated_sales += item.net_amount
         elif tax_type == "exempt":
             vat_exempt_sales += item.net_amount
+        else:
+            # Never silently omit a line with an unknown tax classification.
+            unclassified_sales += item.net_amount
+            unclassified_items.append(item.product_name)
+
+    vat_amount = sum((item.tax_amount for item in items), Decimal("0.00"))
+    total_sales = sum((item.line_total for item in items), Decimal("0.00"))
+    classified_total = (
+        vatable_sales + vat_amount + zero_rated_sales
+        + vat_exempt_sales + unclassified_sales
+    )
 
     tax_summary = {
         "vatable_sales": vatable_sales,
-        "vat_amount": sum((item.tax_amount for item in items), Decimal("0.00")),
+        "vat_amount": vat_amount,
         "vat_rate_label": ", ".join(f"{rate:.2f}%" for rate in sorted(vat_rates)),
         "zero_rated_sales": zero_rated_sales,
         "vat_exempt_sales": vat_exempt_sales,
-        "total_sales": sum((item.line_total for item in items), Decimal("0.00")),
+        "unclassified_sales": unclassified_sales,
+        "unclassified_items": unclassified_items,
+        "total_sales": total_sales,
+        "reconciliation_difference": total_sales - classified_total,
     }
 
     # The registered taxpayer identity belongs to the Business Entity.
