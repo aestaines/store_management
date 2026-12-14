@@ -1199,8 +1199,8 @@ def product_import_template(request):
 
 def _product_export_data(request):
     """
-    Build export rows from the same filtered and sorted queryset as Product List.
-    Cost price is included only for users with the dedicated cost-price permission.
+    Build export rows using the same fields displayed in Product List.
+    Cost is included only for users with the dedicated cost-price permission.
     """
     qs = _filtered_product_queryset(request)
     qs, _, _ = _sort_product_queryset(request, qs)
@@ -1211,44 +1211,47 @@ def _product_export_data(request):
         qs = qs.filter(pk__in=set(selected_ids))
 
     can_view_cost = request.user.has_perm("accounts.view_cost_price")
-    headers = list(importer.COLUMNS)
-    if not can_view_cost:
-        headers.remove("cost_price")
+    headers = ["Image", "SKU", "Product", "Category", "Brand", "Price"]
+    if can_view_cost:
+        headers.append("Cost")
+    headers.extend([
+        "Expiry tracking", "Tax type", "Senior/PWD 20%", "BNPC 5%",
+        "Stock", "Status",
+    ])
 
     rows = []
     for product in qs:
         variant = product.default_variant
-        values = {
-            "sku": variant.sku if variant else "",
-            "barcode": variant.primary_barcode if variant else "",
-            "name": product.name,
-            "description": product.description,
-            "category": product.category.name if product.category else "",
-            "subcategory": product.subcategory.name if product.subcategory else "",
-            "brand": product.brand.name if product.brand else "",
-            "base_unit": product.base_unit.abbreviation if product.base_unit else "",
-            "purchase_unit": product.purchase_unit.abbreviation if product.purchase_unit else "",
-            "selling_unit": product.selling_unit.abbreviation if product.selling_unit else "",
-            "tax_type": product.tax_type,
-            "cost_price": variant.cost_price if variant else "",
-            "selling_price": variant.selling_price if variant else "",
-            "wholesale_price": variant.wholesale_price if variant else "",
-            "min_stock_level": product.min_stock_level,
-            "reorder_level": product.reorder_level,
-            "track_expiry": "yes" if product.track_expiry else "no",
-            "is_active": "yes" if product.is_active else "no",
-        }
-        rows.append([values[column] for column in headers])
+        values = [
+            product.image.name if product.image else "",
+            variant.sku if variant else "",
+            product.name,
+            product.category.name if product.category else "",
+            product.brand.name if product.brand else "",
+            variant.selling_price if variant else "",
+        ]
+        if can_view_cost:
+            values.append(variant.cost_price if variant else "")
+        values.extend([
+            "On" if product.track_expiry else "Off",
+            product.get_tax_type_display(),
+            "Yes" if product.is_sc_pwd_20_eligible else "No",
+            "Yes" if product.is_bnpc_5_eligible else "No",
+            f"{product.stock_total:,.3f} {product.base_unit.abbreviation if product.base_unit else ''}".strip(),
+            "Active" if product.is_active else "Archived",
+        ])
+        rows.append(values)
 
     return headers, rows, qs
 
 
 @access_required(MANAGE)
 def product_export(request):
-    headers, rows, _ = _product_export_data(request)
+    headers, rows, error_or_qs = _product_export_data(request)
+    if isinstance(headers, HttpResponseBadRequest):
+        return headers
     fmt = "xlsx" if request.GET.get("format") == "xlsx" else "csv"
     return export_response(fmt, "products", headers, rows, sheet_title="Products")
-
 
 DEJAVU_FONT_PATH = (
     Path(__file__).resolve().parent
@@ -1334,19 +1337,13 @@ def product_export_pdf(request):
         Spacer(1, 8),
     ]
 
-    headers = [
-        "Image",
-        "SKU",
-        "Product",
-        "Category",
-        "Brand",
-        "Selling Price",
-    ]
-
+    headers = ["Image", "SKU", "Product", "Category", "Brand", "Price"]
     if can_view_cost:
         headers.append("Cost")
-
-    headers.extend(["Stock", "Status"])
+    headers.extend([
+        "Expiry tracking", "Tax type", "Senior/PWD 20%", "BNPC 5%",
+        "Stock", "Status",
+    ])
 
     data = [
         [Paragraph(escape(header), header_style) for header in headers]
@@ -1355,61 +1352,43 @@ def product_export_pdf(request):
     for product in qs:
         variant = product.default_variant
 
-        # Product thumbnail with a safe fallback.
         thumbnail = "-"
-
         if product.image:
             try:
                 with product.image.open("rb") as image_file:
                     image_data = BytesIO(image_file.read())
-
                 thumbnail = RLImage(
                     image_data,
-                    width=12 * mm,
-                    height=12 * mm,
+                    width=10 * mm,
+                    height=10 * mm,
                     kind="proportional",
                 )
             except (OSError, ValueError):
                 pass
 
         sku = variant.sku if variant else "-"
-        price = (
-            f"₱{variant.selling_price:,.2f}"
-            if variant else "-"
-        )
-
+        price = f"₱{variant.selling_price:,.2f}" if variant else "-"
         row = [
             thumbnail,
             Paragraph(escape(str(sku)), cell_style),
             Paragraph(escape(product.name), cell_style),
-            Paragraph(
-                escape(product.category.name if product.category else "-"),
-                cell_style,
-            ),
-            Paragraph(
-                escape(product.brand.name if product.brand else "-"),
-                cell_style,
-            ),
+            Paragraph(escape(product.category.name if product.category else "-"), cell_style),
+            Paragraph(escape(product.brand.name if product.brand else "-"), cell_style),
             price,
         ]
 
         if can_view_cost:
-            cost = (
-                f"₱{variant.cost_price:,.2f}"
-                if variant else "-"
-            )
+            cost = f"₱{variant.cost_price:,.2f}" if variant else "-"
             row.append(cost)
 
-        stock_value = (
-            f"{product.stock_total:,.3f} "
-            f"{product.base_unit.abbreviation}"
-        )
-
         row.extend([
-            stock_value,
+            "On" if product.track_expiry else "Off",
+            Paragraph(escape(product.get_tax_type_display()), cell_style),
+            "Yes" if product.is_sc_pwd_20_eligible else "No",
+            "Yes" if product.is_bnpc_5_eligible else "No",
+            f"{product.stock_total:,.3f} {product.base_unit.abbreviation if product.base_unit else ''}".strip(),
             "Active" if product.is_active else "Archived",
         ])
-
         data.append(row)
 
     if len(data) == 1:
@@ -1422,13 +1401,11 @@ def product_export_pdf(request):
     else:
         available_width = page_size[0] - 24 * mm
 
-        # Relative column widths.
-        widths = [18, 28, 55, 38, 32, 29]
-
+        # Relative widths keep all Product List fields readable on landscape A4.
+        widths = [12, 20, 42, 27, 22, 22]
         if can_view_cost:
-            widths.append(29)
-
-        widths.extend([32, 24])
+            widths.append(22)
+        widths.extend([20, 25, 24, 20, 27, 20])
 
         scale = available_width / sum(widths)
         col_widths = [width * scale for width in widths]
