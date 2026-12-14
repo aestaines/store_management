@@ -15,8 +15,17 @@
   {% if perms.accounts.view_sales %}<a class="btn btn-secondary" href="{% url 'sales:sale_detail' sale.pk %}">Details</a>{% endif %}
 </div>
 <div class="receipt">
-  <div class="text-center"><strong style="font-size:15px">{{ store.name }}</strong><br>{{ store.address }}{% if store.city %}, {{ store.city }}{% endif %}<br>
-    {% if store.phone %}Tel: {{ store.phone }}<br>{% endif %}{% if store.tin %}TIN: {{ store.tin }}<br>{% endif %}</div>
+  <div class="text-center">
+    <strong style="font-size:15px">{{ seller.registered_name }}</strong><br>
+    {% if seller.business_name %}{{ seller.business_name }}<br>{% endif %}
+    {% if seller.tax_registration_status == "vat" %}VAT REGISTERED
+    {% elif seller.tax_registration_status == "non_vat" %}NON-VAT REGISTERED{% endif %}
+    {% if seller.tin %}{% if seller.tax_registration_status %} · {% endif %}TIN: {{ seller.tin }}{% endif %}
+    {% if seller.branch_code %}-{{ seller.branch_code }}{% endif %}
+    {% if seller.tax_registration_status or seller.tin %}<br>{% endif %}
+    {{ seller.registered_address }}{% if seller.city %}, {{ seller.city }}{% endif %}{% if seller.province %}, {{ seller.province }}{% endif %}{% if seller.postal_code %} {{ seller.postal_code }}{% endif %}<br>
+    {% if store.phone %}Tel: {{ store.phone }}<br>{% endif %}
+  </div>
   <hr>
   <div>Receipt: {{ sale.number }}<br>Date: {{ sale.created_at|date:"Y-m-d H:i" }}<br>Cashier: {{ sale.cashier.username|default:"-" }}<br>
     {% if sale.customer %}Customer: {{ sale.customer.name }}<br>{% endif %}{% if sale.status != 'completed' %}<strong>{{ sale.get_status_display|upper }}</strong>{% endif %}</div>
