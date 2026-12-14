@@ -89,6 +89,15 @@ class Store(TimeStampedModel):
     phone = models.CharField(max_length=30, blank=True)
     email = models.EmailField(blank=True)
     tin = models.CharField("Tax ID (TIN)", max_length=30, blank=True)
+    receipt_policy_enabled = models.BooleanField(
+        default=False,
+        help_text="Show the store's customer exchange / return policy on printed receipts.",
+    )
+    receipt_policy_text = models.TextField(
+        max_length=1000,
+        blank=True,
+        help_text="Customer-facing exchange / return policy. Do not enter BIR permit or registration details here.",
+    )
     receipt_footer = models.CharField(max_length=255, default="Thank you for shopping with us!", blank=True)
     currency_symbol = models.CharField(max_length=5, default="₱")
     vat_rate = models.DecimalField("VAT rate (%)", max_digits=5, decimal_places=2, default=12)
