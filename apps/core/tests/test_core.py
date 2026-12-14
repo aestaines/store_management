@@ -56,6 +56,22 @@ class TableBadgeTests(SimpleTestCase):
         self.assertIn("VAT (taxable)", html)
 
 
+    def test_product_image_renders_as_accessible_preview_button(self):
+        image = SimpleNamespace(name="products/item.jpg", url="/media/products/item.jpg")
+        product = SimpleNamespace(name="Sample product", image=image)
+        html = str(render_cell(product, Column("Image", "image", "image")))
+        self.assertIn('data-bs-target="#productImagePreviewModal"', html)
+        self.assertIn('data-image-url="/media/products/item.jpg"', html)
+        self.assertIn('alt="Sample product"', html)
+        self.assertIn('class="table-product-image"', html)
+
+    def test_product_without_image_uses_placeholder(self):
+        product = SimpleNamespace(name="No image", image=None)
+        html = str(render_cell(product, Column("Image", "image", "image")))
+        self.assertIn("table-product-image-placeholder", html)
+        self.assertNotIn("data-bs-toggle", html)
+
+
 class UtilsTests(SimpleTestCase):
     def test_parse_date(self):
         self.assertEqual(parse_date("2026-03-09"), dt.date(2026, 3, 9))
