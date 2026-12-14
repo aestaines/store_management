@@ -461,18 +461,37 @@
 <form method="post" action="{{ bulk_status_url }}" id="productBulkForm" class="mb-3">
   {% csrf_token %}
   <input type="hidden" name="next_url" value="{{ current_url }}">
+  <input type="hidden" name="action" id="bulkProductAction" value="">
   <div class="d-flex flex-wrap align-items-center gap-2">
     <span class="text-muted small me-1"><span id="selectedProductCount">0</span> selected</span>
-    <button type="submit" name="action" value="archive" class="btn btn-sm btn-outline-danger"
-            data-confirm="Archive the selected products? They will no longer be available for POS sales.">
+    <button type="button" class="btn btn-sm btn-outline-danger bulk-product-action" data-action="archive">
       <i class="fa-solid fa-box-archive me-1"></i>Archive selected
     </button>
-    <button type="submit" name="action" value="restore" class="btn btn-sm btn-outline-success"
-            data-confirm="Restore the selected products and make them active again?">
+    <button type="button" class="btn btn-sm btn-outline-success bulk-product-action" data-action="restore">
       <i class="fa-solid fa-rotate-left me-1"></i>Restore selected
     </button>
   </div>
 </form>
+
+<div class="modal fade" id="bulkProductConfirmModal" tabindex="-1" aria-labelledby="bulkProductConfirmTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="bulkProductConfirmTitle">Confirm product update</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p id="bulkProductConfirmMessage" class="mb-0"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="confirmBulkProductAction">
+          Continue
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
 {% endif %}
 
 <div class="card">
@@ -617,31 +636,88 @@
     document.addEventListener("DOMContentLoaded", function () {
       const bulkForm = document.getElementById("productBulkForm");
       if (!bulkForm) return;
+
       const selectAll = document.getElementById("selectAllProducts");
-      const rows = [...bulkForm.querySelectorAll(".product-row-checkbox")];
+      // Product checkboxes are outside the form in the table, but are associated
+      // with it through their HTML form attribute. Query the document, not the form.
+      const rows = [...document.querySelectorAll(".product-row-checkbox[form='productBulkForm']")];
       const count = document.getElementById("selectedProductCount");
-      const updateCount = () => {
+      const actionInput = document.getElementById("bulkProductAction");
+      const confirmModalElement = document.getElementById("bulkProductConfirmModal");
+      const confirmMessage = document.getElementById("bulkProductConfirmMessage");
+      const confirmButton = document.getElementById("confirmBulkProductAction");
+      const confirmModal = confirmModalElement && window.bootstrap
+        ? bootstrap.Modal.getOrCreateInstance(confirmModalElement)
+        : null;
+      let pendingAction = "";
+
+      function updateCount() {
         const selected = rows.filter(item => item.checked).length;
         count.textContent = selected;
-        selectAll.checked = rows.length > 0 && selected === rows.length;
-        selectAll.indeterminate = selected > 0 && selected < rows.length;
-      };
-      selectAll.addEventListener("change", () => {
-        rows.forEach(item => { item.checked = selectAll.checked; });
-        updateCount();
-      });
+
+        if (selectAll) {
+          selectAll.checked = rows.length > 0 && selected === rows.length;
+          selectAll.indeterminate = selected > 0 && selected < rows.length;
+          selectAll.disabled = rows.length === 0;
+        }
+      }
+
+      if (selectAll) {
+        selectAll.addEventListener("change", function () {
+          rows.forEach(item => { item.checked = selectAll.checked; });
+          updateCount();
+        });
+      }
+
       rows.forEach(item => item.addEventListener("change", updateCount));
-      bulkForm.addEventListener("submit", event => {
-        if (!rows.some(item => item.checked)) {
-          event.preventDefault();
-          alert("Select at least one product.");
-          return;
-        }
-        const button = event.submitter;
-        if (button && !window.confirm(button.dataset.confirm || "Continue with this bulk action?")) {
-          event.preventDefault();
-        }
+
+      document.querySelectorAll(".bulk-product-action").forEach(button => {
+        button.addEventListener("click", function () {
+          const selected = rows.filter(item => item.checked).length;
+          if (!selected) {
+            confirmMessage.textContent = "Please select at least one product from the table.";
+            pendingAction = "";
+            if (confirmButton) confirmButton.classList.add("d-none");
+            if (confirmModal) confirmModal.show();
+            return;
+          }
+
+          pendingAction = this.dataset.action;
+          if (confirmButton) confirmButton.classList.remove("d-none");
+          confirmMessage.textContent = pendingAction === "archive"
+            ? "Archive " + selected + " selected product(s)? They will no longer be available for POS sales."
+            : "Restore " + selected + " selected product(s) and make them active again.";
+
+          if (confirmModal) {
+            confirmModal.show();
+          } else if (window.confirm(confirmMessage.textContent)) {
+            submitBulkAction();
+          }
+        });
       });
+
+      function submitBulkAction() {
+        if (!pendingAction) return;
+        actionInput.value = pendingAction;
+        confirmButton.disabled = true;
+        confirmButton.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Processing...';
+        bulkForm.submit();
+      }
+
+      if (confirmButton) {
+        confirmButton.addEventListener("click", submitBulkAction);
+      }
+
+      if (confirmModalElement) {
+        confirmModalElement.addEventListener("hidden.bs.modal", function () {
+          pendingAction = "";
+          if (confirmButton) {
+            confirmButton.disabled = false;
+            confirmButton.textContent = "Continue";
+          }
+        });
+      }
+
       updateCount();
     });
   </script>
