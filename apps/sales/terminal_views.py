@@ -32,7 +32,7 @@ def _terminal_context(request):
 @access_required(USE_POS)
 @require_GET
 def api_terminal_options(request):
-    store, _ = _terminal_context(request)
+    store, session_key = _terminal_context(request)
     if store is None:
         return JsonResponse({"error": "No active store is assigned."}, status=400)
 
@@ -43,7 +43,13 @@ def api_terminal_options(request):
     results = []
     for terminal in terminals:
         lease = getattr(terminal, "active_lease", None)
-        in_use = bool(lease and lease.expires_at > now)
+        owned_by_me = bool(
+            lease
+            and lease.expires_at > now
+            and lease.user_id == request.user.pk
+            and lease.session_key == session_key
+        )
+        in_use = bool(lease and lease.expires_at > now and not owned_by_me)
         results.append({
             "id": terminal.pk,
             "code": terminal.code,
@@ -51,6 +57,7 @@ def api_terminal_options(request):
             "label": f"{terminal.code} — {terminal.name}",
             "is_default": terminal.is_default,
             "in_use": in_use,
+            "owned_by_me": owned_by_me,
             "occupied_by": lease.user.get_username() if in_use else None,
         })
     return JsonResponse({"terminals": results})
