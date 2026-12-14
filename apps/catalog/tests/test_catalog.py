@@ -759,6 +759,36 @@ class ImportExportTests(RoleTestCase):
         exported_names = [row[2] for row in sheet.iter_rows(min_row=2, values_only=True)]
         self.assertEqual(exported_names, ["Export Match Z", "Export Match A"])
 
+    def test_selected_product_exports_include_only_checked_products(self):
+        selected = make_product("Selected Export Product")
+        unselected = make_product("Unselected Export Product")
+        self.client.force_login(self.manager)
+
+        params = {
+            "selection": "selected",
+            "product_ids": [str(selected.product.pk)],
+            "format": "csv",
+        }
+        response = self.client.get(reverse("catalog:product_export"), params)
+        self.assertEqual(response.status_code, 200)
+        csv_body = response.content.decode("utf-8-sig")
+        self.assertIn("Selected Export Product", csv_body)
+        self.assertNotIn("Unselected Export Product", csv_body)
+
+        pdf_response = self.client.get(
+            reverse("catalog:product_export_pdf"),
+            {"selection": "selected", "product_ids": [str(selected.product.pk)]},
+        )
+        self.assertEqual(pdf_response.status_code, 200)
+        self.assertEqual(pdf_response["Content-Type"], "application/pdf")
+        self.assertTrue(pdf_response.content.startswith(b"%PDF"))
+
+        empty_response = self.client.get(
+            reverse("catalog:product_export"),
+            {"selection": "selected"},
+        )
+        self.assertEqual(empty_response.status_code, 400)
+
     def test_wrong_file_type_is_refused_and_cashier_cannot_import(self):
         self.client.force_login(self.manager)
         resp = self.client.post(reverse("catalog:product_import"), {"file": SimpleUploadedFile("x.exe", b"MZ")})
