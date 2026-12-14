@@ -130,9 +130,13 @@
       </div>
     </div>
   </div>
+  <button type="button" id="mobileCartToggle" class="pos-mobile-cart-toggle d-none" aria-controls="posWorkspace" aria-expanded="false">
+    <span class="pos-mobile-cart-label"><i class="fa-solid fa-basket-shopping me-2"></i><span id="mobileCartToggleLabel">View cart &amp; checkout</span><small id="mobileCartToggleCount" class="ms-2 opacity-75">0 items</small></span>
+    <strong id="mobileCartToggleTotal">₱0.00</strong>
+  </button>
 </div>
 {{ config|json_script:"pos-config" }}
 {% endblock %}
 {% block extra_js %}
-<script src="{% static 'js/pos.js' %}?v=8"></script>
+<script src="{% static 'js/pos.js' %}?v=9"></script>
 {% endblock %}
