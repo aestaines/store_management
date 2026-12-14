@@ -19,6 +19,8 @@
     });
     workspace.classList.toggle('opacity-50', !enabled);
     workspace.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+    workspace.classList.toggle('d-none', !enabled);
+    $('terminalGate').classList.toggle('d-none', enabled);
   }
 
   function showTerminalMessage(message, isError) {
@@ -36,9 +38,6 @@
     stopTerminalHeartbeat();
     activeTerminal = null;
     setWorkspaceEnabled(false);
-    $('terminalCurrent').textContent = 'No terminal acquired';
-    $('terminalStatus').className = 'badge text-bg-danger';
-    $('terminalStatus').textContent = 'Disconnected';
     $('terminalRelease').classList.add('d-none');
     $('terminalConnect').classList.remove('d-none');
     $('terminalSelect').disabled = false;
@@ -66,13 +65,10 @@
       name: result.data.terminal.name,
       token: result.data.token
     };
-    $('terminalCurrent').textContent = activeTerminal.code + ' — ' + activeTerminal.name;
-    $('terminalStatus').className = 'badge text-bg-success';
-    $('terminalStatus').textContent = 'Acquired';
     $('terminalSelect').disabled = true;
     $('terminalConnect').classList.add('d-none');
-    $('terminalRelease').classList.remove('d-none');
-    showTerminalMessage('This browser session owns the terminal. Keep this POS tab open while selling.', false);
+    $('terminalRelease').classList.add('d-none');
+    showTerminalMessage('', false);
     setWorkspaceEnabled(true);
     render();
     stopTerminalHeartbeat();
@@ -131,10 +127,8 @@
       connect.disabled = available.length === 0 || !select.value;
       if (!available.length) {
         showTerminalMessage('All active POS terminals are currently in use. You cannot start a sale until one is released.', true);
-      } else if (autoAcquire && available.length === 1) {
-        await acquireSelectedTerminal();
       } else {
-        showTerminalMessage('Select an available terminal, then choose Use terminal.', false);
+        showTerminalMessage('Select an available terminal, then choose Start POS.', false);
       }
     } catch (error) {
       select.innerHTML = '';
@@ -162,9 +156,6 @@
     stopTerminalHeartbeat();
     activeTerminal = null;
     setWorkspaceEnabled(false);
-    $('terminalCurrent').textContent = 'No terminal acquired';
-    $('terminalStatus').className = 'badge text-bg-secondary';
-    $('terminalStatus').textContent = 'Not connected';
     $('terminalRelease').classList.add('d-none');
     $('terminalSelect').disabled = false;
     $('terminalConnect').classList.remove('d-none');
