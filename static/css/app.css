@@ -172,7 +172,9 @@ body.pos-page .main > main { flex: 1 1 auto; min-height: 0; height: 0; overflow:
 .pos-checkout-card { display: flex; flex-direction: column; }
 .pos-checkout-card > .card-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .pos-checkout-actions { position: sticky; bottom: -1rem; margin: .65rem -1rem -1rem; padding: .65rem 1rem 1rem; background: #fff; border-top: 1px solid #eef0f4; z-index: 3; }
-.pos-totals { flex: 0 0 auto; }
+.pos-checkout-card > .card-body { display: flex; flex-direction: column; }
+.pos-totals { flex: 0 0 auto; position: sticky; top: -.75rem; z-index: 2; padding: .25rem 0; background: #fff; }
+#results { max-height: 40vh; overflow-y: auto; }
 body.pos-page #terminalGate { flex: 1 1 auto; overflow-y: auto; }
 @media (min-width: 1200px) {
   .pos-workspace-row { flex-wrap: nowrap; }
