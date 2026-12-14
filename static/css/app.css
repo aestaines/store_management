@@ -139,3 +139,14 @@ body { background: #f4f6fb; }
         min-width: 44px;
     }
 }
+
+.product-image-modal-dialog {
+    max-width: min(92vw, 1100px);
+}
+.product-image-modal-body {
+    overflow: hidden;
+}
+.product-image-preview-large {
+    max-width: 100% !important;
+    max-height: 70vh !important;
+}
