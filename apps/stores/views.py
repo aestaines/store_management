@@ -7,8 +7,11 @@ from django.views.decorators.http import require_POST
 from apps.audit_logs import services as audit
 from apps.core.decorators import access_required
 
-from .forms import STORE_FIELDS, WAREHOUSE_FIELDS, StoreForm, WarehouseForm
-from .models import Store, Warehouse
+from .forms import (
+    BUSINESS_ENTITY_FIELDS, STORE_FIELDS, WAREHOUSE_FIELDS,
+    BusinessEntityForm, StoreForm, WarehouseForm,
+)
+from .models import BusinessEntity, Store, Warehouse
 
 Action = audit.Action
 BACK = "stores:settings"
@@ -17,7 +20,8 @@ BACK = "stores:settings"
 @access_required("accounts.manage_settings")
 def settings_view(request):
     return render(request, "stores/settings.html", {
-        "stores": Store.objects.all(),
+        "business_entities": BusinessEntity.objects.all(),
+        "stores": Store.objects.select_related("business_entity").all(),
         "warehouses": Warehouse.objects.select_related("store"),
     })
 
@@ -38,6 +42,34 @@ def _save(request, form, fields, old, label, created):
 
 
 @access_required("accounts.manage_settings")
+def business_entity_create(request):
+    form = BusinessEntityForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        obj = _save(request, form, BUSINESS_ENTITY_FIELDS, {}, "Business entity", created=True)
+        messages.success(request, f"Business entity '{obj}' was created. You can now assign its stores and branches.")
+        return redirect(BACK)
+    return render(request, "form_page.html", {
+        "form": form, "title": "Add registered business entity",
+        "back_url": reverse(BACK), "submit_label": "Create business entity",
+    })
+
+
+@access_required("accounts.manage_settings")
+def business_entity_edit(request, pk):
+    entity = get_object_or_404(BusinessEntity, pk=pk)
+    old = audit.snapshot(entity, BUSINESS_ENTITY_FIELDS)
+    form = BusinessEntityForm(request.POST or None, instance=entity)
+    if request.method == "POST" and form.is_valid():
+        _save(request, form, BUSINESS_ENTITY_FIELDS, old, "Business entity", created=False)
+        messages.success(request, "Business entity details were saved.")
+        return redirect(BACK)
+    return render(request, "form_page.html", {
+        "form": form, "title": f"Edit business entity: {entity}",
+        "back_url": reverse(BACK), "submit_label": "Save changes",
+    })
+
+
+@access_required("accounts.manage_settings")
 def store_create(request):
     form = StoreForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
@@ -45,7 +77,7 @@ def store_create(request):
         messages.success(request, f"Store '{obj.name}' was created. Add a warehouse for it next.")
         return redirect(BACK)
     return render(request, "form_page.html", {
-        "form": form, "title": "Add store", "back_url": reverse(BACK), "submit_label": "Create store",
+        "form": form, "title": "Add store / branch", "back_url": reverse(BACK), "submit_label": "Create store",
     })
 
 
@@ -56,10 +88,10 @@ def store_edit(request, pk):
     form = StoreForm(request.POST or None, instance=store)
     if request.method == "POST" and form.is_valid():
         _save(request, form, STORE_FIELDS, old, "Store", created=False)
-        messages.success(request, "Store settings were saved.")
+        messages.success(request, "Store / branch settings were saved.")
         return redirect(BACK)
     return render(request, "form_page.html", {
-        "form": form, "title": f"Edit store: {store.name}", "back_url": reverse(BACK),
+        "form": form, "title": f"Edit store / branch: {store.name}", "back_url": reverse(BACK),
     })
 
 
