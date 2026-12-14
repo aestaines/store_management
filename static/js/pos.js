@@ -120,8 +120,10 @@
         select.add(option);
       });
 
+      const currentTerminal = available.find(t => t.owned_by_me);
       const defaultTerminal = available.find(t => t.is_default);
-      if (defaultTerminal) select.value = String(defaultTerminal.id);
+      if (currentTerminal) select.value = String(currentTerminal.id);
+      else if (defaultTerminal) select.value = String(defaultTerminal.id);
       else if (available.length === 1) select.value = String(available[0].id);
       else select.value = '';
 
