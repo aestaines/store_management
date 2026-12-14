@@ -9,9 +9,9 @@ from apps.core.decorators import access_required
 
 from .forms import (
     BUSINESS_ENTITY_FIELDS, STORE_FIELDS, WAREHOUSE_FIELDS,
-    BusinessEntityForm, StoreForm, WarehouseForm,
+    BusinessEntityForm, POSTerminalForm, StoreForm, WarehouseForm,
 )
-from .models import BusinessEntity, Store, Warehouse
+from .models import BusinessEntity, POSTerminal, Store, Warehouse
 
 Action = audit.Action
 BACK = "stores:settings"
@@ -23,6 +23,7 @@ def settings_view(request):
         "business_entities": BusinessEntity.objects.all(),
         "stores": Store.objects.select_related("business_entity").all(),
         "warehouses": Warehouse.objects.select_related("store"),
+        "terminals": POSTerminal.objects.select_related("store", "store__business_entity"),
     })
 
 
@@ -137,3 +138,40 @@ def warehouse_toggle(request, pk):
                  message=f"Warehouse {'activated' if warehouse.is_active else 'deactivated'}")
     messages.success(request, f"Warehouse '{warehouse.name}' is now {'active' if warehouse.is_active else 'inactive'}.")
     return redirect(BACK)
+
+
+@access_required("accounts.manage_settings")
+def pos_terminal_create(request):
+    form = POSTerminalForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        obj = _save(
+            request, form,
+            ["store", "code", "name", "machine_identification_number",
+             "machine_serial_number", "software_license_number", "is_default", "is_active"],
+            {}, "POS terminal", created=True,
+        )
+        messages.success(request, f"POS terminal '{obj.name}' was created.")
+        return redirect(BACK)
+    return render(request, "form_page.html", {
+        "form": form, "title": "Add POS terminal",
+        "back_url": reverse(BACK), "submit_label": "Create terminal",
+    })
+
+
+@access_required("accounts.manage_settings")
+def pos_terminal_edit(request, pk):
+    terminal = get_object_or_404(POSTerminal.objects.select_related("store"), pk=pk)
+    fields = [
+        "store", "code", "name", "machine_identification_number",
+        "machine_serial_number", "software_license_number", "is_default", "is_active",
+    ]
+    old = audit.snapshot(terminal, fields)
+    form = POSTerminalForm(request.POST or None, instance=terminal)
+    if request.method == "POST" and form.is_valid():
+        _save(request, form, fields, old, "POS terminal", created=False)
+        messages.success(request, "POS terminal settings were saved.")
+        return redirect(BACK)
+    return render(request, "form_page.html", {
+        "form": form, "title": f"Edit POS terminal: {terminal.name}",
+        "back_url": reverse(BACK), "submit_label": "Save changes",
+    })
