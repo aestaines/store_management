@@ -1,7 +1,6 @@
 import json
-import uuid
-
 from django.http import JsonResponse
+from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from apps.core.decorators import access_required
@@ -40,7 +39,7 @@ def api_terminal_options(request):
     terminals = POSTerminal.objects.filter(store=store, is_active=True).select_related(
         "active_lease__user"
     )
-    now = __import__("django.utils.timezone", fromlist=["now"]).now()
+    now = timezone.now()
     results = []
     for terminal in terminals:
         lease = getattr(terminal, "active_lease", None)
