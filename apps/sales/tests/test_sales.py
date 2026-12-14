@@ -664,6 +664,16 @@ class PosViewTests(SalesBase):
         found = self.client.get(reverse("sales:api_search"), {"q": "Shamp"}).json()["results"]
         self.assertEqual(found[0]["sku"], self.item.sku)
 
+    def test_checkout_requires_an_acquired_terminal(self):
+        self.client.force_login(self.cashier)
+        response = self.client.post(
+            reverse("sales:api_checkout"),
+            data=json.dumps(self.cart_payload()),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 423)
+        self.assertEqual(Sale.objects.count(), 0)
+
     def test_checkout_api_is_idempotent_and_server_priced(self):
         self.client.force_login(self.cashier)
         payload = self.cart_payload(price="1", total="1")  # client-supplied totals are ignored
