@@ -721,6 +721,44 @@ class ImportExportTests(RoleTestCase):
         self.assertEqual(sheet.cell(row=1, column=1).value, "sku")
         self.assertEqual(sheet.cell(row=2, column=1).value, "RT-1")
 
+    def test_product_exports_respect_active_filters_and_sorting(self):
+        match_z = make_product("Export Match Z")
+        match_a = make_product("Export Match A")
+        excluded = make_product("Unrelated Export Product")
+
+        for item in (match_z, match_a):
+            item.product.is_active = False
+            item.product.save(update_fields=["is_active", "updated_at"])
+
+        self.client.force_login(self.manager)
+        params = {
+            "q": "Export Match",
+            "status": "archived",
+            "sort": "name",
+            "direction": "desc",
+        }
+
+        csv_response = self.client.get(reverse("catalog:product_export"), params)
+        self.assertEqual(csv_response.status_code, 200)
+        csv_body = csv_response.content.decode("utf-8-sig")
+        self.assertIn("Export Match Z", csv_body)
+        self.assertIn("Export Match A", csv_body)
+        self.assertNotIn("Unrelated Export Product", csv_body)
+        self.assertLess(
+            csv_body.index("Export Match Z"),
+            csv_body.index("Export Match A"),
+        )
+
+        xlsx_response = self.client.get(
+            reverse("catalog:product_export"),
+            {**params, "format": "xlsx"},
+        )
+        from openpyxl import load_workbook
+
+        sheet = load_workbook(io.BytesIO(xlsx_response.content)).active
+        exported_names = [row[2] for row in sheet.iter_rows(min_row=2, values_only=True)]
+        self.assertEqual(exported_names, ["Export Match Z", "Export Match A"])
+
     def test_wrong_file_type_is_refused_and_cashier_cannot_import(self):
         self.client.force_login(self.manager)
         resp = self.client.post(reverse("catalog:product_import"), {"file": SimpleUploadedFile("x.exe", b"MZ")})
