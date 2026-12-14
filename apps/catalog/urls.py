@@ -30,6 +30,7 @@ urlpatterns = [
     path("conversions/<int:pk>/delete/", views.conversion_delete, name="conversion_delete"),
 
     path("products/", views.product_list, name="product_list"),
+    path("products/bulk-status/", views.product_bulk_status, name="product_bulk_status"),
     path("products/new/", views.product_create, name="product_create"),
     path("products/import/", views.product_import, name="product_import"),
     path("products/import/template/", views.product_import_template, name="product_import_template"),
