@@ -408,3 +408,22 @@ body.pos-page #terminalGate { flex: 1 1 auto; overflow-y: auto; }
   opacity: .55;
   cursor: not-allowed;
 }
+
+
+/* POS desktop webcam capture preview */
+.pos-camera-preview {
+  width: 100%;
+  max-height: 68vh;
+  overflow: hidden;
+  border-radius: .5rem;
+  background: #111;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pos-camera-preview video {
+  display: block;
+  width: 100%;
+  max-height: 68vh;
+  object-fit: contain;
+}
