@@ -366,3 +366,23 @@ body.pos-page #terminalGate { flex: 1 1 auto; overflow-y: auto; }
     flex: 1 1 auto;
   }
 }
+
+
+/* Keep POS payment proof previews constrained and hidden when inactive. */
+.pay-proof-thumb {
+  display: inline-block;
+  width: 2.15rem !important;
+  height: 2.15rem !important;
+  max-width: 2.15rem !important;
+  max-height: 2.15rem !important;
+  object-fit: cover;
+}
+.pay-proof-thumb[hidden],
+.pay-proof-thumb.d-none {
+  display: none !important;
+}
+#posCheckoutPanel.is-empty .pos-checkout-actions,
+#posCheckoutPanel.is-empty #payments,
+#posCheckoutPanel.is-empty #addPay {
+  opacity: .65;
+}
