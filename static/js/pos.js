@@ -39,6 +39,7 @@
     activeTerminal = null;
     setWorkspaceEnabled(false);
     $('terminalRelease').classList.add('d-none');
+    $('activeTerminalBar').classList.add('d-none');
     $('terminalConnect').classList.remove('d-none');
     $('terminalSelect').disabled = false;
     $('terminalConnect').disabled = false;
@@ -67,7 +68,9 @@
     };
     $('terminalSelect').disabled = true;
     $('terminalConnect').classList.add('d-none');
-    $('terminalRelease').classList.add('d-none');
+    $('terminalRelease').classList.remove('d-none');
+    $('activeTerminalLabel').textContent = activeTerminal.code + ' — ' + activeTerminal.name;
+    $('activeTerminalBar').classList.remove('d-none');
     showTerminalMessage('', false);
     setWorkspaceEnabled(true);
     render();
@@ -157,6 +160,7 @@
     activeTerminal = null;
     setWorkspaceEnabled(false);
     $('terminalRelease').classList.add('d-none');
+    $('activeTerminalBar').classList.add('d-none');
     $('terminalSelect').disabled = false;
     $('terminalConnect').classList.remove('d-none');
     await refreshTerminalOptions(false);
