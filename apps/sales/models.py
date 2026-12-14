@@ -110,6 +110,8 @@ class SaleItem(models.Model):
         max_digits=14, decimal_places=2, default=0
     )
     net_amount = models.DecimalField(max_digits=14, decimal_places=2, help_text="After discount, before tax.")
+    tax_type = models.CharField(max_length=10, null=True, blank=True, help_text="Tax classification captured when the sale was completed.")
+    tax_rate = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True, help_text="Tax rate captured when the sale was completed.")
     tax_amount = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     line_total = models.DecimalField(max_digits=14, decimal_places=2)
     returned_quantity = models.DecimalField(max_digits=14, decimal_places=3, default=0)
