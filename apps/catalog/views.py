@@ -295,9 +295,19 @@ def conversion_delete(request, pk):
 def _product_queryset():
     from apps.inventory.selectors import product_stock_total
 
-    return (Product.objects.select_related("category", "subcategory", "brand", "base_unit")
-            .prefetch_related(Prefetch("variants", queryset=ProductVariant.objects.filter(is_default=True),
-                                       to_attr="prefetched_default"))
+    default_variants = ProductVariant.objects.filter(
+        is_default=True,
+    ).prefetch_related("barcodes")
+
+    return (Product.objects.select_related(
+                "category", "subcategory", "brand", "base_unit",
+                "purchase_unit", "selling_unit",
+            )
+            .prefetch_related(Prefetch(
+                "variants",
+                queryset=default_variants,
+                to_attr="prefetched_default",
+            ))
             .annotate(stock_total=product_stock_total()))
 
 
