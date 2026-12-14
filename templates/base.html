@@ -34,6 +34,7 @@
     <div class="text-muted small d-none d-md-block">
       {{ active_store.name|default:"" }}{% if active_store.city %} &middot; {{ active_store.city }}{% endif %}
     </div>
+    {% block topbar_extra %}{% endblock %}
     <div class="ms-auto dropdown">
       <button class="btn btn-light d-flex align-items-center gap-2" data-bs-toggle="dropdown" type="button" aria-expanded="false">
         <i class="fa-solid fa-circle-user fa-lg text-secondary"></i>
