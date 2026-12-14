@@ -209,3 +209,29 @@ class POSTerminal(TimeStampedModel):
             if self.is_default:
                 POSTerminal.objects.filter(store=self.store, is_default=True).exclude(pk=self.pk).update(is_default=False)
             super().save(*args, **kwargs)
+
+
+class POSTerminalLease(TimeStampedModel):
+    """Exclusive, time-limited ownership of a POS terminal by one browser session."""
+
+    terminal = models.OneToOneField(
+        POSTerminal,
+        on_delete=models.CASCADE,
+        related_name="active_lease",
+    )
+    user = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.CASCADE,
+        related_name="pos_terminal_leases",
+    )
+    session_key = models.CharField(max_length=40)
+    token = models.UUIDField(unique=True)
+    acquired_at = models.DateTimeField()
+    last_seen_at = models.DateTimeField()
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ["expires_at", "terminal_id"]
+
+    def __str__(self):
+        return f"{self.terminal} - {self.user} (expires {self.expires_at:%Y-%m-%d %H:%M:%S})"
