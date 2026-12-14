@@ -273,10 +273,12 @@
     payment.proof_preview_url = null;
     if (payment.proof_row) {
       const preview = payment.proof_row.querySelector('.pay-proof-thumb');
+      const fileInput = payment.proof_row.querySelector('.pay-proof');
       if (preview) {
         preview.removeAttribute('src');
         preview.classList.add('d-none');
       }
+      if (fileInput) fileInput.value = '';
       setPaymentProofStatus(payment.proof_row, 'idle', 'No proof uploaded');
     }
   }
@@ -567,8 +569,10 @@
   
         if (file) {
           file.addEventListener('change', async function () {
+            const selectedFile = file.files[0] || null;
             resetPaymentProof(p);
-            p.proof_file = file.files[0] || null;
+            p.proof_file = selectedFile;
+            file.value = '';
             const preview = row.querySelector('.pay-proof-thumb');
 
             if (!p.proof_file) {
@@ -582,6 +586,13 @@
               preview.src = p.proof_preview_url;
               preview.classList.remove('d-none');
             }
+
+            if (!(parseFloat(p.amount) > 0)) {
+              setPaymentProofStatus(row, 'selected', 'Enter an amount, then select the screenshot again');
+              update();
+              return;
+            }
+
             setPaymentProofStatus(row, 'selected', 'Image selected');
             update();
 
