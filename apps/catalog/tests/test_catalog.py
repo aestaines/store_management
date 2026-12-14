@@ -345,6 +345,56 @@ class ProductViewTests(RoleTestCase):
         names = {product.name for product in response.context["page_obj"].object_list}
         self.assertEqual(names, {"Expiry tracked", "Not expiry tracked"})
 
+    def test_product_list_filters_batch_tracked_products(self):
+        tracked = make_product("Batch tracked")
+        untracked = make_product("Not batch tracked")
+        tracked.product.track_batches = True
+        tracked.product.save()
+
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("catalog:product_list"),
+            {"batch_tracking": "tracked"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        names = {product.name for product in response.context["page_obj"].object_list}
+        self.assertEqual(names, {"Batch tracked"})
+        self.assertNotIn(untracked.product.name, names)
+
+    def test_product_list_filters_products_without_batch_tracking(self):
+        tracked = make_product("Batch tracked")
+        untracked = make_product("Not batch tracked")
+        tracked.product.track_batches = True
+        tracked.product.save()
+
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("catalog:product_list"),
+            {"batch_tracking": "not_tracked"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        names = {product.name for product in response.context["page_obj"].object_list}
+        self.assertEqual(names, {"Not batch tracked"})
+        self.assertNotIn(tracked.product.name, names)
+
+    def test_invalid_batch_tracking_filter_does_not_hide_products(self):
+        tracked = make_product("Batch tracked")
+        untracked = make_product("Not batch tracked")
+        tracked.product.track_batches = True
+        tracked.product.save()
+
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("catalog:product_list"),
+            {"batch_tracking": "unknown"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        names = {product.name for product in response.context["page_obj"].object_list}
+        self.assertEqual(names, {"Batch tracked", "Not batch tracked"})
+
     def test_product_list_filters_by_tax_type(self):
         taxable = make_product("VAT taxable")
         exempt = make_product("VAT exempt")
