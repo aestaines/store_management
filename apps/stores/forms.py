@@ -2,13 +2,33 @@ from django import forms
 
 from apps.core.forms import BootstrapFormMixin
 
-from .models import Store, Warehouse
+from .models import BusinessEntity, Store, Warehouse
 
-STORE_FIELDS = ["name", "code", "address", "city", "phone", "email", "tin", "receipt_footer",
-                "currency_symbol", "vat_rate", "prices_include_tax",
-                "loyalty_amount_per_point", "allow_negative_stock", "is_default", "is_active",
-                "require_digital_payment_proof"]
+BUSINESS_ENTITY_FIELDS = [
+    "code", "registered_name", "business_name", "tin", "tax_registration_status",
+    "registered_address", "registered_city", "registered_province",
+    "registered_postal_code", "is_active",
+]
+STORE_FIELDS = [
+    "name", "code", "business_entity", "branch_code", "is_head_office",
+    "address", "city", "province", "postal_code", "phone", "email", "tin",
+    "receipt_footer", "currency_symbol", "vat_rate", "prices_include_tax",
+    "loyalty_amount_per_point", "allow_negative_stock", "is_default", "is_active",
+    "require_digital_payment_proof",
+]
 WAREHOUSE_FIELDS = ["store", "name", "code", "kind", "is_default", "is_active"]
+
+
+class BusinessEntityForm(BootstrapFormMixin, forms.ModelForm):
+    class Meta:
+        model = BusinessEntity
+        fields = BUSINESS_ENTITY_FIELDS
+
+    def clean_code(self):
+        return self.cleaned_data["code"].strip().upper()
+
+    def clean_tin(self):
+        return self.cleaned_data["tin"].strip()
 
 
 class StoreForm(BootstrapFormMixin, forms.ModelForm):
@@ -16,8 +36,25 @@ class StoreForm(BootstrapFormMixin, forms.ModelForm):
         model = Store
         fields = STORE_FIELDS
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["business_entity"].queryset = BusinessEntity.objects.filter(is_active=True) | BusinessEntity.objects.filter(
+            pk=self.instance.business_entity_id
+        )
+        self.fields["business_entity"].required = False
+
     def clean_code(self):
         return self.cleaned_data["code"].strip().upper()
+
+    def clean_branch_code(self):
+        return self.cleaned_data["branch_code"].strip()
+
+    def clean(self):
+        cleaned = super().clean()
+        entity = cleaned.get("business_entity")
+        if cleaned.get("is_head_office") and not entity:
+            self.add_error("business_entity", "Assign a registered business entity before marking this as its head office.")
+        return cleaned
 
 
 class WarehouseForm(BootstrapFormMixin, forms.ModelForm):
