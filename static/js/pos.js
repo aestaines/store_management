@@ -636,7 +636,7 @@
     $('sumDue').textContent = money(f.due);
     $('sumDue').className = f.due > 0 ? 'text-danger' : 'text-success';
   
-    $('chargeBtn').disabled = busy || !cart.length || !f.valid;
+    $('chargeBtn').disabled = busy || !cart.length || !f.valid || pays.some(p => p.proof_uploading);
   }
 
 
