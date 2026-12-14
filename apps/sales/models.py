@@ -27,6 +27,11 @@ class Sale(TimeStampedModel):
     customer = models.ForeignKey("customers.Customer", null=True, blank=True, on_delete=models.SET_NULL, related_name="sales")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.COMPLETED, db_index=True)
     price_type = models.CharField(max_length=10, choices=PriceType.choices, default=PriceType.RETAIL)
+    prices_include_tax = models.BooleanField(
+        null=True,
+        blank=True,
+        help_text="Pricing mode captured when the sale was completed. Null for legacy sales."
+    )
     subtotal = models.DecimalField(max_digits=14, decimal_places=2, help_text="Price x quantity before discounts.")
     discount_type = models.CharField(max_length=10, blank=True)
     discount_value = models.DecimalField(max_digits=14, decimal_places=2, default=0)
