@@ -624,13 +624,13 @@ def product_list(request):
                             "url": "catalog:product_export",
                             "icon": "fa-file-csv",
                             "label": "Export CSV",
-                            "query": "?format=csv",
+                            "query": f"?{request.GET.copy().urlencode()}&format=csv" if request.GET else "?format=csv",
                         },
                         {
                             "url": "catalog:product_export",
                             "icon": "fa-file-excel",
                             "label": "Export Excel",
-                            "query": "?format=xlsx",
+                            "query": f"?{request.GET.copy().urlencode()}&format=xlsx" if request.GET else "?format=xlsx",
                         },
                         {
                             "url": "catalog:product_export_pdf",
@@ -1187,9 +1187,50 @@ def product_import_template(request):
     return export_response("csv", "product_import_template", importer.COLUMNS, sample)
 
 
+def _product_export_data(request):
+    """
+    Build export rows from the same filtered and sorted queryset as Product List.
+    Cost price is included only for users with the dedicated cost-price permission.
+    """
+    qs = _filtered_product_queryset(request)
+    qs, _, _ = _sort_product_queryset(request, qs)
+
+    can_view_cost = request.user.has_perm("accounts.view_cost_price")
+    headers = list(importer.COLUMNS)
+    if not can_view_cost:
+        headers.remove("cost_price")
+
+    rows = []
+    for product in qs:
+        variant = product.default_variant
+        values = {
+            "sku": variant.sku if variant else "",
+            "barcode": variant.primary_barcode if variant else "",
+            "name": product.name,
+            "description": product.description,
+            "category": product.category.name if product.category else "",
+            "subcategory": product.subcategory.name if product.subcategory else "",
+            "brand": product.brand.name if product.brand else "",
+            "base_unit": product.base_unit.abbreviation if product.base_unit else "",
+            "purchase_unit": product.purchase_unit.abbreviation if product.purchase_unit else "",
+            "selling_unit": product.selling_unit.abbreviation if product.selling_unit else "",
+            "tax_type": product.tax_type,
+            "cost_price": variant.cost_price if variant else "",
+            "selling_price": variant.selling_price if variant else "",
+            "wholesale_price": variant.wholesale_price if variant else "",
+            "min_stock_level": product.min_stock_level,
+            "reorder_level": product.reorder_level,
+            "track_expiry": "yes" if product.track_expiry else "no",
+            "is_active": "yes" if product.is_active else "no",
+        }
+        rows.append([values[column] for column in headers])
+
+    return headers, rows, qs
+
+
 @access_required(MANAGE)
 def product_export(request):
-    headers, rows = importer.export_rows()
+    headers, rows, _ = _product_export_data(request)
     fmt = "xlsx" if request.GET.get("format") == "xlsx" else "csv"
     return export_response(fmt, "products", headers, rows, sheet_title="Products")
 
@@ -1207,6 +1248,7 @@ if "DejaVuSans" not in pdfmetrics.getRegisteredFontNames():
 @access_required(MANAGE)
 def product_export_pdf(request):
     qs = _filtered_product_queryset(request)
+    qs, _, _ = _sort_product_queryset(request, qs)
     can_view_cost = request.user.has_perm("accounts.view_cost_price")
 
     response = HttpResponse(content_type="application/pdf")
