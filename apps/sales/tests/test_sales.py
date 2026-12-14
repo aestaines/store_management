@@ -658,7 +658,11 @@ class PosViewTests(SalesBase):
     def test_pos_page_and_barcode_lookup(self):
         ProductBarcode.objects.create(variant=self.item, code="480123", is_primary=True)
         self.client.force_login(self.cashier)
-        self.assertContains(self.client.get(reverse("sales:pos")), "Scan a barcode")
+        response = self.client.get(reverse("sales:pos"))
+        self.assertContains(response, "Select POS Terminal")
+        self.assertContains(response, "Start POS")
+        self.assertContains(response, 'id="posWorkspace"')
+        self.assertContains(response, "Scan a barcode")
         data = self.client.get(reverse("sales:api_lookup"), {"code": "480123"}).json()
         self.assertEqual((data["name"], data["price"], data["available"]), ("Shampoo", "112.00", "10"))
         self.assertEqual(self.client.get(reverse("sales:api_lookup"), {"code": "nope"}).status_code, 404)
