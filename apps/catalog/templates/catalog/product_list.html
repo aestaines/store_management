@@ -772,7 +772,13 @@
           const endpoint = this.dataset.format === "pdf"
             ? "{% url 'catalog:product_export_pdf' %}"
             : "{% url 'catalog:product_export' %}";
-          window.location.href = endpoint + "?" + params.toString();
+          const exportUrl = endpoint + "?" + params.toString();
+
+          if (this.dataset.format === "pdf") {
+            window.open(exportUrl, "_blank", "noopener");
+          } else {
+            window.location.href = exportUrl;
+          }
         });
       });
 
