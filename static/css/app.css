@@ -397,3 +397,14 @@ body.pos-page #terminalGate { flex: 1 1 auto; overflow-y: auto; }
 #payments .pay-amount:disabled {
   text-align: right;
 }
+
+
+/* Native file-picker labels keep camera/gallery activation inside the user click. */
+.pay-proof-source {
+  display: block;
+  cursor: pointer;
+}
+.pay-proof-source:has(input:disabled) {
+  opacity: .55;
+  cursor: not-allowed;
+}
