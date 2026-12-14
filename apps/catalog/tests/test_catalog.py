@@ -718,8 +718,18 @@ class ImportExportTests(RoleTestCase):
         from openpyxl import load_workbook
 
         sheet = load_workbook(io.BytesIO(xlsx.content)).active
-        self.assertEqual(sheet.cell(row=1, column=1).value, "sku")
-        self.assertEqual(sheet.cell(row=2, column=1).value, "RT-1")
+        headers = [cell.value for cell in sheet[1]]
+        self.assertEqual(headers[:6], [
+            "Image", "SKU", "Product", "Category", "Brand", "Price",
+        ])
+        self.assertIn("Expiry tracking", headers)
+        self.assertIn("Tax type", headers)
+        self.assertIn("Senior/PWD 20%", headers)
+        self.assertIn("BNPC 5%", headers)
+        self.assertIn("Stock", headers)
+        self.assertIn("Status", headers)
+        self.assertEqual(sheet.cell(row=2, column=2).value, "RT-1")
+        self.assertEqual(sheet.cell(row=2, column=3).value, "Imported Item")
 
     def test_product_exports_respect_active_filters_and_sorting(self):
         match_z = make_product("Export Match Z")
@@ -774,6 +784,12 @@ class ImportExportTests(RoleTestCase):
         csv_body = response.content.decode("utf-8-sig")
         self.assertIn("Selected Export Product", csv_body)
         self.assertNotIn("Unselected Export Product", csv_body)
+        for column in (
+            "Image", "SKU", "Product", "Category", "Brand", "Price",
+            "Expiry tracking", "Tax type", "Senior/PWD 20%", "BNPC 5%",
+            "Stock", "Status",
+        ):
+            self.assertIn(column, csv_body)
 
         pdf_response = self.client.get(
             reverse("catalog:product_export_pdf"),
