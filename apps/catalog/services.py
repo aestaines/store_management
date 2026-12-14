@@ -130,15 +130,30 @@ def find_variant_by_code(code, *, active_only=True):
     return qs.filter(sku__iexact=code).first()
 
 
-def search_variants(text, *, limit=10, active_only=True):
+def search_variants(text, *, field="all", limit=10, active_only=True):
+    """Search sellable variants across all fields or one selected product field."""
     text = (text or "").strip()
-    qs = ProductVariant.objects.select_related("product", "product__base_unit", "product__selling_unit",
-                                               "product__purchase_unit")
+    qs = ProductVariant.objects.select_related(
+        "product", "product__base_unit", "product__selling_unit", "product__purchase_unit",
+        "product__brand", "product__category",
+    ).prefetch_related("barcodes")
     if active_only:
         qs = qs.filter(is_active=True, product__is_active=True)
     if len(text) < 2:
         return qs.none()
-    return qs.filter(
-        Q(product__name__icontains=text) | Q(name__icontains=text) | Q(sku__icontains=text)
-        | Q(pk__in=ProductBarcode.objects.filter(code__icontains=text).values("variant_id"))
-    ).order_by("product__name")[:limit]
+
+    barcode_variants = ProductBarcode.objects.filter(code__icontains=text).values("variant_id")
+    filters = {
+        "all": (
+            Q(product__name__icontains=text) | Q(name__icontains=text) | Q(sku__icontains=text)
+            | Q(pk__in=barcode_variants) | Q(product__brand__name__icontains=text)
+            | Q(product__category__name__icontains=text)
+        ),
+        "sku": Q(sku__icontains=text),
+        "name": Q(product__name__icontains=text) | Q(name__icontains=text),
+        "barcode": Q(pk__in=barcode_variants),
+        "brand": Q(product__brand__name__icontains=text),
+        "category": Q(product__category__name__icontains=text),
+    }
+    query = filters.get(field, filters["all"])
+    return qs.filter(query).order_by("product__name", "name")[:limit]
