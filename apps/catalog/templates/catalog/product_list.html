@@ -28,9 +28,7 @@
                 <a
                   class="btn btn-primary dropdown-item"
                   href="{% url item.url %}{{ item.query|default:'' }}"
-                  {% if item.url == "catalog:product_export_pdf" %}
-                    target="_blank" rel="noopener"
-                  {% endif %}
+
                 >
                   <i class="fa-solid {{ item.icon }} me-2"></i>
                   {{ item.label }}
@@ -774,11 +772,7 @@
             : "{% url 'catalog:product_export' %}";
           const exportUrl = endpoint + "?" + params.toString();
 
-          if (this.dataset.format === "pdf") {
-            window.open(exportUrl, "_blank", "noopener");
-          } else {
-            window.location.href = exportUrl;
-          }
+          window.location.href = exportUrl;
         });
       });
 
