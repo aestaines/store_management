@@ -58,7 +58,15 @@
           </div>
           <div class="input-group input-group-sm">
             <span class="input-group-text"><i class="fa-solid fa-search"></i></span>
-            <input id="search" class="form-control" autocomplete="off" placeholder="Or search by product name (at least 2 letters)">
+            <select id="searchField" class="form-select flex-grow-0" style="max-width: 145px;" aria-label="Search products by">
+              <option value="all" selected>All fields</option>
+              <option value="sku">SKU</option>
+              <option value="name">Product name</option>
+              <option value="barcode">Barcode</option>
+              <option value="brand">Brand</option>
+              <option value="category">Category</option>
+            </select>
+            <input id="search" class="form-control" type="search" autocomplete="off" aria-label="Search products" placeholder="Search products (at least 2 characters)">
           </div>
           <div id="scanMsg" class="small mt-1" style="min-height:1em"></div>
           <div class="position-relative">
