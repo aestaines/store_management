@@ -12,7 +12,8 @@ BUSINESS_ENTITY_FIELDS = [
 STORE_FIELDS = [
     "name", "code", "business_entity", "branch_code", "is_head_office",
     "address", "city", "province", "postal_code", "phone", "email", "tin",
-    "receipt_footer", "currency_symbol", "vat_rate", "prices_include_tax",
+    "receipt_policy_enabled", "receipt_policy_text", "receipt_footer",
+    "currency_symbol", "vat_rate", "prices_include_tax",
     "loyalty_amount_per_point", "allow_negative_stock", "is_default", "is_active",
     "require_digital_payment_proof",
 ]
@@ -60,6 +61,12 @@ class StoreForm(BootstrapFormMixin, forms.ModelForm):
             "Legacy store-level TIN fallback. For invoice identity, the assigned Business "
             "Entity's TIN is authoritative; avoid maintaining conflicting values here."
         )
+        self.fields["receipt_policy_enabled"].label = "Show exchange / return policy on receipt"
+        self.fields["receipt_policy_text"].label = "Customer exchange / return policy"
+        self.fields["receipt_policy_text"].help_text = (
+            "Optional customer-facing policy, up to 1,000 characters. This is separate from "
+            "BIR registration details and the thank-you footer."
+        )
 
     def clean_code(self):
         return self.cleaned_data["code"].strip().upper()
@@ -72,6 +79,8 @@ class StoreForm(BootstrapFormMixin, forms.ModelForm):
         entity = cleaned.get("business_entity")
         if cleaned.get("is_head_office") and not entity:
             self.add_error("business_entity", "Assign a registered business entity before marking this as its head office.")
+        if cleaned.get("receipt_policy_enabled") and not (cleaned.get("receipt_policy_text") or "").strip():
+            self.add_error("receipt_policy_text", "Enter the exchange / return policy or turn off its receipt display.")
         return cleaned
 
 
