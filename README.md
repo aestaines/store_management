@@ -647,6 +647,8 @@ Record test results accurately. Passing tests for one application do not automat
 
 Keep the documentation divided into three areas:
 
+- **POS design and cashier guide:** [POS Workspace Design and User Guide](docs/POS_WORKSPACE_AND_USER_GUIDE.md). This is the reference for the agreed terminal-entry flow, desktop/mobile workspace, barcode and product search behavior, compact split-payment proof controls, and future cashier instructions. Planned items are clearly distinguished from shipped functionality.
+
 - **Part 1 — Base System Documentation:** Core architecture, setup, modules and business rules.
 - **Part 2 — Additional Features and Improvements:** New features, enhancements, implementation status and planned work.
 - **Part 3 — Development and Maintenance Guidelines:** Development workflow, testing and documentation practices.
