@@ -1,11 +1,16 @@
 from django.urls import path
 
 from . import views
+from . import terminal_views
 
 app_name = "sales"
 
 urlpatterns = [
     path("pos/", views.pos, name="pos"),
+    path("api/terminals/", terminal_views.api_terminal_options, name="api_terminal_options"),
+    path("api/terminals/acquire/", terminal_views.api_terminal_acquire, name="api_terminal_acquire"),
+    path("api/terminals/heartbeat/", terminal_views.api_terminal_heartbeat, name="api_terminal_heartbeat"),
+    path("api/terminals/release/", terminal_views.api_terminal_release, name="api_terminal_release"),
     path("api/lookup/", views.api_lookup, name="api_lookup"),
     path("api/search/", views.api_search, name="api_search"),
     path("api/preview/", views.api_preview, name="api_preview"),
