@@ -2,14 +2,15 @@
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
 {% block topbar_extra %}
-  <div id="activeTerminalNav" class="d-none d-flex align-items-center gap-2 me-2">
+  <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
       <i class="fa-solid fa-cash-register text-primary"></i>
       <span class="d-none d-sm-inline">Terminal:</span>
       <strong id="activeTerminalLabel" class="fw-semibold"></strong>
     </span>
-    <button type="button" id="terminalRelease" class="btn btn-outline-secondary btn-sm text-nowrap" title="Release this terminal and choose another">
-      <i class="fa-solid fa-right-left me-sm-1"></i><span class="d-none d-sm-inline">Switch</span>
+    <button type="button" id="terminalRelease" class="btn btn-outline-secondary btn-sm"
+            title="Switch POS terminal" aria-label="Switch POS terminal">
+      <i class="fa-solid fa-right-left"></i>
     </button>
   </div>
 {% endblock %}
@@ -130,5 +131,5 @@
 {{ config|json_script:"pos-config" }}
 {% endblock %}
 {% block extra_js %}
-<script src="{% static 'js/pos.js' %}?v=6"></script>
+<script src="{% static 'js/pos.js' %}?v=7"></script>
 {% endblock %}
