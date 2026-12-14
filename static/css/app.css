@@ -337,8 +337,10 @@ body.pos-page #terminalGate { flex: 1 1 auto; overflow-y: auto; }
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  min-width: 2.15rem;
-  padding: .3rem .55rem;
+  min-width: 0;
+}
+.pay-proof-picker > .dropdown-toggle {
+  white-space: nowrap;
 }
 .pay-proof-status {
   flex: 0 1 auto;
