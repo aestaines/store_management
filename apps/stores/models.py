@@ -1,5 +1,4 @@
 from django.db import models, transaction
-from django.db.models import Q
 
 from apps.core.models import TimeStampedModel
 
@@ -58,7 +57,17 @@ class Store(TimeStampedModel):
     branch_code = models.CharField(
         max_length=5,
         blank=True,
+        null=True,
         help_text="Registered BIR branch code for this location, if applicable.",
+    )
+    head_office_entity = models.OneToOneField(
+        BusinessEntity,
+        null=True,
+        blank=True,
+        editable=False,
+        on_delete=models.PROTECT,
+        related_name="+",
+        help_text="Database-enforced head-office ownership slot for this taxpayer.",
     )
     is_head_office = models.BooleanField(
         default=False,
@@ -105,13 +114,7 @@ class Store(TimeStampedModel):
         constraints = [
             models.UniqueConstraint(
                 fields=["business_entity", "branch_code"],
-                condition=Q(business_entity__isnull=False) & ~Q(branch_code=""),
                 name="uniq_branch_code_per_business_entity",
-            ),
-            models.UniqueConstraint(
-                fields=["business_entity"],
-                condition=Q(business_entity__isnull=False, is_head_office=True),
-                name="uniq_head_office_per_business_entity",
             ),
         ]
 
@@ -119,6 +122,13 @@ class Store(TimeStampedModel):
         return self.name
 
     def save(self, *args, **kwargs):
+        # Keep a nullable OneToOne slot in sync with the flag so MariaDB and
+        # other databases can enforce one head office per taxpayer without
+        # relying on unsupported conditional unique constraints.
+        self.head_office_entity_id = self.business_entity_id if self.is_head_office else None
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and {"business_entity", "is_head_office"} & set(update_fields):
+            kwargs["update_fields"] = set(update_fields) | {"head_office_entity"}
         with transaction.atomic():
             if self.is_default:
                 Store.objects.exclude(pk=self.pk).filter(is_default=True).update(is_default=False)
