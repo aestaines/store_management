@@ -667,6 +667,11 @@ class PosViewTests(SalesBase):
         self.assertContains(response, 'id="scanBtn"')
         self.assertContains(response, ">Add</button>")
         self.assertContains(response, 'id="searchField"')
+        self.assertContains(response, "pay-proof-controls")
+        self.assertContains(response, 'class="form-control form-control-sm pay-ref"')
+        self.assertContains(response, "pay-proof-picker")
+        self.assertContains(response, "pay-proof-status")
+        self.assertContains(response, 'accept="image/jpeg,image/png,image/webp"')
         for field in ("All fields", "SKU", "Product name", "Barcode", "Brand", "Category"):
             self.assertContains(response, field)
         data = self.client.get(reverse("sales:api_lookup"), {"code": "480123"}).json()
