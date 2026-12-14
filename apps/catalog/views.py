@@ -1204,6 +1204,11 @@ def _product_export_data(request):
     """
     qs = _filtered_product_queryset(request)
     qs, _, _ = _sort_product_queryset(request, qs)
+    if request.GET.get("selection") == "selected":
+        selected_ids = [value for value in request.GET.getlist("product_ids") if value.isdigit()]
+        if not selected_ids:
+            return HttpResponseBadRequest("Select at least one product to export.")
+        qs = qs.filter(pk__in=set(selected_ids))
 
     can_view_cost = request.user.has_perm("accounts.view_cost_price")
     headers = list(importer.COLUMNS)
@@ -1258,7 +1263,12 @@ if "DejaVuSans" not in pdfmetrics.getRegisteredFontNames():
 @access_required(MANAGE)
 def product_export_pdf(request):
     qs = _filtered_product_queryset(request)
-    qs, _, _ = _sort_product_queryset(request, qs)
+    qs, _, _ = _sort_product_queryset(request)
+    if request.GET.get("selection") == "selected":
+        selected_ids = [value for value in request.GET.getlist("product_ids") if value.isdigit()]
+        if not selected_ids:
+            return HttpResponseBadRequest("Select at least one product to export.")
+        qs = qs.filter(pk__in=set(selected_ids))
     can_view_cost = request.user.has_perm("accounts.view_cost_price")
 
     response = HttpResponse(content_type="application/pdf")
