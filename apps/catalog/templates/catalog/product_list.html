@@ -457,11 +457,34 @@
   </div>
 {% endif %}
 
+{% if can_manage_products %}
+<form method="post" action="{{ bulk_status_url }}" id="productBulkForm" class="mb-3">
+  {% csrf_token %}
+  <input type="hidden" name="next_url" value="{{ current_url }}">
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <span class="text-muted small me-1"><span id="selectedProductCount">0</span> selected</span>
+    <button type="submit" name="action" value="archive" class="btn btn-sm btn-outline-danger"
+            data-confirm="Archive the selected products? They will no longer be available for POS sales.">
+      <i class="fa-solid fa-box-archive me-1"></i>Archive selected
+    </button>
+    <button type="submit" name="action" value="restore" class="btn btn-sm btn-outline-success"
+            data-confirm="Restore the selected products and make them active again?">
+      <i class="fa-solid fa-rotate-left me-1"></i>Restore selected
+    </button>
+  </div>
+{% endif %}
+
 <div class="card">
   <div class="table-responsive">
     <table class="table table-hover mb-0 align-middle">
       <thead>
         <tr>
+          {% if can_manage_products %}
+            <th class="text-center" style="width: 42px;">
+              <input type="checkbox" class="form-check-input" id="selectAllProducts"
+                     aria-label="Select all products on this page">
+            </th>
+          {% endif %}
           {% for c in columns %}
             <th class="text-{{ c.align }} text-nowrap">
               {% if c.sort_url %}
@@ -494,6 +517,13 @@
       <tbody>
         {% for obj in page_obj %}
           <tr>
+            {% if can_manage_products %}
+              <td class="text-center">
+                <input type="checkbox" class="form-check-input product-row-checkbox"
+                       name="product_ids" value="{{ obj.pk }}"
+                       aria-label="Select {{ obj.name }}">
+              </td>
+            {% endif %}
             {% for c in columns %}
               <td class="text-{{ c.align }}">
                 {% render_cell obj c %}
@@ -550,7 +580,7 @@
 
         {% empty %}
           <tr>
-            <td colspan="{{ columns|length|add:1 }}" class="p-0 border-0"></td>
+            <td colspan="{{ columns|length|add:2 }}" class="p-0 border-0"></td>
           </tr>
         {% endfor %}
       </tbody>
@@ -575,6 +605,7 @@
     </div>
   </div>
 </div>
+{% if can_manage_products %}</form>{% endif %}
 
 {% include "partials/_pagination.html" %}
 
@@ -583,6 +614,39 @@
 
 {% block extra_js %}
   {{ block.super }}
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      const bulkForm = document.getElementById("productBulkForm");
+      if (!bulkForm) return;
+      const selectAll = document.getElementById("selectAllProducts");
+      const rows = [...bulkForm.querySelectorAll(".product-row-checkbox")];
+      const count = document.getElementById("selectedProductCount");
+      const updateCount = () => {
+        const selected = rows.filter(item => item.checked).length;
+        count.textContent = selected;
+        selectAll.checked = rows.length > 0 && selected === rows.length;
+        selectAll.indeterminate = selected > 0 && selected < rows.length;
+      };
+      selectAll.addEventListener("change", () => {
+        rows.forEach(item => { item.checked = selectAll.checked; });
+        updateCount();
+      });
+      rows.forEach(item => item.addEventListener("change", updateCount));
+      bulkForm.addEventListener("submit", event => {
+        if (!rows.some(item => item.checked)) {
+          event.preventDefault();
+          alert("Select at least one product.");
+          return;
+        }
+        const button = event.submitter;
+        if (button && !window.confirm(button.dataset.confirm || "Continue with this bulk action?")) {
+          event.preventDefault();
+        }
+      });
+      updateCount();
+    });
+  </script>
+
   <script>
     document.addEventListener("DOMContentLoaded", function () {
       const previewModal = document.getElementById("productImagePreviewModal");
