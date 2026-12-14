@@ -177,21 +177,23 @@
       confirmButton.classList.remove('btn-primary');
       confirmButton.classList.add('btn-danger');
       const released = await post(cfg.urls.terminalRelease, {
-      terminal_id: activeTerminal.id,
-      token: activeTerminal.token
-    });
-    if (!released.ok || !released.data.ok) {
-      showTerminalMessage(released.data.error || 'The terminal could not be released.', true);
-      return;
-    }
-    stopTerminalHeartbeat();
-    activeTerminal = null;
-    setWorkspaceEnabled(false);
-    $('terminalRelease').classList.add('d-none');
-    $('activeTerminalNav').classList.add('d-none');
-    $('activeTerminalNav').classList.remove('d-flex');
-    $('terminalSelect').disabled = false;
-    $('terminalConnect').classList.remove('d-none');
+        terminal_id: activeTerminal.id,
+        token: activeTerminal.token
+      });
+      if (!released.ok || !released.data.ok) {
+        showTerminalMessage(released.data.error || 'The terminal could not be released.', true);
+        modal.hide();
+        return;
+      }
+      modal.hide();
+      stopTerminalHeartbeat();
+      activeTerminal = null;
+      setWorkspaceEnabled(false);
+      $('terminalRelease').classList.add('d-none');
+      $('activeTerminalNav').classList.add('d-none');
+      $('activeTerminalNav').classList.remove('d-flex');
+      $('terminalSelect').disabled = false;
+      $('terminalConnect').classList.remove('d-none');
       await refreshTerminalOptions(false);
     };
     confirmButton.addEventListener('click', confirmRelease);
