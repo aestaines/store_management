@@ -1266,7 +1266,7 @@ if "DejaVuSans" not in pdfmetrics.getRegisteredFontNames():
 @access_required(MANAGE)
 def product_export_pdf(request):
     qs = _filtered_product_queryset(request)
-    qs, _, _ = _sort_product_queryset(request)
+    qs, _, _ = _sort_product_queryset(request, qs)
     if request.GET.get("selection") == "selected":
         selected_ids = [value for value in request.GET.getlist("product_ids") if value.isdigit()]
         if not selected_ids:
