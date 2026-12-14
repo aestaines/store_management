@@ -40,6 +40,7 @@
     $('terminalStatus').className = 'badge text-bg-danger';
     $('terminalStatus').textContent = 'Disconnected';
     $('terminalRelease').classList.add('d-none');
+    $('terminalConnect').classList.remove('d-none');
     $('terminalSelect').disabled = false;
     $('terminalConnect').disabled = false;
     showTerminalMessage(message, true);
@@ -77,12 +78,16 @@
     stopTerminalHeartbeat();
     terminalHeartbeat = window.setInterval(async function () {
       if (!activeTerminal) return;
-      const heartbeat = await post(cfg.urls.terminalHeartbeat, {
-        terminal_id: activeTerminal.id,
-        token: activeTerminal.token
-      });
-      if (!heartbeat.ok) {
-        loseTerminal(heartbeat.data.error || 'Terminal ownership could not be renewed. Sales have been paused.');
+      try {
+        const heartbeat = await post(cfg.urls.terminalHeartbeat, {
+          terminal_id: activeTerminal.id,
+          token: activeTerminal.token
+        });
+        if (!heartbeat.ok) {
+          loseTerminal(heartbeat.data.error || 'Terminal ownership could not be renewed. Sales have been paused.');
+        }
+      } catch (error) {
+        loseTerminal('The server could not confirm terminal ownership. Sales have been paused; please reconnect.');
       }
     }, 30000);
   }
