@@ -543,19 +543,19 @@
                     '<i class="fa-solid fa-paperclip me-1"></i>Proof' +
                   '</button>' +
                   '<ul class="dropdown-menu dropdown-menu-end">' +
-                    '<li><button class="dropdown-item pay-proof-camera" type="button" ' +
-                      (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
-                      '<i class="fa-solid fa-camera me-2"></i>Take photo</button></li>' +
-                    '<li><button class="dropdown-item pay-proof-gallery" type="button" ' +
-                      (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
-                      '<i class="fa-regular fa-images me-2"></i>Choose from gallery</button></li>' +
+                    '<li><label class="dropdown-item pay-proof-source mb-0">' +
+                      '<i class="fa-solid fa-camera me-2"></i>Take photo' +
+                      '<input type="file" class="pay-proof-camera-input visually-hidden" ' +
+                        'accept="image/*" capture="environment" aria-label="Capture payment proof" ' +
+                        (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
+                    '</label></li>' +
+                    '<li><label class="dropdown-item pay-proof-source mb-0">' +
+                      '<i class="fa-regular fa-images me-2"></i>Choose from gallery' +
+                      '<input type="file" class="pay-proof-gallery-input visually-hidden" ' +
+                        'accept="image/jpeg,image/png,image/webp" aria-label="Choose payment proof image" ' +
+                        (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
+                    '</label></li>' +
                   '</ul>' +
-                  '<input type="file" class="pay-proof-camera-input visually-hidden" ' +
-                    'accept="image/jpeg,image/png,image/webp" capture="environment" tabindex="-1" aria-label="Capture payment proof" ' +
-                    (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
-                  '<input type="file" class="pay-proof-gallery-input visually-hidden" ' +
-                    'accept="image/jpeg,image/png,image/webp" tabindex="-1" aria-label="Choose payment proof image" ' +
-                    (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
                 '</div>' +
                 '<span class="small pay-proof-status ' +
                   (p.proof_uploaded ? 'text-success' : 'text-muted') + '" ' +
@@ -571,8 +571,6 @@
         const ref = row.querySelector('.pay-ref');
         const cameraInput = row.querySelector('.pay-proof-camera-input');
         const galleryInput = row.querySelector('.pay-proof-gallery-input');
-        const cameraButton = row.querySelector('.pay-proof-camera');
-        const galleryButton = row.querySelector('.pay-proof-gallery');
         const proofInputs = [cameraInput, galleryInput].filter(Boolean);
         p.proof_row = row;
   
@@ -588,7 +586,6 @@
           resetPaymentProof(p);
           const amountValid = parseFloat(p.amount) > 0;
           proofInputs.forEach(input => { input.disabled = !amountValid; });
-          [cameraButton, galleryButton].forEach(button => { if (button) button.disabled = !amountValid; });
           update();
         });
   
@@ -662,18 +659,12 @@
             update();
         }
 
-        if (cameraButton && cameraInput) {
-          cameraButton.addEventListener('click', function () {
-            if (parseFloat(p.amount) > 0) cameraInput.click();
-          });
+        if (cameraInput) {
           cameraInput.addEventListener('change', function () {
             handleProofFileChange(cameraInput);
           });
         }
-        if (galleryButton && galleryInput) {
-          galleryButton.addEventListener('click', function () {
-            if (parseFloat(p.amount) > 0) galleryInput.click();
-          });
+        if (galleryInput) {
           galleryInput.addEventListener('change', function () {
             handleProofFileChange(galleryInput);
           });
