@@ -470,8 +470,36 @@
     <button type="button" class="btn btn-sm btn-outline-success bulk-product-action" data-action="restore">
       <i class="fa-solid fa-rotate-left me-1"></i>Restore selected
     </button>
+    <span class="vr mx-1"></span>
+    <span class="small text-muted">Export:</span>
+    <button type="button" class="btn btn-sm btn-outline-primary selected-product-export" data-format="csv">
+      <i class="fa-solid fa-file-csv me-1"></i>Selected CSV
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-primary selected-product-export" data-format="xlsx">
+      <i class="fa-solid fa-file-excel me-1"></i>Selected Excel
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-primary selected-product-export" data-format="pdf">
+      <i class="fa-solid fa-file-pdf me-1"></i>Selected PDF
+    </button>
   </div>
 </form>
+
+<div class="modal fade" id="selectedExportModal" tabindex="-1" aria-labelledby="selectedExportTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="selectedExportTitle">Export selected products</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p id="selectedExportMessage" class="mb-0"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <div class="modal fade" id="bulkProductConfirmModal" tabindex="-1" aria-labelledby="bulkProductConfirmTitle" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
@@ -717,6 +745,36 @@
           }
         });
       }
+
+      document.querySelectorAll(".selected-product-export").forEach(button => {
+        button.addEventListener("click", function () {
+          const selected = rows.filter(item => item.checked);
+          const exportModalElement = document.getElementById("selectedExportModal");
+          const exportMessage = document.getElementById("selectedExportMessage");
+          const exportModal = exportModalElement && window.bootstrap
+            ? bootstrap.Modal.getOrCreateInstance(exportModalElement)
+            : null;
+
+          if (!selected.length) {
+            exportMessage.textContent = "Please select at least one product from the table before exporting.";
+            if (exportModal) exportModal.show();
+            else window.alert(exportMessage.textContent);
+            return;
+          }
+
+          const params = new URLSearchParams(window.location.search);
+          params.set("selection", "selected");
+          params.set("format", this.dataset.format);
+          params.delete("page");
+          params.delete("product_ids");
+          selected.forEach(item => params.append("product_ids", item.value));
+
+          const endpoint = this.dataset.format === "pdf"
+            ? "{% url 'catalog:product_export_pdf' %}"
+            : "{% url 'catalog:product_export' %}";
+          window.location.href = endpoint + "?" + params.toString();
+        });
+      });
 
       updateCount();
     });
