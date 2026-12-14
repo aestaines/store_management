@@ -9,9 +9,49 @@ class BusinessType(models.TextChoices):
     RESTAURANT = "restaurant", "Restaurant / Food Business"
     MIXED = "mixed", "Mixed Business"
 
+class TaxRegistrationStatus(models.TextChoices):
+    UNSPECIFIED = "unspecified", "Not specified"
+    VAT = "vat", "VAT registered"
+    NON_VAT = "non_vat", "Non-VAT registered"
+
+
+class BusinessEntity(TimeStampedModel):
+    """A registered taxpayer that may operate one or more business locations."""
+
+    code = models.CharField(max_length=20, unique=True)
+    registered_name = models.CharField(max_length=255)
+    business_name = models.CharField(max_length=255, blank=True)
+    tin = models.CharField("Taxpayer Identification Number (TIN)", max_length=30, blank=True)
+    tax_registration_status = models.CharField(
+        max_length=20,
+        choices=TaxRegistrationStatus.choices,
+        default=TaxRegistrationStatus.UNSPECIFIED,
+    )
+    registered_address = models.CharField(max_length=255, blank=True)
+    registered_city = models.CharField(max_length=100, blank=True)
+    registered_province = models.CharField(max_length=100, blank=True)
+    registered_postal_code = models.CharField(max_length=12, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["registered_name", "code"]
+        verbose_name_plural = "business entities"
+
+    def __str__(self):
+        return self.business_name or self.registered_name
+
+
 class Store(TimeStampedModel):
     name = models.CharField(max_length=150)
     code = models.CharField(max_length=20, unique=True)
+    business_entity = models.ForeignKey(
+        BusinessEntity,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="stores",
+        help_text="Registered taxpayer that owns this business location. Leave unassigned until verified.",
+    )
     
     
     business_type = models.CharField(
