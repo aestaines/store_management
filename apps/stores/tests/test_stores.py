@@ -134,7 +134,8 @@ class StoreModelTests(TestCase):
 
 
 STORE_DATA = {"name": "Corner Store", "code": "corner", "address": "1 Main St", "city": "Pasig",
-              "phone": "02-1234", "email": "", "tin": "", "receipt_footer": "Salamat!",
+              "phone": "02-1234", "email": "", "tin": "", "receipt_policy_enabled": "",
+              "receipt_policy_text": "", "receipt_footer": "Salamat!",
               "currency_symbol": "₱", "vat_rate": "12", "loyalty_amount_per_point": "100",
               "prices_include_tax": "on", "is_default": "on", "is_active": "on"}
 
@@ -171,6 +172,14 @@ class SettingsViewTests(RoleTestCase):
         response = self.client.post(reverse("stores:store_create"), data)
         self.assertEqual(response.status_code, 200)
         self.assertFalse(Store.objects.exists())
+
+    def test_store_receipt_policy_requires_text_when_enabled(self):
+        self.client.force_login(self.owner)
+        data = dict(STORE_DATA, receipt_policy_enabled="on", receipt_policy_text="   ")
+        response = self.client.post(reverse("stores:store_create"), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Store.objects.exists())
+        self.assertContains(response, "Enter the exchange / return policy")
 
     def test_owner_creates_store_and_it_is_audited(self):
         self.client.force_login(self.owner)
