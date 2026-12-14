@@ -665,48 +665,65 @@ $('scan').addEventListener('keydown', function (e) {
 // Mobile button
 $('scanBtn').addEventListener('click', lookupBarcode);
 
-  let st; $('search').addEventListener('input', function (e) {
-    clearTimeout(st); st = setTimeout(async function () {
-      const q = e.target.value.trim(), box = $('results'); box.innerHTML = '';
-      if (q.length < 2) return;
-      const data = await (await fetch(cfg.urls.search + '?q=' + encodeURIComponent(q))).json();
+  let st;
+  async function runProductSearch() {
+    const input = $('search');
+    const box = $('results');
+    const q = input.value.trim();
+    box.innerHTML = '';
+    if (q.length < 2) return;
+
+    const field = $('searchField').value;
+    try {
+      const response = await fetch(
+        cfg.urls.search + '?q=' + encodeURIComponent(q) + '&field=' + encodeURIComponent(field)
+      );
+      if (!response.ok) throw new Error('Search request failed');
+      const data = await response.json();
+
       data.results.forEach(function (p) {
-        
-        if (p.available <= 0) return;
+        if (Number(p.available) <= 0) return;
 
-        console.log(p);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'list-group-item list-group-item-action d-flex justify-content-between align-items-center';
+        const identifiers = [p.sku, p.barcode, p.brand, p.category].filter(Boolean).join(' · ');
+        const priceDisplay = p.promotion
+          ? '<span class="text-end">' +
+              '<span class="text-decoration-line-through text-muted small">' + money(parseFloat(p.price)) + '</span> ' +
+              '<span class="text-success fw-semibold">' + money(parseFloat(p.promotion.final_price)) + '</span>' +
+              '<div class="small text-success">' + esc(p.promotion.name) + '</div>' +
+            '</span>'
+          : '<span>' + money(parseFloat(p.price)) + '</span>';
 
-          const b = document.createElement('button'); b.type = 'button'; b.className = 'list-group-item list-group-item-action d-flex justify-content-between';
-          const priceDisplay = p.promotion
-                  ? '<span class="text-end">' +
-                      '<span class="text-decoration-line-through text-muted small">' +
-                          money(parseFloat(p.price)) +
-                      '</span> ' +
-                      '<span class="text-success fw-semibold">' +
-                          money(parseFloat(p.promotion.final_price)) +
-                      '</span>' +
-                      '<div class="small text-success">' +
-                          esc(p.promotion.name) +
-                      '</div>' +
-                    '</span>'
-                  : '<span>' + money(parseFloat(p.price)) + '</span>';
-              
-              b.innerHTML =
-                  '<span>' + esc(p.name) +
-                      ' <small class="text-muted">' + esc(p.sku) + '</small>' +
-                  '</span>' +
-                  '<span class="text-end">' +
-                      priceDisplay +
-                      '<small class="text-muted d-block">(' +
-                          esc(p.available) + ' ' + esc(p.unit) +
-                      ')</small>' +
-                  '</span>';
-                b.onclick = function () { addItem(p); box.innerHTML = ''; e.target.value = ''; $('scan').focus(); };
-                box.appendChild(b);
-        
-        
+        b.innerHTML =
+          '<span class="me-2">' + esc(p.name) +
+            '<small class="text-muted d-block">' + esc(identifiers) + '</small>' +
+          '</span>' +
+          '<span class="text-end flex-shrink-0">' + priceDisplay +
+            '<small class="text-muted d-block">(' + esc(p.available) + ' ' + esc(p.unit) + ')</small>' +
+          '</span>';
+        b.onclick = function () {
+          addItem(p);
+          box.innerHTML = '';
+          input.value = '';
+          $('scan').focus();
+        };
+        box.appendChild(b);
       });
-    }, 250);
+    } catch (err) {
+      flash('Could not search products. Please try again.', false);
+    }
+  }
+
+  $('search').addEventListener('input', function () {
+    clearTimeout(st);
+    st = setTimeout(runProductSearch, 250);
+  });
+
+  $('searchField').addEventListener('change', function () {
+    clearTimeout(st);
+    runProductSearch();
   });
 
   // --------------------------------------------------------------- customer
