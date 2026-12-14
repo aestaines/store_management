@@ -88,10 +88,35 @@ class ReceiptSellerIdentityTests(RoleTestCase):
         self.assertContains(response, "25.00")
         self.assertContains(response, "VAT-Exempt Sales")
         self.assertContains(response, "50.00")
-        self.assertContains(response, "Total Sales (VAT Inclusive)")
+        self.assertContains(response, "Total Sales (including applicable VAT)")
+        self.assertContains(response, "Prices: VAT-inclusive")
         self.assertContains(response, "187.00")
         self.assertNotContains(response, "Subtotal")
 
+    def test_receipt_displays_vat_exclusive_line_total_and_pricing_mode(self):
+        self.store.prices_include_tax = False
+        self.store.save(update_fields=["prices_include_tax"])
+
+        sale, _ = services.checkout(
+            user=self.cashier,
+            store=self.store,
+            warehouse=self.warehouse,
+            lines=[{"variant": self.product, "quantity": 1}],
+            payments=[{"method": "cash", "amount": "125.44"}],
+            idempotency_key=uuid.uuid4(),
+        )
+
+        response = self.client.get(reverse("sales:receipt", args=[sale.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Prices: VAT-exclusive")
+        self.assertContains(response, "VATable Sales (net of VAT)")
+        self.assertContains(response, "112.00")
+        self.assertContains(response, "VAT (12.00%)")
+        self.assertContains(response, "13.44")
+        self.assertContains(response, "Line total")
+        self.assertContains(response, "125.44")
+        self.assertContains(response, "Total Sales (including applicable VAT)")
     def test_receipt_shows_customer_policy_only_when_enabled(self):
         self.store.receipt_policy_text = "Please present your receipt for exchanges."
         self.store.receipt_policy_enabled = False
