@@ -34,6 +34,41 @@ class POSTerminalLeaseAPITests(RoleTestCase):
         self.assertEqual(len(terminals), 2)
         self.assertTrue(next(t for t in terminals if t["id"] == self.terminal_one.pk)["is_default"])
 
+    def test_terminal_options_distinguish_this_browser_from_another_browser(self):
+        acquired = self.post_json(
+            self.client,
+            "sales:api_terminal_acquire",
+            {"terminal_id": self.terminal_one.pk},
+        )
+        self.assertEqual(acquired.status_code, 200)
+
+        own_options = self.client.get(reverse("sales:api_terminal_options")).json()["terminals"]
+        own_terminal = next(t for t in own_options if t["id"] == self.terminal_one.pk)
+        self.assertFalse(own_terminal["in_use"])
+        self.assertTrue(own_terminal["owned_by_me"])
+
+        other_client = Client()
+        other_client.force_login(self.cashier)
+        other_options = other_client.get(reverse("sales:api_terminal_options")).json()["terminals"]
+        occupied_terminal = next(t for t in other_options if t["id"] == self.terminal_one.pk)
+        self.assertTrue(occupied_terminal["in_use"])
+        self.assertEqual(occupied_terminal["occupied_by"], self.cashier.get_username())
+
+    def test_one_browser_session_cannot_acquire_a_second_terminal_without_releasing_first(self):
+        first = self.post_json(
+            self.client,
+            "sales:api_terminal_acquire",
+            {"terminal_id": self.terminal_one.pk},
+        )
+        second = self.post_json(
+            self.client,
+            "sales:api_terminal_acquire",
+            {"terminal_id": self.terminal_two.pk},
+        )
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 409)
+        self.assertEqual(POSTerminalLease.objects.count(), 1)
+
     def test_same_account_in_another_browser_session_cannot_acquire_same_terminal(self):
         first = self.post_json(
             self.client,
