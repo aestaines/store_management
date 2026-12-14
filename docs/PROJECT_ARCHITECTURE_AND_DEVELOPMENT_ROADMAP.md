@@ -1,0 +1,158 @@
+# Project Architecture and Development Roadmap
+
+> Reviewed against the GitHub master branch on 14 December 2026.
+>
+> This is the working engineering guide for future enhancements. It records architecture visible in source, established business rules, known gaps, and a safe development order. It is not a full line-by-line audit, production security certification, or proof of regulatory compliance.
+
+## 1. Product direction
+
+Build a commercially usable Philippine retail store-management and POS system for single-store and multi-branch operators. Strengthen the existing system in small, tested increments; do not rewrite working modules merely to make the architecture look uniform.
+
+Core workflow: configure taxpayer/business identity, stores/branches, warehouses, terminals and staff; maintain products and pricing; purchase and receive stock; manage inventory; sell through POS; handle returns and expenses; reconcile cash/payment activity; and produce operational and financial reports with traceable audit history.
+
+## 2. Technology and application map
+
+- Backend: Django 5.2 and custom Django authentication model.
+- Database: MySQL/MariaDB is the primary target; SQLite is used for selected local test runs.
+- UI: server-rendered Django templates, Bootstrap 5 and JavaScript enhancements.
+- Reporting/export: CSV, XLSX (openpyxl) and PDF (ReportLab) in relevant modules.
+- Runtime: environment-based configuration; default timezone Asia/Manila.
+
+| App | Responsibility and current foundation | Enhancement direction |
+|---|---|---|
+| core | Shared CRUD, scope, tables, forms, exports, utilities and context | Consolidate stable conventions; audit query and permission boundaries. |
+| accounts | Custom User, Groups-based roles, permissions, login history and tracked sessions | Review role matrix, account lifecycle, password/session controls and store assignment. |
+| stores | BusinessEntity, Store, Warehouse, POSTerminal and session-bound terminal leases | Complete taxpayer registration and branch/terminal configuration; test lease recovery and ownership edge cases. |
+| audit_logs | Central audit record service | Verify coverage of all critical mutations, retention, filtering and export. |
+| catalog | Categories, subcategories, brands, units, conversions, products, variants and barcodes | Finish product/variant workflows, imports, supplier catalogue integration and data quality. |
+| promotions | Product/store/date-scoped promotions and best-promotion selection | Verify conflict rules, reports, audit and discount interactions. Promotions do not stack; POS selection is retail-only. |
+| inventory | Stock levels, movement ledger, batches, reservations, transfers/counts and valuation selectors | Verify adjustment/transfer/count workflows, expiry monitoring, valuation and concurrency on MySQL. |
+| suppliers | Supplier contacts, terms, TIN and supplier-product catalogue | Improve purchase history, balances and vendor-specific product data. |
+| purchases | Purchase orders, goods receipts, payments and returns | Strengthen receiving variance, partial deliveries, payable aging and reconciliation. |
+| customers | Customer profiles, statutory eligibility flags and loyalty balance | Implement compliant statutory discounts and a ledger-based loyalty design; improve privacy. |
+| sales | POS, sales, payments, payment proofs, holds and customer returns | Official invoice lifecycle, statutory discounts, immutable issuance, X/Z readings and cash accountability. |
+| expenses | Store-scoped expenses, categories and receipt validation | Approval controls, recurring expenses, reports and export completeness. |
+| reports | Permission-aware report registry and CSV/XLSX export | Reconcile reports to source ledgers; improve branch comparisons and coverage. |
+| dashboard | Permission-aware sales/inventory summaries and charts | Validate KPI definitions, query efficiency and role-specific exposure. |
+
+## 3. Core domain boundaries and invariants
+
+### Business identity and store scope
+- BusinessEntity is the registered taxpayer/legal business identity.
+- Store is a store/branch/registered business location; Warehouse is a stock location; POSTerminal is a POS machine/register.
+- A taxpayer may operate multiple stores. Do not create a separate taxpayer for each branch unless the customer's legal registration requires it.
+- User.store, scoped_store_id(), scope_store() and permission checks define employee visibility. Super Administrator and authorized Store Owner cross-store access must remain deliberate and tested.
+- Store-level settings must not leak across stores.
+
+### Product, inventory and purchasing
+- Product is the catalogue identity; ProductVariant is the sellable SKU.
+- Stock is stored in the product base unit; purchase and selling units require explicit conversion rules.
+- Cost precision is four decimal places; money is two decimal places; quantities use three decimal places where applicable.
+- Every stock change must go through the inventory service and create a matching movement ledger entry.
+- Batch/expiry allocation excludes expired stock from sales and uses earliest-expiry-first allocation. Held sales reserve stock.
+- Purchasing follows draft/approval/receiving; stock increases when goods are received. Moving-average cost is updated on receipt.
+
+### Sales and checkout
+- Server-side services are authoritative for prices, discounts, taxes, stock and payment totals; browser calculations are previews only.
+- Preserve checkout idempotency, held-sale reservations, split-payment reconciliation, retail/wholesale pricing and return allocations.
+- Promotion, manual discount and BNPC selection must retain the current non-stacking and permission rules.
+- Customer statutory eligibility flags do not mean statutory discount calculations are complete. Current checkout line preparation initializes SC/PWD discount amounts to zero; ENH-286 is critical.
+- Product tax classification must be vat, zero or exempt. A recent guard rejects invalid values and receipt reporting flags legacy unclassified lines; the complete tax reconciliation review remains open.
+
+### POS terminal lease
+- A lease belongs to the authenticated user and exact Django browser session, not merely the username.
+- Heartbeat, expiry, release and server-side checkout guards are security boundaries.
+- Terminal lease, cashier shift and business-day closing are separate concepts.
+
+### Audit and privacy
+- Important mutations should record actor, action, target, timestamp and useful before/after values.
+- Payment proofs must remain in private storage and be served only through permission-checked views.
+- Minimize customer and statutory identifiers. Do not expose cost price, financial metrics or cross-store records without permission.
+
+## 4. Current foundations and verification state
+
+- Product List has a dedicated template, server-side filters/sorting, bulk archive/restore, exports and product-cleanup safeguards.
+- Catalog supports variants, multiple barcodes, unit conversion, product tax type, expiry/batch tracking and discount-eligibility flags.
+- Inventory has stock levels, movement ledger, reservations, batches, transfer/count models and stock-adjustment services. Some expiry-monitoring code appears disabled/commented; verify live routes before marking the feature complete.
+- Purchasing has purchase-order approval, partial/full receipt, supplier payments and returns; stock changes on receiving.
+- POS includes barcode/SKU lookup, targeted search, held sales, split payments, promotions, BNPC/manual discount comparison, receipt printing, returns, idempotency and terminal controls.
+- Digital payment proof uses private storage and a separate verification workflow. Upload success is not proof approval.
+- Reports use permission checks; audit logging is centralized, but coverage requires action-by-action review.
+
+## 5. Material gaps and risks
+
+### Critical
+1. Philippine invoice/BIR obligations: confirm software/taxpayer classification, applicable registration/accreditation/authorization, invoice requirements and e-invoicing scope with a Philippine CPA/tax specialist and BIR.
+2. Invoice identity and issuance: seller identity, branch code, official invoice number/series, taxpayer approvals, machine identifiers and issuance timestamp need controlled configuration and transaction-time snapshots. Internal Sale.number is not an official invoice serial.
+3. VAT reconciliation: complete mixed VATable/zero-rated/exempt calculations, rounding, discounts and receipt reconciliation. Never hide an unclassified amount.
+4. SC/PWD and BNPC statutory workflows: validate eligibility evidence, discount allocation, VAT treatment, limits and invoice annotations. SC/PWD computation is incomplete.
+5. Returns, voids and adjustments: preserve original issued documents and link every return/refund/credit/debit adjustment to the original sale/invoice.
+6. Cashier accountability: X/Z readings, shift opening/handover, cash-in/out and expected-vs-counted cash are not yet a complete subsystem.
+7. MySQL concurrency: test locking, unique constraints, rollback and race conditions for stock, checkout, terminal leases, invoice numbering and day closing.
+
+### High
+- Verify stock adjustments, transfers, physical counts, expiry monitoring and valuation under multi-warehouse data.
+- Complete supplier purchase history/catalogue, payables and receiving variance workflows.
+- Improve expense approval and financial-report reconciliation.
+- Verify audit coverage for product, stock, purchasing, sales, payments, returns, settings, users and permissions.
+- Complete desktop/mobile/tablet regression and production settings, backups, logging, HTTPS and private-file deployment checks.
+
+### Future
+- Offline-first POS and synchronization.
+- Customer self-service portal, privacy/consent workflows and ledger-based loyalty/member cards.
+- Local print agent/direct thermal printing for hosted deployments.
+- Global search, saved filters and richer operational notifications.
+
+## 6. Receipt and invoice architecture decisions
+
+The Alfamart receipt in screenshots is a visual/structural reference only. Do not copy another retailer's identity, regulatory values or customer policy.
+
+Keep three data scopes distinct:
+1. Taxpayer identity (registered name, business name, TIN, tax status and registered address) belongs to BusinessEntity.
+2. Branch identity (branch code and location) belongs to Store. Machine identification number, machine serial number and software license belong to POSTerminal.
+3. Regulatory approvals and invoice series belong in dedicated scope-aware records. Actual approval may be taxpayer-wide, branch-specific or terminal-specific; do not duplicate taxpayer-level approvals across branches.
+
+Future configuration should represent, only where applicable and supported by actual documents: approval type (for example PTU or ACCN), reference number, issue date, approved invoice series/range, next controlled number, MIN, machine/software identifiers and supporting document reference. Do not assume every field applies to every deployment. Never invent TIN, branch code, MIN, PTU, ACCN, series or dates. Do not add generic validity periods or obsolete five-year validity wording without a current applicable rule.
+
+A completed sale should eventually retain an immutable invoice issuance snapshot: official serial, seller/buyer details as issued, lines and amounts, tax/discount breakdown, applicable machine/approval identifiers and issuance timestamp. Reprinting must be marked as a reprint and must not allocate a new serial.
+
+Receipt content should include applicable seller identity, invoice type/serial, date/time, cashier/terminal, item quantity/description/unit price/line amount, discounts, VATable/VAT-exempt/zero-rated breakdown, total, payment methods, amount tendered and change. Collect buyer registered details only when applicable.
+
+The receipt bottom should distinguish customer exchange/return policy (store-authored, configurable text), thank-you/footer message, and regulatory machine/software/approval/series details. Customer policy is not a BIR approval. Do not copy Alfamart wording or hard-code legal terms; validate the store policy and applicable consumer rules. Keep the 80 mm view readable and consider a full-page invoice view if required.
+
+## 7. Cashier readings and day closing — agreed rules
+
+- X-Reading is a non-blocking, non-resetting snapshot of completed transactions. It must not close POS. Exclude incomplete/in-progress checkouts and use a consistent transaction boundary.
+- Z-Reading is a controlled end-of-business-day close for the relevant terminal or sales-operation scope. Stop new checkouts for that scope, allow active checkouts to finish or be safely resolved, then persist the close. Reprints must not advance the Z-counter.
+- Do not conflate terminal lease, cashier shift and Z-reading close.
+- Define authorized corrections/reopening, late returns and post-close adjustments with immutable records and audit history before implementation.
+
+## 8. Recommended development sequence
+
+| Phase | Focus | Exit condition |
+|---|---|---|
+| 0 | Baseline tests | Record exact check/test commands and MySQL/MariaDB results. |
+| 1 | Finish payment-proof verification and receipt safeguards | ENH-311 verified; invalid-tax guard and unclassified receipt warning tested; receipt screenshots reconciled. |
+| 2 | Finalize invoice requirements | CPA/BIR validation resolves taxpayer category, approval scope, document type, series and buyer data. |
+| 3 | Invoice issuance foundation | Registration/series configuration, unique serial allocation, immutable snapshot and reprint controls. |
+| 4 | Statutory discounts and tax | SC/PWD/BNPC rules and mixed tax treatment have dedicated regression coverage. |
+| 5 | Adjustments, returns and readings | Original-invoice linkage, X/Z readings and cashier cash accountability. |
+| 6 | Inventory and purchasing QA | Receiving, batches, FEFO, adjustments, transfers, counts, expiry and supplier balances verified. |
+| 7 | Reports and audit | Reports reconcile to source ledgers; permissions, audit coverage and exports verified. |
+| 8 | Cross-device and release readiness | Device QA, MySQL concurrency, backups, deployment/security checklist and operator documentation. |
+| 9 | Future capabilities | Offline-first, customer portal/loyalty and direct printing after core stability. |
+
+## 9. Required implementation workflow
+
+1. Inspect current GitHub master code and related tests before editing.
+2. State business rules and acceptance criteria before code changes.
+3. Make the smallest coherent change; avoid unrelated refactoring.
+4. Add tests for success, invalid input, permissions, cross-store access, rollback, concurrency and edge cases.
+5. Run Django checks and targeted tests; run the full suite for shared/high-risk changes.
+6. User verifies UI/workflow on desktop and mobile where applicable.
+7. Update backlog only after verification; include exact command, result, commit and caveats.
+8. Keep this roadmap and module-specific guides synchronized.
+
+## 10. Release gate
+
+Do not describe the product as production-ready, BIR-approved/accredited or BIR-compliant until applicable approvals, invoice requirements, accountant review, deployment controls, backups, security checks and full regression evidence are complete.
