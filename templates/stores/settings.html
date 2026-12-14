@@ -56,6 +56,37 @@
   </table></div>
 </div>
 
+<div class="card mb-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="fa-solid fa-cash-register me-1"></i>POS terminals</span>
+    <a class="btn btn-sm btn-primary {% if not stores %}disabled{% endif %}" href="{% url 'stores:pos_terminal_create' %}"><i class="fa-solid fa-plus me-1"></i>Add POS terminal</a>
+  </div>
+  <div class="table-responsive"><table class="table mb-0 align-middle">
+    <thead><tr><th>Terminal</th><th>Store / branch</th><th>Business entity</th><th>Machine identification</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for terminal in terminals %}
+      <tr>
+        <td class="fw-semibold">{{ terminal.name }} {% if terminal.is_default %}<span class="badge text-bg-primary">Default</span>{% endif %}
+          <div class="small text-muted">{{ terminal.code }}</div></td>
+        <td>{{ terminal.store.name }}</td>
+        <td>{% if terminal.store.business_entity %}<span class="badge text-bg-primary">{{ terminal.store.business_entity.code }}</span><div class="small">{{ terminal.store.business_entity.registered_name }}</div>{% else %}<span class="text-muted">Not assigned</span>{% endif %}</td>
+        <td class="small">
+          {% if terminal.machine_identification_number %}<div>MIN: {{ terminal.machine_identification_number }}</div>{% endif %}
+          {% if terminal.machine_serial_number %}<div>Serial: {{ terminal.machine_serial_number }}</div>{% endif %}
+          {% if terminal.software_license_number %}<div>License: {{ terminal.software_license_number }}</div>{% endif %}
+          {% if not terminal.machine_identification_number and not terminal.machine_serial_number and not terminal.software_license_number %}<span class="text-muted">Not recorded</span>{% endif %}
+        </td>
+        <td>{% if terminal.is_active %}<span class="badge text-bg-success-subtle text-success-emphasis">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
+        <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:pos_terminal_edit' terminal.pk %}"><i class="fa-solid fa-pen"></i></a></td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="6" class="text-center text-muted py-3">No POS terminals configured yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="card-footer small text-muted">Terminal records identify the POS machine and its store. The default setting is administrative only; POS checkout is not yet bound to a terminal.</div>
+</div>
+
 <div class="card">
   <div class="card-header d-flex justify-content-between align-items-center"><span><i class="fa-solid fa-warehouse me-1"></i>Warehouses &amp; locations</span>
     <a class="btn btn-sm btn-primary {% if not stores %}disabled{% endif %}" href="{% url 'stores:warehouse_create' %}"><i class="fa-solid fa-plus me-1"></i>Add warehouse</a></div>
