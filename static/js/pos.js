@@ -654,9 +654,11 @@ async function lookupBarcode() {
 
 // Physical barcode scanner or keyboard Enter
 $('scan').addEventListener('keydown', function (e) {
-  if (e.key !== 'Enter') return;
+  if (e.key !== 'Enter' || e.isComposing) return;
 
+  // Treat Enter/Go as a barcode submission, never as form navigation/submission.
   e.preventDefault();
+  e.stopPropagation();
   lookupBarcode();
 });
 
