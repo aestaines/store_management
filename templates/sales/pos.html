@@ -2,7 +2,7 @@
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
 {% block topbar_extra %}
-  <div id="activeTerminalNav" class="d-none align-items-center gap-2 me-2">
+  <div id="activeTerminalNav" class="d-none d-flex align-items-center gap-2 me-2">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
       <i class="fa-solid fa-cash-register text-primary"></i>
       <span class="d-none d-sm-inline">Terminal:</span>
@@ -130,5 +130,5 @@
 {{ config|json_script:"pos-config" }}
 {% endblock %}
 {% block extra_js %}
-<script src="{% static 'js/pos.js' %}?v=5"></script>
+<script src="{% static 'js/pos.js' %}?v=6"></script>
 {% endblock %}
