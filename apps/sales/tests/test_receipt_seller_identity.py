@@ -1,0 +1,63 @@
+from django.urls import reverse
+
+from apps.core.factories import make_product, make_store, stock_in
+from apps.core.testing import RoleTestCase
+from apps.sales import services
+from apps.sales.models import Sale
+from apps.stores.models import BusinessEntity, TaxRegistrationStatus
+
+
+class ReceiptSellerIdentityTests(RoleTestCase):
+    def setUp(self):
+        self.store, self.warehouse = make_store()
+        self.product = make_product("Receipt test item", price="112.00")
+        stock_in(self.product, self.warehouse, 5)
+        self.sale, _ = services.checkout(
+            user=self.cashier,
+            store=self.store,
+            warehouse=self.warehouse,
+            lines=[{"variant": self.product, "quantity": 1}],
+            payments=[{"method": "cash", "amount": "112.00"}],
+        )
+        self.client.force_login(self.cashier)
+
+    def test_receipt_uses_registered_entity_and_branch_identity(self):
+        entity = BusinessEntity.objects.create(
+            code="TAXPAYER-01",
+            registered_name="Example Registered Corporation",
+            business_name="Example Retail",
+            tin="123-456-789",
+            tax_registration_status=TaxRegistrationStatus.VAT,
+            registered_address="Head Office Address",
+        )
+        self.store.business_entity = entity
+        self.store.branch_code = "00002"
+        self.store.address = "Registered Branch Address"
+        self.store.city = "Pasig City"
+        self.store.province = "Metro Manila"
+        self.store.postal_code = "1600"
+        self.store.tin = "999-999-999"
+        self.store.save()
+
+        response = self.client.get(reverse("sales:receipt", args=[self.sale.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Example Registered Corporation")
+        self.assertContains(response, "Example Retail")
+        self.assertContains(response, "VAT REGISTERED")
+        self.assertContains(response, "123-456-789")
+        self.assertContains(response, "-00002")
+        self.assertContains(response, "Registered Branch Address")
+        self.assertNotContains(response, "999-999-999")
+
+    def test_receipt_uses_legacy_store_identity_when_entity_is_unassigned(self):
+        self.store.tin = "987-654-321"
+        self.store.address = "Legacy Store Address"
+        self.store.save()
+
+        response = self.client.get(reverse("sales:receipt", args=[self.sale.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.store.name)
+        self.assertContains(response, "987-654-321")
+        self.assertContains(response, "Legacy Store Address")
