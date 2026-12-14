@@ -42,6 +42,24 @@ class StoreForm(BootstrapFormMixin, forms.ModelForm):
             pk=self.instance.business_entity_id
         )
         self.fields["business_entity"].required = False
+        self.fields["business_entity"].help_text = (
+            "Select the registered taxpayer (Business Entity) shown on the BIR Certificate "
+            "of Registration. Do not create a separate entity for each branch of the same taxpayer."
+        )
+        self.fields["branch_code"].label = "BIR branch code"
+        self.fields["branch_code"].help_text = (
+            "Enter the branch code exactly as registered with the BIR for this location. "
+            "Do not use the internal store code."
+        )
+        self.fields["address"].label = "Registered branch address"
+        self.fields["address"].help_text = (
+            "Use the address registered with the BIR for this branch/location, not an "
+            "informal delivery or warehouse address."
+        )
+        self.fields["tin"].help_text = (
+            "Legacy store-level TIN fallback. For invoice identity, the assigned Business "
+            "Entity's TIN is authoritative; avoid maintaining conflicting values here."
+        )
 
     def clean_code(self):
         return self.cleaned_data["code"].strip().upper()
