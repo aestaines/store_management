@@ -156,7 +156,7 @@ def api_terminal_heartbeat(request):
             session_key=session_key,
             token=token,
         )
-    except (ValueError, TypeError, json.JSONDecodeError, POSTerminal.DoesNotExist):
+    except (ValueError, TypeError, AttributeError, json.JSONDecodeError, POSTerminal.DoesNotExist):
         return JsonResponse({"error": "Invalid terminal session."}, status=400)
     except TerminalLeaseError as exc:
         return JsonResponse({"error": str(exc)}, status=409)
@@ -172,7 +172,7 @@ def api_terminal_release(request):
         terminal_id = int(data.get("terminal_id"))
         token = str(data.get("token") or "")
         terminal = POSTerminal.objects.get(pk=terminal_id, store=store)
-    except (ValueError, TypeError, json.JSONDecodeError, POSTerminal.DoesNotExist):
+    except (ValueError, TypeError, AttributeError, json.JSONDecodeError, POSTerminal.DoesNotExist):
         return JsonResponse({"error": "Invalid terminal session."}, status=400)
 
     released = release_terminal(
