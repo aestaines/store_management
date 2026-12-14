@@ -152,3 +152,46 @@ class Warehouse(TimeStampedModel):
             if self.is_default:
                 Warehouse.objects.filter(store=self.store, is_default=True).exclude(pk=self.pk).update(is_default=False)
             super().save(*args, **kwargs)
+
+
+class POSTerminal(TimeStampedModel):
+    """A physical or logical POS machine operated at one store / branch."""
+
+    store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="terminals")
+    code = models.CharField(max_length=20)
+    name = models.CharField(max_length=100)
+    machine_identification_number = models.CharField(
+        max_length=50, blank=True,
+        help_text="BIR-issued Machine Identification Number (MIN), when applicable.",
+    )
+    machine_serial_number = models.CharField(
+        max_length=100, blank=True,
+        help_text="Registered machine serial number, when applicable.",
+    )
+    software_license_number = models.CharField(
+        max_length=100, blank=True,
+        help_text="Software license number for an applicable registered software installation.",
+    )
+    is_default = models.BooleanField(
+        default=False,
+        help_text="Default terminal for this store. This does not automatically select it at POS yet.",
+    )
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["store__name", "-is_default", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["store", "code"],
+                name="uniq_pos_terminal_code_per_store",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.store.name} - {self.name} ({self.code})"
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            if self.is_default:
+                POSTerminal.objects.filter(store=self.store, is_default=True).exclude(pk=self.pk).update(is_default=False)
+            super().save(*args, **kwargs)
