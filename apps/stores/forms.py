@@ -2,7 +2,7 @@ from django import forms
 
 from apps.core.forms import BootstrapFormMixin
 
-from .models import BusinessEntity, Store, Warehouse
+from .models import BusinessEntity, POSTerminal, Store, Warehouse
 
 BUSINESS_ENTITY_FIELDS = [
     "code", "registered_name", "business_name", "tin", "tax_registration_status",
@@ -67,6 +67,27 @@ class WarehouseForm(BootstrapFormMixin, forms.ModelForm):
         self.fields["store"].queryset = Store.objects.filter(is_active=True) | Store.objects.filter(
             pk=self.instance.store_id
         )
+
+    def clean_code(self):
+        return self.cleaned_data["code"].strip().upper()
+
+
+class POSTerminalForm(BootstrapFormMixin, forms.ModelForm):
+    class Meta:
+        model = POSTerminal
+        fields = [
+            "store", "code", "name", "machine_identification_number",
+            "machine_serial_number", "software_license_number",
+            "is_default", "is_active",
+        ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        current_store_id = self.instance.store_id
+        stores = Store.objects.filter(is_active=True)
+        if current_store_id:
+            stores = stores | Store.objects.filter(pk=current_store_id)
+        self.fields["store"].queryset = stores
 
     def clean_code(self):
         return self.cleaned_data["code"].strip().upper()
