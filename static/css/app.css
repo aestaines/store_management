@@ -427,3 +427,25 @@ body.pos-page #terminalGate { flex: 1 1 auto; overflow-y: auto; }
   max-height: 68vh;
   object-fit: contain;
 }
+
+
+/* ---------- compact single-row desktop POS barcode and product search ---------- */
+@media (min-width: 1200px) {
+  .pos-search-card .card-body { padding: .45rem !important; }
+  .pos-search-toolbar {
+    display: grid;
+    grid-template-columns: minmax(230px, .82fr) minmax(340px, 1.18fr);
+    align-items: center;
+    gap: .55rem;
+  }
+  .pos-search-toolbar .form-label { display: none; }
+  .pos-barcode-controls,
+  .pos-product-search-controls { min-width: 0; }
+  .pos-barcode-controls .input-group,
+  .pos-product-search-controls .input-group { flex-wrap: nowrap; }
+  .pos-barcode-controls #scan,
+  .pos-product-search-controls #search { min-width: 0; }
+  .pos-barcode-controls #scan { min-height: 2.15rem; }
+  .pos-product-search-controls #searchField { max-width: 125px !important; }
+  .pos-product-search-controls #search { min-height: 2.15rem; }
+}
