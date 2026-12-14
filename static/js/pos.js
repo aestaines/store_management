@@ -260,7 +260,14 @@
       error: 'text-danger'
     };
     status.className = 'small pay-proof-status ' + (classes[state] || 'text-muted');
-    status.textContent = message;
+    status.replaceChildren();
+    if (state === 'uploaded') {
+      const icon = document.createElement('i');
+      icon.className = 'fa-solid fa-circle-check me-1';
+      icon.setAttribute('aria-hidden', 'true');
+      status.appendChild(icon);
+    }
+    status.appendChild(document.createTextNode(message));
     status.title = message;
   }
 
