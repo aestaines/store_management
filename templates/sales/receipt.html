@@ -27,14 +27,15 @@
     {% if store.phone %}Tel: {{ store.phone }}<br>{% endif %}
   </div>
   <hr>
-  <div>Receipt: {{ sale.number }}<br>Date: {{ sale.created_at|date:"Y-m-d H:i" }}<br>Cashier: {{ sale.cashier.username|default:"-" }}<br>
+  <div>Receipt: {{ sale.number }}<br>Date: {{ sale.created_at|date:"Y-m-d H:i" }}<br>Cashier: {{ sale.cashier.username|default:"-" }}<br>    Prices: {% if prices_include_tax %}VAT-inclusive{% else %}VAT-exclusive{% endif %}<br>
+
     {% if sale.customer %}Customer: {{ sale.customer.name }}<br>{% endif %}{% if sale.status != 'completed' %}<strong>{{ sale.get_status_display|upper }}</strong>{% endif %}</div>
   <hr>
   <table>{% for i in items %}
     <tr><td colspan="2">{{ i.product_name }}</td></tr>
     <tr><td>&nbsp;&nbsp;{{ i.quantity|qty }} {{ i.unit }} x {{ i.unit_price|floatformat:2 }}</td><td class="r">{{ i.gross_amount|floatformat:2 }}</td></tr>
-    {% if i.discount_amount %}<tr><td>&nbsp;&nbsp;&nbsp;Discount</td><td class="r">-{{ i.discount_amount|floatformat:2 }}</td></tr>
-    <tr><td>&nbsp;&nbsp;&nbsp;Net line total</td><td class="r">{{ i.line_total|floatformat:2 }}</td></tr>{% endif %}
+    {% if i.discount_amount %}<tr><td>&nbsp;&nbsp;&nbsp;Discount</td><td class="r">-{{ i.discount_amount|floatformat:2 }}</td></tr>{% endif %}
+    <tr><td>&nbsp;&nbsp;&nbsp;Line total</td><td class="r">{{ i.line_total|floatformat:2 }}</td></tr>
   {% endfor %}</table>
   <hr>
   <table>
@@ -44,7 +45,7 @@
     {% if tax_summary.vat_exempt_sales %}<tr><td>VAT-Exempt Sales</td><td class="r">{{ tax_summary.vat_exempt_sales|floatformat:2 }}</td></tr>{% endif %}
     {% if tax_summary.unclassified_sales %}<tr><td>Unclassified Sales (review)</td><td class="r">{{ tax_summary.unclassified_sales|floatformat:2 }}</td></tr>{% endif %}
     {% if sale.discount_total %}<tr><td>Total Discounts (already deducted)</td><td class="r">{{ sale.discount_total|floatformat:2 }}</td></tr>{% endif %}
-    <tr><td><strong>Total Sales (VAT Inclusive)</strong></td><td class="r"><strong>{{ tax_summary.total_sales|floatformat:2 }}</strong></td></tr>
+    <tr><td><strong>Total Sales (including applicable VAT)</strong></td><td class="r"><strong>{{ tax_summary.total_sales|floatformat:2 }}</strong></td></tr>
     <tr><td><strong>TOTAL AMOUNT DUE</strong></td><td class="r"><strong>{{ store.currency_symbol }}{{ sale.total|floatformat:2 }}</strong></td></tr>
     {% for p in payments %}<tr><td>{{ p.get_method_display }}{% if p.reference %} ({{ p.reference }}){% endif %}</td><td class="r">{{ p.tendered|default:p.amount|floatformat:2 }}</td></tr>{% endfor %}
     {% if sale.change_given %}<tr><td>Change</td><td class="r">{{ sale.change_given|floatformat:2 }}</td></tr>{% endif %}
