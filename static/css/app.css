@@ -319,3 +319,50 @@ body.pos-page #terminalGate { flex: 1 1 auto; overflow-y: auto; }
   .pos-cart-column, .pos-checkout-column { min-height: 360px; }
   .pos-cart { max-height: 42vh; }
 }
+
+
+/* ---------- POS compact digital payment proof controls ---------- */
+.pay-proof-controls {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  min-width: 0;
+}
+.pay-proof-controls .pay-ref {
+  flex: 1 1 120px;
+  min-width: 90px;
+}
+.pay-proof-picker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-width: 2.15rem;
+  padding: .3rem .55rem;
+}
+.pay-proof-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pay-proof-thumb {
+  width: 2.15rem;
+  height: 2.15rem;
+  flex: 0 0 auto;
+  object-fit: cover;
+  border: 1px solid #dee2e6;
+  border-radius: .35rem;
+}
+@media (max-width: 575.98px) {
+  .pay-proof-controls {
+    flex-wrap: wrap;
+  }
+  .pay-proof-controls .pay-ref {
+    flex: 1 1 calc(100% - 2.8rem);
+  }
+  .pay-proof-status {
+    flex: 1 1 auto;
+  }
+}
