@@ -18,7 +18,7 @@ from decimal import Decimal
 from django.urls import reverse
 from django.test import Client
 
-from apps.catalog.models import ProductBarcode, UnitConversion
+from apps.catalog.models import Brand, ProductBarcode, UnitConversion
 from apps.core.factories import make_product, make_store, make_unit, on_hand, stock_in
 from apps.core.testing import RoleTestCase
 from apps.customers.models import Customer
@@ -671,6 +671,41 @@ class PosViewTests(SalesBase):
         self.assertEqual(self.client.get(reverse("sales:api_lookup"), {"code": "nope"}).status_code, 404)
         found = self.client.get(reverse("sales:api_search"), {"q": "Shamp"}).json()["results"]
         self.assertEqual(found[0]["sku"], self.item.sku)
+
+    def test_pos_search_supports_all_and_targeted_fields(self):
+        brand = Brand.objects.create(name="Acme Search Brand")
+        self.item.product.brand = brand
+        self.item.product.category.name = "Search Category"
+        self.item.product.category.save(update_fields=["name"])
+        self.item.product.save(update_fields=["brand", "updated_at"])
+        ProductBarcode.objects.create(variant=self.item, code="480123", is_primary=True)
+        self.client.force_login(self.cashier)
+        url = reverse("sales:api_search")
+
+        cases = [
+            ("Acme", "brand"),
+            ("Search", "category"),
+            ("48012", "barcode"),
+            (self.item.sku[:5], "sku"),
+            ("Shamp", "name"),
+            ("Acme", "all"),
+        ]
+        for query, field in cases:
+            with self.subTest(query=query, field=field):
+                response = self.client.get(url, {"q": query, "field": field})
+                self.assertEqual(response.status_code, 200)
+                results = response.json()["results"]
+                self.assertEqual([item["id"] for item in results], [self.item.pk])
+
+        self.assertEqual(
+            self.client.get(url, {"q": "Acme", "field": "name"}).json()["results"],
+            [],
+        )
+        result = self.client.get(url, {"q": "Shamp"}).json()["results"][0]
+        self.assertEqual(
+            (result["barcode"], result["brand"], result["category"]),
+            ("480123", "Acme Search Brand", "Search Category"),
+        )
 
     def test_checkout_requires_an_acquired_terminal(self):
         self.client.force_login(self.cashier)
