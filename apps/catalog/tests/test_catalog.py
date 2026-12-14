@@ -225,6 +225,20 @@ class ProductViewTests(RoleTestCase):
         self.assertEqual(self.client.get(reverse("catalog:product_edit", args=[v.product.pk])).status_code, 403)
         self.assertEqual(self.client.post(reverse("catalog:product_create"), product_post(self.cat, self.unit)).status_code, 403)
 
+    def test_product_list_shows_bulk_controls_only_to_product_managers(self):
+        make_product("Bulk selection UI")
+        self.client.force_login(self.manager)
+        manager_page = self.client.get(reverse("catalog:product_list"))
+        self.assertContains(manager_page, "Archive selected")
+        self.assertContains(manager_page, "Restore selected")
+        self.assertContains(manager_page, 'id="selectAllProducts"')
+        self.assertContains(manager_page, 'form="productBulkForm"')
+
+        self.client.force_login(self.cashier)
+        cashier_page = self.client.get(reverse("catalog:product_list"))
+        self.assertNotContains(cashier_page, "Archive selected")
+        self.assertNotContains(cashier_page, 'id="selectAllProducts"')
+
     def test_bulk_archive_updates_products_variants_and_audit_logs(self):
         first = make_product("Bulk archive one")
         second = make_product("Bulk archive two")
