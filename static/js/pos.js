@@ -536,13 +536,27 @@
                 '<input class="form-control form-control-sm pay-ref" ' +
                   'placeholder="Reference no. (optional)" aria-label="Payment reference number" ' +
                   'value="' + esc(p.reference) + '">' +
-                '<label class="btn btn-outline-secondary btn-sm pay-proof-picker mb-0" ' +
-                  'title="Choose or replace payment screenshot" aria-label="Choose or replace payment screenshot">' +
-                  '<i class="fa-solid fa-paperclip"></i>' +
-                  '<input type="file" class="pay-proof visually-hidden" ' +
-                    'accept="image/jpeg,image/png,image/webp" aria-label="Payment screenshot" ' +
+                '<div class="dropdown pay-proof-picker">' +
+                  '<button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" ' +
+                    'data-bs-toggle="dropdown" aria-expanded="false" ' +
+                    'title="Capture or choose payment proof">' +
+                    '<i class="fa-solid fa-paperclip me-1"></i>Proof' +
+                  '</button>' +
+                  '<ul class="dropdown-menu dropdown-menu-end">' +
+                    '<li><button class="dropdown-item pay-proof-camera" type="button" ' +
+                      (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
+                      '<i class="fa-solid fa-camera me-2"></i>Take photo</button></li>' +
+                    '<li><button class="dropdown-item pay-proof-gallery" type="button" ' +
+                      (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
+                      '<i class="fa-regular fa-images me-2"></i>Choose from gallery</button></li>' +
+                  '</ul>' +
+                  '<input type="file" class="pay-proof-camera-input visually-hidden" ' +
+                    'accept="image/*" capture="environment" tabindex="-1" aria-label="Capture payment proof" ' +
                     (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
-                '</label>' +
+                  '<input type="file" class="pay-proof-gallery-input visually-hidden" ' +
+                    'accept="image/jpeg,image/png,image/webp" tabindex="-1" aria-label="Choose payment proof image" ' +
+                    (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
+                '</div>' +
                 '<span class="small pay-proof-status ' +
                   (p.proof_uploaded ? 'text-success' : 'text-muted') + '" ' +
                   'role="status" aria-live="polite">' +
@@ -555,7 +569,11 @@
         const sel = row.querySelector('.pay-method');
         const amt = row.querySelector('.pay-amount');
         const ref = row.querySelector('.pay-ref');
-        const file = row.querySelector('.pay-proof');
+        const cameraInput = row.querySelector('.pay-proof-camera-input');
+        const galleryInput = row.querySelector('.pay-proof-gallery-input');
+        const cameraButton = row.querySelector('.pay-proof-camera');
+        const galleryButton = row.querySelector('.pay-proof-gallery');
+        const proofInputs = [cameraInput, galleryInput].filter(Boolean);
         p.proof_row = row;
   
         sel.addEventListener('change', function () {
@@ -568,7 +586,9 @@
         amt.addEventListener('input', function () {
           p.amount = amt.value;
           resetPaymentProof(p);
-          if (file) file.disabled = !(parseFloat(p.amount) > 0);
+          const amountValid = parseFloat(p.amount) > 0;
+          proofInputs.forEach(input => { input.disabled = !amountValid; });
+          [cameraButton, galleryButton].forEach(button => { if (button) button.disabled = !amountValid; });
           update();
         });
   
@@ -597,12 +617,11 @@
           });
         }
   
-        if (file) {
-          file.addEventListener('change', async function () {
-            const selectedFile = file.files[0] || null;
+        async function handleProofFileChange(input) {
+            const selectedFile = input.files[0] || null;
             resetPaymentProof(p);
             p.proof_file = selectedFile;
-            file.value = '';
+            input.value = '';
             const preview = row.querySelector('.pay-proof-thumb');
 
             if (!p.proof_file) {
@@ -641,6 +660,22 @@
               setPaymentProofStatus(row, 'error', error.message || 'Upload failed. Choose the file to retry.');
             }
             update();
+        }
+
+        if (cameraButton && cameraInput) {
+          cameraButton.addEventListener('click', function () {
+            if (parseFloat(p.amount) > 0) cameraInput.click();
+          });
+          cameraInput.addEventListener('change', function () {
+            handleProofFileChange(cameraInput);
+          });
+        }
+        if (galleryButton && galleryInput) {
+          galleryButton.addEventListener('click', function () {
+            if (parseFloat(p.amount) > 0) galleryInput.click();
+          });
+          galleryInput.addEventListener('change', function () {
+            handleProofFileChange(galleryInput);
           });
         }
   
