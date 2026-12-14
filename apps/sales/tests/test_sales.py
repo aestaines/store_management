@@ -666,6 +666,9 @@ class PosViewTests(SalesBase):
         self.assertContains(response, 'enterkeyhint="go"')
         self.assertContains(response, 'id="scanBtn"')
         self.assertContains(response, ">Add</button>")
+        self.assertContains(response, 'id="searchField"')
+        for field in ("All fields", "SKU", "Product name", "Barcode", "Brand", "Category"):
+            self.assertContains(response, field)
         data = self.client.get(reverse("sales:api_lookup"), {"code": "480123"}).json()
         self.assertEqual((data["name"], data["price"], data["available"]), ("Shampoo", "112.00", "10"))
         self.assertEqual(self.client.get(reverse("sales:api_lookup"), {"code": "nope"}).status_code, 404)
