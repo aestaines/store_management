@@ -92,6 +92,9 @@ def variant_json(variant, store, warehouse):
         "id": variant.pk,
         "name": variant.display_name,
         "sku": variant.sku,
+        "barcode": variant.primary_barcode,
+        "brand": product.brand.name if product.brand_id else "",
+        "category": product.category.name,
         "price": str(variant.selling_price),
         "wholesale": str(variant.wholesale_price),
         "unit": unit.abbreviation,
@@ -183,7 +186,13 @@ def api_search(request):
     store, warehouse = pos_location(request.user)
     if warehouse is None:
         return JsonResponse({"results": []})
-    return JsonResponse({"results": [variant_json(v, store, warehouse) for v in search_variants(request.GET.get("q", ""), limit=10)]})
+    field = request.GET.get("field", "all").strip().lower()
+    return JsonResponse({
+        "results": [
+            variant_json(v, store, warehouse)
+            for v in search_variants(request.GET.get("q", ""), field=field, limit=10)
+        ]
+    })
 
 
 DIGITAL_PAYMENT_METHODS = {
