@@ -22,8 +22,24 @@
     workspace.classList.toggle('opacity-50', !enabled);
     workspace.setAttribute('aria-disabled', enabled ? 'false' : 'true');
     workspace.classList.toggle('d-none', !enabled);
+    $('mobileCartToggle').classList.toggle('d-none', !enabled);
     $('terminalGate').classList.toggle('d-none', enabled);
   }
+
+  function setMobileCartView(showCart) {
+    const workspace = $('posWorkspace');
+    workspace.classList.toggle('mobile-cart-view', showCart);
+    $('mobileCartToggle').setAttribute('aria-expanded', showCart ? 'true' : 'false');
+    $('mobileCartToggleLabel').textContent = showCart ? 'Back to products' : 'View cart & checkout';
+    $('mobileCartToggle').querySelector('i').className = showCart
+      ? 'fa-solid fa-arrow-left me-2'
+      : 'fa-solid fa-basket-shopping me-2';
+    if (showCart) workspace.scrollTop = 0;
+  }
+
+  $('mobileCartToggle').addEventListener('click', function () {
+    setMobileCartView(!$('posWorkspace').classList.contains('mobile-cart-view'));
+  });
 
   function showTerminalMessage(message, isError) {
     const el = $('terminalMessage');
@@ -418,6 +434,9 @@
       body.appendChild(tr);
     });
     $('cartEmpty').style.display = cart.length ? 'none' : '';
+    const itemCount = cart.reduce((sum, line) => sum + line.quantity, 0);
+    $('mobileCartToggleCount').textContent = itemCount.toLocaleString('en-US') + (itemCount === 1 ? ' item' : ' items');
+    $('mobileCartToggleTotal').textContent = money(c.total);
     $('sumSub').textContent = money(c.subtotal); $('sumDisc').textContent = '-' + money(c.disc);
     $('sumTax').textContent = money(c.tax); $('sumTotal').textContent = money(c.total);
     renderPayments(c);
