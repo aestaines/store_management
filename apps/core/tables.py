@@ -66,7 +66,14 @@ def render_cell(obj, col):
         if value and getattr(value, "name", ""):
             try:
                 return format_html(
-                    '<img src="{}" alt="{}" class="table-product-image" loading="lazy">',
+                    '<button type="button" class="product-image-preview" '
+                    'data-bs-toggle="modal" data-bs-target="#productImagePreviewModal" '
+                    'data-image-url="{}" data-image-alt="{}" aria-label="Preview image of {}">'
+                    '<img src="{}" alt="{}" class="table-product-image" loading="lazy">'
+                    '</button>',
+                    value.url,
+                    str(obj),
+                    str(obj),
                     value.url,
                     str(obj),
                 )
