@@ -103,3 +103,35 @@ class ReceiptSellerIdentityTests(RoleTestCase):
         self.assertContains(response, self.store.name)
         self.assertContains(response, "987-654-321")
         self.assertContains(response, "Legacy Store Address")
+
+    def test_checkout_rejects_invalid_product_tax_classification(self):
+        self.product.product.tax_type = "non_vat"
+        self.product.product.save(update_fields=["tax_type"])
+        self.product.refresh_from_db()
+
+        with self.assertRaisesRegex(
+            services.SaleError,
+            "invalid tax classification",
+        ):
+            services.prepare_lines(
+                self.store,
+                [{"variant": self.product, "quantity": 1}],
+                Sale.PriceType.RETAIL,
+                "",
+                0,
+            )
+
+    def test_receipt_flags_legacy_unclassified_sale_items(self):
+        item = self.sale.items.get()
+        item.tax_type = "non_vat"
+        item.save(update_fields=["tax_type"])
+
+        response = self.client.get(reverse("sales:receipt", args=[self.sale.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["tax_summary"]["unclassified_sales"], item.net_amount)
+        self.assertEqual(response.context["tax_summary"]["unclassified_items"], [item.product_name])
+        self.assertEqual(response.context["tax_summary"]["reconciliation_difference"], 0)
+        self.assertContains(response, "Unclassified Sales (review)")
+        self.assertContains(response, "Tax summary requires review.")
+        self.assertContains(response, item.product_name)
