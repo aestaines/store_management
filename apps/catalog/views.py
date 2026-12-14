@@ -366,6 +366,12 @@ def _filtered_product_queryset(request):
     elif expiry_tracking == "not_tracked":
         qs = qs.filter(track_expiry=False)
 
+    batch_tracking = request.GET.get("batch_tracking")
+    if batch_tracking == "tracked":
+        qs = qs.filter(track_batches=True)
+    elif batch_tracking == "not_tracked":
+        qs = qs.filter(track_batches=False)
+
     tax_type = request.GET.get("tax_type")
     if tax_type in Product.TaxType.values:
         qs = qs.filter(tax_type=tax_type)
@@ -657,6 +663,9 @@ def product_list(request):
             {"name": "expiry_tracking", "label": "All expiry settings",
             "selected": request.GET.get("expiry_tracking", ""),
             "options": [("tracked", "Expiry-tracked"), ("not_tracked", "Not expiry-tracked")]},
+            {"name": "batch_tracking", "label": "All batch settings",
+            "selected": request.GET.get("batch_tracking", ""),
+            "options": [("tracked", "Batch-tracked"), ("not_tracked", "Not batch-tracked")]},
             {"name": "tax_type", "label": "All tax types",
             "selected": request.GET.get("tax_type", ""),
             "options": list(Product.TaxType.choices)},
