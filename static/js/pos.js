@@ -879,7 +879,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'F2') { e.preventDefault(); $('scan').focus(); } });
 
+  showCustomer(); render();
   setWorkspaceEnabled(false);
   refreshTerminalOptions(true);
-  showCustomer(); render();
 })();
