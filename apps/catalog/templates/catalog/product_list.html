@@ -472,6 +472,7 @@
       <i class="fa-solid fa-rotate-left me-1"></i>Restore selected
     </button>
   </div>
+</form>
 {% endif %}
 
 <div class="card">
@@ -520,7 +521,7 @@
             {% if can_manage_products %}
               <td class="text-center">
                 <input type="checkbox" class="form-check-input product-row-checkbox"
-                       name="product_ids" value="{{ obj.pk }}"
+                       name="product_ids" value="{{ obj.pk }}" form="productBulkForm"
                        aria-label="Select {{ obj.name }}">
               </td>
             {% endif %}
@@ -605,8 +606,6 @@
     </div>
   </div>
 </div>
-{% if can_manage_products %}</form>{% endif %}
-
 {% include "partials/_pagination.html" %}
 
 {% endblock %}
