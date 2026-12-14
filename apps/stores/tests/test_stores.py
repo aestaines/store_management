@@ -26,6 +26,24 @@ class BusinessEntityModelTests(TestCase):
         self.assertEqual(entity.stores.count(), 2)
         self.assertEqual(first.business_entity, second.business_entity)
 
+    def test_branch_codes_are_unique_within_a_business_entity(self):
+        entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
+        Store.objects.create(name="Branch 1", code="B1", business_entity=entity, branch_code="00001")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Store.objects.create(name="Branch 2", code="B2", business_entity=entity, branch_code="00001")
+
+    def test_business_entity_can_have_only_one_head_office(self):
+        entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
+        Store.objects.create(name="Head Office", code="HO", business_entity=entity, is_head_office=True)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Store.objects.create(name="Another Head Office", code="HO2", business_entity=entity, is_head_office=True)
+
+    def test_different_entities_can_reuse_branch_codes(self):
+        first = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
+        second = BusinessEntity.objects.create(code="XYZ", registered_name="XYZ Trading")
+        Store.objects.create(name="Branch 1", code="A1", business_entity=first, branch_code="00001")
+        Store.objects.create(name="Branch 1", code="X1", business_entity=second, branch_code="00001")
+
     def test_business_entity_is_protected_while_stores_are_linked(self):
         entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail Corporation")
         Store.objects.create(name="Head Office", code="HO", business_entity=entity)
@@ -90,6 +108,38 @@ STORE_DATA = {"name": "Corner Store", "code": "corner", "address": "1 Main St", 
 
 
 class SettingsViewTests(RoleTestCase):
+    def test_owner_creates_business_entity_and_it_is_audited(self):
+        self.client.force_login(self.owner)
+        response = self.client.post(reverse("stores:business_entity_create"), {
+            "code": "abc", "registered_name": "ABC Retail Corporation",
+            "business_name": "ABC Retail", "tin": "12345678900000",
+            "tax_registration_status": "vat", "registered_address": "1 Main St",
+            "registered_city": "Pasig", "registered_province": "Metro Manila",
+            "registered_postal_code": "1600", "is_active": "on",
+        })
+        self.assertRedirects(response, reverse("stores:settings"))
+        entity = BusinessEntity.objects.get(code="ABC")
+        self.assertTrue(AuditLog.objects.filter(module="stores", action="config", record_id=str(entity.pk)).exists())
+
+    def test_store_can_be_assigned_to_business_entity_as_head_office(self):
+        entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
+        self.client.force_login(self.owner)
+        data = dict(STORE_DATA, business_entity=entity.pk, branch_code="00000", is_head_office="on",
+                    province="Metro Manila", postal_code="1600")
+        response = self.client.post(reverse("stores:store_create"), data)
+        self.assertRedirects(response, reverse("stores:settings"))
+        store = Store.objects.get(code="CORNER")
+        self.assertEqual(store.business_entity, entity)
+        self.assertTrue(store.is_head_office)
+        self.assertEqual(store.branch_code, "00000")
+
+    def test_head_office_requires_business_entity(self):
+        self.client.force_login(self.owner)
+        data = dict(STORE_DATA, is_head_office="on")
+        response = self.client.post(reverse("stores:store_create"), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Store.objects.exists())
+
     def test_owner_creates_store_and_it_is_audited(self):
         self.client.force_login(self.owner)
         resp = self.client.post(reverse("stores:store_create"), STORE_DATA)
