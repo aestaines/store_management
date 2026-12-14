@@ -92,6 +92,21 @@ class ReceiptSellerIdentityTests(RoleTestCase):
         self.assertContains(response, "187.00")
         self.assertNotContains(response, "Subtotal")
 
+    def test_receipt_shows_customer_policy_only_when_enabled(self):
+        self.store.receipt_policy_text = "Please present your receipt for exchanges."
+        self.store.receipt_policy_enabled = False
+        self.store.save(update_fields=["receipt_policy_text", "receipt_policy_enabled"])
+
+        response = self.client.get(reverse("sales:receipt", args=[self.sale.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Please present your receipt for exchanges.")
+
+        self.store.receipt_policy_enabled = True
+        self.store.save(update_fields=["receipt_policy_enabled"])
+        response = self.client.get(reverse("sales:receipt", args=[self.sale.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Please present your receipt for exchanges.")
+
     def test_receipt_uses_legacy_store_identity_when_entity_is_unassigned(self):
         self.store.tin = "987-654-321"
         self.store.address = "Legacy Store Address"
