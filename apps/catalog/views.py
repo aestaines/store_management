@@ -1275,9 +1275,7 @@ def product_export_pdf(request):
     can_view_cost = request.user.has_perm("accounts.view_cost_price")
 
     response = HttpResponse(content_type="application/pdf")
-    response["Content-Disposition"] = (
-        'inline; filename="products.pdf"'
-    )
+    response["Content-Disposition"] = 'attachment; filename="products.pdf"'
 
     page_size = landscape(A4)
 
