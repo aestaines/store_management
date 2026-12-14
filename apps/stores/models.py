@@ -1,4 +1,5 @@
 from django.db import models, transaction
+from django.db.models import Q
 
 from apps.core.models import TimeStampedModel
 
@@ -54,6 +55,18 @@ class Store(TimeStampedModel):
     )
     
     
+    branch_code = models.CharField(
+        max_length=5,
+        blank=True,
+        help_text="Registered BIR branch code for this location, if applicable.",
+    )
+    is_head_office = models.BooleanField(
+        default=False,
+        help_text="Identify the head office for the assigned registered taxpayer.",
+    )
+    province = models.CharField(max_length=100, blank=True)
+    postal_code = models.CharField(max_length=12, blank=True)
+
     business_type = models.CharField(
         "Business type",
         max_length=20,
@@ -89,6 +102,18 @@ class Store(TimeStampedModel):
 
     class Meta:
         ordering = ["-is_default", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business_entity", "branch_code"],
+                condition=Q(business_entity__isnull=False) & ~Q(branch_code=""),
+                name="uniq_branch_code_per_business_entity",
+            ),
+            models.UniqueConstraint(
+                fields=["business_entity"],
+                condition=Q(business_entity__isnull=False, is_head_office=True),
+                name="uniq_head_office_per_business_entity",
+            ),
+        ]
 
     def __str__(self):
         return self.name
