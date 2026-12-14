@@ -182,3 +182,14 @@ Before calling the invoice implementation compliant or enabling production issua
 ## 10. Assessment status
 
 **ENH-281 remains In Progress.** Preliminary official-source research is documented. It is not complete until current issuance checks, CPA/tax-specialist validation, and taxpayer-specific BIR/eAccReg confirmation have been obtained. Once those are available, update this assessment and mark the requirements that can safely proceed to ENH-282 through ENH-290.
+
+
+## 11. Subsequent BIR developments reviewed on 14 December 2026
+
+The initial research must be read together with later 2026 issuances:
+
+- **RR No. 6-2026**, published by BIR on 1 October 2026, amended RR No. 7-2024 Section 6(B) to require the amount of Creditable Withholding Tax (CWT), **if applicable**, to be shown as a separate invoice item. It also addresses the transitional use of existing unused/unissued invoices. [BIR 2026 issuances index](https://www.bir.gov.ph/whats-new) · [RR No. 6-2026 text copy](https://assets.kpmg.com/content/dam/kpmgsites/ph/pdf/InTAX/2026/RR-No-6-2026.pdf)
+- **RMC No. 112-2026**, dated 22 October 2026, clarifies that CWT is shown only when the transaction is actually subject to withholding under applicable law; B2B status alone does not automatically trigger it, and ordinary B2C sales generally are not subject. It requires POS/CRM/CAS and other invoicing software to incorporate a CWT field in invoice configuration. A later determination/correction is documented by a registered Credit Memo referencing the original invoice. [BIR 2026 RMC index](https://www.bir.gov.ph/2026-Revenue-Memorandum-Circulars)
+- **RR No. 7-2026** also appears in BIR's current What's New index and concerns the burden-sharing agreement for establishments claiming Senior Citizen discounts as a tax deduction. Its detailed impact belongs in ENH-286 and must be reviewed before implementing statutory discount workflows. [BIR What's New](https://www.bir.gov.ph/whats-new)
+
+**Engineering consequence:** the future invoice configuration must include an optional CWT amount/line and must not assume every B2B sale is subject to CWT. Do not calculate or deduct CWT merely because a customer is a business. The applicability rules and any credit memo workflow require CPA validation. These later issuances do not change the seller identity mapping described in Section 3.1, but they do change the complete invoice requirements.
