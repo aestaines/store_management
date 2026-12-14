@@ -72,6 +72,10 @@ class ReceiptSellerIdentityTests(RoleTestCase):
             idempotency_key=uuid.uuid4(),
         )
 
+        # Changing store pricing settings later must not rewrite this completed sale.
+        self.store.prices_include_tax = False
+        self.store.save(update_fields=["prices_include_tax"])
+
         # Changing product setup later must not rewrite the tax classification
         # that was applied to this completed transaction.
         self.product.product.tax_type = "exempt"
@@ -105,6 +109,11 @@ class ReceiptSellerIdentityTests(RoleTestCase):
             payments=[{"method": "cash", "amount": "125.44"}],
             idempotency_key=uuid.uuid4(),
         )
+        self.assertFalse(sale.prices_include_tax)
+
+        # A later settings change must not rewrite the completed sale receipt.
+        self.store.prices_include_tax = True
+        self.store.save(update_fields=["prices_include_tax"])
 
         response = self.client.get(reverse("sales:receipt", args=[sale.pk]))
 
