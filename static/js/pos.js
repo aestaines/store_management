@@ -543,12 +543,12 @@
                     '<i class="fa-solid fa-paperclip me-1"></i>Proof' +
                   '</button>' +
                   '<ul class="dropdown-menu dropdown-menu-end">' +
-                    '<li><label class="dropdown-item pay-proof-source mb-0">' +
-                      '<i class="fa-solid fa-camera me-2"></i>Take photo' +
-                      '<input type="file" class="pay-proof-camera-input visually-hidden" ' +
-                        'accept="image/*" capture="environment" aria-label="Capture payment proof" ' +
-                        (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
-                    '</label></li>' +
+                    '<li><button type="button" class="dropdown-item pay-proof-camera-source" ' +
+                      (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
+                      '<i class="fa-solid fa-camera me-2"></i>Take photo</button></li>' +
+                    '<input type="file" class="pay-proof-camera-input visually-hidden" ' +
+                      'accept="image/*" capture="environment" aria-label="Capture payment proof" tabindex="-1" ' +
+                      (parseFloat(p.amount) > 0 ? '' : 'disabled') + '>' +
                     '<li><label class="dropdown-item pay-proof-source mb-0">' +
                       '<i class="fa-regular fa-images me-2"></i>Choose from gallery' +
                       '<input type="file" class="pay-proof-gallery-input visually-hidden" ' +
@@ -570,6 +570,7 @@
         const amt = row.querySelector('.pay-amount');
         const ref = row.querySelector('.pay-ref');
         const cameraInput = row.querySelector('.pay-proof-camera-input');
+        const cameraSourceButton = row.querySelector('.pay-proof-camera-source');
         const galleryInput = row.querySelector('.pay-proof-gallery-input');
         const proofInputs = [cameraInput, galleryInput].filter(Boolean);
         p.proof_row = row;
@@ -586,6 +587,7 @@
           resetPaymentProof(p);
           const amountValid = parseFloat(p.amount) > 0;
           proofInputs.forEach(input => { input.disabled = !amountValid; });
+          if (cameraSourceButton) cameraSourceButton.disabled = !amountValid;
           update();
         });
   
@@ -614,11 +616,9 @@
           });
         }
   
-        async function handleProofFileChange(input) {
-            const selectedFile = input.files[0] || null;
+        async function handleProofFile(selectedFile) {
             resetPaymentProof(p);
-            p.proof_file = selectedFile;
-            input.value = '';
+            p.proof_file = selectedFile || null;
             const preview = row.querySelector('.pay-proof-thumb');
 
             if (!p.proof_file) {
@@ -661,12 +661,91 @@
 
         if (cameraInput) {
           cameraInput.addEventListener('change', function () {
-            handleProofFileChange(cameraInput);
+            handleProofFile(cameraInput.files[0] || null);
+            cameraInput.value = '';
           });
         }
         if (galleryInput) {
           galleryInput.addEventListener('change', function () {
-            handleProofFileChange(galleryInput);
+            handleProofFile(galleryInput.files[0] || null);
+            galleryInput.value = '';
+          });
+        }
+
+        if (cameraSourceButton) {
+          cameraSourceButton.addEventListener('click', async function () {
+            if (!(parseFloat(p.amount) > 0)) return;
+            const useDesktopCamera = window.matchMedia &&
+              window.matchMedia('(pointer: fine)').matches &&
+              navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+
+            if (!useDesktopCamera) {
+              cameraInput.click();
+              return;
+            }
+
+            const modalElement = document.getElementById('posCameraModal');
+            const video = document.getElementById('posCameraVideo');
+            const captureButton = document.getElementById('posCameraCapture');
+            const errorElement = document.getElementById('posCameraError');
+            if (!modalElement || !video || !captureButton || !window.bootstrap) {
+              cameraInput.click();
+              return;
+            }
+
+            const modal = bootstrap.Modal.getOrCreateInstance(modalElement);
+            let stream = null;
+            const stopStream = function () {
+              if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                stream = null;
+              }
+              video.srcObject = null;
+            };
+            const onCapture = function () {
+              if (!video.videoWidth || !video.videoHeight) return;
+              const canvas = document.createElement('canvas');
+              canvas.width = video.videoWidth;
+              canvas.height = video.videoHeight;
+              canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+              canvas.toBlob(async function (blob) {
+                if (!blob) {
+                  errorElement.textContent = 'Could not capture the image. Please try again.';
+                  errorElement.classList.remove('d-none');
+                  return;
+                }
+                stopStream();
+                modal.hide();
+                const captured = new File([blob], 'payment-proof-' + Date.now() + '.jpg', { type: 'image/jpeg' });
+                await handleProofFile(captured);
+              }, 'image/jpeg', 0.88);
+            };
+            captureButton.addEventListener('click', onCapture);
+            modalElement.addEventListener('hidden.bs.modal', function cleanup() {
+              stopStream();
+              captureButton.removeEventListener('click', onCapture);
+              modalElement.removeEventListener('hidden.bs.modal', cleanup);
+            });
+
+            errorElement.classList.add('d-none');
+            errorElement.textContent = '';
+            modal.show();
+            try {
+              stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: 'environment' },
+                audio: false
+              });
+              video.srcObject = stream;
+              await video.play();
+            } catch (error) {
+              stopStream();
+              errorElement.textContent = error.name === 'NotAllowedError'
+                ? 'Camera permission was denied. Allow camera access in your browser settings.'
+                : error.name === 'NotFoundError'
+                  ? 'No available camera was found on this computer.'
+                  : 'Could not open the camera. Check browser permissions and make sure this page uses HTTPS or localhost.';
+              errorElement.classList.remove('d-none');
+            }
           });
         }
   
