@@ -42,12 +42,20 @@
     {% if tax_summary.vat_amount %}<tr><td>VAT{% if tax_summary.vat_rate_label %} ({{ tax_summary.vat_rate_label }}){% endif %}</td><td class="r">{{ tax_summary.vat_amount|floatformat:2 }}</td></tr>{% endif %}
     {% if tax_summary.zero_rated_sales %}<tr><td>Zero-Rated Sales</td><td class="r">{{ tax_summary.zero_rated_sales|floatformat:2 }}</td></tr>{% endif %}
     {% if tax_summary.vat_exempt_sales %}<tr><td>VAT-Exempt Sales</td><td class="r">{{ tax_summary.vat_exempt_sales|floatformat:2 }}</td></tr>{% endif %}
+    {% if tax_summary.unclassified_sales %}<tr><td>Unclassified Sales (review)</td><td class="r">{{ tax_summary.unclassified_sales|floatformat:2 }}</td></tr>{% endif %}
     {% if sale.discount_total %}<tr><td>Total Discounts (already deducted)</td><td class="r">{{ sale.discount_total|floatformat:2 }}</td></tr>{% endif %}
     <tr><td><strong>Total Sales (VAT Inclusive)</strong></td><td class="r"><strong>{{ tax_summary.total_sales|floatformat:2 }}</strong></td></tr>
     <tr><td><strong>TOTAL AMOUNT DUE</strong></td><td class="r"><strong>{{ store.currency_symbol }}{{ sale.total|floatformat:2 }}</strong></td></tr>
     {% for p in payments %}<tr><td>{{ p.get_method_display }}{% if p.reference %} ({{ p.reference }}){% endif %}</td><td class="r">{{ p.tendered|default:p.amount|floatformat:2 }}</td></tr>{% endfor %}
     {% if sale.change_given %}<tr><td>Change</td><td class="r">{{ sale.change_given|floatformat:2 }}</td></tr>{% endif %}
   </table>
+  {% if tax_summary.unclassified_items or tax_summary.reconciliation_difference %}
+    <hr>
+    <div><strong>Tax summary requires review.</strong>
+      {% if tax_summary.unclassified_items %}<br>Unclassified items: {{ tax_summary.unclassified_items|join:", " }}{% endif %}
+      {% if tax_summary.reconciliation_difference %}<br>Reconciliation difference: {{ tax_summary.reconciliation_difference|floatformat:2 }}{% endif %}
+    </div>
+  {% endif %}
   <hr>
   <div class="text-center">{% if sale.loyalty_points_earned %}Points earned: {{ sale.loyalty_points_earned }}<br>{% endif %}{{ store.receipt_footer }}</div>
 </div>
