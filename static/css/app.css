@@ -386,3 +386,12 @@ body.pos-page #terminalGate { flex: 1 1 auto; overflow-y: auto; }
 #posCheckoutPanel.is-empty #addPay {
   opacity: .65;
 }
+
+
+/* Keep payment amounts consistently right-aligned after POS cart updates. */
+#payments .pay-amount {
+  text-align: right !important;
+}
+#payments .pay-amount:disabled {
+  text-align: right;
+}
