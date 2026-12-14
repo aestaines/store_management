@@ -50,23 +50,30 @@
     <div class="col-xl-8 pos-cart-column">
       <div class="card pos-search-card">
         <div class="card-body p-2">
-          <label class="form-label fw-semibold small mb-1" for="scan">Scan a barcode or type the code, then press Enter</label>
-          <div class="input-group input-group-sm mb-2">
-            <span class="input-group-text"><i class="fa-solid fa-barcode"></i></span>
-            <input id="scan" class="form-control" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-label="Barcode or SKU" placeholder="Barcode or SKU">
-            <button id="scanBtn" type="button" class="btn btn-primary px-3" aria-label="Add barcode or SKU" title="Add barcode or SKU"><i class="fa-solid fa-plus me-1"></i>Add</button>
-          </div>
-          <div class="input-group input-group-sm">
-            <span class="input-group-text"><i class="fa-solid fa-search"></i></span>
-            <select id="searchField" class="form-select flex-grow-0" style="max-width: 145px;" aria-label="Search products by">
-              <option value="all" selected>All fields</option>
-              <option value="sku">SKU</option>
-              <option value="name">Product name</option>
-              <option value="barcode">Barcode</option>
-              <option value="brand">Brand</option>
-              <option value="category">Category</option>
-            </select>
-            <input id="search" class="form-control" type="search" autocomplete="off" aria-label="Search products" placeholder="Search products (at least 2 characters)">
+          <div class="pos-search-toolbar">
+            <div class="pos-barcode-controls">
+              <label class="form-label fw-semibold small mb-1" for="scan">Scan a barcode or type the code, then press Enter</label>
+              <div class="input-group input-group-sm">
+                <span class="input-group-text"><i class="fa-solid fa-barcode"></i></span>
+                <input id="scan" class="form-control" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-label="Barcode or SKU" placeholder="Barcode or SKU">
+                <button id="scanBtn" type="button" class="btn btn-primary px-3" aria-label="Add barcode or SKU" title="Add barcode or SKU"><i class="fa-solid fa-plus me-1"></i>Add</button>
+              </div>
+            </div>
+            <div class="pos-product-search-controls">
+              <label class="form-label fw-semibold small mb-1" for="search">Find a product</label>
+              <div class="input-group input-group-sm">
+                <span class="input-group-text"><i class="fa-solid fa-search"></i></span>
+                <select id="searchField" class="form-select flex-grow-0" style="max-width: 145px;" aria-label="Search products by">
+                  <option value="all" selected>All fields</option>
+                  <option value="sku">SKU</option>
+                  <option value="name">Product name</option>
+                  <option value="barcode">Barcode</option>
+                  <option value="brand">Brand</option>
+                  <option value="category">Category</option>
+                </select>
+                <input id="search" class="form-control" type="search" autocomplete="off" aria-label="Search products" placeholder="Search products (at least 2 characters)">
+              </div>
+            </div>
           </div>
           <div id="scanMsg" class="small mt-1" style="min-height:1em"></div>
           <div class="position-relative">
