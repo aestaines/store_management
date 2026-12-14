@@ -33,6 +33,7 @@ from apps.sales.models import (
     BNPCWeeklyUsage,
 )
 from apps.sales.services import SaleError
+from apps.stores.models import POSTerminal
 
 TODAY = dt.date.today()
 D = Decimal
@@ -632,6 +633,19 @@ class ReturnTests(SalesBase):
 
 class PosViewTests(SalesBase):
     def post_json(self, name, payload):
+        if name in {"sales:api_checkout", "sales:api_hold"}:
+            session = self.client.session
+            if not session.get("pos_terminal_id"):
+                terminal, _ = POSTerminal.objects.get_or_create(
+                    store=self.store,
+                    code="TEST-POS",
+                    defaults={"name": "Test POS"},
+                )
+                self.client.post(
+                    reverse("sales:api_terminal_acquire"),
+                    data=json.dumps({"terminal_id": terminal.pk}),
+                    content_type="application/json",
+                )
         return self.client.post(reverse(name), data=json.dumps(payload), content_type="application/json")
 
     def cart_payload(self, qty="2", **extra):
@@ -843,6 +857,17 @@ class PaymentProofUploadTests(SalesBase):
     def setUp(self):
         super().setUp()
         self.client.force_login(self.cashier)
+
+        terminal = POSTerminal.objects.create(
+            store=self.store,
+            code="PROOF-POS",
+            name="Payment Proof Test POS",
+        )
+        self.client.post(
+            reverse("sales:api_terminal_acquire"),
+            data=json.dumps({"terminal_id": terminal.pk}),
+            content_type="application/json",
+        )
 
         # Use the test store and warehouse for the POS endpoint.
         self.location_patcher = patch(
