@@ -65,6 +65,7 @@ def render_cell(obj, col):
     if col.kind == "image":
         if value and getattr(value, "name", ""):
             try:
+                image_alt = resolve(obj, "name") or str(obj)
                 return format_html(
                     '<button type="button" class="product-image-preview" '
                     'data-bs-toggle="modal" data-bs-target="#productImagePreviewModal" '
@@ -72,10 +73,10 @@ def render_cell(obj, col):
                     '<img src="{}" alt="{}" class="table-product-image" loading="lazy">'
                     '</button>',
                     value.url,
-                    str(obj),
-                    str(obj),
+                    image_alt,
+                    image_alt,
                     value.url,
-                    str(obj),
+                    image_alt,
                 )
             except (ValueError, OSError):
                 pass
