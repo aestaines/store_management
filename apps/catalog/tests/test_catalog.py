@@ -289,17 +289,20 @@ class ProductViewTests(RoleTestCase):
 
     def test_bulk_status_requires_manage_permission_and_post(self):
         item = make_product("Protected bulk action")
-        self.client.force_login(self.cashier)
+        url = reverse("catalog:product_bulk_status")
 
+        # A user with permission reaches the method restriction: GET is not allowed.
+        self.client.force_login(self.manager)
+        self.assertEqual(self.client.get(url).status_code, 405)
+
+        # A user without permission is denied before the method restriction.
+        self.client.force_login(self.cashier)
         response = self.client.post(
-            reverse("catalog:product_bulk_status"),
+            url,
             {"action": "archive", "product_ids": [item.product.pk]},
         )
         self.assertEqual(response.status_code, 403)
-        self.assertEqual(
-            self.client.get(reverse("catalog:product_bulk_status")).status_code,
-            405,
-        )
+
         item.product.refresh_from_db()
         self.assertTrue(item.product.is_active)
 
