@@ -6,7 +6,7 @@ from django.urls import reverse
 
 from apps.audit_logs.models import AuditLog
 from apps.core.testing import RoleTestCase
-from apps.stores.models import BusinessEntity, Store, Warehouse
+from apps.stores.models import BusinessEntity, POSTerminal, Store, Warehouse
 from apps.stores.selectors import get_active_store
 
 
@@ -196,3 +196,87 @@ class SettingsViewTests(RoleTestCase):
         Store.objects.create(name="Mang Tomas Grocery", code="MT", is_default=True)
         self.client.force_login(self.cashier)
         self.assertContains(self.client.get(reverse("dashboard:index")), "Mang Tomas Grocery")
+
+
+class POSTerminalModelTests(TestCase):
+    def setUp(self):
+        self.store = Store.objects.create(name="Main", code="MAIN")
+
+    def test_terminal_belongs_to_a_store(self):
+        terminal = POSTerminal.objects.create(store=self.store, code="POS01", name="Front Counter")
+        self.assertEqual(self.store.terminals.get(), terminal)
+
+    def test_terminal_code_is_unique_within_store(self):
+        POSTerminal.objects.create(store=self.store, code="POS01", name="Front Counter")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            POSTerminal.objects.create(store=self.store, code="POS01", name="Second Counter")
+
+    def test_different_stores_can_reuse_terminal_code(self):
+        other_store = Store.objects.create(name="Branch", code="BRANCH")
+        POSTerminal.objects.create(store=self.store, code="POS01", name="Front Counter")
+        other = POSTerminal.objects.create(store=other_store, code="POS01", name="Front Counter")
+        self.assertEqual(other.code, "POS01")
+
+    def test_only_one_default_terminal_per_store(self):
+        first = POSTerminal.objects.create(store=self.store, code="POS01", name="Front", is_default=True)
+        second = POSTerminal.objects.create(store=self.store, code="POS02", name="Back", is_default=True)
+        first.refresh_from_db()
+        self.assertFalse(first.is_default)
+        self.assertTrue(second.is_default)
+
+    def test_each_store_can_have_its_own_default_terminal(self):
+        other_store = Store.objects.create(name="Branch", code="BRANCH")
+        first = POSTerminal.objects.create(store=self.store, code="POS01", name="Front", is_default=True)
+        second = POSTerminal.objects.create(store=other_store, code="POS01", name="Front", is_default=True)
+        self.assertTrue(first.is_default)
+        self.assertTrue(second.is_default)
+
+    def test_store_with_terminals_is_protected_from_deletion(self):
+        POSTerminal.objects.create(store=self.store, code="POS01", name="Front")
+        with self.assertRaises(ProtectedError):
+            self.store.delete()
+
+
+class POSTerminalSettingsViewTests(RoleTestCase):
+    def test_owner_creates_terminal_and_it_is_audited(self):
+        store = Store.objects.create(name="Main", code="MAIN")
+        self.client.force_login(self.owner)
+        response = self.client.post(reverse("stores:pos_terminal_create"), {
+            "store": store.pk, "code": "pos01", "name": "Front Counter",
+            "machine_identification_number": "MIN-123",
+            "machine_serial_number": "SERIAL-123",
+            "software_license_number": "LIC-123",
+            "is_default": "on", "is_active": "on",
+        })
+        self.assertRedirects(response, reverse("stores:settings"))
+        terminal = POSTerminal.objects.get(store=store, code="POS01")
+        self.assertEqual(terminal.machine_identification_number, "MIN-123")
+        self.assertTrue(terminal.is_default)
+        self.assertTrue(AuditLog.objects.filter(
+            module="stores", action="config", record_id=str(terminal.pk)
+        ).exists())
+
+    def test_terminal_edit_is_audited(self):
+        store = Store.objects.create(name="Main", code="MAIN")
+        terminal = POSTerminal.objects.create(store=store, code="POS01", name="Front")
+        self.client.force_login(self.owner)
+        response = self.client.post(reverse("stores:pos_terminal_edit", args=[terminal.pk]), {
+            "store": store.pk, "code": "POS01", "name": "Front Counter",
+            "machine_identification_number": "", "machine_serial_number": "",
+            "software_license_number": "", "is_active": "on",
+        })
+        self.assertRedirects(response, reverse("stores:settings"))
+        terminal.refresh_from_db()
+        self.assertEqual(terminal.name, "Front Counter")
+        self.assertTrue(AuditLog.objects.filter(
+            module="stores", action="config", record_id=str(terminal.pk)
+        ).exists())
+
+    def test_terminal_management_requires_settings_permission(self):
+        store = Store.objects.create(name="Main", code="MAIN")
+        self.client.force_login(self.cashier)
+        response = self.client.post(reverse("stores:pos_terminal_create"), {
+            "store": store.pk, "code": "POS01", "name": "Front Counter",
+        })
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(POSTerminal.objects.exists())
