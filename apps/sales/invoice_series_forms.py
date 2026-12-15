@@ -17,7 +17,17 @@ class InvoiceSeriesForm(BootstrapFormMixin, forms.ModelForm):
             entities=BusinessEntity.objects.filter(pk=store.business_entity_id) if store and store.business_entity_id else BusinessEntity.objects.none()
             stores=Store.objects.filter(pk=store_id); terminals=POSTerminal.objects.filter(store_id=store_id)
         else: entities,stores,terminals=BusinessEntity.objects.all(),Store.objects.all(),POSTerminal.objects.all()
-        self.fields["business_entity"].queryset=entities; self.fields["store"].queryset=stores; self.fields["terminal"].queryset=terminals
+        self.fields["business_entity"].queryset=entities; self.fields["store"].queryset=stores
+        selected_store_id = (
+            self.data.get("store") if self.is_bound else
+            getattr(self.instance, "store_id", None)
+        )
+        if selected_store_id:
+            terminals = terminals.filter(store_id=selected_store_id)
+        else:
+            terminals = terminals.none()
+        self.fields["terminal"].queryset = terminals
+        self.fields["store"].widget.attrs["data-terminal-options-url"] = "/sales/api/invoice-series/terminals/"
         approvals = RegulatoryApproval.objects.filter(
             business_entity__in=entities, status=RegulatoryApproval.Status.VERIFIED, is_active=True
         )
