@@ -16,7 +16,7 @@
 
   <div class="row g-3">
     {% for section in form_sections %}
-      <div class="col-12">
+      <div class="col-12 col-xl-6">
         <section class="card shadow-sm h-100">
           <div class="card-header bg-body-tertiary py-2">
             <h5 class="mb-0 fs-6">{{ section.title }}</h5>
@@ -25,7 +25,7 @@
           <div class="card-body py-3">
             <div class="row g-3">
               {% for field in section.fields %}
-                <div class="{% if field.field.widget.input_type == 'checkbox' %}col-md-6 col-xl-4{% elif field.name == 'receipt_policy_text' or field.name == 'registration_verification_notes' or field.name == 'address' %}col-12{% else %}col-md-6 col-xl-4{% endif %}">
+                <div class="{% if field.field.widget.input_type == 'checkbox' %}col-md-6{% elif field.name == 'receipt_policy_text' or field.name == 'registration_verification_notes' or field.name == 'address' %}col-12{% else %}col-md-6 col-xl-4{% endif %}">
                   {% if field.field.widget.input_type == 'checkbox' %}
                     <div class="form-check form-switch pt-2">
                       {{ field }}
