@@ -223,6 +223,8 @@ class InvoiceSeries(TimeStampedModel):
             errors["warning_threshold_3"] = "Warning thresholds must be ascending percentages below 100."
 
         approval = self.regulatory_approval if self.regulatory_approval_id else None
+        if self.status == self.Status.ACTIVE and approval is None:
+            errors["regulatory_approval"] = "An active invoice series must be linked to a regulatory approval."
         if approval:
             if approval.business_entity_id != self.business_entity_id:
                 errors["regulatory_approval"] = "The approval belongs to a different taxpayer."
@@ -262,19 +264,20 @@ class InvoiceSeries(TimeStampedModel):
         if self.status == self.Status.ACTIVE:
             if not self.activated_at or not self.activated_by_id:
                 errors["status"] = "Use the controlled activation action to activate an invoice series."
-            candidates = type(self).objects.filter(
-                business_entity_id=self.business_entity_id,
-                document_type=self.document_type,
-                status=self.Status.ACTIVE,
-                number_start__lte=self.number_end,
-                number_end__gte=self.number_start,
-            ).exclude(pk=self.pk)
-            for other in candidates.select_related("store", "terminal"):
-                if self._scopes_overlap(self, other):
-                    errors["number_start"] = (
-                        "This range overlaps another active series whose authorized operating scope intersects this one."
-                    )
-                    break
+            if self.business_entity_id and self.document_type and self.number_start is not None and self.number_end is not None:
+                candidates = type(self).objects.filter(
+                    business_entity_id=self.business_entity_id,
+                    document_type=self.document_type,
+                    status=self.Status.ACTIVE,
+                    number_start__lte=self.number_end,
+                    number_end__gte=self.number_start,
+                ).exclude(pk=self.pk)
+                for other in candidates.select_related("store", "terminal"):
+                    if self._scopes_overlap(self, other):
+                        errors["number_start"] = (
+                            "This range overlaps another active series whose authorized operating scope intersects this one."
+                        )
+                        break
 
         if errors:
             raise ValidationError(errors)
