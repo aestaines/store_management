@@ -74,8 +74,9 @@ Core workflow: configure taxpayer/business identity, stores/branches, warehouses
 ### Invoice workstream progress — 15 December 2026
 
 - ENH-282 seller identity and branch registration foundation is implemented; the user reported 47 tests passed in 13.902 seconds. The exact command was not included in the result message. See `docs/ENH-282_SELLER_IDENTITY_VERIFICATION.md`.
-- ENH-283 is In Progress. The first repository review confirmed that `Sale.number` is an internal reference, the POS already has `POSTerminal` and session-bound terminal leases, but Sale does not persist the issuing terminal and there is no separate official invoice serial or immutable issuance snapshot.
-- ENH-315 is In Progress as a required design dependency: scope-aware regulatory approval and invoice-series configuration. No source code or migrations have been changed for ENH-283 yet.
+- ENH-283 is In Progress. Step 1 now persists the issuing terminal on `Sale` through a nullable protected FK and revalidates terminal activity plus the cashier/session-bound lease under row locks inside the checkout transaction. The user reported `python manage.py test apps.sales`: 141 tests passed in 108.409s; Django system check reported no issues.
+- The official invoice serial, scope-aware approval/series configuration, immutable issuance snapshot and reprint controls remain outstanding. `Sale.number` remains the internal reference.
+- ENH-315 remains In Progress as the required design dependency for scope-aware regulatory approval and invoice-series configuration.
 - Detailed findings, invariants, transaction/concurrency requirements, proposed data responsibilities and implementation phases are in `docs/ENH-283_INVOICE_NUMBERING_AND_SERIES_DESIGN.md`.
 
 - Product List has a dedicated template, server-side filters/sorting, bulk archive/restore, exports and product-cleanup safeguards.
@@ -160,7 +161,7 @@ See [POS Card Terminal / ECR Integration Plan](POS_CARD_TERMINAL_ECR_INTEGRATION
 | 0 | Baseline tests | Record exact check/test commands and MySQL/MariaDB results. |
 | 1 | Finish payment-proof verification and receipt safeguards | ENH-311 verified; invalid-tax guard and unclassified receipt warning tested; receipt screenshots reconciled. |
 | 2 | Finalize invoice requirements and configuration design | ENH-282 seller identity foundation is implemented and user-tested (47 tests reported). ENH-283/ENH-315 design is in progress; CPA/BIR validation must resolve taxpayer category, approval scope, document type, series and buyer data before production issuance. |
-| 3 | Invoice issuance foundation | Implement scope-aware approval/series configuration, unique serial allocation, issuing-terminal linkage, immutable snapshot and reprint controls. Follow `docs/ENH-283_INVOICE_NUMBERING_AND_SERIES_DESIGN.md`. |
+| 3 | Invoice issuance foundation | Step 1 complete: persist issuing terminal and transactionally revalidate its lease (141 `apps.sales` tests passed per user report). Next define and implement scope-aware approval/series configuration, then unique serial allocation, immutable snapshot and reprint controls. Follow `docs/ENH-283_INVOICE_NUMBERING_AND_SERIES_DESIGN.md`. |
 | 4 | Statutory discounts and tax | SC/PWD/BNPC rules and mixed tax treatment have dedicated regression coverage. |
 | 5 | Adjustments, returns and readings | Original-invoice linkage, X/Z readings and cashier cash accountability. |
 | 6 | Inventory and purchasing QA | Receiving, batches, FEFO, adjustments, transfers, counts, expiry and supplier balances verified. |
