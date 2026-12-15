@@ -11,6 +11,8 @@ NAVIGATION = [
      "perms": [P + "view_dashboard"], "match": ["dashboard:"]},
     {"label": "POS Terminal", "icon": "fa-cash-register", "url": "sales:pos",
      "perms": [P + "use_pos"], "match": ["sales:pos"], "cta": True},
+    {"label": "Help & FAQ", "icon": "fa-circle-question", "url": "core:help_center",
+     "perms": [], "match": ["core:help_center"]},
 
     {"section": "Sales", "items": [
         {"label": "Transactions", "icon": "fa-receipt", "url": "sales:sale_list",
