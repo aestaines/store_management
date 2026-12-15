@@ -85,6 +85,12 @@ class BusinessEntityForm(BootstrapFormMixin, forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.order_fields([
+            "code", "registered_name", "business_name", "tin", "tax_registration_status",
+            "registered_address", "registered_city", "registered_province", "registered_postal_code",
+            "registration_document_reference", "registration_document_file",
+            "registration_verification_notes", "is_active",
+        ])
         tax_status = self.fields["tax_registration_status"]
         tax_status.label = "BIR tax registration type"
         tax_status.help_text = (
@@ -148,6 +154,14 @@ class StoreForm(BootstrapFormMixin, forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.order_fields([
+            "name", "code", "business_entity", "branch_code", "is_head_office",
+            "address", "city", "province", "postal_code", "phone", "email", "tin",
+            "receipt_policy_enabled", "receipt_policy_text", "receipt_footer",
+            "currency_symbol", "vat_rate", "prices_include_tax", "loyalty_amount_per_point",
+            "allow_negative_stock", "is_default", "is_active", "require_digital_payment_proof",
+            "registration_document_reference", "registration_document_file", "registration_verification_notes",
+        ])
         self.fields["business_entity"].queryset = BusinessEntity.objects.filter(is_active=True) | BusinessEntity.objects.filter(
             pk=self.instance.business_entity_id
         )
