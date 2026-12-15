@@ -40,7 +40,7 @@
           {% if entity.registration_document_reference %}<div class="small text-muted">Evidence: {{ entity.registration_document_reference }}</div>{% endif %}
         </td>
         <td>{% if entity.is_active %}<span class="badge text-bg-success-subtle text-success-emphasis">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
-        <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:business_entity_edit' entity.pk %}?return_tab=business"><i class="fa-solid fa-pen"></i></a></td>
+        <td class="text-end text-nowrap">{% if entity.registration_document %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'stores:registration_document_view' entity.registration_document.pk %}" target="_blank" rel="noopener" title="View registration document" aria-label="View registration document"><i class="fa-solid fa-paperclip"></i></a> {% endif %}<a class="btn btn-sm btn-outline-primary" href="{% url 'stores:business_entity_edit' entity.pk %}?return_tab=business"><i class="fa-solid fa-pen"></i></a></td>
       </tr>
     {% empty %}
       <tr><td colspan="8" class="text-center text-muted py-3">No registered business entities yet.</td></tr>
@@ -81,7 +81,7 @@
         {% if s.registration_document_reference %}<div class="small text-muted">Evidence: {{ s.registration_document_reference }}</div>{% endif %}
       </td>
       <td>{% if s.is_active %}<span class="badge text-bg-success-subtle text-success-emphasis">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
-      <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:store_edit' s.pk %}?return_tab=branches"><i class="fa-solid fa-pen"></i></a></td>
+      <td class="text-end text-nowrap">{% if s.registration_document %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'stores:registration_document_view' s.registration_document.pk %}" target="_blank" rel="noopener" title="View branch registration document" aria-label="View branch registration document"><i class="fa-solid fa-paperclip"></i></a> {% endif %}<a class="btn btn-sm btn-outline-primary" href="{% url 'stores:store_edit' s.pk %}?return_tab=branches"><i class="fa-solid fa-pen"></i></a></td>
     </tr>
     {% empty %}
       <tr><td colspan="8" class="text-center text-muted py-3">No stores yet. Run: python manage.py seed_store</td></tr>
