@@ -1,6 +1,6 @@
 # ENH-283 — Official Invoice Numbering and Series Management
 
-> Status: In Progress — Step 1 (issuing-terminal persistence and transactional lease revalidation) implemented and user-tested; approval/series configuration and official invoice issuance are not yet implemented.
+> Status: In Progress — Step 1 (issuing-terminal persistence and transactional lease revalidation) implemented and user-tested. Step 2 scope, schema direction and series-exhaustion lifecycle agreed with the user and documented; configuration models, migrations and official invoice issuance are not yet implemented.
 >
 > Review date: 15 December 2026
 >
@@ -78,39 +78,78 @@ The current receipt layout should not be redesigned as part of the first model c
 
 This is a logical design, not a final model schema. Final fields and relationships must be validated against the existing models and actual taxpayer approval documents before migration.
 
-### 5.1 Regulatory approval / registration record — ENH-315
+### 5.1 Regulatory approval record — ENH-315
 
-A dedicated record should describe an actual approval/registration and its scope. Candidate information, only where applicable:
+Use one dedicated `RegulatoryApproval` model linked to the existing taxpayer identity. Do not duplicate BusinessEntity, Store or POSTerminal.
 
-- BusinessEntity owner (taxpayer).
-- Optional Store scope when the approval is branch-specific.
-- Optional POSTerminal scope when the approval is terminal/machine-specific.
-- Approval category/type, such as PTU or ACCN, only when relevant.
-- Actual approval/reference number.
-- Issue date, only where applicable.
-- Supporting document reference and verification status.
-- Active/usable status and audit metadata.
+**Proposed ownership and scope fields**
 
-The model must enforce valid ownership and scope combinations. A taxpayer-wide approval must not be copied into duplicate records for every branch. Do not assume PTU and ACCN apply to every customer or every invoice category.
+- `business_entity`: required FK to BusinessEntity.
+- `scope`: taxpayer, branch or terminal.
+- `store`: nullable FK to Store.
+- `terminal`: nullable FK to POSTerminal.
+- Scope shape must be explicit and database-checked: taxpayer scope has neither Store nor terminal; branch scope has Store and no terminal; terminal scope has both Store and terminal.
+- Application validation must additionally verify that Store.business_entity_id matches the selected BusinessEntity and terminal.store_id matches the selected Store. A database check constraint cannot validate ownership across related tables.
+- Parent-scope approvals remain parent records. Do not copy taxpayer or branch approvals into child records simply to make them appear terminal-specific.
+
+**Proposed approval information**
+
+- `approval_type`: controlled code/type, extensible for the actual authorization path; do not assume PTU, ACCN or any one approval applies universally.
+- `reference_number`: actual reference shown on the source document.
+- `issued_on`, `valid_from`, `valid_until`: nullable and used only when those dates exist/apply.
+- `document_reference`: private/internal evidence reference, never a public media URL.
+- `status`: draft, pending verification, verified, rejected or revoked.
+- `is_active`: operational switch, separate from whether the evidence was verified.
+- `verified_at`, `verified_by`, `verification_notes`: verification record.
+- Standard timestamps and audit events.
+
+Verification must be a deliberate action, separate from creating/editing the record. Activation must not be possible for rejected, revoked, expired (where expiry applies), inactive or unverified approvals.
 
 ### 5.2 Invoice series — ENH-315 / ENH-283
 
-A series record should identify the authorized invoice-numbering scope and maintain controlled allocation state. Candidate information:
+Use a separate `InvoiceSeries` model. It belongs to a BusinessEntity and has the same explicit taxpayer/branch/terminal scope shape as an approval:
 
-- BusinessEntity.
-- Optional Store and/or POSTerminal scope, based on the confirmed authorization.
-- Linked approval/registration record where applicable.
-- Invoice document type/category only when supported by the taxpayer's approved setup.
-- Prefix/format components, if actually authorized and required.
-- Approved start and end values or range, when the approval specifies them.
-- Next number to allocate.
-- Active/closed/exhausted status.
-- Effective dates only where applicable and supported.
-- Created/updated and actor audit information.
+- `business_entity`: required FK.
+- `scope`: taxpayer, branch or terminal.
+- `store`: nullable FK, required for branch and terminal scopes.
+- `terminal`: nullable FK, required only for terminal scope.
+- `regulatory_approval`: required FK to the authorization record that supports this series; validation must confirm that its scope covers the series scope and that taxpayer/branch/terminal ownership matches.
+- `document_type`: controlled/extensible document-type code based on the taxpayer's approved setup.
+- `prefix`, `suffix`, and display-format configuration: optional and only populated where supported by the authorization.
+- `number_start`, `number_end`, `next_number`: numeric sequence bounds and allocator cursor; display formatting must remain separate from the numeric cursor.
+- `status`: draft, active, exhausted, suspended or closed.
+- `effective_from`, `effective_until`: optional where supported by the authorization.
+- `replaces_series`: nullable self-FK to the prior series, so renewal history is explicit.
+- `warning_threshold_1/2/3`: configurable percentage thresholds, defaulting to 70, 85 and 95; validate that each is within the permitted percentage range and strictly ascending.
+- Activation/closure actor and timestamp fields, plus notes and standard timestamps.
 
-Constraints must prevent overlapping active ranges within the same actual numbering scope and prevent two series from allocating the same official serial. The design must explicitly define what constitutes the unique serial (including any prefix or branch component) before adding a database uniqueness constraint.
+Validation must require start <= end and next_number within the range while active. The series must not be activated until its linked approval is verified, active, in-date where relevant, and scope-compatible. Once active, its approved range and identity-defining format must not be silently edited; corrections should use a controlled suspend/close-and-replace process with audit history.
 
-Do not assume every store needs its own series. A series may be taxpayer-wide, branch-specific or terminal-specific according to the customer's actual approval and operating setup.
+**Scope and overlap rules**
+
+- Support taxpayer-wide, branch-specific and terminal-specific series, but only when the real authorization supports that scope.
+- A taxpayer-wide series covers its eligible child branches/terminals; a branch series covers eligible terminals at that branch; a terminal series covers only that terminal.
+- Prevent overlapping active ranges where their operational coverage intersects and document type/numbering identity also intersects. Serialize competing activation checks by locking a stable taxpayer-level row (BusinessEntity) before checking and activating series; locking only a not-yet-existing overlapping series row is insufficient.
+- Also enforce final issued-serial uniqueness using the actual legally applicable serial identity. Whether branch code, document type or another component forms part of that identity must be confirmed from taxpayer authorization and professional review before the final unique constraint is selected. Do not guess this legal identity.
+- Enforce cross-table ownership/scope checks in model/service validation and test them; ordinary CHECK constraints alone cannot guarantee FK ownership alignment.
+
+Do not assume every store needs its own series, or that two branches may reuse the same numeric range. That decision depends on the actual authorization and final serial identity.
+
+### 5.3 Series exhaustion and renewal lifecycle
+
+Exhaustion must stop allocation from the affected series, not shut down unrelated branches or terminals.
+
+- Calculate consumed percentage and remaining numbers from the authorized range and allocator cursor.
+- Default warning thresholds: 70%, 85% and 95% consumed; allow authorized administrators to configure them per series.
+- Show remaining numbers and threshold warnings in the dashboard/series administration view and notify authorized administrators without repeatedly generating the same threshold alert.
+- At the end of the range, atomically mark the series exhausted and reject any further allocation. Never roll over, reset the counter or allocate beyond the authorized end.
+- Keep historical invoices, serials, snapshots and reprint access intact.
+- Renewal workflow: obtain the next actual authorization; register its evidence; verify it; configure a replacement series; validate scope/range/overlap; activate it; and link it to the prior series through `replaces_series`.
+- Renewal should begin before exhaustion. The default 70/85/95 thresholds are warnings, not legal requirements.
+- If a terminal-specific series is exhausted, only that terminal's new invoice allocations are blocked. A branch-wide series exhaustion affects terminals covered by that series. A taxpayer-wide series exhaustion affects all operations relying on it.
+- No automatic fallback to a different series unless that series is independently authorized for the exact scope and document type, and the selection is explicit and auditable.
+
+The series model may retain a small alert-delivery ledger or use the project's notification mechanism if one is introduced. In either case, threshold notifications must be idempotent. Audit history must record exhaustion and replacement/activation events.
 
 ### 5.3 Invoice issuance snapshot — ENH-283 / ENH-287
 
@@ -183,11 +222,12 @@ Important distinction: a database rollback before issuance commits may roll back
 
 ### Phase A — Complete model and scope design
 
-- Inspect full current model definitions, relationships, migrations and checkout transaction boundaries.
-- Confirm whether approval and invoice series should be separate models and define valid taxpayer/store/terminal scope combinations.
-- Define official serial normalization and uniqueness rules.
-- Define the issuance boundary and failure behavior.
-- Add a migration plan and data migration/backfill strategy, if existing sales require treatment.
+- [x] Inspect existing BusinessEntity → Store → POSTerminal models, terminal lease, forms, roles, audit service, sales models and authoritative checkout transaction.
+- [x] Agree separate RegulatoryApproval and InvoiceSeries records, with taxpayer-, branch- and terminal-level scope shapes.
+- [x] Agree approval verification separate from activation, and series renewal/exhaustion handling with default 70/85/95% warnings.
+- [ ] Confirm the final official serial identity and overlapping-range policy against actual taxpayer authorization documents and CPA/BIR guidance.
+- [ ] Specify the exact legal issuance boundary and failure behavior, including payment failure/void cases.
+- [ ] Add a migration plan and data migration/backfill strategy, if existing sales require treatment.
 - No official invoice serial should be fabricated for historical sales.
 
 ### Phase B — Configuration models and permissions
@@ -231,10 +271,10 @@ Before writing models, inspect the complete current definitions and checkout pat
 - terminal acquisition/lease and checkout tests
 - sales migrations and current database constraints
 
-Then produce the final model relationship/schema proposal and implement Phase B in a small, reviewable change. Do not redesign the receipt template or change tax calculations in the same step.
+Next: finish the serial-identity/overlap decision using actual authorization examples, then implement Phase B in a small, reviewable change. The approved logical schema and lifecycle are documented above; do not create official invoice allocations until the legal serial identity and issuance boundary are confirmed. Do not redesign the receipt template or change tax calculations in the same step.
 
 ## 12. Change log
 
 | Date | Change |
 |---|---|
-| 15 Dec 2026 | Initial repository review and design baseline. Confirmed existing taxpayer/branch/terminal models, internal Sale.number, session-bound terminal checkout, and missing official invoice serial/immutable issuance record. |\n| 15 Dec 2026 | Step 1 implemented and pushed: added nullable protected `Sale.terminal`, migration `0008_sale_terminal`, API-to-service terminal context passing, and transactional terminal/lease revalidation. User reported `python manage.py test apps.sales` passed: 141 tests in 108.409s; system check had no issues. Official invoice numbering and immutable issuance remain pending. |
+| 15 Dec 2026 | Initial repository review and design baseline. Confirmed existing taxpayer/branch/terminal models, internal Sale.number, session-bound terminal checkout, and missing official invoice serial/immutable issuance record. |\n| 15 Dec 2026 | Step 1 implemented and pushed: added nullable protected `Sale.terminal`, migration `0008_sale_terminal`, API-to-service terminal context passing, and transactional terminal/lease revalidation. User reported `python manage.py test apps.sales` passed: 141 tests in 108.409s; system check had no issues. |\n| 15 Dec 2026 | Step 2 logical schema and lifecycle agreed: separate scope-aware RegulatoryApproval and InvoiceSeries records; taxpayer/branch/terminal scopes; explicit verification and activation; overlap and ownership validation; configurable 70/85/95% exhaustion warnings; controlled renewal and old-to-new series linkage. No configuration models or migrations have been created yet. |
