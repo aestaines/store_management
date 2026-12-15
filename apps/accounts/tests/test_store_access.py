@@ -1,13 +1,17 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 
 from apps.accounts.models import UserStoreAssignment
 from apps.accounts.store_access import (
     accessible_stores,
     accessible_warehouses,
+    assign_user_to_store,
     can_access_store,
+    deactivate_store_assignment,
     primary_store,
+    set_primary_store,
 )
 from apps.stores.models import Store, Warehouse
 
@@ -51,6 +55,47 @@ class UserStoreAccessSelectorTests(TestCase):
         UserStoreAssignment.objects.create(user=self.user, store=self.store_one)
         self.assertEqual(primary_store(self.user), self.store_one)
 
+    def test_first_assignment_becomes_primary_and_later_assignment_does_not_replace_it(self):
+        assign_user_to_store(self.user, self.store_one)
+        assign_user_to_store(self.user, self.store_two)
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.store_id, self.store_one.pk)
+        self.assertEqual(primary_store(self.user), self.store_one)
+
+    def test_assignment_can_explicitly_change_primary(self):
+        assign_user_to_store(self.user, self.store_one)
+        assign_user_to_store(self.user, self.store_two)
+
+        set_primary_store(self.user, self.store_two)
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.store_id, self.store_two.pk)
+
+    def test_cannot_select_unassigned_store_as_primary(self):
+        with self.assertRaises(ValidationError):
+            set_primary_store(self.user, self.store_two)
+
+    def test_deactivating_primary_selects_another_active_assignment(self):
+        assign_user_to_store(self.user, self.store_one)
+        assign_user_to_store(self.user, self.store_two)
+
+        deactivate_store_assignment(self.user, self.store_one)
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.store_id, self.store_two.pk)
+        self.assertFalse(can_access_store(self.user, self.store_one))
+        self.assertEqual(primary_store(self.user), self.store_two)
+
+    def test_deactivating_last_assignment_clears_primary(self):
+        assign_user_to_store(self.user, self.store_one)
+
+        deactivate_store_assignment(self.user, self.store_one)
+
+        self.user.refresh_from_db()
+        self.assertIsNone(self.user.store_id)
+        self.assertIsNone(primary_store(self.user))
+
     def test_inactive_assignment_does_not_grant_access(self):
         UserStoreAssignment.objects.create(
             user=self.user, store=self.store_two, is_active=False
@@ -77,9 +122,7 @@ class UserStoreAccessSelectorTests(TestCase):
     def test_selected_store_cannot_expand_warehouse_access(self):
         UserStoreAssignment.objects.create(user=self.user, store=self.store_one)
 
-        self.assertFalse(
-            accessible_warehouses(self.user, self.store_two).exists()
-        )
+        self.assertFalse(accessible_warehouses(self.user, self.store_two).exists())
         self.assertSetEqual(
             set(accessible_warehouses(self.user, self.store_one).values_list("pk", flat=True)),
             {self.warehouse_one.pk},
