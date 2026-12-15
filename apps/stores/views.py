@@ -1,11 +1,11 @@
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from apps.audit_logs import services as audit
 from apps.core.decorators import access_required
@@ -296,6 +296,31 @@ def _approval_queryset_for(user):
 
 def _approval_can_manage(user):
     return user.has_perm("accounts.manage_regulatory_approvals")
+
+
+@access_required("accounts.manage_regulatory_approvals")
+@require_GET
+def regulatory_approval_terminal_options(request):
+    store_id = request.GET.get("store_id", "").strip()
+    if not store_id.isdigit():
+        return JsonResponse({"results": []})
+
+    stores = Store.objects.filter(pk=store_id, is_active=True)
+    assigned_store_id = getattr(request.user, "store_id", None)
+    if assigned_store_id and not request.user.has_perm("accounts.manage_settings"):
+        stores = stores.filter(pk=assigned_store_id)
+
+    store = stores.first()
+    if not store:
+        return JsonResponse({"results": []})
+
+    terminals = store.terminals.filter(is_active=True).order_by("name", "code")
+    return JsonResponse({
+        "results": [
+            {"id": terminal.pk, "label": f"{terminal.code} — {terminal.name}"}
+            for terminal in terminals
+        ]
+    })
 
 
 @access_any("accounts.manage_regulatory_approvals", "accounts.verify_regulatory_approvals")
