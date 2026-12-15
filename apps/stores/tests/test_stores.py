@@ -82,6 +82,19 @@ class BusinessEntityModelTests(TestCase):
         with self.assertRaises(ProtectedError):
             entity.delete()
 
+    def test_verified_entity_is_reset_when_registered_identity_changes(self):
+        entity = BusinessEntity.objects.create(
+            code="ABC", registered_name="ABC Retail", tin="12345678900000",
+            tax_registration_status="vat", registered_address="1 Main St",
+            registration_verification_status="verified",
+        )
+        entity.registered_name = "ABC Retail Holdings"
+        entity.save(update_fields=["registered_name"])
+        entity.refresh_from_db()
+        self.assertEqual(entity.registration_verification_status, "unverified")
+        self.assertIsNone(entity.registration_verified_at)
+        self.assertIsNone(entity.registration_verified_by)
+
 
 class StoreModelTests(TestCase):
     def test_only_one_default_store(self):
@@ -233,6 +246,58 @@ class SettingsViewTests(RoleTestCase):
             self.assertEqual(self.client.post(reverse("stores:store_create"), STORE_DATA).status_code, 403)
         self.assertEqual(Store.objects.count(), 0)
 
+    def test_owner_can_verify_business_entity_and_action_is_audited(self):
+        entity = BusinessEntity.objects.create(
+            code="ABC", registered_name="ABC Retail Corporation", tin="12345678900000",
+            tax_registration_status="vat", registered_address="1 Main St",
+            registration_document_reference="COR-2026-001",
+        )
+        self.client.force_login(self.owner)
+        response = self.client.post(reverse("stores:business_entity_verify", args=[entity.pk]))
+        self.assertRedirects(response, reverse("stores:settings"))
+        entity.refresh_from_db()
+        self.assertEqual(entity.registration_verification_status, "verified")
+        self.assertEqual(entity.registration_verified_by, self.owner)
+        self.assertIsNotNone(entity.registration_verified_at)
+        self.assertTrue(AuditLog.objects.filter(
+            module="stores", record_id=str(entity.pk), message="Business entity registration identity verified"
+        ).exists())
+
+    def test_entity_verification_requires_identity_and_evidence_reference(self):
+        entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
+        self.client.force_login(self.owner)
+        self.client.post(reverse("stores:business_entity_verify", args=[entity.pk]))
+        entity.refresh_from_db()
+        self.assertEqual(entity.registration_verification_status, "unverified")
+
+    def test_owner_can_verify_branch_and_identity_edit_invalidates_it(self):
+        entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
+        store = Store.objects.create(
+            name="Main", code="MAIN", business_entity=entity, address="1 Main St",
+            city="Pasig", province="Metro Manila",
+            registration_document_reference="BRANCH-REG-001",
+        )
+        self.client.force_login(self.owner)
+        self.client.post(reverse("stores:store_verify", args=[store.pk]))
+        store.refresh_from_db()
+        self.assertEqual(store.registration_verification_status, "verified")
+        store.address = "2 Main St"
+        store.save(update_fields=["address"])
+        store.refresh_from_db()
+        self.assertEqual(store.registration_verification_status, "unverified")
+
+    def test_cashier_cannot_verify_business_entity(self):
+        entity = BusinessEntity.objects.create(
+            code="ABC", registered_name="ABC Retail", tin="12345678900000",
+            tax_registration_status="vat", registered_address="1 Main St",
+            registration_document_reference="COR-001",
+        )
+        self.client.force_login(self.cashier)
+        response = self.client.post(reverse("stores:business_entity_verify", args=[entity.pk]))
+        self.assertEqual(response.status_code, 403)
+        entity.refresh_from_db()
+        self.assertEqual(entity.registration_verification_status, "unverified")
+
     def test_topbar_shows_active_store(self):
         Store.objects.create(name="Mang Tomas Grocery", code="MT", is_default=True)
         self.client.force_login(self.cashier)
@@ -276,6 +341,18 @@ class POSTerminalModelTests(TestCase):
         POSTerminal.objects.create(store=self.store, code="POS01", name="Front")
         with self.assertRaises(ProtectedError):
             self.store.delete()
+
+    def test_verified_branch_is_reset_when_registered_identity_changes(self):
+        entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
+        store = Store.objects.create(
+            name="Main", code="MAIN", business_entity=entity, address="1 Main St",
+            city="Pasig", province="Metro Manila",
+            registration_verification_status="verified",
+        )
+        store.address = "2 Main St"
+        store.save(update_fields=["address"])
+        store.refresh_from_db()
+        self.assertEqual(store.registration_verification_status, "unverified")
 
 
 class POSTerminalSettingsViewTests(RoleTestCase):
