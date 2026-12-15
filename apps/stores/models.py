@@ -59,6 +59,7 @@ class BusinessEntity(TimeStampedModel):
 
     def save(self, *args, **kwargs):
         update_fields = kwargs.get("update_fields")
+        changed = False
         if self.pk:
             previous = type(self).objects.filter(pk=self.pk).values(*self.IDENTITY_FIELDS).first()
             changed = previous and any(
