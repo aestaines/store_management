@@ -74,3 +74,41 @@ class UserSession(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class UserStoreAssignment(models.Model):
+    """An explicit store/branch assignment granted to a user."""
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="store_assignments",
+    )
+    store = models.ForeignKey(
+        "stores.Store",
+        on_delete=models.PROTECT,
+        related_name="user_assignments",
+    )
+    is_active = models.BooleanField(
+        default=True,
+        help_text="Inactive assignments do not grant operational access.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["store__name", "store_id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "store"],
+                name="uniq_user_store_assignment",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["user", "is_active"], name="user_store_active_idx"),
+            models.Index(fields=["store", "is_active"], name="store_user_active_idx"),
+        ]
+
+    def __str__(self):
+        status = "active" if self.is_active else "inactive"
+        return f"{self.user} - {self.store} ({status})"
