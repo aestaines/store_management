@@ -29,13 +29,13 @@ def _terminal_context(request):
     return store, _session_key(request)
 
 
-def require_owned_terminal(request, store):
-    """Return an error response unless this exact browser session owns a live terminal."""
+def get_owned_terminal(request, store):
+    """Return the validated terminal and an error response, if the lease is invalid."""
     terminal_id = request.session.get("pos_terminal_id")
     token = request.session.get("pos_terminal_token")
     session_key = _session_key(request)
     if not terminal_id or not token or store is None:
-        return JsonResponse({"error": "Acquire an available POS terminal before continuing."}, status=423)
+        return None, JsonResponse({"error": "Acquire an available POS terminal before continuing."}, status=423)
 
     terminal = POSTerminal.objects.filter(
         pk=terminal_id,
@@ -44,7 +44,7 @@ def require_owned_terminal(request, store):
         store__is_active=True,
     ).first()
     if terminal is None:
-        return JsonResponse({"error": "Your selected POS terminal is unavailable. Please reconnect."}, status=409)
+        return None, JsonResponse({"error": "Your selected POS terminal is unavailable. Please reconnect."}, status=409)
 
     try:
         renew_terminal_lease(
@@ -56,8 +56,14 @@ def require_owned_terminal(request, store):
     except TerminalLeaseError as exc:
         request.session.pop("pos_terminal_id", None)
         request.session.pop("pos_terminal_token", None)
-        return JsonResponse({"error": str(exc)}, status=409)
-    return None
+        return None, JsonResponse({"error": str(exc)}, status=409)
+    return terminal, None
+
+
+def require_owned_terminal(request, store):
+    """Backward-compatible guard for POS endpoints that only need validation."""
+    _, error = get_owned_terminal(request, store)
+    return error
 
 
 @access_required(USE_POS)
