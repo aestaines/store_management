@@ -28,7 +28,7 @@
 {% if approval.days_to_expiry == None %}
   <span class="badge text-bg-secondary">No expiry date</span>
 {% elif approval.days_to_expiry < 0 %}
-  <span class="badge text-bg-danger">Expired {{ approval.days_to_expiry|cut:"-" }} day{{ approval.days_to_expiry|cut:"-"|pluralize }} ago</span>
+  <span class="badge text-bg-danger">Expired {{ approval.days_to_expiry|stringformat:"d"|cut:"-" }} day{{ approval.days_to_expiry|stringformat:"d"|cut:"-"|pluralize }} ago</span>
 {% elif approval.days_to_expiry == 0 %}
   <span class="badge text-bg-danger">Expires today</span>
 {% elif approval.days_to_expiry <= 30 %}
