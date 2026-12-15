@@ -36,7 +36,9 @@
     <tr><td>&nbsp;&nbsp;{{ i.quantity|qty }} {{ i.unit }} x {{ i.unit_price|floatformat:2 }}</td><td class="r">{{ i.gross_amount|floatformat:2 }}</td></tr>
     {% if i.discount_amount %}<tr><td>&nbsp;&nbsp;&nbsp;Discount</td><td class="r">-{{ i.discount_amount|floatformat:2 }}</td></tr>{% endif %}
     <tr><td>&nbsp;&nbsp;&nbsp;Line total</td><td class="r">{{ i.line_total|floatformat:2 }}</td></tr>
-  {% endfor %}</table>
+  {% endfor %}
+    <tr><td><strong>Total quantity</strong></td><td class="r"><strong>{{ total_quantity|qty }}</strong></td></tr>
+  </table>
   <hr>
   <table>
     {% if tax_summary.vatable_sales %}<tr><td>VATable Sales (net of VAT)</td><td class="r">{{ tax_summary.vatable_sales|floatformat:2 }}</td></tr>{% endif %}
