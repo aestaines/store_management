@@ -34,14 +34,25 @@ def invoice_series_terminal_options(request):
     store_id = request.GET.get("store_id", "").strip()
     if not store_id.isdigit():
         return JsonResponse({"results": []})
-    stores = Store.objects.filter(pk=store_id, is_active=True)
+    stores = Store.objects.filter(pk=store_id)
     assigned_store_id = getattr(request.user, "store_id", None)
     if assigned_store_id and not request.user.has_perm("accounts.manage_settings"):
         stores = stores.filter(pk=assigned_store_id)
+
+    # An inactive branch is only visible here when it is already assigned to
+    # the draft being edited; it must never become a new assignment option.
+    series_id = request.GET.get("series_id", "").strip()
+    series = None
+    if series_id.isdigit():
+        series = _series_queryset_for(request.user).filter(pk=series_id, store_id=store_id).first()
     store = stores.first()
-    if not store:
+    if not store or (not store.is_active and not series):
         return JsonResponse({"results": []})
-    terminals = store.terminals.filter(is_active=True).order_by("name", "code")
+
+    terminals = store.terminals.filter(is_active=True)
+    if series and series.terminal_id:
+        terminals = (terminals | store.terminals.filter(pk=series.terminal_id))
+    terminals = terminals.order_by("name", "code")
     return JsonResponse({
         "results": [
             {"id": terminal.pk, "label": f"{terminal.code} — {terminal.name}"}
