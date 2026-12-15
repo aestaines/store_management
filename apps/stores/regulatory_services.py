@@ -56,6 +56,14 @@ def update_regulatory_approval(*, approval_id, user, changes, request=None):
     _require(user, "manage_regulatory_approvals")
     current = RegulatoryApproval.objects.only("pk", "business_entity_id").get(pk=approval_id)
     BusinessEntity.objects.select_for_update().get(pk=current.business_entity_id)
+    from apps.sales.models import InvoiceSeries
+
+    linked_series = list(
+        InvoiceSeries.objects.select_for_update().filter(
+            regulatory_approval_id=approval_id,
+            status=InvoiceSeries.Status.ACTIVE,
+        ).order_by("pk")
+    )
     approval = RegulatoryApproval.objects.select_for_update().get(pk=approval_id)
     old = audit.snapshot(approval, AUDIT_FIELDS)
     supplied = set(changes)
@@ -73,6 +81,22 @@ def update_regulatory_approval(*, approval_id, user, changes, request=None):
     approval.full_clean()
     approval.save()
     _audit(approval, user, request, old, "Regulatory approval updated")
+    if identity_changed:
+        for series in linked_series:
+            series_fields = (
+                "business_entity", "scope", "store", "terminal", "regulatory_approval",
+                "document_type", "number_start", "number_end", "next_number", "status",
+                "activated_at", "activated_by", "notes",
+            )
+            series_old = audit.snapshot(series, series_fields)
+            series.status = InvoiceSeries.Status.SUSPENDED
+            series.notes = (series.notes + "\\n" if series.notes else "") + "Automatically suspended because its supporting approval details changed and require re-verification."
+            series.notes = series.notes[-1000:]
+            series.save(update_fields=["status", "notes", "updated_at"])
+            new = audit.snapshot(series, series_fields)
+            before, after = audit.changed_fields(series_old, new)
+            audit.record(Action.CONFIG, "sales", request=request, user=user, instance=series,
+                         old=before, new=after, message="Invoice series suspended after supporting approval changed")
     return approval
 
 
