@@ -22,7 +22,7 @@
     min-height: 8rem;
     resize: vertical;
   }
-  .store-form #id_receipt_footer { min-height: 7rem; }
+  .store-form #id_receipt_footer { min-height: 6rem; }
   .store-form #id_receipt_policy_text { min-height: 9rem; }
   .store-form #id_registration_verification_notes { min-height: 9rem; }
   .store-form .form-text { margin-top: .35rem; }
@@ -66,6 +66,15 @@
       </div>
     {% endif %}
 
+    <div class="alert alert-info border-0 shadow-sm d-flex align-items-start gap-2 mb-4">
+      <i class="fa-solid fa-circle-info mt-1"></i>
+      <div>
+        <strong class="d-block mb-1">Registration verification guidance</strong>
+        Keep the supporting-document reference accurate. Marking a branch as verified records the review status only; it does not upload, store, or replace the supporting document.
+        This guidance applies to the Registration Verification section below.
+      </div>
+    </div>
+
     <div class="row g-4">
       <div class="col-xl-8">
         {% for section in form_sections %}
@@ -85,7 +94,7 @@
               <div class="card-body">
                 <div class="row g-3">
                   {% for field in section.fields %}
-                    <div class="{% if field.field.widget.input_type == 'checkbox' %}col-12 col-md-6{% elif field.field.widget.input_type == 'textarea' or field.name == 'address' %}col-12{% else %}col-12 col-md-6{% endif %}">
+                    <div class="{% if field.name == 'receipt_footer' or field.field.widget.input_type == 'textarea' or field.name == 'address' %}col-12{% elif field.field.widget.input_type == 'checkbox' %}col-12 col-md-6{% else %}col-12 col-md-6{% endif %}">
                       {% include "partials/_product_field.html" with f=field %}
                     </div>
                   {% endfor %}
@@ -112,10 +121,6 @@
                   {% include "partials/_product_field.html" with f=field %}
                 {% endfor %}
               </div>
-            </div>
-            <div class="alert alert-info border-0 shadow-sm small">
-              <i class="fa-solid fa-circle-info me-1"></i>
-              Keep registration references accurate. Verification records the review status; it does not upload or replace supporting documents.
             </div>
           {% endif %}
         {% endfor %}
