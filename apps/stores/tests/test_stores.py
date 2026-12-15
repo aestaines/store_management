@@ -169,6 +169,35 @@ STORE_DATA = {"name": "Corner Store", "code": "corner", "address": "1 Main St", 
 
 
 class SettingsViewTests(RoleTestCase):
+    def test_business_entity_form_explains_and_requires_tax_registration_type(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("stores:business_entity_create"))
+        self.assertContains(response, "BIR tax registration type")
+        self.assertContains(response, "VAT registered")
+        self.assertContains(response, "Non-VAT registered")
+        self.assertContains(response, "Select VAT / Non-VAT registration")
+
+    def test_business_entity_form_rejects_unspecified_tax_registration_type(self):
+        self.client.force_login(self.owner)
+        response = self.client.post(reverse("stores:business_entity_create"), {
+            "code": "abc", "registered_name": "ABC Retail Corporation",
+            "business_name": "ABC Retail", "tin": "12345678900000",
+            "tax_registration_status": "unspecified", "registered_address": "1 Main St",
+            "registered_city": "Pasig", "registered_province": "Metro Manila",
+            "registered_postal_code": "1600", "is_active": "on",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(BusinessEntity.objects.filter(code="ABC").exists())
+        self.assertContains(response, "Select a valid choice")
+
+    def test_store_form_explains_branch_verification_evidence(self):
+        store = Store.objects.create(name="Main", code="FORM-MAIN")
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("stores:store_edit", args=[store.pk]))
+        self.assertContains(response, "Supporting branch registration document reference")
+        self.assertContains(response, "Required before branch verification")
+        self.assertContains(response, "Registered branch city / municipality")
+
     def test_owner_creates_business_entity_and_it_is_audited(self):
         self.client.force_login(self.owner)
         response = self.client.post(reverse("stores:business_entity_create"), {
