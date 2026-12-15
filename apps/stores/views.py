@@ -236,8 +236,8 @@ def _store_form_sections(form):
          ["currency_symbol", "vat_rate", "prices_include_tax", "loyalty_amount_per_point", "allow_negative_stock", "is_default", "is_active", "require_digital_payment_proof"]),
         ("Receipt settings", "Configure the customer-facing receipt footer and optional exchange/return policy.",
          ["receipt_policy_enabled", "receipt_policy_text", "receipt_footer"]),
-        ("Registration verification", "Internal reference to branch evidence checked by an authorized user. This does not upload a document.",
-         ["registration_document_reference", "registration_verification_notes"]),
+        ("Registration verification", "Keep the internal evidence reference and optional private supporting document together. Uploading a file does not automatically verify the branch.",
+         ["registration_document_reference", "registration_document_file", "registration_verification_notes"]),
     ]
     return [
         {"title": title, "description": description, "fields": [form[name] for name in names if name in form.fields]}
