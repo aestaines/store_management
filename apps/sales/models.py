@@ -201,13 +201,20 @@ class InvoiceSeries(TimeStampedModel):
             errors["store"] = "The selected branch does not belong to this taxpayer."
         if self.terminal_id and self.store_id and self.terminal.store_id != self.store_id:
             errors["terminal"] = "The selected terminal does not belong to the selected branch."
-        if self.number_start > self.number_end:
+        if self.number_start is not None and self.number_end is not None and self.number_start > self.number_end:
             errors["number_end"] = "The ending number must not be lower than the starting number."
-        if not self.number_start <= self.next_number <= self.number_end + 1:
-            errors["next_number"] = "The next number must be within the authorized range or one past its end."
-        if self.status == self.Status.ACTIVE and self.next_number > self.number_end:
+        if self.number_start is not None and self.number_end is not None and self.next_number is not None:
+            if not self.number_start <= self.next_number <= self.number_end + 1:
+                errors["next_number"] = "The next number must be within the authorized range or one past its end."
+        if self.status == self.Status.ACTIVE and self.next_number is not None and self.number_end is not None and self.next_number > self.number_end:
             errors["status"] = "An exhausted range cannot be activated."
-        if self.status == self.Status.EXHAUSTED and self.next_number != self.number_end + 1:
+        if self.status == self.Status.ACTIVE and self.business_entity_id and not self.business_entity.is_active:
+            errors["business_entity"] = "An inactive taxpayer cannot issue invoices."
+        if self.status == self.Status.ACTIVE and self.store_id and not self.store.is_active:
+            errors["store"] = "An inactive branch cannot issue invoices."
+        if self.status == self.Status.ACTIVE and self.terminal_id and not self.terminal.is_active:
+            errors["terminal"] = "An inactive terminal cannot issue invoices."
+        if self.status == self.Status.EXHAUSTED and self.next_number is not None and self.number_end is not None and self.next_number != self.number_end + 1:
             errors["status"] = "An exhausted series must have advanced exactly past its authorized ending number."
         if self.effective_from and self.effective_until and self.effective_until < self.effective_from:
             errors["effective_until"] = "The end date cannot be earlier than the start date."
