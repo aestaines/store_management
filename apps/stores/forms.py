@@ -25,6 +25,15 @@ class BusinessEntityForm(BootstrapFormMixin, forms.ModelForm):
         model = BusinessEntity
         fields = BUSINESS_ENTITY_FIELDS
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["tax_registration_status"].label = "BIR tax registration type"
+        self.fields["tax_registration_status"].help_text = (
+            "Select the tax type shown on the taxpayer's BIR Certificate of Registration: "
+            "VAT registered or Non-VAT registered. Do not leave this as Not specified."
+        )
+        self.fields["tax_registration_status"].required = True
+
     def clean_code(self):
         return self.cleaned_data["code"].strip().upper()
 
