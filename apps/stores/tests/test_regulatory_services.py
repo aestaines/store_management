@@ -1,0 +1,90 @@
+from django.core.exceptions import PermissionDenied, ValidationError
+
+from apps.audit_logs.models import AuditLog
+from apps.core.testing import RoleTestCase
+from apps.stores.models import BusinessEntity, RegulatoryApproval, Store
+from apps.stores.regulatory_services import (
+    create_regulatory_approval,
+    reject_regulatory_approval,
+    set_regulatory_approval_active,
+    update_regulatory_approval,
+    verify_regulatory_approval,
+)
+
+
+class RegulatoryApprovalServiceTests(RoleTestCase):
+    def setUp(self):
+        self.entity = BusinessEntity.objects.create(code="REG-SVC", registered_name="Regulatory Service Test")
+        self.branch = Store.objects.create(name="Regulatory Branch", code="REG-BR", business_entity=self.entity)
+
+    def make_approval(self):
+        return create_regulatory_approval(
+            user=self.owner,
+            data={
+                "business_entity": self.entity,
+                "scope": RegulatoryApproval.Scope.BRANCH,
+                "store": self.branch,
+                "approval_type": "sample_authorization",
+                "reference_number": "AUTH-SVC-001",
+                "document_reference": "private://evidence/AUTH-SVC-001",
+            },
+        )
+
+    def test_create_verify_and_activate_are_separate_audited_actions(self):
+        approval = self.make_approval()
+        self.assertEqual(approval.status, RegulatoryApproval.Status.DRAFT)
+        self.assertFalse(approval.is_active)
+
+        approval = verify_regulatory_approval(approval_id=approval.pk, user=self.owner, notes="Evidence checked")
+        self.assertEqual(approval.status, RegulatoryApproval.Status.VERIFIED)
+        self.assertFalse(approval.is_active)
+        self.assertEqual(approval.verified_by, self.owner)
+
+        approval = set_regulatory_approval_active(approval_id=approval.pk, user=self.owner, active=True)
+        self.assertTrue(approval.is_active)
+        self.assertEqual(
+            AuditLog.objects.filter(module="stores", record_id=str(approval.pk)).count(),
+            3,
+        )
+
+    def test_editing_authorization_identity_requires_reverification(self):
+        approval = self.make_approval()
+        approval = verify_regulatory_approval(approval_id=approval.pk, user=self.owner)
+        approval = set_regulatory_approval_active(approval_id=approval.pk, user=self.owner, active=True)
+
+        approval = update_regulatory_approval(
+            approval_id=approval.pk,
+            user=self.owner,
+            changes={"reference_number": "AUTH-SVC-002"},
+        )
+        self.assertEqual(approval.status, RegulatoryApproval.Status.PENDING)
+        self.assertFalse(approval.is_active)
+        self.assertIsNone(approval.verified_at)
+        self.assertIsNone(approval.verified_by)
+
+    def test_rejection_requires_reason_and_deactivates_record(self):
+        approval = self.make_approval()
+        with self.assertRaises(ValidationError):
+            reject_regulatory_approval(approval_id=approval.pk, user=self.owner, notes="")
+        approval = reject_regulatory_approval(
+            approval_id=approval.pk, user=self.owner, notes="Document does not match taxpayer."
+        )
+        self.assertEqual(approval.status, RegulatoryApproval.Status.REJECTED)
+        self.assertFalse(approval.is_active)
+
+    def test_manager_cannot_manage_or_verify_regulatory_approvals(self):
+        with self.assertRaises(PermissionDenied):
+            self.make_approval_for(self.manager)
+        approval = self.make_approval()
+        with self.assertRaises(PermissionDenied):
+            verify_regulatory_approval(approval_id=approval.pk, user=self.manager)
+
+    def make_approval_for(self, user):
+        return create_regulatory_approval(
+            user=user,
+            data={
+                "business_entity": self.entity,
+                "scope": RegulatoryApproval.Scope.TAXPAYER,
+                "approval_type": "sample_authorization",
+            },
+        )
