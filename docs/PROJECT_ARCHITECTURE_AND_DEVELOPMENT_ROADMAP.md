@@ -352,3 +352,81 @@ Never create duplicate stock movements, sales, payments or refunds in the delive
 4. Advanced logistics: multi-stop routes, notifications and optional GPS tracking after technical, privacy and provider review.
 
 See Journey R in docs/END_TO_END_PRODUCT_JOURNEY_AND_USER_STORIES.md for user stories and detailed acceptance criteria. ENH-324 is planned and must not be represented as implemented until code, automated tests, database verification and user workflow testing are complete.
+
+
+## 17. Omnichannel commerce and central Order Management — ENH-325
+
+### 17.1 Architecture objective
+
+Extend the existing store/branch POS and inventory product with an owned customer-facing online storefront and future sales channels, without creating parallel product, stock, payment or delivery ledgers.
+
+Target channels may include:
+- Physical POS transactions.
+- The retailer's branded online storefront/customer portal.
+- Staff-assisted orders entered by authorized employees.
+- Future marketplace/channel connectors, subject to separate commercial and technical validation.
+
+All channels should use shared catalog, customer, pricing, tax, promotion, inventory availability, order, payment, fulfillment and reporting services. A multi-retailer marketplace is a later product decision; the initial online model should support a retailer's own branded storefront.
+
+### 17.2 Central Order Management boundary
+
+Introduce a central Order Management capability as the orchestration layer for customer orders from online and other non-POS channels. It should own order identity, order lines and snapshots, customer/address snapshots, selected fulfillment branch, order status, acceptance, cancellation policy, preparation progress and links to payment, stock reservation and delivery records.
+
+Keep domain ownership explicit:
+- **Order Management:** Order lifecycle and orchestration.
+- **Catalog/pricing/promotions:** Product publication, channel eligibility, price/tax/discount calculation.
+- **Inventory:** Available-to-promise calculation, warehouse/batch allocation, reservations and stock movements.
+- **Sales:** Completed/posted sale and its legal/accounting transaction lifecycle.
+- **Payments:** Payment attempts, provider references, confirmation, collection, refunds and reconciliation.
+- **Delivery & Dispatch (ENH-324):** Driver/provider, dispatch, tracking, proof of delivery and delivery exceptions.
+- **Customers:** Customer identity, profile, consent and order ownership.
+
+An order is not itself a sale, payment, stock movement or delivery. Link these records using stable references and explicit state transitions. Do not duplicate authoritative ledgers in Order Management.
+
+### 17.3 Customer-selected branch and warehouse allocation
+
+1. Customer provides a delivery area/address or chooses pickup and sees only active branches that accept online orders and can serve the requested fulfillment method.
+2. Recommend the nearest eligible branch when reliable location/address data is available, but let the customer select another eligible branch.
+3. Persist the chosen branch as the order's fulfillment store. Changing address, branch or fulfillment method requires a full cart/eligibility/price/stock revalidation.
+4. Customer-facing availability is aggregated from the chosen branch's eligible warehouses/locations using available-to-promise logic. Exclude reserved/committed, damaged, quarantined, expired and otherwise ineligible quantities; apply safety stock and online channel rules.
+5. The customer chooses the branch only. The system/branch staff allocate each order line to actual warehouse/location and batch/lot according to availability and inventory rotation rules. The customer should not need to know internal warehouse topology.
+6. Record warehouse-level allocations and reservations so picking, replenishment, audit and inventory reconciliation can identify exactly where each item came from.
+7. First release uses one fulfillment branch per order; cross-branch sourcing and split fulfillment are later capabilities. Use transactional locking/atomic reservation and idempotency to prevent overselling.
+
+### 17.4 Delivery promise and readiness orchestration
+
+Do not promise a precise delivery time solely from order placement. Maintain separate:
+- Preparation estimate and actual preparation/ready events.
+- Delivery estimate or selected delivery window.
+- Courier/driver assignment and booking.
+- Actual dispatch, arrival and completion timestamps.
+
+For the first release, default to **ASAP after the order is accepted, picked and packed**, showing a provisional preparation range and delivery ETA range. Where the provider supports it, obtain an early quote/estimate for checkout but normally confirm the courier booking close to readiness to reduce driver waiting and cancellation. Scheduled delivery should be offered only when branch preparation capacity and driver/provider capacity can be reserved together. Store pickup uses a ready-for-collection notification. Delays, provider unavailability, quote changes and failed delivery require explicit customer communication and controlled alternatives.
+
+### 17.5 Dependencies and implementation sequence
+
+- **ENH-322:** Explicit user-to-store access and warehouse scoping are foundational for staff branch operations and safe fulfillment.
+- **ENH-324:** Delivery & Dispatch provides the internal logistics record and provider/driver orchestration. ENH-325 should integrate with it, not create a parallel delivery module.
+- **Inventory foundation:** Warehouse-level stock balances, reservations, batches/expiry eligibility and concurrency-safe allocation must be verified before exposing online availability.
+- **Sales/payment foundation:** Define the exact event at which an online order becomes a posted sale and how payment capture/collection, refunds and reconciliation link to it.
+- **Customer foundation:** Keep customer accounts separate from employee accounts; support guest checkout only with secure ownership verification.
+
+Suggested sequence:
+1. Online catalog publication, customer identity/guest policy, branch discovery and branch selection.
+2. Branch-aware available-to-promise service and warehouse allocation/reservation.
+3. Cart, checkout, central Order Management and staff order acceptance/pick/pack workflow.
+4. COD/manual payment proof and hosted gateway integrations with webhook verification and reconciliation.
+5. ASAP/scheduled delivery and pickup, ENH-324 integration, courier adapters and customer notifications/tracking.
+6. Advanced branch routing, split fulfillment, marketplace connectors and cross-channel reporting.
+
+### 17.6 Security and consistency controls
+
+- Apply server-side authorization and validation to every customer, branch, warehouse, product, address, price, promotion and fulfillment identifier.
+- Never treat hidden fields, browser-calculated totals, browser redirects or client-reported stock as authoritative.
+- Use atomic stock reservations, idempotent checkout/payment/provider callbacks and controlled reservation expiry.
+- Preserve immutable snapshots for order price, tax, customer address and selected branch at the appropriate business event.
+- Keep order status, payment status, sale status, reservation status and delivery status separate but consistently linked.
+- Apply least-privilege access to customer data, staff tools, warehouse detail and private delivery/payment evidence.
+- Audit acceptance, rejection, allocation, substitutions, picking, packing, cancellation, refunds, dispatch and exception resolution.
+
+See Journey S in the end-to-end product journey for customer and staff workflows and acceptance tests. ENH-325 remains planned until the relevant architecture, code, automated tests, provider validation and user workflows are complete.
