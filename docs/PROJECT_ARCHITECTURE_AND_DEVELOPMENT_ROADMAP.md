@@ -183,3 +183,7 @@ See [POS Card Terminal / ECR Integration Plan](POS_CARD_TERMINAL_ECR_INTEGRATION
 ## 11. Release gate
 
 Do not describe the product as production-ready, BIR-approved/accredited or BIR-compliant until applicable approvals, invoice requirements, accountant review, deployment controls, backups, security checks and full regression evidence are complete.
+
+## 12. Invoice-series administration milestone — 15 December 2026
+
+The ENH-283 configuration UI now includes Regulatory Approvals and Invoice Series administration. The Invoice Series UI supports draft configuration, activation/suspension/closure, linked replacement drafts, branch-scoped access, audit-backed service actions, and range-usage indicators. The official invoice allocator, immutable issuance snapshot, legal serial identity and production BIR validation remain out of scope until taxpayer-specific authorization and CPA/BIR review are complete. The focused Invoice Series UI tests are awaiting local execution.
