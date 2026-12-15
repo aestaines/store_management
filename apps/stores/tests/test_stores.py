@@ -363,7 +363,7 @@ class POSTerminalModelTests(TestCase):
     def test_verified_branch_is_reset_when_registered_identity_changes(self):
         entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
         store = Store.objects.create(
-            name="Main", code="MAIN", business_entity=entity, address="1 Main St",
+            name="Main", code="BR-VERIFY", business_entity=entity, address="1 Main St",
             city="Pasig", province="Metro Manila",
             registration_verification_status="verified",
         )
