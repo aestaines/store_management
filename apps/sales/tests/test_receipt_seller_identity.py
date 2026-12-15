@@ -45,6 +45,8 @@ class ReceiptSellerIdentityTests(RoleTestCase):
         response = self.client.get(reverse("sales:receipt", args=[self.sale.pk]))
 
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["total_quantity"], 1)
+        self.assertContains(response, "Total quantity")
         self.assertContains(response, "Example Registered Corporation")
         self.assertContains(response, "Example Retail")
         self.assertContains(response, "VAT REGISTERED")
