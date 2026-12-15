@@ -102,7 +102,7 @@ class NavigationTests(RoleTestCase):
 
     def test_cashier_sees_selling_tools_only(self):
         labels = self.labels(self.cashier)
-        for expected in ("Dashboard", "POS Terminal", "Transactions", "Products", "Customers"):
+        for expected in ("Dashboard", "POS Terminal", "Help & FAQ", "Transactions", "Products", "Customers"):
             self.assertIn(expected, labels)
         for hidden in ("Users", "Settings", "Audit logs", "Reports", "Purchase orders", "Stock adjustments", "Expenses", "Suppliers"):
             self.assertNotIn(hidden, labels)
@@ -122,3 +122,18 @@ class NavigationTests(RoleTestCase):
         nav = build_navigation(self.owner, "accounts:user_edit")
         active = [i["label"] for i in nav if i["type"] == "link" and i["active"]]
         self.assertEqual(active, ["Users"])
+
+
+class HelpCenterViewTests(RoleTestCase):
+    def test_help_center_requires_login(self):
+        response = self.client.get("/core/help/")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/accounts/login/", response.url)
+
+    def test_cashier_can_access_help_center_and_read_verified_topics(self):
+        self.client.force_login(self.cashier)
+        response = self.client.get("/core/help/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Help &amp; FAQ")
+        self.assertContains(response, "Product prices include VAT")
+        self.assertContains(response, "Total quantity on the receipt")
