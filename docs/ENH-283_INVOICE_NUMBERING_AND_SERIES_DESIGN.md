@@ -196,7 +196,9 @@ Important distinction: a database rollback before issuance commits may roll back
 
 ## 8. Permissions, audit and operational controls
 
-- Only authorized owners/managers or explicitly permitted finance roles may configure series and approvals.
+- Add dedicated module permissions through the existing unmanaged `accounts.Access` permission registry: `manage_regulatory_approvals`, `verify_regulatory_approvals` and `manage_invoice_series`.
+- Grant these configuration permissions to Super Administrator and Store Owner by default. Do not grant them to Store Manager, Cashier, Inventory, Purchasing or Accountant roles by default; any later delegation must be an explicit role-matrix decision.
+- Approval creation/editing, approval verification, and series configuration/activation must each check the appropriate dedicated permission; do not rely on broad `manage_settings` alone.
 - Cashiers may issue invoices only through an authorized active terminal and valid series; they must not edit counters or approval details.
 - Enforce store/branch scoping in list, detail, create, edit, activation and allocation paths.
 - Log creation, edits, verification, activation/deactivation, range exhaustion, issuance, void/cancellation and reprint events.
