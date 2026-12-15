@@ -242,7 +242,7 @@
   let previewTimer = null;
   let previewRequestId = 0;
 
-  const DIGITAL_PAYMENT_METHODS = ['gcash', 'maya', 'bank'];
+  const DIGITAL_PAYMENT_METHODS = ['gcash', 'maya', 'bank_transfer'];
 
   function isDigitalPayment(method) {
     return DIGITAL_PAYMENT_METHODS.includes(method);
