@@ -1058,3 +1058,73 @@ Suggested phases:
 4. ASAP/scheduled delivery, pickup, ENH-324 integration, provider adapters and customer notifications/tracking.
 5. Advanced multi-branch routing/split fulfillment, marketplaces and cross-channel analytics after operational evidence supports them.
 
+
+### 27.10 Online Order Management team and staff work queue
+
+All customer orders in the initial release are submitted through the online storefront. Phone ordering is out of scope for the initial release. Staff do not need to create a separate order through a second channel merely to process an online order; they work from the shared Order Management queue.
+
+Provide a branch-aware **Online Order Management** work queue for authorized staff. Introduce an **Online Order Staff / Online Order Processor** permission profile (implemented through the existing role and permission system, not a separate authentication system). A manager may also be granted these permissions. The role is responsible for monitoring new orders, validating order details, confirming availability/pricing, communicating with customers, coordinating picking/packing, and handing ready orders to delivery or pickup operations.
+
+The queue should support:
+- New / awaiting review orders, separated by fulfillment branch and regular versus bulk order type.
+- Assignment to an authorized processor, owner/manager visibility, age/SLA indicators and priority flags.
+- Order detail with customer contact/address, selected branch, line items, requested quantities/units, price/tax/discount snapshots, payment state, fulfillment method and customer instructions.
+- Availability and pricing recheck, accept/reject with a reason, request customer clarification, issue/revise a quotation where applicable, and record customer acceptance.
+- Pick-list/packing workflow, actual picked quantities, shortages, damaged items and customer-approved substitutions.
+- Ready-for-dispatch / ready-for-pickup handoff, delivery coordination through ENH-324, customer notifications and exception handling.
+- Complete status history and audit trail recording actor, timestamp, changes and customer communications.
+
+Keep permissions granular. Order staff may process only orders for branches they are explicitly authorized to access; they must not gain inventory adjustment, payment verification, refund approval or other module permissions automatically. Server-side branch/warehouse checks apply to every action. Store/customer-facing order status is distinct from internal staff workflow status.
+
+### 27.11 Regular and bulk-order customer journeys
+
+**Regular online order**
+1. Customer chooses an eligible branch and delivery or pickup.
+2. Customer browses the published catalog, adds products to the cart and checks out.
+3. The system revalidates price, promotions, branch eligibility and default-selling-location availability, then applies the configured reservation policy.
+4. The order enters the branch's Online Order Management queue. The processor reviews and accepts it (or the retailer may later enable controlled auto-acceptance).
+5. Branch staff pick and pack the order, record any approved changes, and mark it ready.
+6. Delivery is booked/assigned close to readiness for ASAP orders, or the reserved delivery window is followed. Pickup customers are notified when ready.
+7. Customer receives status updates through completion or a controlled exception/cancellation path.
+
+**Bulk order**
+Provide a dedicated **Bulk Order** page in the same online customer portal; do not create a separate ordering platform. It should support:
+- Search/add multiple products and enter quantities efficiently.
+- Display supported units of measure and pack/case/box conversion rules. Do not let customers enter ambiguous case quantities without a defined product-unit conversion.
+- Optional spreadsheet/CSV upload using a published template, with row-level validation and a review screen before submission.
+- Reorder from prior orders and save a reusable shopping list in a later phase.
+- Show indicative availability and applicable customer pricing, clearly marked as subject to confirmation for large quantities.
+- Submit a bulk order for staff review, with requested delivery/pickup method, address and preferred timing.
+
+Bulk-order handling:
+1. Submission creates an **Awaiting Review / Quotation** order request. Submission alone does not guarantee stock, lock inventory indefinitely, or constitute a completed sale.
+2. An Online Order Processor reviews requested quantities, unit conversions, customer eligibility/pricing, branch selling-location availability, preparation capacity and delivery constraints.
+3. If items, quantities, price, fees or timing need changes, staff issue a revised quotation/order proposal with a clear expiry and reason. The customer must accept material changes before the order proceeds.
+4. Once the customer accepts and the branch confirms the order, revalidate and atomically reserve eligible stock from the designated default selling location. If stock is no longer available, offer a revised quantity, later fulfillment date or cancellation; never silently substitute.
+5. Confirm the preparation estimate and delivery/pickup plan. Bulk orders may need a longer preparation lead time; an initial planning assumption is **1–2 business days**, configurable by branch/order workload and shown only when staff/capacity can support it. It is not a universal guarantee.
+6. Staff pick, pack and reconcile actual quantities. Any shortage, damage or substitution requires explicit customer approval and a recorded order revision.
+7. Notify the customer when preparation is complete and the delivery/pickup arrangement is confirmed. For delivery, arrange the courier/driver close to readiness unless a scheduled slot requires earlier capacity reservation.
+8. Convert/post the sale and settle payment at the explicitly defined business event; maintain separate order, reservation, sale, payment and delivery records.
+
+### 27.12 Notifications, service levels and operational safeguards
+
+- Notify the customer when the order is submitted, accepted/quoted, awaiting customer approval, preparation starts where useful, ready, dispatched, delayed, available for pickup, completed, rejected or cancelled.
+- Notifications must not expose sensitive customer or payment data; provide a secure portal link for detailed order information.
+- Track time in each queue state and flag orders approaching or exceeding configured review/preparation targets. These are operational targets, not guaranteed delivery promises.
+- Configure regular and bulk-order preparation ranges separately by branch, business hours and workload. Bulk preparation may take longer than regular orders.
+- Do not start a courier's paid waiting period before the order is reasonably ready. Refresh provider quote/availability and communicate material ETA or fee changes before confirming where provider terms allow.
+- Define capacity limits, order cut-off times, branch holidays, maximum quantities, heavy/bulky-item handling and delivery-zone constraints.
+- A failed notification must not change order/payment/reservation state; retry delivery and retain an auditable notification outcome.
+- Do not auto-cancel, refund, release reservations or restock goods solely because a notification or courier callback failed. Use explicit state-aware recovery.
+
+### 27.13 Additional acceptance criteria
+
+- Regular and bulk online orders enter the same branch-scoped Order Management system and appear in the correct staff queue.
+- Phone orders are not required for the initial release; any later staff-assisted order entry is a separately approved channel.
+- Online Order Staff can process orders only for explicitly assigned/authorized branches.
+- Staff actions, quotation revisions, customer approvals, stock rechecks, reservation, picking, packing and handoff are audited.
+- Bulk upload rejects invalid products, unknown SKUs, invalid units, negative/zero quantities and malformed rows with row-level feedback; valid rows are not silently altered.
+- A bulk order awaiting review does not promise or indefinitely reserve stock. Acceptance rechecks stock and uses a concurrency-safe reservation.
+- Bulk order lead times are estimates governed by branch capacity and customer confirmation, not hard-coded guarantees.
+- Staff cannot silently change quantities, prices, substitutions, branch or delivery fees after customer approval.
+- Existing customer portal, inventory, POS, payments, delivery and reporting permissions remain separate and correctly enforced.
