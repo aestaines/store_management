@@ -1,6 +1,19 @@
 {% extends "base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
+<style>
+  .store-form .card { border-color: var(--bs-border-color); }
+  .store-form .card-header { border-bottom-color: var(--bs-border-color); }
+  .store-form .card-body { padding: 1rem 1.1rem; }
+  .store-form .form-label { font-size: .875rem; }
+  .store-form .form-control,
+  .store-form .form-select { min-height: 2.45rem; }
+  .store-form textarea.form-control { min-height: 7rem; resize: vertical; }
+  .store-form #id_receipt_footer { min-height: 6rem; }
+  .store-form #id_receipt_policy_text { min-height: 8rem; }
+  .store-form #id_registration_verification_notes { min-height: 6rem; }
+  .store-form .form-text { font-size: .775rem; }
+</style>
 <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
   <div>
     <h3 class="page-title mb-1">{{ title }}</h3>
@@ -9,23 +22,23 @@
   <a href="{{ back_url }}" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back to Settings</a>
 </div>
 
-<form method="post" enctype="multipart/form-data" novalidate>
+<form method="post" enctype="multipart/form-data" novalidate class="store-form">
   {% csrf_token %}
   {% for error in form.non_field_errors %}<div class="alert alert-danger py-2">{{ error }}</div>{% endfor %}
   {% for field in form.hidden_fields %}{{ field }}{% endfor %}
 
-  <div class="row g-3">
+  <div class="row g-2">
     {% for section in form_sections %}
-      <div class="col-12 col-xl-6">
+      <div class="{% if section.title == 'Receipt settings' %}col-12{% else %}col-12 col-xl-6{% endif %}">
         <section class="card shadow-sm h-100">
           <div class="card-header bg-body-tertiary py-2">
             <h5 class="mb-0 fs-6">{{ section.title }}</h5>
             <div class="small text-muted mt-1">{{ section.description }}</div>
           </div>
           <div class="card-body py-3">
-            <div class="row g-3">
+            <div class="row g-2">
               {% for field in section.fields %}
-                <div class="{% if field.field.widget.input_type == 'checkbox' %}col-md-6{% elif field.name == 'receipt_policy_text' or field.name == 'registration_verification_notes' or field.name == 'address' %}col-12{% else %}col-md-6 col-xl-4{% endif %}">
+                <div class="{% if field.field.widget.input_type == 'checkbox' %}col-12 col-md-6{% elif field.field.widget.input_type == 'textarea' or field.name == 'address' %}col-12{% else %}col-12 col-md-6 col-xl-4{% endif %}">
                   {% if field.field.widget.input_type == 'checkbox' %}
                     <div class="form-check form-switch pt-2">
                       {{ field }}
