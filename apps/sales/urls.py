@@ -1,12 +1,12 @@
 from django.urls import path
 
 from . import views
-from . import terminal_views
+from . import terminal_views\nfrom . import invoice_series_views
 
 app_name = "sales"
 
 urlpatterns = [
-    path("pos/", views.pos, name="pos"),
+    path("pos/", views.pos, name="pos"),\n    path("invoice-series/", invoice_series_views.invoice_series_list, name="invoice_series_list"),\n    path("invoice-series/new/", invoice_series_views.invoice_series_create, name="invoice_series_create"),\n    path("invoice-series/<int:pk>/", invoice_series_views.invoice_series_detail, name="invoice_series_detail"),\n    path("invoice-series/<int:pk>/edit/", invoice_series_views.invoice_series_edit, name="invoice_series_edit"),\n    path("invoice-series/<int:pk>/action/<str:action>/", invoice_series_views.invoice_series_action, name="invoice_series_action"),\n    path("invoice-series/<int:pk>/replacement/", invoice_series_views.invoice_series_replacement, name="invoice_series_replacement"),
     path("api/terminals/", terminal_views.api_terminal_options, name="api_terminal_options"),
     path("api/terminals/acquire/", terminal_views.api_terminal_acquire, name="api_terminal_acquire"),
     path("api/terminals/heartbeat/", terminal_views.api_terminal_heartbeat, name="api_terminal_heartbeat"),
