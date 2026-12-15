@@ -241,8 +241,8 @@ Important distinction: a database rollback before issuance commits may roll back
 - [x] Serialize invoice-series activation by locking the owning BusinessEntity row before overlap validation.
 - [x] Automatically suspend active invoice series when their supporting approval is deactivated, revoked or its authorization identity is changed.
 - [x] Add focused service tests for lifecycle, permissions, overlap, replacement linkage and audit records.
-- [x] Add permission-protected Regulatory Approvals list/create/edit and POST lifecycle actions; scope taxpayer records to the assigned branch's taxpayer and branch/terminal records to the assigned branch. Invoice Series UI remains pending.
-- [ ] Run the new service tests and the full Stores/Sales regression suites on the user's MySQL/MariaDB environment.
+- [x] Add permission-protected Regulatory Approvals list/create/edit and POST lifecycle actions; scope taxpayer records to the assigned branch's taxpayer and branch/terminal records to the assigned branch. Invoice Series UI is implemented; its focused/local regression tests are pending.
+- [x] Add permission-protected Regulatory Approvals list/create/edit and POST lifecycle actions; scope taxpayer records to the assigned branch's taxpayer and branch/terminal records to the assigned branch. User reported the focused and Stores/Sales regression tests passed.\n- [x] Add permission-protected Invoice Series list/detail/create/edit and POST lifecycle actions, branch-aware querysets, draft-only editing, replacement-series workflow, usage/remaining-number display and 70/85/95% warning indicators. Added focused view tests; local execution is pending.\n- [ ] Run the new Invoice Series UI tests and the full Stores/Sales regression suites on the user's MySQL/MariaDB environment.
 
 ### Phase C — Allocation and checkout integration
 
@@ -299,3 +299,15 @@ Next: validate the audited service layer with the user's local test suite, then 
 - Rejection and revocation require a reason. Evidence references are displayed as internal references only; this UI does not serve files or expose a public evidence URL.
 - Added focused view tests for owner access/create, denied role access, branch scoping and cross-branch edit denial.
 - Pending local validation: Django checks, migration dry-run, focused approval tests and Stores/Sales regression suite. Invoice Series UI remains the next UI task after this screen passes.
+
+
+### 15 Dec 2026 — Invoice Series UI (initial implementation)
+
+- Added the /sales/invoice-series/ list and detail screens, with taxpayer/branch/terminal scope, document type, authorized range, status, configured cursor, remaining numbers and consumed percentage.
+- Added draft creation and draft-only editing. New series initialize next_number to the authorized starting number; lifecycle/status/cursor fields are not directly editable through the form.
+- Added POST-only activate, suspend and close actions. All state changes call the audited invoice-series service layer; activation continues to serialize on the owning BusinessEntity row and validate the linked active/verified approval and overlapping ranges.
+- Added replacement-series form and linkage to the prior series through the existing replaces_series relationship.
+- Added configurable 70/85/95% consumption warning indicators. These are display calculations only; no notification delivery or official serial allocation is implemented.
+- Added dedicated-permission sidebar navigation and branch-scoped list/detail/form querysets.
+- Added focused view tests for owner create/list, permission denial and branch isolation. User execution is pending.
+- Explicitly retained the existing internal Sale reference. Activating a series does not enable POS invoice allocation.
