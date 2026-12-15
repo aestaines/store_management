@@ -113,6 +113,9 @@
               try {
                   const url = new URL(terminalOptionsUrl, window.location.origin);
                   url.searchParams.set("store_id", storeId);
+                  if (invoiceStore.dataset.seriesId) {
+                      url.searchParams.set("series_id", invoiceStore.dataset.seriesId);
+                  }
                   const response = await fetch(url.toString(), {
                       headers: {"X-Requested-With": "XMLHttpRequest"}
                   });
