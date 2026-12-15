@@ -75,8 +75,8 @@ Core workflow: configure taxpayer/business identity, stores/branches, warehouses
 
 - ENH-282 seller identity and branch registration foundation is implemented; the user reported 47 tests passed in 13.902 seconds. The exact command was not included in the result message. See `docs/ENH-282_SELLER_IDENTITY_VERIFICATION.md`.
 - ENH-283 is In Progress. Step 1 now persists the issuing terminal on `Sale` through a nullable protected FK and revalidates terminal activity plus the cashier/session-bound lease under row locks inside the checkout transaction. The user reported `python manage.py test apps.sales`: 141 tests passed in 108.409s; Django system check reported no issues.
-- The official invoice serial, scope-aware approval/series configuration, immutable issuance snapshot and reprint controls remain outstanding. `Sale.number` remains the internal reference.
-- ENH-315 remains In Progress as the required design dependency for scope-aware regulatory approval and invoice-series configuration.
+- The official invoice serial, scope-aware approval/series configuration, immutable issuance snapshot and reprint controls remain outstanding. Step 2 logical schema/lifecycle has been agreed: separate `RegulatoryApproval` and `InvoiceSeries` records with taxpayer/branch/terminal scopes, explicit verification and activation, intersecting-range checks, and 70/85/95% exhaustion warnings plus controlled renewal. `Sale.number` remains the internal reference.
+- Final official serial identity and legal issuance boundary still require taxpayer-specific authorization and CPA/BIR validation. ENH-315 remains In Progress as the required configuration dependency.
 - Detailed findings, invariants, transaction/concurrency requirements, proposed data responsibilities and implementation phases are in `docs/ENH-283_INVOICE_NUMBERING_AND_SERIES_DESIGN.md`.
 
 - Product List has a dedicated template, server-side filters/sorting, bulk archive/restore, exports and product-cleanup safeguards.
