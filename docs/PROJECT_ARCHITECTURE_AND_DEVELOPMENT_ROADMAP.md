@@ -127,6 +127,25 @@ The receipt bottom should distinguish customer exchange/return policy (store-aut
 - Do not conflate terminal lease, cashier shift and Z-reading close.
 - Define authorized corrections/reopening, late returns and post-close adjustments with immutable records and audit history before implementation.
 
+## 8. Physical card terminal integration — planned
+
+The POS currently records payment methods; it does not process bank-card transactions through a physical terminal. A future ECR (Electronic Cash Register) integration should remove the need for cashiers to re-enter the amount and manually confirm an unverified card payment.
+
+Agreed direction:
+
+- Keep the integration provider-independent, with a separate adapter for each confirmed provider/terminal protocol.
+- Investigate Maya Terminal first; consider BDO, BPI and other providers only after confirming support for the exact terminal model and obtaining current vendor integration documentation.
+- POS sends the exact amount and a unique payment-attempt reference to the terminal; only a verified provider approval can satisfy the card payment.
+- Treat decline, cancellation, timeout and unknown status distinctly. Never blindly retry an uncertain charge; query/reconcile the original attempt first.
+- Preserve split payments, checkout idempotency, sale/stock transaction boundaries, store/branch scoping and audit history.
+- Keep card credentials on the certified terminal/provider. Do not store full PAN, CVV/CVC, PIN or track data in the POS.
+- Distinguish the physical payment terminal from the existing POS terminal lease/register session.
+- Confirm provider support for refunds, voids, status inquiries, settlement reports, sandbox, certification, security and commercial terms before implementation.
+
+Preliminary effort for one provider and confirmed terminal model is 15–24 working days of engineering, excluding merchant onboarding, hardware procurement, provider certification/UAT and external dependencies. This estimate must be revisited after vendor discovery.
+
+See [POS Card Terminal / ECR Integration Plan](POS_CARD_TERMINAL_ECR_INTEGRATION.md) for the full cashier workflow, architecture, states, failure handling, vendor checklist, security requirements, acceptance criteria and delivery phases. Tracked as ENH-319 in the enhancement backlog.
+
 ## 8. Recommended development sequence
 
 | Phase | Focus | Exit condition |
