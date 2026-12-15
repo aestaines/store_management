@@ -226,6 +226,7 @@ def store_verify(request, pk):
     store = get_object_or_404(Store, pk=pk)
     complete = bool(
         store.business_entity_id
+        and store.business_entity.registration_verification_status == RegistrationVerificationStatus.VERIFIED
         and store.address.strip()
         and store.city.strip()
         and store.province.strip()
