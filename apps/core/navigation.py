@@ -88,7 +88,7 @@ NAVIGATION = [
 
 
 def _allowed(user, item):
-    return any(user.has_perm(p) for p in item["perms"])
+    return not item["perms"] or any(user.has_perm(p) for p in item["perms"])
 
 
 def _link(item, current):
