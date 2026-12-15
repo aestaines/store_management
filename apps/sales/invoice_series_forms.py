@@ -22,16 +22,27 @@ class InvoiceSeriesForm(BootstrapFormMixin, forms.ModelForm):
             self.data.get("store") if self.is_bound else
             getattr(self.instance, "store_id", None)
         )
+        current_terminal_id = getattr(self.instance, "terminal_id", None)
         if selected_store_id:
             terminals = terminals.filter(store_id=selected_store_id)
+            # Keep the already-assigned terminal visible on edit even if it has
+            # since been deactivated. It is not exposed for a different branch.
+            if current_terminal_id and str(selected_store_id) == str(getattr(self.instance, "store_id", "")):
+                terminals = POSTerminal.objects.filter(
+                    Q(store_id=selected_store_id, is_active=True)
+                    | Q(pk=current_terminal_id, store_id=selected_store_id)
+                )
         else:
             terminals = terminals.none()
         self.fields["terminal"].queryset = terminals
         self.fields["store"].label = "Store / Branch"
         self.fields["terminal"].label = "POS Terminal"
-        self.initial.setdefault("store", selected_store_id)
-        self.initial.setdefault("terminal", getattr(self.instance, "terminal_id", None))
+        if not self.is_bound:
+            self.initial["store"] = getattr(self.instance, "store_id", None)
+            self.initial["terminal"] = current_terminal_id
         self.fields["store"].widget.attrs["data-terminal-options-url"] = "/sales/api/invoice-series/terminals/"
+        if self.instance.pk:
+            self.fields["store"].widget.attrs["data-series-id"] = str(self.instance.pk)
         approvals = RegulatoryApproval.objects.filter(
             business_entity__in=entities, status=RegulatoryApproval.Status.VERIFIED, is_active=True
         )
