@@ -953,16 +953,22 @@ The customer should choose the store/branch that will process and fulfill the or
 
 The customer selects a **store/branch**, not an internal warehouse. A branch may have multiple warehouses, stockrooms or locations. The system and authorized branch staff determine the warehouse/location from which each item is picked.
 
-### 27.3 Branch-level availability and warehouse allocation
+### 27.3 Branch-level availability and default selling-warehouse rule
 
-- Display availability for the selected branch, calculated across eligible active warehouses/locations belonging to that branch.
-- Use an availability/available-to-promise calculation, not raw on-hand quantity. At minimum subtract active reservations and committed quantities; apply configured safety stock, damaged/quarantined stock, expiry/lot eligibility and online-sale restrictions.
-- Revalidate availability when the cart is refreshed and again inside the checkout transaction. The checkout must atomically reserve stock or fail clearly; never trust quantities previously displayed in the browser.
-- Customer-facing display should normally be a simple state such as Available, Limited availability or Unavailable, or a conservative quantity band. Do not expose exact warehouse names, bin locations or sensitive internal stock figures.
-- Internally create traceable stock allocations identifying the selected branch, warehouse/location, product/variant, batch/lot where applicable, quantity and reservation status. Support one order line being allocated across more than one warehouse only if the picking workflow explicitly supports it; otherwise require one eligible source location per line and show staff a clear exception when unavailable.
-- Use the product's applicable inventory rotation and eligibility rules (for example FEFO for expiry-tracked stock) when selecting batches. Do not allocate expired, damaged, quarantined or otherwise ineligible inventory.
-- If one warehouse cannot satisfy a line but another eligible warehouse in the same branch can, the system may allocate from the other location without changing the customer's selected branch. Cross-branch sourcing is not automatic in the first release.
-- Prevent two concurrent checkouts from reserving the same available units. Expired/abandoned reservations must be released by a controlled process and audited.
+The online storefront must not treat all stock physically owned by a branch as immediately sellable. The first release follows the same operational distinction as the branch POS:
+
+- Each branch has one designated default warehouse/location (Warehouse.is_default=True), which is the POS operating location. For a branch that accepts online orders, this default location is also the initial online selling/fulfillment stock source. It should represent the storefront/sales-floor location (for example, Storefront or Floor), not a distant bulk-storage warehouse.
+- Display online availability using eligible stock in that selected branch's default warehouse only. Do not aggregate stock from secondary Backroom, stockroom or Warehouse locations into the online quantity.
+- Stock in a secondary warehouse remains branch-owned inventory, but is not available for online sale until staff perform an authorized inventory transfer/replenishment into the default selling warehouse. For example, if Storefront has 5 units and Warehouse1 has 50, the online customer sees availability based on the 5 Storefront units, not 55. After 20 units are transferred into Storefront, the online available quantity can increase accordingly.
+- This rule also gives staff a practical picking boundary: online orders are prepared from the location intended to serve the physical store. A distant storage warehouse does not silently become a fulfillment source just because it contains stock.
+- Treat is_default as a store-scoped operational default, not a global default. Preserve the existing meaning that POS uses the store's default warehouse. Do not let a customer select a warehouse or see internal warehouse names, bin locations or sensitive stock figures.
+- If a branch has no valid default selling location, or its default location is inactive/not eligible for selling, do not publish online availability for that branch until an authorized administrator resolves the setup. Do not silently fall back to another warehouse.
+- Calculate available-to-promise from the default location's eligible on-hand stock, subtracting active reservations and committed quantities and excluding damaged, quarantined, expired or otherwise ineligible stock. Apply safety stock and online channel rules.
+- Revalidate availability when the cart is refreshed and again inside the checkout transaction. Atomically reserve stock from the default location or fail clearly; never trust quantities previously displayed in the browser.
+- Record the exact branch, default warehouse/location, product/variant, batch/lot where applicable, quantity and reservation status for every allocation. Apply the relevant inventory rotation rules (such as FEFO for expiry-tracked stock).
+- Replenishment from secondary warehouses must use the existing controlled Inventory Transfer workflow, with source/destination validation, audit trail and stock ledger entries. Do not create a second replenishment ledger in ecommerce.
+- Prevent concurrent checkouts from reserving the same units. Expired/abandoned reservations must be released through a controlled, audited process.
+- A later phase may introduce explicitly configured additional online-picking locations or multiple fulfillment zones, but do not infer sellability from warehouse existence or stock balance. Any such expansion must be a deliberate branch-level policy with clear picking rules and tests.
 
 ### 27.4 Cart, checkout and order creation
 
