@@ -241,7 +241,7 @@ Important distinction: a database rollback before issuance commits may roll back
 - [x] Serialize invoice-series activation by locking the owning BusinessEntity row before overlap validation.
 - [x] Automatically suspend active invoice series when their supporting approval is deactivated, revoked or its authorization identity is changed.
 - [x] Add focused service tests for lifecycle, permissions, overlap, replacement linkage and audit records.
-- [ ] Add permission-protected configuration views/forms and enforce list/detail store scoping.
+- [x] Add permission-protected Regulatory Approvals list/create/edit and POST lifecycle actions; scope taxpayer records to the assigned branch's taxpayer and branch/terminal records to the assigned branch. Invoice Series UI remains pending.
 - [ ] Run the new service tests and the full Stores/Sales regression suites on the user's MySQL/MariaDB environment.
 
 ### Phase C — Allocation and checkout integration
@@ -288,3 +288,14 @@ Next: validate the audited service layer with the user's local test suite, then 
 | 15 Dec 2026 | Step 1 implemented and pushed: added nullable protected Sale.terminal, migration 0008_sale_terminal, API-to-service terminal context passing, and transactional terminal/lease revalidation. User reported apps.sales passed: 141 tests in 108.409s. |
 | 15 Dec 2026 | Step 2 model foundation implemented: added scope-aware RegulatoryApproval and InvoiceSeries models, database scope/range/cursor/threshold constraints, validation, dedicated permissions and migrations stores.0011, sales.0009 and accounts.0003. User reported the combined Stores/Sales regression suite passed: 217 tests. |
 | 15 Dec 2026 | Audited service layer added: approval create/edit/verify/reject/activate/deactivate/revoke; invoice-series create/edit/activate/suspend/close/replacement; taxpayer-row locking for serialized activation; dependent-series suspension when approval validity is withdrawn or changed; focused service tests added. These new service tests have not yet been run by the user. |
+
+
+### 15 Dec 2026 — Regulatory Approvals UI (initial implementation)
+
+- Added the Regulatory Approvals screen with taxpayer, branch and terminal coverage, authorization reference, validity dates, status and active/inactive state.
+- Added create/edit forms. Lifecycle fields are not editable through the form; verify, reject, activate, deactivate and revoke actions call the audited service layer through POST endpoints.
+- Added dedicated permission gates: management permission for configuration actions and verification permission for review actions.
+- Added branch-aware querysets: a branch-assigned user sees the taxpayer-level approvals for that branch's registered taxpayer and approvals scoped to that branch, without seeing other branches' records.
+- Rejection and revocation require a reason. Evidence references are displayed as internal references only; this UI does not serve files or expose a public evidence URL.
+- Added focused view tests for owner access/create, denied role access, branch scoping and cross-branch edit denial.
+- Pending local validation: Django checks, migration dry-run, focused approval tests and Stores/Sales regression suite. Invoice Series UI remains the next UI task after this screen passes.
