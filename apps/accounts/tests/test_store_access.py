@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AnonymousUser
 from django.test import TestCase
 
 from apps.accounts.models import UserStoreAssignment
@@ -90,6 +91,14 @@ class UserStoreAccessSelectorTests(TestCase):
         self.assertFalse(can_access_store(self.user, self.store_one))
         self.assertIsNone(primary_store(self.user))
 
+    def test_anonymous_user_has_no_store_or_warehouse_access(self):
+        user = AnonymousUser()
+
+        self.assertFalse(accessible_stores(user).exists())
+        self.assertFalse(accessible_warehouses(user).exists())
+        self.assertFalse(can_access_store(user, self.store_one))
+        self.assertIsNone(primary_store(user))
+
     def test_superuser_retains_cross_store_access_to_active_stores(self):
         admin = User.objects.create_superuser(
             username="root",
@@ -103,3 +112,15 @@ class UserStoreAccessSelectorTests(TestCase):
         )
         self.assertTrue(can_access_store(admin, self.store_two))
         self.assertFalse(can_access_store(admin, self.inactive_store))
+
+    def test_superuser_can_access_warehouses_across_active_stores(self):
+        admin = User.objects.create_superuser(
+            username="root-warehouse",
+            email="root-warehouse@example.com",
+            password="test-password",
+        )
+
+        self.assertSetEqual(
+            set(accessible_warehouses(admin).values_list("pk", flat=True)),
+            {self.warehouse_one.pk, self.warehouse_two.pk},
+        )
