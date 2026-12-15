@@ -4,7 +4,7 @@ from django.urls import reverse
 from django.utils import timezone
 from apps.core.testing import RoleTestCase
 from apps.sales.models import InvoiceSeries
-from apps.stores.models import BusinessEntity,RegulatoryApproval,Store
+from apps.stores.models import BusinessEntity,POSTerminal,RegulatoryApproval,Store
 
 class InvoiceSeriesViewTests(RoleTestCase):
     def setUp(self):
@@ -38,3 +38,39 @@ class InvoiceSeriesViewTests(RoleTestCase):
         other=self.make_series(self.other_entity,self.other_branch); perm=Permission.objects.get(content_type__app_label="accounts",codename="manage_invoice_series")
         self.manager.user_permissions.add(perm); self.manager.store=self.branch; self.manager.save(update_fields=["store"]); self.client.force_login(self.manager)
         self.assertEqual(self.client.get(reverse("sales:invoice_series_detail",args=[other.pk])).status_code,404)
+
+    def test_invoice_series_terminal_options_are_limited_to_selected_branch(self):
+        own_terminal = POSTerminal.objects.create(
+            store=self.branch, code="SER-T1", name="Series Terminal 1"
+        )
+        other_terminal = POSTerminal.objects.create(
+            store=self.other_branch, code="SER-T2", name="Other Branch Terminal"
+        )
+        self.client.force_login(self.owner)
+        response = self.client.get(
+            reverse("sales:api_invoice_series_terminal_options"),
+            {"store_id": self.branch.pk},
+        )
+        self.assertEqual(response.status_code, 200)
+        terminal_ids = {item["id"] for item in response.json()["results"]}
+        self.assertEqual(terminal_ids, {own_terminal.pk})
+        self.assertNotIn(other_terminal.pk, terminal_ids)
+
+    def test_branch_user_cannot_load_another_branches_terminals(self):
+        POSTerminal.objects.create(
+            store=self.other_branch, code="SER-T3", name="Other Branch Terminal"
+        )
+        permission = Permission.objects.get(
+            content_type__app_label="accounts",
+            codename="manage_invoice_series",
+        )
+        self.manager.user_permissions.add(permission)
+        self.manager.store = self.branch
+        self.manager.save(update_fields=["store"])
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("sales:api_invoice_series_terminal_options"),
+            {"store_id": self.other_branch.pk},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["results"], [])
