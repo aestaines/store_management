@@ -43,8 +43,10 @@ def _audit(series, user, request, old, message):
 @transaction.atomic
 def create_invoice_series(*, user, data, request=None):
     _require(user)
-    values = {key: value for key, value in data.items() if key in EDITABLE_FIELDS}
-    series = InvoiceSeries(**values)
+    unknown = set(data) - EDITABLE_FIELDS
+    if unknown:
+        raise ValidationError(f"Unsupported invoice-series fields: {', '.join(sorted(unknown))}.")
+    series = InvoiceSeries(**data)
     if series.status != InvoiceSeries.Status.DRAFT:
         raise ValidationError("New invoice series must start as a draft.")
     series.full_clean()
