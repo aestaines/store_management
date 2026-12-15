@@ -536,100 +536,7 @@ Do not make portal registration mandatory for ordinary in-store purchases. Separ
 
 Acceptance: users without verification permission cannot view private proof images; cross-store restrictions apply; uploaded files are validated and private; replacement/removal and review are audited.
 
-## 16. Journey R — Delivery and dispatch management (ENH-324)
-
-**Status:** Approved product direction; planned capability, not currently claimed as implemented.
-
-### 16.1 Purpose and delivery types
-
-Provide one delivery-and-dispatch capability for coordinating the physical movement of goods while keeping inventory and sales as the authoritative transaction records.
-
-- **Internal delivery:** Move goods between stores/branches or warehouses. This is an operational execution layer over Inventory Transfers, not a second stock-transfer ledger.
-- **External delivery:** Deliver goods to a customer or business address. This is an operational execution layer linked to the originating Sales Order or Sale, not a second sale or stock deduction.
-- Support company drivers/vehicles and authorized third-party drivers, couriers or transport providers.
-
-### 16.2 Internal delivery workflow
-
-1. Create or select an authorized stock transfer with source and destination.
-2. Approve the transfer where the configured approval policy requires it.
-3. Pick, pack and verify quantities at the source.
-4. Create/associate a delivery dispatch record and assign a driver, vehicle and schedule.
-5. Record actual dispatch; the transfer's stock-in-transit treatment remains controlled by the inventory-transfer workflow.
-6. Record arrival and destination receiving inspection.
-7. Reconcile dispatched, received, damaged, missing and rejected quantities.
-8. Complete the delivery and transfer only after the required receiving confirmation and inventory posting rules are satisfied.
-
-### 16.3 External delivery workflow
-
-1. Create/select the originating sales order or sale and confirm delivery eligibility.
-2. Capture the delivery address, recipient/contact details and delivery instructions.
-3. Schedule the delivery and assign a driver/vehicle or external carrier.
-4. Pick, pack and verify order lines.
-5. Dispatch and record the actual departure time.
-6. Track progress and record arrival/attempt outcomes.
-7. Capture recipient identity/confirmation and proof of delivery where appropriate.
-8. Reconcile delivered, partial, refused, damaged or returned quantities, delivery fees and any authorized collection/payment.
-9. Close the delivery without duplicating the originating sale, payment or inventory movement.
-
-### 16.4 Delivery record and resources
-
-A delivery record should include:
-- Unique delivery reference, type, status, priority and originating transfer/order/sale.
-- Origin store/warehouse and destination store/warehouse or customer delivery address.
-- Scheduled dispatch, actual dispatch, estimated arrival, actual arrival, completion and return-to-origin timestamps as applicable.
-- Driver assignment, driver contact and employment/provider relationship; collect license details only where operationally necessary and protect them as personal information.
-- Vehicle assignment, plate/registration reference, type, capacity and ownership/provider classification.
-- Delivery line items with ordered/requested, prepared, dispatched, received/delivered, damaged, missing, refused and returned quantities as applicable.
-- Recipient/receiver name, confirmation, signature or photo evidence where appropriate, notes and exception reason.
-- Delivery costs such as fuel, tolls, parking, courier fees and other approved expenses, linked to the appropriate expense/reconciliation workflow.
-
-Driver and vehicle master records should be reusable and maintain active/inactive status. Support third-party delivery providers without requiring every courier to become an internal employee account.
-
-### 16.5 Statuses and timestamps
-
-Use controlled, auditable state transitions rather than free-form status editing. The normal path may include Planned, Preparing, Ready for Dispatch, Dispatched/In Transit, Arrived, and Completed. Exception outcomes include Partially Delivered, Delivery Failed, Cancelled and Returned to Origin. Not every delivery type must use every state.
-
-Record event timestamps server-side when the corresponding action is accepted, together with the acting user and event. Keep scheduled and estimated times distinct from actual event times. Correcting an event must preserve the original value and record the correction reason and actor.
-
-### 16.6 Core business and inventory rules
-
-1. A delivery may contain multiple product lines and partial quantities.
-2. Internal delivery must reference a transfer and must not deduct stock a second time. Inventory in transit and destination receipt remain governed by the transfer ledger.
-3. External delivery must reference the appropriate sales order/sale and must not create a duplicate sale, payment or stock deduction.
-4. Dispatch, receiving, completion, cancellation and return actions require the appropriate module permission and store access.
-5. Internal transfers require authorization for both source and destination stores/warehouses; validate both ends server-side.
-6. A warehouse must belong to the selected authorized store. Never trust a hidden dropdown or client-supplied ID.
-7. Prevent conflicting driver/vehicle assignments where scheduling policy requires exclusive availability; account for delivery duration, return/turnaround and reassignment.
-8. A delivery cannot be marked fully completed while unresolved quantity discrepancies or required confirmations remain.
-9. Failed, partial, refused and returned deliveries require a reason and explicit inventory/payment/expense resolution. Do not silently restore stock or refund a customer.
-10. Preserve the complete delivery and source-transaction history. Status updates and reassignment must not rewrite the original sale or transfer.
-11. Audit creation, approval, assignment/reassignment, dispatch, arrival, receiving, completion, cancellation, exception resolution and proof changes.
-12. Enforce access to customer addresses, driver personal data and proof-of-delivery files using least privilege and private storage.
-
-### 16.7 Reports and acceptance criteria
-
-Provide operational views/reports for pending dispatches, deliveries in transit, delayed/overdue deliveries, completed/partial/failed deliveries, driver and vehicle utilization, delivery duration, delivery cost and exception rates. Filters must respect store access and delivery type.
-
-Acceptance requires tests for:
-- Internal delivery linked to a transfer with no duplicate stock movement.
-- External delivery linked to an order/sale with no duplicate sale/payment/stock deduction.
-- Partial, damaged, missing, refused, failed, cancelled and returned outcomes.
-- Unauthorized source/destination store or warehouse IDs.
-- Driver/vehicle schedule conflicts and reassignment.
-- Correct server-side timestamps, actor audit and correction history.
-- Private proof-of-delivery access and upload validation.
-- Delivery expenses and reconciliation.
-- Desktop/mobile usability and end-to-end regression of transfers, receiving, sales, returns and reports.
-
-### 16.8 Delivery phases
-
-1. **Foundation:** Delivery records, internal/external types, reusable driver/vehicle records, assignment, scheduling and dispatch timestamps.
-2. **Completion:** Receiving, proof of delivery, partial/failure/return handling and quantity reconciliation.
-3. **Financial and reporting:** Delivery expenses, fees, reconciliation and operational reports.
-4. **Advanced logistics:** Multi-stop route planning, customer notifications and optional live GPS tracking, only after provider, privacy, connectivity and cost requirements are validated.
-
-Live GPS tracking, route optimization and courier integrations are not prerequisites for the first release.
-## 17. Journey M — Promotions and discount management
+## 16. Journey M — Promotions and discount management
 
 **Primary users:** Owner and Store Manager; cashier view/use according to POS rules.
 
@@ -923,3 +830,97 @@ Important existing workstreams to preserve:
 - ENH-324: planned Delivery & Dispatch Management for internal transfers and external customer deliveries.
 
 Treat the backlog and source code as the status authorities. This guide is the target journey and acceptance reference; update it as requirements are approved and implementations are verified.
+
+## 25. Journey R — Delivery and dispatch management (ENH-324)
+
+**Status:** Approved product direction; planned capability, not currently claimed as implemented.
+
+### 16.1 Purpose and delivery types
+
+Provide one delivery-and-dispatch capability for coordinating the physical movement of goods while keeping inventory and sales as the authoritative transaction records.
+
+- **Internal delivery:** Move goods between stores/branches or warehouses. This is an operational execution layer over Inventory Transfers, not a second stock-transfer ledger.
+- **External delivery:** Deliver goods to a customer or business address. This is an operational execution layer linked to the originating Sales Order or Sale, not a second sale or stock deduction.
+- Support company drivers/vehicles and authorized third-party drivers, couriers or transport providers.
+
+### 16.2 Internal delivery workflow
+
+1. Create or select an authorized stock transfer with source and destination.
+2. Approve the transfer where the configured approval policy requires it.
+3. Pick, pack and verify quantities at the source.
+4. Create/associate a delivery dispatch record and assign a driver, vehicle and schedule.
+5. Record actual dispatch; the transfer's stock-in-transit treatment remains controlled by the inventory-transfer workflow.
+6. Record arrival and destination receiving inspection.
+7. Reconcile dispatched, received, damaged, missing and rejected quantities.
+8. Complete the delivery and transfer only after the required receiving confirmation and inventory posting rules are satisfied.
+
+### 16.3 External delivery workflow
+
+1. Create/select the originating sales order or sale and confirm delivery eligibility.
+2. Capture the delivery address, recipient/contact details and delivery instructions.
+3. Schedule the delivery and assign a driver/vehicle or external carrier.
+4. Pick, pack and verify order lines.
+5. Dispatch and record the actual departure time.
+6. Track progress and record arrival/attempt outcomes.
+7. Capture recipient identity/confirmation and proof of delivery where appropriate.
+8. Reconcile delivered, partial, refused, damaged or returned quantities, delivery fees and any authorized collection/payment.
+9. Close the delivery without duplicating the originating sale, payment or inventory movement.
+
+### 16.4 Delivery record and resources
+
+A delivery record should include:
+- Unique delivery reference, type, status, priority and originating transfer/order/sale.
+- Origin store/warehouse and destination store/warehouse or customer delivery address.
+- Scheduled dispatch, actual dispatch, estimated arrival, actual arrival, completion and return-to-origin timestamps as applicable.
+- Driver assignment, driver contact and employment/provider relationship; collect license details only where operationally necessary and protect them as personal information.
+- Vehicle assignment, plate/registration reference, type, capacity and ownership/provider classification.
+- Delivery line items with ordered/requested, prepared, dispatched, received/delivered, damaged, missing, refused and returned quantities as applicable.
+- Recipient/receiver name, confirmation, signature or photo evidence where appropriate, notes and exception reason.
+- Delivery costs such as fuel, tolls, parking, courier fees and other approved expenses, linked to the appropriate expense/reconciliation workflow.
+
+Driver and vehicle master records should be reusable and maintain active/inactive status. Support third-party delivery providers without requiring every courier to become an internal employee account.
+
+### 16.5 Statuses and timestamps
+
+Use controlled, auditable state transitions rather than free-form status editing. The normal path may include Planned, Preparing, Ready for Dispatch, Dispatched/In Transit, Arrived, and Completed. Exception outcomes include Partially Delivered, Delivery Failed, Cancelled and Returned to Origin. Not every delivery type must use every state.
+
+Record event timestamps server-side when the corresponding action is accepted, together with the acting user and event. Keep scheduled and estimated times distinct from actual event times. Correcting an event must preserve the original value and record the correction reason and actor.
+
+### 16.6 Core business and inventory rules
+
+1. A delivery may contain multiple product lines and partial quantities.
+2. Internal delivery must reference a transfer and must not deduct stock a second time. Inventory in transit and destination receipt remain governed by the transfer ledger.
+3. External delivery must reference the appropriate sales order/sale and must not create a duplicate sale, payment or stock deduction.
+4. Dispatch, receiving, completion, cancellation and return actions require the appropriate module permission and store access.
+5. Internal transfers require authorization for both source and destination stores/warehouses; validate both ends server-side.
+6. A warehouse must belong to the selected authorized store. Never trust a hidden dropdown or client-supplied ID.
+7. Prevent conflicting driver/vehicle assignments where scheduling policy requires exclusive availability; account for delivery duration, return/turnaround and reassignment.
+8. A delivery cannot be marked fully completed while unresolved quantity discrepancies or required confirmations remain.
+9. Failed, partial, refused and returned deliveries require a reason and explicit inventory/payment/expense resolution. Do not silently restore stock or refund a customer.
+10. Preserve the complete delivery and source-transaction history. Status updates and reassignment must not rewrite the original sale or transfer.
+11. Audit creation, approval, assignment/reassignment, dispatch, arrival, receiving, completion, cancellation, exception resolution and proof changes.
+12. Enforce access to customer addresses, driver personal data and proof-of-delivery files using least privilege and private storage.
+
+### 16.7 Reports and acceptance criteria
+
+Provide operational views/reports for pending dispatches, deliveries in transit, delayed/overdue deliveries, completed/partial/failed deliveries, driver and vehicle utilization, delivery duration, delivery cost and exception rates. Filters must respect store access and delivery type.
+
+Acceptance requires tests for:
+- Internal delivery linked to a transfer with no duplicate stock movement.
+- External delivery linked to an order/sale with no duplicate sale/payment/stock deduction.
+- Partial, damaged, missing, refused, failed, cancelled and returned outcomes.
+- Unauthorized source/destination store or warehouse IDs.
+- Driver/vehicle schedule conflicts and reassignment.
+- Correct server-side timestamps, actor audit and correction history.
+- Private proof-of-delivery access and upload validation.
+- Delivery expenses and reconciliation.
+- Desktop/mobile usability and end-to-end regression of transfers, receiving, sales, returns and reports.
+
+### 16.8 Delivery phases
+
+1. **Foundation:** Delivery records, internal/external types, reusable driver/vehicle records, assignment, scheduling and dispatch timestamps.
+2. **Completion:** Receiving, proof of delivery, partial/failure/return handling and quantity reconciliation.
+3. **Financial and reporting:** Delivery expenses, fees, reconciliation and operational reports.
+4. **Advanced logistics:** Multi-stop route planning, customer notifications and optional live GPS tracking, only after provider, privacy, connectivity and cost requirements are validated.
+
+Live GPS tracking, route optimization and courier integrations are not prerequisites for the first release.
