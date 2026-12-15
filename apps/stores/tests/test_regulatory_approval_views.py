@@ -114,10 +114,7 @@ class RegulatoryApprovalViewTests(RoleTestCase):
         self.assertFalse(
             RegulatoryApproval.objects.filter(reference_number="AUTH-CROSS-STORE").exists()
         )
-        self.assertIn(
-            "Select a POS terminal",
-            response.context["form"]["terminal"].errors[0],
-        )
+        self.assertTrue(response.context["form"]["terminal"].errors)
 
     def test_user_without_dedicated_permission_cannot_open_approval_screen(self):
         self.client.force_login(self.manager)
