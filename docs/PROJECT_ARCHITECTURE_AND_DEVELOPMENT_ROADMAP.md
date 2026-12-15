@@ -434,3 +434,57 @@ Suggested sequence:
 - Audit acceptance, rejection, allocation, substitutions, picking, packing, cancellation, refunds, dispatch and exception resolution.
 
 See Journey S in the end-to-end product journey for customer and staff workflows and acceptance tests. ENH-325 remains planned until the relevant architecture, code, automated tests, provider validation and user workflows are complete.
+
+
+### 17.7 Online Order Management work queue and operating role
+
+The initial release uses online submission for both regular and bulk customer orders. Phone ordering is not a required channel. Staff process orders through a dedicated, branch-scoped Online Order Management queue rather than maintaining separate order records or inbox-based workflows.
+
+Define an **Online Order Staff / Online Order Processor** permission profile using the existing employee identity, role and permission framework. It is a work responsibility, not a new authentication domain. Managers may receive the same permissions. The profile should grant only the actions needed to review and process orders; it must not implicitly grant stock adjustments, payment-proof verification, refunds, financial approvals or unrestricted customer-data access.
+
+Queue capabilities:
+- Branch-scoped new, awaiting-review, awaiting-customer-approval, confirmed, preparing, ready, dispatch/pickup and exception views.
+- Assignment to an authorized processor, age/SLA indicators, regular/bulk classification and manager oversight.
+- Review of customer, address, items, quantities, unit conversions, price/tax/promotion snapshots, payment state and fulfillment request.
+- Accept/reject with reason, clarification request, quotation/revision, customer approval capture and controlled state transitions.
+- Pick/pack instructions, actual quantities, shortages, customer-approved substitutions and readiness handoff.
+- Customer notifications, delivery coordination through ENH-324, pickup readiness and exception resolution.
+- Immutable actor/time/status history and audit events.
+
+The queue is an operational interface over the central order records; it is not a second order database. Store assignment and module permission are independent checks. Every submitted branch/order/warehouse identifier must be validated server-side.
+
+### 17.8 Regular and bulk order policies
+
+Provide two customer experiences over the same catalog and Order Management foundation:
+
+- **Regular Order:** A conventional branch-specific cart and checkout for everyday purchases. Use the configured standard acceptance/reservation policy and the regular preparation estimate.
+- **Bulk Order:** A dedicated page for customers buying replenishment quantities for a small retail business. Support multi-line quantity entry, product SKU/barcode search, defined unit-of-measure conversions (piece/pack/box/case/sack where configured), optional validated CSV template upload, indicative availability, eligible business pricing, and a staff-reviewed quotation/confirmation workflow. Saved lists and one-click reorder may follow later.
+
+Bulk-order safeguards:
+1. Submission creates an awaiting-review request/quotation; it is not a completed sale and does not guarantee stock or final price.
+2. The processor validates customer pricing eligibility, units/conversions, requested quantities, default-selling-location availability, preparation capacity, delivery constraints and any minimum order rules.
+3. Material changes to quantities, price, fees, branch or timing require a revised proposal and customer acceptance.
+4. Recheck stock and atomically reserve from the designated default selling location only after the order and quotation are accepted/confirmed. Use reservation expiry and controlled release. Do not hold scarce stock indefinitely while a quotation awaits customer response.
+5. If the request cannot be fulfilled, offer an explicit revised quantity, later fulfillment date, another eligible branch (with customer approval) or cancellation. Never silently substitute.
+6. A 1–2 business-day bulk preparation estimate may be used as an initial configurable planning range, but must not be hard-coded or guaranteed. The branch's operating hours, workload, item mix, cut-off times and delivery capacity determine the confirmed promise.
+7. The same order, inventory, sales, payment and delivery domain boundaries apply to bulk orders. Do not create separate bulk inventory, sale or payment ledgers.
+
+### 17.9 Order status, service levels and notifications
+
+Model internal workflow states separately from customer-facing summaries and from payment/reservation/delivery states. At minimum, support awaiting review, awaiting customer approval, confirmed, preparing, ready, dispatched/out for delivery, ready for pickup, completed, rejected/cancelled and exception handling. Exact transition graph, cancellation cutoff and sale-posting event must be specified before implementation.
+
+Track review and preparation elapsed time by branch/order type. Use configurable operational targets and escalation indicators, not unsupported guarantees. Send customer notifications for submission, quotation/revision, confirmation, preparation/readiness, dispatch, delay, pickup availability, completion and cancellation. Notification failure must be retried/audited without mutating the underlying order or payment state.
+
+### 17.10 Implementation dependencies and release gates
+
+- Customer storefront and branch selection must be in place before customer orders can be submitted.
+- Default-selling-location availability and atomic reservations must be verified before the system confirms stock.
+- ENH-322 store assignments and permissions are required for staff queue scoping.
+- ENH-324 provides dispatch/delivery records and provider coordination; Order Management must not duplicate them.
+- Product unit conversions and variant packaging must be reliable before case/box/sack bulk ordering or CSV imports are enabled.
+- Customer-specific/wholesale pricing eligibility and quotation rules require explicit product approval before promising wholesale rates.
+- Branch preparation capacity, bulk lead-time policy, cancellation/return rules and the precise event that posts a sale must be defined before implementation.
+- Initial release should support one fulfillment branch per order; multi-branch split fulfillment is deferred.
+- Test normal, bulk, stale-stock, concurrent reservation, quotation expiry, customer rejection, partial pick, approved substitution, delayed preparation, courier unavailable, pickup and notification failure scenarios.
+
+See Journey S in the end-to-end guide for customer/staff stories and acceptance criteria.
