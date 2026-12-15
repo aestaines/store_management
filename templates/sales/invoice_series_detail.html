@@ -1,6 +1,150 @@
 {% extends "base.html" %}{% block title %}Invoice Series #{{ series.pk }}{% endblock %}{% block content %}
-<div class="mb-3"><a href="{% url 'sales:invoice_series_list' %}" class="small text-decoration-none"><i class="fa-solid fa-arrow-left me-1"></i>Invoice series</a><div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mt-2"><div><h4 class="page-title mb-1">{{ series.document_type }} · {{ series.get_scope_display }}</h4><div class="text-muted">{{ series.business_entity.registered_name }}{% if series.store %} · {{ series.store.name }}{% endif %}{% if series.terminal %} · {{ series.terminal.name }}{% endif %}</div></div><span class="badge fs-6 text-bg-{% if series.status == 'active' %}success{% elif series.status == 'draft' %}secondary{% elif series.status == 'suspended' or series.status == 'exhausted' %}warning{% else %}dark{% endif %}">{{ series.get_status_display }}</span></div></div>
-<div class="alert alert-info"><strong>Configuration stage only.</strong> No official invoice number is allocated here. POS continues to use its existing internal sale reference.</div>
-<div class="row g-3 mb-3"><div class="col-sm-6 col-xl-3"><div class="card card-body"><small class="text-muted">Authorized range</small><h5>{{ series.number_start }} – {{ series.number_end }}</h5></div></div><div class="col-sm-6 col-xl-3"><div class="card card-body"><small class="text-muted">Consumed</small><h5>{{ metrics.consumed_numbers }} / {{ metrics.total_numbers }}</h5></div></div><div class="col-sm-6 col-xl-3"><div class="card card-body"><small class="text-muted">Remaining</small><h5>{{ metrics.remaining_numbers }}</h5></div></div><div class="col-sm-6 col-xl-3"><div class="card card-body"><small class="text-muted">Usage</small><h5>{{ metrics.consumed_percent|floatformat:1 }}%</h5></div></div></div>
-<div class="card mb-3"><div class="card-header fw-semibold">Series configuration</div><div class="card-body"><dl class="row mb-0"><dt class="col-sm-3">Supporting approval</dt><dd class="col-sm-9">{{ series.regulatory_approval.approval_type }} · {{ series.regulatory_approval.reference_number }}</dd><dt class="col-sm-3">Number format</dt><dd class="col-sm-9">{{ series.prefix }}[number]{{ series.suffix }}</dd><dt class="col-sm-3">Next configured number</dt><dd class="col-sm-9">{{ series.next_number }} <span class="small text-muted">(display only; allocator disabled)</span></dd><dt class="col-sm-3">Effective dates</dt><dd class="col-sm-9">{{ series.effective_from|default:"—" }} to {{ series.effective_until|default:"—" }}</dd><dt class="col-sm-3">Warning thresholds</dt><dd class="col-sm-9">{{ series.warning_threshold_1 }}% / {{ series.warning_threshold_2 }}% / {{ series.warning_threshold_3 }}%</dd><dt class="col-sm-3">Activated</dt><dd class="col-sm-9">{{ series.activated_at|default:"—" }}{% if series.activated_by %} by {{ series.activated_by }}{% endif %}</dd><dt class="col-sm-3">Replaces</dt><dd class="col-sm-9">{% if series.replaces_series_id %}<a href="{% url 'sales:invoice_series_detail' series.replaces_series_id %}">Series #{{ series.replaces_series_id }}</a>{% else %}—{% endif %}</dd><dt class="col-sm-3">Notes</dt><dd class="col-sm-9">{{ series.notes|default:"—"|linebreaksbr }}</dd></dl></div></div>
-<div class="card"><div class="card-header fw-semibold">Actions</div><div class="card-body d-flex flex-wrap gap-2">{% if series.status == "draft" %}<a class="btn btn-outline-primary" href="{% url 'sales:invoice_series_edit' series.pk %}">Edit draft</a><form method="post" action="{% url 'sales:invoice_series_action' series.pk 'activate' %}">{% csrf_token %}<button class="btn btn-success">Activate series</button></form>{% endif %}{% if series.status == "active" %}<form method="post" action="{% url 'sales:invoice_series_action' series.pk 'suspend' %}" class="d-flex gap-2"><input class="form-control" name="reason" required maxlength="500" placeholder="Reason for suspension"><button class="btn btn-warning">Suspend</button></form>{% endif %}{% if series.status == "active" or series.status == "suspended" or series.status == "exhausted" %}<form method="post" action="{% url 'sales:invoice_series_action' series.pk 'close' %}" class="d-flex gap-2"><input class="form-control" name="reason" required maxlength="500" placeholder="Reason for closure"><button class="btn btn-outline-danger">Close</button></form>{% endif %}{% if series.status != "draft" %}<a class="btn btn-outline-secondary" href="{% url 'sales:invoice_series_replacement' series.pk %}">Create replacement</a>{% endif %}<a class="btn btn-light ms-auto" href="{% url 'sales:invoice_series_list' %}">Back</a></div></div>{% endblock %}
+<div class="mb-3">
+  <a
+    href="{% url 'sales:invoice_series_list' %}"
+    class="small text-decoration-none"
+    ><i class="fa-solid fa-arrow-left me-1"></i>Invoice series</a
+  >
+  <div
+    class="d-flex flex-wrap justify-content-between align-items-start gap-2 mt-2"
+  >
+    <div>
+      <h4 class="page-title mb-1">
+        {{ series.document_type }} · {{ series.get_scope_display }}
+      </h4>
+      <div class="text-muted">
+        {{ series.business_entity.registered_name }}{% if series.store %} · {{ series.store.name }}{% endif %}{% if series.terminal %} · {{ series.terminal.name }}{% endif %}
+      </div>
+    </div>
+    <span
+      class="badge fs-6 text-bg-{% if series.status == 'active' %}success{% elif series.status == 'draft' %}secondary{% elif series.status == 'suspended' or series.status == 'exhausted' %}warning{% else %}dark{% endif %}"
+      >{{ series.get_status_display }}</span
+    >
+  </div>
+</div>
+<div class="alert alert-info">
+  <strong>Configuration stage only.</strong> No official invoice number is
+  allocated here. POS continues to use its existing internal sale reference.
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-sm-6 col-xl-3">
+    <div class="card card-body">
+      <small class="text-muted">Authorized range</small>
+      <h5>{{ series.number_start }} – {{ series.number_end }}</h5>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="card card-body">
+      <small class="text-muted">Consumed</small>
+      <h5>{{ metrics.consumed_numbers }} / {{ metrics.total_numbers }}</h5>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="card card-body">
+      <small class="text-muted">Remaining</small>
+      <h5>{{ metrics.remaining_numbers }}</h5>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="card card-body">
+      <small class="text-muted">Usage</small>
+      <h5>{{ metrics.consumed_percent|floatformat:1 }}%</h5>
+    </div>
+  </div>
+</div>
+<div class="card mb-3">
+  <div class="card-header fw-semibold">Series configuration</div>
+  <div class="card-body">
+    <dl class="row mb-0">
+      <dt class="col-sm-3">Supporting approval</dt>
+      <dd class="col-sm-9">
+        {{ series.regulatory_approval.approval_type }} · {{ series.regulatory_approval.reference_number }}
+      </dd>
+      <dt class="col-sm-3">Number format</dt>
+      <dd class="col-sm-9">{{ series.prefix }}[number]{{ series.suffix }}</dd>
+      <dt class="col-sm-3">Next configured number</dt>
+      <dd class="col-sm-9">
+        {{ series.next_number }}
+        <span class="small text-muted">(display only; allocator disabled)</span>
+      </dd>
+      <dt class="col-sm-3">Effective dates</dt>
+      <dd class="col-sm-9">
+        {{ series.effective_from|default:"—" }} to {{ series.effective_until|default:"—" }}
+      </dd>
+      <dt class="col-sm-3">Warning thresholds</dt>
+      <dd class="col-sm-9">
+        {{ series.warning_threshold_1 }}% / {{ series.warning_threshold_2 }}% /
+        {{ series.warning_threshold_3 }}%
+      </dd>
+      <dt class="col-sm-3">Activated</dt>
+      <dd class="col-sm-9">
+        {{ series.activated_at|default:"—" }}{% if series.activated_by %} by {{ series.activated_by }}{% endif %}
+      </dd>
+      <dt class="col-sm-3">Replaces</dt>
+      <dd class="col-sm-9">
+        {% if series.replaces_series_id %}<a
+          href="{% url 'sales:invoice_series_detail' series.replaces_series_id %}"
+          >Series #{{ series.replaces_series_id }}</a
+        >{% else %}—{% endif %}
+      </dd>
+      <dt class="col-sm-3">Notes</dt>
+      <dd class="col-sm-9">{{ series.notes|default:"—"|linebreaksbr }}</dd>
+    </dl>
+  </div>
+</div>
+<div class="card">
+  <div class="card-header fw-semibold">Actions</div>
+  <div class="card-body d-flex flex-wrap gap-2">
+    {% if series.status == "draft" %}<a
+      class="btn btn-outline-primary"
+      href="{% url 'sales:invoice_series_edit' series.pk %}"
+      >Edit draft</a
+    >
+    <form
+      method="post"
+      action="{% url 'sales:invoice_series_action' series.pk 'activate' %}"
+    >
+      {% csrf_token %}<button class="btn btn-success">Activate series</button>
+    </form>
+    {% endif %}{% if series.status == "active" %}
+    <form
+      method="post"
+      action="{% url 'sales:invoice_series_action' series.pk 'suspend' %}"
+      class="d-flex gap-2"
+    >
+    {% csrf_token %}
+      <input
+        class="form-control"
+        name="reason"
+        required
+        maxlength="500"
+        placeholder="Reason for suspension"
+      /><button class="btn btn-warning">Suspend</button>
+    </form>
+    {% endif %}{% if series.status == "active" or series.status == "suspended" or series.status == "exhausted" %}
+    <form
+      method="post"
+      action="{% url 'sales:invoice_series_action' series.pk 'close' %}"
+      class="d-flex gap-2"
+    >
+    {% csrf_token %}
+      <input
+        class="form-control"
+        name="reason"
+        required
+        maxlength="500"
+        placeholder="Reason for closure"
+      /><button class="btn btn-outline-danger">Close</button>
+    </form>
+    {% endif %}{% if series.status != "draft" %}<a
+      class="btn btn-outline-secondary"
+      href="{% url 'sales:invoice_series_replacement' series.pk %}"
+      >Create replacement</a
+    >{% endif %}<a
+      class="btn btn-light ms-auto"
+      href="{% url 'sales:invoice_series_list' %}"
+      >Back</a
+    >
+  </div>
+</div>
+{% endblock %}
