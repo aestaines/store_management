@@ -146,7 +146,7 @@ Preliminary effort for one provider and confirmed terminal model is 15–24 work
 
 See [POS Card Terminal / ECR Integration Plan](POS_CARD_TERMINAL_ECR_INTEGRATION.md) for the full cashier workflow, architecture, states, failure handling, vendor checklist, security requirements, acceptance criteria and delivery phases. Tracked as ENH-319 in the enhancement backlog.
 
-## 8. Recommended development sequence
+## 9. Recommended development sequence
 
 | Phase | Focus | Exit condition |
 |---|---|---|
@@ -161,7 +161,7 @@ See [POS Card Terminal / ECR Integration Plan](POS_CARD_TERMINAL_ECR_INTEGRATION
 | 8 | Cross-device and release readiness | Device QA, MySQL concurrency, backups, deployment/security checklist and operator documentation. |
 | 9 | Future capabilities | Offline-first, customer portal/loyalty and direct printing after core stability. |
 
-## 9. Required implementation workflow
+## 10. Required implementation workflow
 
 1. Inspect current GitHub master code and related tests before editing.
 2. State business rules and acceptance criteria before code changes.
@@ -172,6 +172,6 @@ See [POS Card Terminal / ECR Integration Plan](POS_CARD_TERMINAL_ECR_INTEGRATION
 7. Update backlog only after verification; include exact command, result, commit and caveats.
 8. Keep this roadmap and module-specific guides synchronized.
 
-## 10. Release gate
+## 11. Release gate
 
 Do not describe the product as production-ready, BIR-approved/accredited or BIR-compliant until applicable approvals, invoice requirements, accountant review, deployment controls, backups, security checks and full regression evidence are complete.
