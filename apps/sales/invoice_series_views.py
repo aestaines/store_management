@@ -96,7 +96,25 @@ def invoice_series_replacement(request,pk):
             if c.get("number_start") and c.get("number_end") and c["number_end"]<c["number_start"]:self.add_error("number_end","Ending number must not be lower than starting number.")
             return c
     form=ReplacementForm(request.POST or None)
-    form.fields["regulatory_approval"].queryset=RegulatoryApproval.objects.filter(business_entity_id=prior.business_entity_id,status=RegulatoryApproval.Status.VERIFIED,is_active=True)
+    approvals = RegulatoryApproval.objects.filter(
+        business_entity_id=prior.business_entity_id,
+        status=RegulatoryApproval.Status.VERIFIED,
+        is_active=True,
+    )
+    if prior.scope == InvoiceSeries.Scope.TAXPAYER:
+        approvals = approvals.filter(scope=RegulatoryApproval.Scope.TAXPAYER)
+    elif prior.scope == InvoiceSeries.Scope.BRANCH:
+        approvals = approvals.filter(
+            Q(scope=RegulatoryApproval.Scope.TAXPAYER)
+            | Q(scope=RegulatoryApproval.Scope.BRANCH, store_id=prior.store_id)
+        )
+    else:
+        approvals = approvals.filter(
+            Q(scope=RegulatoryApproval.Scope.TAXPAYER)
+            | Q(scope=RegulatoryApproval.Scope.BRANCH, store_id=prior.store_id)
+            | Q(scope=RegulatoryApproval.Scope.TERMINAL, terminal_id=prior.terminal_id)
+        )
+    form.fields["regulatory_approval"].queryset=approvals
     if request.method=="POST" and form.is_valid():
         try:new=invoice_series_services.create_replacement_invoice_series(prior_series_id=pk,user=request.user,data=form.cleaned_data,request=request)
         except (ValidationError,PermissionDenied) as exc:form.add_error(None,exc)
