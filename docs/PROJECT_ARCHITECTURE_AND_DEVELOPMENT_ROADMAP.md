@@ -306,3 +306,49 @@ ENH-322 is a cross-cutting access-control change. Implement it incrementally and
 The product-wide target journey is maintained in [End-to-End Product Journey and User Stories](END_TO_END_PRODUCT_JOURNEY_AND_USER_STORIES.md). It covers the public visitor/landing-page experience, inquiry and onboarding decisions, authentication, first-time business setup, user/store access, dashboard, catalog, suppliers and purchasing, inventory, customers, POS, payment-proof verification, promotions, expenses, cashier accountability, reports, compliance, help/support, non-functional requirements, QA strategy and release gates.
 
 Use the journey guide as the product requirements and acceptance reference across modules. It intentionally distinguishes target behavior from verified implementation. Do not treat a planned journey step as shipped merely because it is documented. Keep the backlog as the implementation-status authority, this roadmap as the architecture/dependency authority, and the module-specific guides as the detailed operational references. Resolve the open decisions in the journey guide before building commercial or regulatory behavior that depends on them.
+
+
+## 16. Delivery & Dispatch Management — ENH-324
+
+### 16.1 Domain boundary
+
+Add Delivery & Dispatch as a logistics coordination module with two delivery types:
+
+- **Internal:** Branch-to-branch or warehouse-to-warehouse movement, linked to Inventory Transfers. The transfer remains authoritative for stock reservation, in-transit balance and destination receipt; the delivery record coordinates driver, vehicle, schedule, dispatch and proof/receiving events.
+- **External:** Customer/business delivery, linked to the originating Sales Order or Sale. Sales remains authoritative for the sale, payment and stock deduction; the delivery record coordinates fulfillment, transport and delivery confirmation.
+
+Never create duplicate stock movements, sales, payments or refunds in the delivery module.
+
+### 16.2 Core capabilities
+
+- Delivery dashboard and searchable delivery register.
+- Internal/external delivery records and originating transaction references.
+- Reusable driver records, including company staff and authorized third-party personnel.
+- Reusable vehicle records with plate/reference, type, capacity, ownership/provider and active status.
+- Dispatch scheduling, assignment/reassignment and availability/conflict validation.
+- Product-level prepared, dispatched, received/delivered, damaged, missing, refused and returned quantities.
+- Scheduled dispatch, actual dispatch, estimated arrival, actual arrival, completion and return timestamps.
+- Receiver confirmation, notes and private proof-of-delivery attachments/signature/photo where appropriate.
+- Controlled exception handling for partial, failed, cancelled and returned deliveries.
+- Delivery expenses/fees and operational reporting.
+
+### 16.3 Invariants and controls
+
+1. Validate permissions and explicit store access for every action; internal deliveries require access to both source and destination.
+2. Validate warehouse/store relationships on the server, including all submitted IDs.
+3. Internal delivery must reference a transfer and must not post a second stock deduction or receipt.
+4. External delivery must reference an eligible order/sale and must not post a second sale, payment or stock deduction.
+5. Record actual event times server-side with the acting user. Keep planned/estimated values distinct; corrections require reason and immutable history.
+6. Prevent driver/vehicle schedule conflicts according to configured availability and turnaround rules.
+7. Partial/failure/refusal/return outcomes require explicit quantity and inventory/payment resolution; no silent restock or refund.
+8. Audit assignments, dispatch, arrival, receiving, completion, exceptions, cancellations, proof changes and expense reconciliation.
+9. Protect customer addresses, driver personal information and proof-of-delivery files with least-privilege access and private storage.
+
+### 16.4 Delivery sequence
+
+1. Foundation: records, delivery types, drivers, vehicles, assignment, schedule and dispatch.
+2. Completion: receiving, proof of delivery, partial/failure/return and quantity reconciliation.
+3. Finance/reporting: delivery expenses, fees, reconciliation and operational reports.
+4. Advanced logistics: multi-stop routes, notifications and optional GPS tracking after technical, privacy and provider review.
+
+See Journey R in docs/END_TO_END_PRODUCT_JOURNEY_AND_USER_STORIES.md for user stories and detailed acceptance criteria. ENH-324 is planned and must not be represented as implemented until code, automated tests, database verification and user workflow testing are complete.
