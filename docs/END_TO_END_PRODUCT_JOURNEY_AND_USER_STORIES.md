@@ -924,3 +924,131 @@ Acceptance requires tests for:
 4. **Advanced logistics:** Multi-stop route planning, customer notifications and optional live GPS tracking, only after provider, privacy, connectivity and cost requirements are validated.
 
 Live GPS tracking, route optimization and courier integrations are not prerequisites for the first release.
+
+
+## 27. Journey S — Online storefront, customer-selected branch and omnichannel order fulfillment (ENH-325)
+
+**Status:** Approved product direction; planned capability, not currently claimed as implemented.
+
+### 27.1 Customer storefront and identity
+
+Provide each retailer/business with a customer-facing online storefront connected to the same authoritative catalog, pricing rules, customer records and inventory services used by its physical operations.
+
+- Customers may register and sign in, maintain contact details and multiple delivery addresses, and view their orders.
+- Support guest checkout as an option where the retailer enables it; do not force account creation for every purchase. Offer account creation after checkout without duplicating the order.
+- Customer accounts are a separate identity domain from employee/staff accounts. An online customer must not gain POS, administration or internal operational access.
+- Show only products published for online sale, with channel-specific price/availability policy where configured. Do not expose cost, internal stock locations, supplier data or operational notes.
+- The storefront may be separately branded per retailer. A shared multi-retailer marketplace is a later, separate product decision.
+
+### 27.2 Customer-selected store/branch
+
+The customer should choose the store/branch that will process and fulfill the order, similar to branch selection in food-ordering applications.
+
+1. Ask for a delivery address or allow the customer to enter a city/area/postal code; request browser location only with clear consent.
+2. Find branches that are active, accept online orders, serve the entered address and can support the selected fulfillment method.
+3. Show eligible branches with useful information such as branch name, address/area, distance where location is available, pickup/delivery eligibility, estimated preparation range and service availability.
+4. Recommend the nearest eligible branch as a convenience, but let the customer select another eligible branch. Do not assume the nearest branch is always the best choice.
+5. The selected branch becomes the order's fulfillment store and is retained as a snapshot on the order. Reconfirm the branch if the customer changes delivery address or fulfillment method.
+6. The cart is branch-specific. If the customer changes branch, revalidate every cart line, price, promotion, availability and delivery eligibility; clearly explain items that are unavailable or changed before allowing checkout.
+
+The customer selects a **store/branch**, not an internal warehouse. A branch may have multiple warehouses, stockrooms or locations. The system and authorized branch staff determine the warehouse/location from which each item is picked.
+
+### 27.3 Branch-level availability and warehouse allocation
+
+- Display availability for the selected branch, calculated across eligible active warehouses/locations belonging to that branch.
+- Use an availability/available-to-promise calculation, not raw on-hand quantity. At minimum subtract active reservations and committed quantities; apply configured safety stock, damaged/quarantined stock, expiry/lot eligibility and online-sale restrictions.
+- Revalidate availability when the cart is refreshed and again inside the checkout transaction. The checkout must atomically reserve stock or fail clearly; never trust quantities previously displayed in the browser.
+- Customer-facing display should normally be a simple state such as Available, Limited availability or Unavailable, or a conservative quantity band. Do not expose exact warehouse names, bin locations or sensitive internal stock figures.
+- Internally create traceable stock allocations identifying the selected branch, warehouse/location, product/variant, batch/lot where applicable, quantity and reservation status. Support one order line being allocated across more than one warehouse only if the picking workflow explicitly supports it; otherwise require one eligible source location per line and show staff a clear exception when unavailable.
+- Use the product's applicable inventory rotation and eligibility rules (for example FEFO for expiry-tracked stock) when selecting batches. Do not allocate expired, damaged, quarantined or otherwise ineligible inventory.
+- If one warehouse cannot satisfy a line but another eligible warehouse in the same branch can, the system may allocate from the other location without changing the customer's selected branch. Cross-branch sourcing is not automatic in the first release.
+- Prevent two concurrent checkouts from reserving the same available units. Expired/abandoned reservations must be released by a controlled process and audited.
+
+### 27.4 Cart, checkout and order creation
+
+1. Customer browses/searches the online catalog for the selected branch.
+2. Customer adds products/variants and quantities to a branch-specific cart.
+3. The system calculates authoritative prices, taxes, eligible promotions, delivery/pickup charges and totals server-side.
+4. Customer chooses delivery or store pickup, confirms address/contact details and provides delivery instructions where relevant.
+5. Customer chooses a payment method enabled by the retailer and available for that branch/order.
+6. Before confirmation, show the selected branch, items, quantities, price/tax/discount breakdown, fulfillment method, delivery fee and expected preparation/delivery information.
+7. On confirmation, create an online sales order with a unique reference, selected fulfillment branch, customer/guest snapshot, address snapshot, order lines, price/tax snapshots, payment intent/status and reservation records.
+8. If stock cannot be reserved or a price/eligibility rule changed, do not silently accept the stale cart. Explain the issue and require customer confirmation of the revised order.
+9. An order is not automatically a completed sale. Keep order, sale, payment, stock reservation/movement and delivery as distinct linked records with explicit posting events and idempotent transitions.
+
+### 27.5 Preparation, readiness and delivery timing
+
+Use a two-part time promise rather than promising an exact delivery time immediately at checkout:
+
+- **Preparation estimate:** The selected branch's expected time to accept, pick, pack and mark the order ready. This may be based initially on a configurable branch preparation range and later on product mix, workload, operating hours and historical performance.
+- **Delivery estimate/window:** Calculated from the time the order is expected to be ready, courier/driver availability, pickup time, travel estimate, service area and delivery-provider quote/commitment.
+
+Recommended first-release customer options:
+- **Deliver as soon as ready (ASAP):** Default option. Show an estimated preparation range and a delivery ETA/range that is clearly provisional until dispatch is confirmed.
+- **Schedule delivery:** Optional selection of a supported future delivery window. Only offer slots that the branch and delivery method can actually serve; reserve or capacity-control the slot according to the agreed policy.
+- **Store pickup:** Show an estimated ready time and notify the customer when the order is ready for collection.
+
+Operational timing rules:
+1. Order placement is not the same as preparation start, ready time, courier booking, dispatch or delivery completion. Record these as separate events.
+2. The branch accepts/rejects or automatically accepts only under a deliberate retailer policy. Staff then pick and pack the order and record substitutions/shortages only with customer approval.
+3. For ASAP third-party delivery, normally request the courier quote early enough to calculate a useful estimate, but create/confirm the actual courier booking close to readiness or when packing is nearly complete. This reduces driver waiting, cancellation and inaccurate pickup timing. Provider capabilities and fees may require a different booking window.
+4. For scheduled delivery, reserve a delivery capacity window and coordinate preparation so the order is ready before the planned pickup. Do not dispatch early without customer agreement.
+5. Once ready, confirm/refresh courier availability and ETA, book/assign the driver, then record actual dispatch and send the customer the confirmed tracking/ETA details.
+6. If preparation is delayed, a courier is unavailable, a provider quote changes or the customer address is outside service, notify the customer and offer an explicit revised ETA, alternative slot, pickup or cancellation/refund according to policy.
+7. Store operating hours, cut-off times, holidays, delivery zones, maximum order size, product handling requirements and capacity limits must be considered before promising a slot.
+8. Distinguish estimated times from confirmed appointments and actual event timestamps. Never present a provisional estimate as a guaranteed delivery time.
+
+### 27.6 Payments and order status
+
+Support only the methods enabled by the retailer and merchant/provider account, potentially including COD, GCash, Maya, bank transfer, card/hosted checkout and payment at pickup.
+
+- Manual bank-transfer proof may reuse the existing private payment-proof pattern, with separate verification and reconciliation.
+- Online payment status must be confirmed through trusted server-to-server provider notifications/API verification, not merely a browser redirect or customer screenshot. Apply signature verification, idempotency, retry/reconciliation and duplicate-event handling.
+- COD remains outstanding until collected and reconciled under the retailer's cash-accountability process.
+- Keep payment attempts, authorizations, captures, refunds and proof verification separate from the order lifecycle.
+- Customer-visible order statuses should be understandable and mapped from controlled internal transitions, for example: Awaiting Confirmation, Confirmed, Preparing, Ready, Out for Delivery, Ready for Pickup, Completed, Cancelled or Refund in Progress. Payment status should be shown separately where useful.
+
+### 27.7 Fulfillment and delivery integration
+
+- First release: one selected fulfillment branch per order. That branch owns order acceptance, picking, packing, stock allocation and handoff.
+- Support delivery by the retailer's own driver, third-party delivery provider, or customer pickup.
+- Keep an internal delivery record as the system of record for dispatch, provider reference, driver, status, ETA, proof of delivery and exceptions. Integrate with ENH-324 rather than creating a parallel delivery ledger.
+- Use provider adapters so quote, booking, cancellation, tracking, webhook and proof-of-delivery behavior can vary by provider without coupling order logic to one courier.
+- Provider integrations are subject to commercial onboarding, API availability, service coverage, merchant eligibility and testing. Keep manual dispatch fallback where practical.
+- Later phases may consider order routing to another branch, split fulfillment, inter-branch transfer, substitutions and marketplace channels. These must not be silently introduced into the first release.
+
+### 27.8 Security, privacy and failure handling
+
+1. Validate branch, warehouse, product, price, promotion, address/service-area and fulfillment eligibility on the server for every order action.
+2. A customer may see only their own orders, addresses, payment details and permitted delivery tracking. Guest order access must use a secure, expiring verification mechanism rather than a guessable order number.
+3. Never expose staff accounts, private warehouse data, internal notes, driver personal information or private proof files to customers.
+4. Protect customer data with consent, purpose limitation, retention controls and access logging appropriate to applicable Philippine privacy requirements.
+5. Use transactional order creation and stock reservation; use idempotency for checkout, payment callbacks and courier webhooks.
+6. Define cancellation cutoffs and explicit outcomes for pre-acceptance, preparing, ready, dispatched and failed-delivery states. Do not automatically release stock, refund payment or restock returned goods without checking the actual fulfillment/payment state.
+7. Handle partial fulfillment, damaged/missing items, failed delivery, customer refusal, unavailable courier, address correction and return-to-origin with explicit approval and audit history.
+
+### 27.9 Acceptance criteria and phased delivery
+
+Minimum acceptance tests:
+- Customer sees only branches eligible for the address, operating hours and selected fulfillment method.
+- Customer can choose a different eligible branch from the nearest recommendation.
+- Branch availability aggregates only eligible inventory from that branch's warehouses.
+- Reservations, safety stock and ineligible/expired/damaged stock are excluded from customer availability.
+- Customer never receives internal warehouse/bin details.
+- Branch switching revalidates cart lines, price, promotions, stock and delivery fee.
+- Concurrent checkouts cannot oversell; stale stock fails gracefully.
+- Stock allocation records identify the actual warehouse/location and batch where applicable.
+- Order creation does not prematurely post a completed sale or duplicate payment/stock/delivery records.
+- ASAP, scheduled delivery and pickup estimates/slots respect branch and provider capacity.
+- Courier booking, dispatch, ETA changes, failure and cancellation are auditable and customer-visible where appropriate.
+- Customer/guest access cannot reveal another customer's order or private data.
+- Payment webhooks and courier callbacks are authenticated and idempotent.
+- Existing POS, inventory, transfers, returns, customer and reporting workflows remain correct.
+
+Suggested phases:
+1. Customer storefront identity, catalog publication, branch discovery/selection and branch-aware availability.
+2. Cart, checkout, online Sales Order and Order Management, transactional reservations and staff acceptance/picking/packing.
+3. COD/manual bank transfer and hosted payment integrations with reconciliation.
+4. ASAP/scheduled delivery, pickup, ENH-324 integration, provider adapters and customer notifications/tracking.
+5. Advanced multi-branch routing/split fulfillment, marketplaces and cross-channel analytics after operational evidence supports them.
+
