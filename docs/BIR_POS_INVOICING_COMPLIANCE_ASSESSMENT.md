@@ -193,3 +193,54 @@ The initial research must be read together with later 2026 issuances:
 - **RR No. 7-2026** also appears in BIR's current What's New index and concerns the burden-sharing agreement for establishments claiming Senior Citizen discounts as a tax deduction. Its detailed impact belongs in ENH-286 and must be reviewed before implementing statutory discount workflows. [BIR What's New](https://www.bir.gov.ph/whats-new)
 
 **Engineering consequence:** the future invoice configuration must include an optional CWT amount/line and must not assume every B2B sale is subject to CWT. Do not calculate or deduct CWT merely because a customer is a business. The applicability rules and any credit memo workflow require CPA validation. These later issuances do not change the seller identity mapping described in Section 3.1, but they do change the complete invoice requirements.
+## 12. Repository implementation review — 15 December 2026
+
+The following observations were made by inspecting the current `master` source. They describe the implementation, not a taxpayer's actual registration documents or a legal conclusion.
+
+### 12.1 Existing seller identity foundation
+
+- `BusinessEntity` represents the registered taxpayer and currently stores internal code, registered name, optional business/trade name, TIN, VAT/non-VAT/unspecified registration status, and a registered-address set (address, city, province, postal code).
+- `Store` represents a branch/location and stores its assigned `BusinessEntity`, BIR branch code, head-office flag, and branch address/contact fields. A uniqueness constraint prevents duplicate non-empty branch codes for the same entity; head-office ownership is also database-constrained.
+- `POSTerminal` is store-scoped and has fields for MIN, machine serial number, and software license number. The POS terminal lease workflow is now implemented separately from the registration data.
+- Business Entity and Store configuration is restricted to users with `accounts.manage_settings`; changes are recorded through the audit service.
+
+### 12.2 Gaps and risks observed in current code
+
+1. **Receipt identity fallback is not safe for official invoice issuance.** `apps/sales/views.py` currently falls back to `store.name` when no Business Entity is assigned, and falls back to legacy `store.tin` when the entity TIN is blank. Those fallbacks may be useful for legacy display, but must not silently qualify a store to issue an official invoice.
+2. **Registered address fields are not used consistently.** The receipt seller context uses the Store address/city/province/postal code (branch-level location), while `BusinessEntity.registered_address`, `registered_city`, `registered_province`, and `registered_postal_code` are not used in that context. Confirm the exact registered address for each issuing location and distinguish head-office and branch registration details.
+3. **Registration status can remain unspecified.** `BusinessEntity.tax_registration_status` defaults to `unspecified`, and the current form does not require the user to resolve it before receipt rendering. VAT/non-VAT wording must be based on verified registration status, not a guessed default.
+4. **TIN and branch-code checks are minimal.** The forms trim whitespace, but do not validate values against the taxpayer's Certificate of Registration or BIR registration records. Do not introduce a rigid TIN-format assumption without checking current BIR formats and legacy cases.
+5. **No registration-document evidence or verification workflow is present.** The current entity/store records do not record who checked the COR/branch registration, when it was checked, or which supporting document/version was reviewed. Consider a controlled verification state and private supporting-document reference in ENH-282, with audit history and least-privilege access.
+6. **Historical seller identity is not snapshotted on Sale.** The receipt view reads the current BusinessEntity and Store fields when displaying an old sale. A later edit to the registered name, TIN, tax status, or branch address could therefore change the seller details shown on a historical reprint. ENH-287 must preserve an immutable issuance-time seller snapshot before official invoice issuance is enabled.
+7. **The current printed document is still labelled Receipt.** `templates/sales/receipt.html` displays `Receipt` and the internal `Sale.number`; there is no separate official invoice serial or invoice lifecycle. Keep the internal sale reference, but do not present it as an approved invoice serial.
+8. **Terminal registration data is not yet printed or tied to an approval record.** The terminal fields exist, but there is no taxpayer/branch/terminal-scoped PTU/ACCN/approval record or controlled link to the actual approval document and its scope. Never print these identifiers merely because a text field has been populated.
+
+### 12.3 Recommended implementation order
+
+- ENH-282: verify and complete taxpayer and branch identity; define the authoritative source for each field; add a controlled verification state and evidence reference; prevent official invoice issuance when mandatory identity data is missing or unverified. Preserve a safe non-invoice operational receipt path only if legally appropriate and clearly labelled.
+- ENH-283: design official invoice type and accountable serial allocation separately from `Sale.number`; scope and lock series according to actual BIR approval and branch/terminal requirements.
+- ENH-287: add immutable issuance-time seller, buyer, terminal/approval, line, tax, and invoice snapshots; ensure reprints do not consume a new serial and are visibly identified.
+- ENH-285 and ENH-286: complete VAT, CWT, mixed-tax, statutory discount and rounding rules before final invoice presentation.
+- ENH-290: determine the product/vendor and taxpayer-user accreditation/registration path before offering production invoice issuance.
+
+### 12.4 CWT invoice-field update — RR No. 6-2026 and RMC No. 112-2026
+
+RR No. 6-2026 amended the mandatory invoice information to include a separate Creditable Withholding Tax (CWT) amount where applicable. RMC No. 112-2026 clarifies that the CWT notation is transaction-dependent; do not infer withholding solely because the buyer is a business. The BIR's 22 October 2026 public release states that:
+
+- CAS, CBA, and other electronic invoicing systems covered by mandatory electronic invoicing must incorporate the CWT functionality by 31 December 2026, unless a later date is prescribed.
+- Existing CRM/POS and other invoicing systems not yet covered by mandatory electronic invoicing have until 31 March 2027 to complete the CWT modifications, subject to an earlier subsequent BIR deadline.
+- During the applicable transition, a transaction actually subject to CWT must show the prescribed withholding-tax phrase and amount on the invoice. After the applicable deadline, the CWT field/phrase must appear on every system-generated invoice and may be blank or marked N/A/0.00 when withholding does not apply.
+
+**Engineering implication:** include configurable CWT presentation and transaction-level applicability in invoice design. Do not calculate or deduct CWT from the sale total merely because a customer is B2B. The CWT determination, tax base/rate, and accounting treatment require CPA validation. This is a separate amount/presentation concern from the customer payment and POS split-payment records.
+
+Official sources: [BIR RR No. 6-2026 and 2026 Revenue Regulations index](https://www.bir.gov.ph/2026-Revenue-Regulations); [BIR RMC No. 112-2026 / 2026 RMC index](https://www.bir.gov.ph/2026-Revenue-Memorandum-Circulars); [BIR media release on the CWT transition dates, 22 October 2026](https://bir-cdn.bir.gov.ph/BIR/pdf/PR122OCT2226.pdf).
+
+### 12.5 E-invoicing and ESP status refresh
+
+RMC No. 110-2026 now prescribes accreditation and continuing requirements for Electronic Invoicing Service Providers (ESPs). The BIR's 2026 public advisory states that, as of 14 September 2026, no entity had been accredited, authorized, certified, recognized, or endorsed as an official BIR ESP. A later BIR tax advisory extended the application deadline for ESP accreditation to 1 December 2026. Do not select or market a third-party ESP as BIR-recognized without checking the current official BIR list and the provider's actual accreditation status.
+
+Official sources: [BIR 2026 Revenue Memorandum Circulars index (RMC Nos. 110 and 112)](https://www.bir.gov.ph/2026-Revenue-Memorandum-Circulars); [BIR Tax Advisory — ESP application deadline extension](https://bir-cdn.bir.gov.ph/BIR/pdf/SIGNED%20TAX%20ADVISORY%20ESPS-REDACTED.pdf).
+
+### 12.6 Assessment outcome
+
+ENH-281 remains **In Progress**. The existing architecture has a useful taxpayer → branch → terminal foundation, but the current receipt rendering still has legacy fallbacks and reads mutable current identity data. No code changes were made in this review. ENH-282 should be the next implementation item, but official invoice issuance must remain gated until the applicable taxpayer data, approval scope, invoice serial, and immutable issuance snapshot are verified.
