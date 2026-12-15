@@ -6,6 +6,7 @@ app_name = "stores"
 
 urlpatterns = [
     path("settings/", views.settings_view, name="settings"),
+    path("api/regulatory-approvals/terminals/", views.regulatory_approval_terminal_options, name="api_regulatory_approval_terminal_options"),
     path("regulatory-approvals/", views.regulatory_approval_list, name="regulatory_approval_list"),
     path("regulatory-approvals/new/", views.regulatory_approval_create, name="regulatory_approval_create"),
     path("regulatory-approvals/<int:pk>/edit/", views.regulatory_approval_edit, name="regulatory_approval_edit"),
