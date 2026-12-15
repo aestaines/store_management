@@ -252,7 +252,12 @@ def registration_document_view(request, pk):
     elevated = user.is_superuser or user.groups.filter(
         name__in=[roles.SUPER_ADMIN, roles.OWNER]
     ).exists()
-    if not elevated and user.store_id:
+    if not elevated:
+        # Settings permission alone does not grant cross-store document access.
+        # Non-elevated users must be assigned to a store, including for taxpayer
+        # documents, which are visible only within their assigned business entity.
+        if not user.store_id:
+            raise Http404
         if document.store_id and document.store_id != user.store_id:
             raise Http404
         if document.business_entity_id and not Store.objects.filter(
