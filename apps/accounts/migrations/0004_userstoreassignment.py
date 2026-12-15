@@ -5,11 +5,12 @@ import django.db.models.deletion
 def copy_legacy_store_assignments(apps, schema_editor):
     User = apps.get_model("accounts", "User")
     UserStoreAssignment = apps.get_model("accounts", "UserStoreAssignment")
+    database = schema_editor.connection.alias
     assignments = [
         UserStoreAssignment(user_id=user_id, store_id=store_id, is_active=True)
-        for user_id, store_id in User.objects.exclude(store_id__isnull=True).values_list("pk", "store_id")
+        for user_id, store_id in User.objects.using(database).exclude(store_id__isnull=True).values_list("pk", "store_id")
     ]
-    UserStoreAssignment.objects.using(schema_editor.connection.alias).bulk_create(
+    UserStoreAssignment.objects.using(database).bulk_create(
         assignments,
         ignore_conflicts=True,
     )
