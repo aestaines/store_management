@@ -15,8 +15,8 @@ class InvoiceSeriesForm(BootstrapFormMixin, forms.ModelForm):
         if store_id and not user.has_perm("accounts.manage_settings"):
             store=Store.objects.filter(pk=store_id).select_related("business_entity").first()
             entities=BusinessEntity.objects.filter(pk=store.business_entity_id) if store and store.business_entity_id else BusinessEntity.objects.none()
-            stores=Store.objects.filter(pk=store_id); terminals=POSTerminal.objects.filter(store_id=store_id)
-        else: entities,stores,terminals=BusinessEntity.objects.all(),Store.objects.all(),POSTerminal.objects.all()
+            stores=Store.objects.filter(pk=store_id); terminals=POSTerminal.objects.filter(store_id=store_id, is_active=True)
+        else: entities,stores,terminals=BusinessEntity.objects.all(),Store.objects.all(),POSTerminal.objects.filter(is_active=True)
         self.fields["business_entity"].queryset=entities; self.fields["store"].queryset=stores
         selected_store_id = (
             self.data.get("store") if self.is_bound else
