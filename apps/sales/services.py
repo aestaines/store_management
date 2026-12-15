@@ -9,6 +9,9 @@ from apps.sales.bnpc import calculate_bnpc_discount, get_bnpc_usage
 from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.db.models.functions import Greatest
+from django.utils import timezone
+
+from apps.stores.models import POSTerminal, POSTerminalLease
 
 from apps.audit_logs import services as audit
 from apps.catalog.services import ConversionError, conversion_factor
@@ -488,7 +491,8 @@ def validate_checkout_payment_proofs(
     return linked_proofs
 # ------------------------------------------------------------------ checkout
 def checkout(*, user, store, warehouse, lines, payments, idempotency_key, customer=None, price_type="retail",
-             discount_type="", discount_value=0, hold_id=None, can_discount=True, request=None):
+             discount_type="", discount_value=0, hold_id=None, can_discount=True, request=None,
+             terminal=None, terminal_session_key=None, terminal_token=None):
     """Create a sale. Returns (sale, created). Sending the same key twice never charges twice."""
     existing = Sale.objects.filter(idempotency_key=idempotency_key).first()
     if existing:
@@ -498,7 +502,8 @@ def checkout(*, user, store, warehouse, lines, payments, idempotency_key, custom
             sale = _create_sale(user=user, store=store, warehouse=warehouse, lines=lines, payments=payments,
                                 idempotency_key=idempotency_key, customer=customer, price_type=price_type,
                                 discount_type=discount_type, discount_value=discount_value, hold_id=hold_id,
-                                can_discount=can_discount, request=request)
+                                can_discount=can_discount, request=request, terminal=terminal,
+                                terminal_session_key=terminal_session_key, terminal_token=terminal_token)
     except IntegrityError:
         existing = Sale.objects.filter(idempotency_key=idempotency_key).first()
         if existing:
@@ -508,7 +513,32 @@ def checkout(*, user, store, warehouse, lines, payments, idempotency_key, custom
 
 
 def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, customer, price_type, discount_type,
-                 discount_value, hold_id, can_discount, request):
+                 discount_value, hold_id, can_discount, request, terminal=None,
+                 terminal_session_key=None, terminal_token=None):
+    if terminal is not None:
+        # Revalidate and lock the terminal lease inside the checkout transaction.
+        # This closes the gap between the API-level lease check and sale creation.
+        terminal = POSTerminal.objects.select_for_update().filter(
+            pk=terminal.pk,
+            store=store,
+            is_active=True,
+            store__is_active=True,
+        ).first()
+        if terminal is None:
+            raise SaleError("Your selected POS terminal is unavailable. Please reconnect.")
+
+        lease = POSTerminalLease.objects.select_for_update().filter(terminal=terminal).first()
+        if (
+            lease is None
+            or lease.expires_at <= timezone.now()
+            or lease.user_id != user.pk
+            or not terminal_session_key
+            or lease.session_key != terminal_session_key
+            or not terminal_token
+            or str(lease.token) != str(terminal_token)
+        ):
+            raise SaleError("Your POS terminal session has expired. Please select an available terminal.")
+
     if warehouse.store_id != store.pk or not warehouse.is_active:
         raise SaleError("This sales location is not available.")
     
@@ -591,7 +621,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         hold = SuspendedSale.objects.select_for_update().filter(pk=hold_id, store=store).first()
 
     sale = Sale.objects.create(
-        store=store, warehouse=warehouse, cashier=user, customer=customer, price_type=price_type,
+        store=store, terminal=terminal, warehouse=warehouse, cashier=user, customer=customer, price_type=price_type,
         prices_include_tax=store.prices_include_tax,
         
         subtotal=totals["subtotal"],
