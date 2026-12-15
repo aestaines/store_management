@@ -375,6 +375,14 @@ class RegulatoryApproval(TimeStampedModel):
             ),
         ]
 
+    @property
+    def days_to_expiry(self):
+        """Return the live day difference; None means no expiry date was recorded."""
+        if not self.valid_until:
+            return None
+        from django.utils import timezone
+        return (self.valid_until - timezone.localdate()).days
+
     def clean(self):
         from django.core.exceptions import ValidationError
 
