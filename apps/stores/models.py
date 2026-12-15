@@ -76,6 +76,17 @@ class BusinessEntity(TimeStampedModel):
                         "registration_verification_status", "registration_verified_at", "registration_verified_by",
                     }
         super().save(*args, **kwargs)
+        if changed:
+            # Branch identity depends on the taxpayer record; it must be
+            # rechecked whenever the registered taxpayer identity changes.
+            Store.objects.filter(
+                business_entity_id=self.pk,
+                registration_verification_status=RegistrationVerificationStatus.VERIFIED,
+            ).update(
+                registration_verification_status=RegistrationVerificationStatus.UNVERIFIED,
+                registration_verified_at=None,
+                registration_verified_by=None,
+            )
 
     class Meta:
         ordering = ["registered_name", "code"]
