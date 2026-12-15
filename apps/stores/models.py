@@ -1,6 +1,11 @@
+from pathlib import Path
+from uuid import uuid4
+
+from django.conf import settings
 from django.db import models, transaction
 
 from apps.core.models import TimeStampedModel
+from .storage import PrivateRegistrationDocumentStorage
 
 
 class BusinessType(models.TextChoices):
@@ -453,3 +458,60 @@ class POSTerminalLease(TimeStampedModel):
 
     def __str__(self):
         return f"{self.terminal} - {self.user} (expires {self.expires_at:%Y-%m-%d %H:%M:%S})"
+
+
+
+def registration_document_upload_to(instance, filename):
+    extension = Path(filename).suffix.lower()
+    if instance.business_entity_id:
+        target = f"business-entities/{instance.business_entity_id}"
+    else:
+        target = f"stores/{instance.store_id}"
+    return f"{target}/{uuid4().hex}{extension}"
+
+
+class RegistrationDocument(TimeStampedModel):
+    """Private supporting evidence for one taxpayer identity or one branch."""
+
+    business_entity = models.OneToOneField(
+        BusinessEntity,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="registration_document",
+    )
+    store = models.OneToOneField(
+        Store,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="registration_document",
+    )
+    file = models.FileField(
+        storage=PrivateRegistrationDocumentStorage(),
+        upload_to=registration_document_upload_to,
+        max_length=500,
+    )
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="uploaded_registration_documents",
+    )
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(business_entity__isnull=False, store__isnull=True)
+                    | models.Q(business_entity__isnull=True, store__isnull=False)
+                ),
+                name="registration_document_one_owner",
+            ),
+        ]
+
+    def __str__(self):
+        if self.business_entity_id:
+            return f"Registration document - {self.business_entity}"
+        return f"Branch registration document - {self.store}"
