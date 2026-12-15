@@ -82,6 +82,200 @@ class Sale(TimeStampedModel):
         return self.status != self.Status.RETURNED
 
 
+
+class InvoiceSeries(TimeStampedModel):
+    """Controlled numeric invoice range assigned to an authorized taxpayer scope."""
+
+    class Scope(models.TextChoices):
+        TAXPAYER = "taxpayer", "Taxpayer"
+        BRANCH = "branch", "Branch"
+        TERMINAL = "terminal", "POS terminal"
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        ACTIVE = "active", "Active"
+        EXHAUSTED = "exhausted", "Exhausted"
+        SUSPENDED = "suspended", "Suspended"
+        CLOSED = "closed", "Closed"
+
+    business_entity = models.ForeignKey(
+        "stores.BusinessEntity", on_delete=models.PROTECT, related_name="invoice_series",
+    )
+    scope = models.CharField(max_length=12, choices=Scope.choices, default=Scope.TAXPAYER)
+    store = models.ForeignKey(
+        "stores.Store", null=True, blank=True, on_delete=models.PROTECT, related_name="invoice_series",
+    )
+    terminal = models.ForeignKey(
+        "stores.POSTerminal", null=True, blank=True, on_delete=models.PROTECT, related_name="invoice_series",
+    )
+    regulatory_approval = models.ForeignKey(
+        "stores.RegulatoryApproval", on_delete=models.PROTECT, related_name="invoice_series",
+    )
+    document_type = models.CharField(
+        max_length=50,
+        help_text="Document type/code supported by the taxpayer's actual authorization.",
+    )
+    prefix = models.CharField(max_length=40, blank=True)
+    suffix = models.CharField(max_length=40, blank=True)
+    number_start = models.PositiveBigIntegerField()
+    number_end = models.PositiveBigIntegerField()
+    next_number = models.PositiveBigIntegerField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    effective_from = models.DateField(null=True, blank=True)
+    effective_until = models.DateField(null=True, blank=True)
+    replaces_series = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="replacement_series",
+    )
+    warning_threshold_1 = models.PositiveSmallIntegerField(default=70)
+    warning_threshold_2 = models.PositiveSmallIntegerField(default=85)
+    warning_threshold_3 = models.PositiveSmallIntegerField(default=95)
+    activated_at = models.DateTimeField(null=True, blank=True)
+    activated_by = models.ForeignKey(
+        USER, null=True, blank=True, on_delete=models.SET_NULL, related_name="activated_invoice_series",
+    )
+    notes = models.TextField(blank=True, max_length=1000)
+
+    class Meta:
+        ordering = ["business_entity__registered_name", "document_type", "number_start"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(scope="taxpayer", store__isnull=True, terminal__isnull=True)
+                    | models.Q(scope="branch", store__isnull=False, terminal__isnull=True)
+                    | models.Q(scope="terminal", store__isnull=False, terminal__isnull=False)
+                ),
+                name="invoice_series_scope_shape",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(number_start__lte=models.F("number_end")),
+                name="invoice_series_valid_range",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(next_number__gte=models.F("number_start"))
+                    & models.Q(next_number__lte=models.F("number_end") + 1)
+                ),
+                name="invoice_series_cursor_range",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(warning_threshold_1__gt=0)
+                    & models.Q(warning_threshold_1__lt=models.F("warning_threshold_2"))
+                    & models.Q(warning_threshold_2__lt=models.F("warning_threshold_3"))
+                    & models.Q(warning_threshold_3__lt=100)
+                ),
+                name="invoice_series_warning_order",
+            ),
+        ]
+
+    @staticmethod
+    def _scopes_overlap(left, right):
+        if left.scope == InvoiceSeries.Scope.TAXPAYER or right.scope == InvoiceSeries.Scope.TAXPAYER:
+            return True
+        if left.scope == InvoiceSeries.Scope.BRANCH and right.scope == InvoiceSeries.Scope.BRANCH:
+            return left.store_id == right.store_id
+        if left.scope == InvoiceSeries.Scope.BRANCH:
+            return left.store_id == right.store_id
+        if right.scope == InvoiceSeries.Scope.BRANCH:
+            return left.store_id == right.store_id
+        return left.terminal_id == right.terminal_id
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        from django.utils import timezone
+
+        errors = {}
+        if self.scope == self.Scope.TAXPAYER:
+            if self.store_id or self.terminal_id:
+                errors["scope"] = "Taxpayer-level series must not select a branch or terminal."
+        elif self.scope == self.Scope.BRANCH:
+            if not self.store_id or self.terminal_id:
+                errors["scope"] = "Branch-level series require a branch and must not select a terminal."
+        elif self.scope == self.Scope.TERMINAL:
+            if not self.store_id or not self.terminal_id:
+                errors["scope"] = "Terminal-level series require both a branch and terminal."
+        else:
+            errors["scope"] = "Choose a valid invoice-series scope."
+
+        if self.store_id and self.business_entity_id and self.store.business_entity_id != self.business_entity_id:
+            errors["store"] = "The selected branch does not belong to this taxpayer."
+        if self.terminal_id and self.store_id and self.terminal.store_id != self.store_id:
+            errors["terminal"] = "The selected terminal does not belong to the selected branch."
+        if self.number_start > self.number_end:
+            errors["number_end"] = "The ending number must not be lower than the starting number."
+        if not self.number_start <= self.next_number <= self.number_end + 1:
+            errors["next_number"] = "The next number must be within the authorized range or one past its end."
+        if self.status == self.Status.ACTIVE and self.next_number > self.number_end:
+            errors["status"] = "An exhausted range cannot be activated."
+        if self.status == self.Status.EXHAUSTED and self.next_number != self.number_end + 1:
+            errors["status"] = "An exhausted series must have advanced exactly past its authorized ending number."
+        if self.effective_from and self.effective_until and self.effective_until < self.effective_from:
+            errors["effective_until"] = "The end date cannot be earlier than the start date."
+        thresholds = (self.warning_threshold_1, self.warning_threshold_2, self.warning_threshold_3)
+        if not (0 < thresholds[0] < thresholds[1] < thresholds[2] < 100):
+            errors["warning_threshold_3"] = "Warning thresholds must be ascending percentages below 100."
+
+        approval = self.regulatory_approval if self.regulatory_approval_id else None
+        if approval:
+            if approval.business_entity_id != self.business_entity_id:
+                errors["regulatory_approval"] = "The approval belongs to a different taxpayer."
+            approval_covers = (
+                approval.scope == "taxpayer"
+                or (
+                    approval.scope == "branch"
+                    and self.store_id == approval.store_id
+                    and self.scope in {self.Scope.BRANCH, self.Scope.TERMINAL}
+                )
+                or (
+                    approval.scope == "terminal"
+                    and self.scope == self.Scope.TERMINAL
+                    and self.terminal_id == approval.terminal_id
+                )
+            )
+            if not approval_covers:
+                errors["regulatory_approval"] = "The selected approval does not cover this invoice-series scope."
+            if self.status == self.Status.ACTIVE:
+                today = timezone.localdate()
+                if approval.status != "verified" or not approval.is_active:
+                    errors["regulatory_approval"] = "Only a verified and active approval can support an active series."
+                if approval.valid_from and approval.valid_from > today:
+                    errors["regulatory_approval"] = "The linked approval is not yet effective."
+                if approval.valid_until and approval.valid_until < today:
+                    errors["regulatory_approval"] = "The linked approval has expired."
+
+        if self.replaces_series_id:
+            if self.replaces_series_id == self.pk:
+                errors["replaces_series"] = "A series cannot replace itself."
+            elif (
+                self.replaces_series.business_entity_id != self.business_entity_id
+                or self.replaces_series.document_type != self.document_type
+            ):
+                errors["replaces_series"] = "A replacement series must belong to the same taxpayer and document type."
+
+        if self.status == self.Status.ACTIVE:
+            if not self.activated_at or not self.activated_by_id:
+                errors["status"] = "Use the controlled activation action to activate an invoice series."
+            candidates = type(self).objects.filter(
+                business_entity_id=self.business_entity_id,
+                document_type=self.document_type,
+                status=self.Status.ACTIVE,
+                number_start__lte=self.number_end,
+                number_end__gte=self.number_start,
+            ).exclude(pk=self.pk)
+            for other in candidates.select_related("store", "terminal"):
+                if self._scopes_overlap(self, other):
+                    errors["number_start"] = (
+                        "This range overlaps another active series whose authorized operating scope intersects this one."
+                    )
+                    break
+
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return f"{self.business_entity} — {self.document_type} {self.prefix}{self.number_start}-{self.number_end}{self.suffix}"
+
+
 class SaleItem(models.Model):
     sale = models.ForeignKey(Sale, on_delete=models.CASCADE, related_name="items")
     variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT, related_name="sale_items")
