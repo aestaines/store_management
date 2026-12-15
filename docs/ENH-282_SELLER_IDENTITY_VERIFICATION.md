@@ -23,7 +23,7 @@ The Settings page displays verification status and offers explicit POST-only ver
 
 A taxpayer identity must have a registered name, TIN, VAT/Non-VAT classification, registered address, and an internal evidence reference before it can be marked verified. A branch can be verified only after its assigned taxpayer is verified, and only when its registered address, city, province, and evidence reference are present.
 
-Changes to the identity fields automatically return a verified record to Not verified and clear its verifier and timestamp. This prevents an old verification from silently carrying forward after material identity changes.
+Changes to the identity fields or supporting-document reference automatically return a verified record to Not verified and clear its verifier and timestamp. A taxpayer identity change also invalidates all verified branches assigned to that taxpayer. This prevents an old verification from silently carrying forward after material identity or evidence changes.
 
 ## Important limitations
 
