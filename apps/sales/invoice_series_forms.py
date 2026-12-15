@@ -1,4 +1,5 @@
 from django import forms
+from django.db.models import Q
 from apps.core.forms import BootstrapFormMixin
 from apps.stores.models import BusinessEntity, POSTerminal, RegulatoryApproval, Store
 from .models import InvoiceSeries
@@ -17,7 +18,12 @@ class InvoiceSeriesForm(BootstrapFormMixin, forms.ModelForm):
             stores=Store.objects.filter(pk=store_id); terminals=POSTerminal.objects.filter(store_id=store_id)
         else: entities,stores,terminals=BusinessEntity.objects.all(),Store.objects.all(),POSTerminal.objects.all()
         self.fields["business_entity"].queryset=entities; self.fields["store"].queryset=stores; self.fields["terminal"].queryset=terminals
-        self.fields["regulatory_approval"].queryset=RegulatoryApproval.objects.filter(business_entity__in=entities,status=RegulatoryApproval.Status.VERIFIED,is_active=True).select_related("business_entity","store","terminal")
+        approvals = RegulatoryApproval.objects.filter(
+            business_entity__in=entities, status=RegulatoryApproval.Status.VERIFIED, is_active=True
+        )
+        if store_id and not user.has_perm("accounts.manage_settings"):
+            approvals = approvals.filter(Q(scope=RegulatoryApproval.Scope.TAXPAYER) | Q(store_id=store_id))
+        self.fields["regulatory_approval"].queryset = approvals.select_related("business_entity", "store", "terminal")
         self.fields["store"].required=False; self.fields["terminal"].required=False
         self.fields["effective_from"].required=False; self.fields["effective_until"].required=False
         self.fields["regulatory_approval"].help_text="Only verified and active approvals for the selected taxpayer are eligible."
