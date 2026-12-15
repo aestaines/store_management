@@ -207,7 +207,7 @@ class SettingsViewTests(RoleTestCase):
             "registered_city": "Pasig", "registered_province": "Metro Manila",
             "registered_postal_code": "1600", "is_active": "on",
         })
-        self.assertRedirects(response, reverse("stores:settings"))
+        self.assertRedirects(response, reverse("stores:settings") + "?tab=business")
         entity = BusinessEntity.objects.get(code="ABC")
         self.assertTrue(AuditLog.objects.filter(module="stores", action="config", record_id=str(entity.pk)).exists())
 
@@ -217,7 +217,7 @@ class SettingsViewTests(RoleTestCase):
         data = dict(STORE_DATA, business_entity=entity.pk, branch_code="00000", is_head_office="on",
                     province="Metro Manila", postal_code="1600")
         response = self.client.post(reverse("stores:store_create"), data)
-        self.assertRedirects(response, reverse("stores:settings"))
+        self.assertRedirects(response, reverse("stores:settings") + "?tab=branches")
         store = Store.objects.get(code="CORNER")
         self.assertEqual(store.business_entity, entity)
         self.assertTrue(store.is_head_office)
@@ -241,7 +241,7 @@ class SettingsViewTests(RoleTestCase):
     def test_owner_creates_store_and_it_is_audited(self):
         self.client.force_login(self.owner)
         resp = self.client.post(reverse("stores:store_create"), STORE_DATA)
-        self.assertRedirects(resp, reverse("stores:settings"))
+        self.assertRedirects(resp, reverse("stores:settings") + "?tab=branches")
         store = Store.objects.get(name="Corner Store")
         self.assertEqual(store.code, "CORNER")
         self.assertTrue(AuditLog.objects.filter(module="stores", action="config", record_id=str(store.pk)).exists())
@@ -298,7 +298,7 @@ class SettingsViewTests(RoleTestCase):
         )
         self.client.force_login(self.owner)
         response = self.client.post(reverse("stores:business_entity_verify", args=[entity.pk]))
-        self.assertRedirects(response, reverse("stores:settings"))
+        self.assertRedirects(response, reverse("stores:settings") + "?tab=business")
         entity.refresh_from_db()
         self.assertEqual(entity.registration_verification_status, "verified")
         self.assertEqual(entity.registration_verified_by, self.owner)
@@ -439,7 +439,7 @@ class POSTerminalSettingsViewTests(RoleTestCase):
             "software_license_number": "LIC-123",
             "is_default": "on", "is_active": "on",
         })
-        self.assertRedirects(response, reverse("stores:settings"))
+        self.assertRedirects(response, reverse("stores:settings") + "?tab=terminals")
         terminal = POSTerminal.objects.get(store=store, code="POS01")
         self.assertEqual(terminal.machine_identification_number, "MIN-123")
         self.assertTrue(terminal.is_default)
@@ -456,7 +456,7 @@ class POSTerminalSettingsViewTests(RoleTestCase):
             "machine_identification_number": "", "machine_serial_number": "",
             "software_license_number": "", "is_active": "on",
         })
-        self.assertRedirects(response, reverse("stores:settings"))
+        self.assertRedirects(response, reverse("stores:settings") + "?tab=terminals")
         terminal.refresh_from_db()
         self.assertEqual(terminal.name, "Front Counter")
         self.assertTrue(AuditLog.objects.filter(
