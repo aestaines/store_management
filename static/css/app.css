@@ -449,3 +449,35 @@ body.pos-page #terminalGate { flex: 1 1 auto; overflow-y: auto; }
   .pos-product-search-controls #searchField { max-width: 125px !important; }
   .pos-product-search-controls #search { min-height: 2.15rem; }
 }
+
+
+/* ---------- topbar store context and account alignment ---------- */
+.topbar-store-context {
+  min-width: 0;
+  padding: .2rem .85rem;
+  border-left: 1px solid #e5e7eb;
+}
+.topbar-store-icon {
+  width: 2.15rem;
+  height: 2.15rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  border-radius: .65rem;
+  background: #eef2ff;
+  color: var(--brand);
+}
+.topbar-store-context .lh-sm { min-width: 0; }
+.topbar-store-context .fw-semibold {
+  max-width: min(42vw, 420px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar-user { flex: 0 0 auto; margin-left: auto; }
+.topbar-user > button { border-color: #e5e7eb; background: #fff; }
+.topbar-user > button:hover { background: #f8fafc; }
+@media (max-width: 767.98px) {
+  .topbar-user > button { padding: .35rem .5rem; }
+}
