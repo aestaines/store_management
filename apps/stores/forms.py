@@ -231,6 +231,10 @@ class RegulatoryApprovalForm(BootstrapFormMixin, forms.ModelForm):
         self.fields["business_entity"].queryset = entities
         self.fields["store"].queryset = stores
         self.fields["terminal"].queryset = terminals
+        self.fields["store"].label = "Store / Branch"
+        self.fields["terminal"].label = "POS Terminal"
+        self.initial.setdefault("store", selected_store_id)
+        self.initial.setdefault("terminal", getattr(self.instance, "terminal_id", None))
         self.fields["store"].widget.attrs["data-terminal-options-url"] = "/stores/api/regulatory-approvals/terminals/"
         self.fields["store"].empty_label = "Select a branch"
         self.fields["terminal"].empty_label = "Select a POS terminal"
