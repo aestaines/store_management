@@ -1,4 +1,7 @@
+from datetime import timedelta
+
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.utils import timezone
 
 from apps.audit_logs.models import AuditLog
 from apps.core.testing import RoleTestCase
@@ -192,6 +195,89 @@ class RegulatoryApprovalServiceTests(RoleTestCase):
         reactivation_log = history[5]
         self.assertFalse(reactivation_log.old_values["is_active"])
         self.assertTrue(reactivation_log.new_values["is_active"])
+
+    def test_future_approval_cannot_be_activated_before_effective_date(self):
+        approval = self.make_approval()
+        future_date = timezone.localdate() + timedelta(days=1)
+        approval = update_regulatory_approval(
+            approval_id=approval.pk,
+            user=self.owner,
+            changes={"valid_from": future_date},
+        )
+        approval = verify_regulatory_approval(approval_id=approval.pk, user=self.owner)
+
+        with self.assertRaisesMessage(ValidationError, "This approval is not yet effective."):
+            set_regulatory_approval_active(
+                approval_id=approval.pk, user=self.owner, active=True
+            )
+
+        approval.refresh_from_db()
+        self.assertEqual(approval.status, RegulatoryApproval.Status.VERIFIED)
+        self.assertFalse(approval.is_active)
+        self.assertFalse(
+            AuditLog.objects.filter(
+                module="stores",
+                record_id=str(approval.pk),
+                message="Regulatory approval activated",
+            ).exists()
+        )
+
+    def test_expired_approval_cannot_be_activated(self):
+        approval = self.make_approval()
+        expired_date = timezone.localdate() - timedelta(days=1)
+        approval = update_regulatory_approval(
+            approval_id=approval.pk,
+            user=self.owner,
+            changes={"valid_until": expired_date},
+        )
+        approval = verify_regulatory_approval(approval_id=approval.pk, user=self.owner)
+
+        with self.assertRaisesMessage(ValidationError, "This approval has expired."):
+            set_regulatory_approval_active(
+                approval_id=approval.pk, user=self.owner, active=True
+            )
+
+        approval.refresh_from_db()
+        self.assertEqual(approval.status, RegulatoryApproval.Status.VERIFIED)
+        self.assertFalse(approval.is_active)
+        self.assertFalse(
+            AuditLog.objects.filter(
+                module="stores",
+                record_id=str(approval.pk),
+                message="Regulatory approval activated",
+            ).exists()
+        )
+
+    def test_invalid_lifecycle_transitions_are_rejected_without_audit_entries(self):
+        approval = self.make_approval()
+
+        with self.assertRaisesMessage(ValidationError, "Only a verified approval can be activated."):
+            set_regulatory_approval_active(
+                approval_id=approval.pk, user=self.owner, active=True
+            )
+
+        approval = reject_regulatory_approval(
+            approval_id=approval.pk,
+            user=self.owner,
+            notes="Supporting document could not be validated.",
+        )
+        log_count = AuditLog.objects.filter(
+            module="stores", record_id=str(approval.pk)
+        ).count()
+
+        with self.assertRaisesMessage(
+            ValidationError,
+            "Only draft or pending approvals can be verified. Rejected or revoked records require a new approval.",
+        ):
+            verify_regulatory_approval(approval_id=approval.pk, user=self.owner)
+
+        approval.refresh_from_db()
+        self.assertEqual(approval.status, RegulatoryApproval.Status.REJECTED)
+        self.assertFalse(approval.is_active)
+        self.assertEqual(
+            AuditLog.objects.filter(module="stores", record_id=str(approval.pk)).count(),
+            log_count,
+        )
 
     def test_rejection_requires_reason_and_deactivates_record(self):
         approval = self.make_approval()
