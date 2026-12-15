@@ -27,12 +27,46 @@ class BusinessEntityForm(BootstrapFormMixin, forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["tax_registration_status"].label = "BIR tax registration type"
-        self.fields["tax_registration_status"].help_text = (
-            "Select the tax type shown on the taxpayer's BIR Certificate of Registration: "
-            "VAT registered or Non-VAT registered. Do not leave this as Not specified."
+        tax_status = self.fields["tax_registration_status"]
+        tax_status.label = "BIR tax registration type"
+        tax_status.help_text = (
+            "Select the tax type shown on the taxpayer's BIR Certificate of Registration. "
+            "Choose VAT registered or Non-VAT registered; an unspecified status cannot be verified."
         )
-        self.fields["tax_registration_status"].required = True
+        # Keep the legacy database value for incomplete records, but do not offer
+        # it as a valid selection in the registration form.
+        tax_status.choices = [
+            ("", "Select VAT / Non-VAT registration"),
+            ("vat", "VAT registered"),
+            ("non_vat", "Non-VAT registered"),
+        ]
+        tax_status.required = True
+        tax_status.initial = (
+            "" if self.instance.tax_registration_status == "unspecified"
+            else self.instance.tax_registration_status
+        )
+
+        self.fields["registered_name"].label = "Registered taxpayer name"
+        self.fields["registered_name"].help_text = (
+            "Enter the exact registered name shown on the BIR Certificate of Registration."
+        )
+        self.fields["tin"].label = "Taxpayer Identification Number (TIN)"
+        self.fields["tin"].required = True
+        self.fields["tin"].help_text = "Enter the taxpayer's registered TIN."
+        self.fields["registered_address"].label = "Registered taxpayer address"
+        self.fields["registered_address"].required = True
+        self.fields["registered_address"].help_text = (
+            "Enter the registered address shown on the BIR Certificate of Registration."
+        )
+        self.fields["registration_document_reference"].label = "Supporting registration document reference"
+        self.fields["registration_document_reference"].help_text = (
+            "Internal reference to the checked BIR registration document. Required before marking this entity verified; "
+            "this field does not upload or store the document."
+        )
+        self.fields["registration_verification_notes"].label = "Registration verification notes"
+        self.fields["registration_verification_notes"].help_text = (
+            "Optional internal notes about the identity/document check."
+        )
 
     def clean_code(self):
         return self.cleaned_data["code"].strip().upper()
@@ -56,6 +90,19 @@ class StoreForm(BootstrapFormMixin, forms.ModelForm):
             "Select the registered taxpayer (Business Entity) shown on the BIR Certificate "
             "of Registration. Do not create a separate entity for each branch of the same taxpayer."
         )
+        self.fields["registration_document_reference"].label = "Supporting branch registration document reference"
+        self.fields["registration_document_reference"].help_text = (
+            "Internal reference to the checked branch registration evidence. Required before branch verification; "
+            "this field does not upload or store the document."
+        )
+        self.fields["registration_verification_notes"].label = "Branch verification notes"
+        self.fields["registration_verification_notes"].help_text = (
+            "Optional internal notes about the branch identity/document check."
+        )
+        self.fields["province"].label = "Registered branch province"
+        self.fields["province"].help_text = "Province matching this branch's registered address."
+        self.fields["city"].label = "Registered branch city / municipality"
+        self.fields["city"].help_text = "City or municipality matching this branch's registered address."
         self.fields["branch_code"].label = "BIR branch code"
         self.fields["branch_code"].help_text = (
             "Enter the branch code exactly as registered with the BIR for this location. "
