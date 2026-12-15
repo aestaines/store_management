@@ -264,3 +264,141 @@ def store_verify(request, pk):
     if not store.registration_document_reference.strip():
         missing.append("supporting branch registration document reference")
     return _verify_registration(request, store, "Branch", missing)
+
+
+# Regulatory approval administration
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Q
+from apps.core.decorators import access_any
+from .forms import RegulatoryApprovalForm
+from .models import RegulatoryApproval
+from . import regulatory_services
+
+
+def _approval_queryset_for(user):
+    qs = RegulatoryApproval.objects.select_related(
+        "business_entity", "store", "terminal", "verified_by"
+    )
+    store_id = getattr(user, "store_id", None)
+    if store_id and not user.has_perm("accounts.manage_settings"):
+        store = Store.objects.filter(pk=store_id).select_related("business_entity").first()
+        if not store:
+            return qs.none()
+        qs = qs.filter(
+            Q(scope=RegulatoryApproval.Scope.TAXPAYER, business_entity_id=store.business_entity_id)
+            | Q(store_id=store_id)
+        )
+    return qs
+
+
+def _approval_can_manage(user):
+    return user.has_perm("accounts.manage_regulatory_approvals")
+
+
+@access_any("accounts.manage_regulatory_approvals", "accounts.verify_regulatory_approvals")
+def regulatory_approval_list(request):
+    approvals = _approval_queryset_for(request.user)
+    status = request.GET.get("status", "").strip()
+    scope = request.GET.get("scope", "").strip()
+    if status in RegulatoryApproval.Status.values:
+        approvals = approvals.filter(status=status)
+    if scope in RegulatoryApproval.Scope.values:
+        approvals = approvals.filter(scope=scope)
+    return render(request, "stores/regulatory_approval_list.html", {
+        "approvals": approvals,
+        "selected_status": status,
+        "selected_scope": scope,
+        "can_manage": _approval_can_manage(request.user),
+        "can_verify": request.user.has_perm("accounts.verify_regulatory_approvals"),
+    })
+
+
+@access_required("accounts.manage_regulatory_approvals")
+def regulatory_approval_create(request):
+    form = RegulatoryApprovalForm(request.POST or None, user=request.user)
+    if request.method == "POST" and form.is_valid():
+        try:
+            data = {field: form.cleaned_data[field] for field in RegulatoryApprovalForm.Meta.fields}
+            approval = regulatory_services.create_regulatory_approval(
+                user=request.user, data=data, request=request
+            )
+        except (ValidationError, PermissionDenied) as exc:
+            form.add_error(None, exc)
+        else:
+            messages.success(request, "Regulatory approval record created as Draft.")
+            return redirect("stores:regulatory_approval_list")
+    return render(request, "form_page.html", {
+        "form": form, "title": "Add regulatory approval",
+        "subtitle": "Record the authorization exactly as documented. Creation does not verify or activate it.",
+        "back_url": reverse("stores:regulatory_approval_list"),
+        "submit_label": "Save as draft",
+    })
+
+
+@access_required("accounts.manage_regulatory_approvals")
+def regulatory_approval_edit(request, pk):
+    approval = get_object_or_404(_approval_queryset_for(request.user), pk=pk)
+    if approval.status in {RegulatoryApproval.Status.REJECTED, RegulatoryApproval.Status.REVOKED}:
+        messages.error(request, "Rejected or revoked records are read-only. Create a new approval record instead.")
+        return redirect("stores:regulatory_approval_list")
+    form = RegulatoryApprovalForm(request.POST or None, instance=approval, user=request.user)
+    if request.method == "POST" and form.is_valid():
+        try:
+            changes = {field: form.cleaned_data[field] for field in RegulatoryApprovalForm.Meta.fields}
+            regulatory_services.update_regulatory_approval(
+                approval_id=approval.pk, user=request.user, changes=changes, request=request
+            )
+        except (ValidationError, PermissionDenied) as exc:
+            form.add_error(None, exc)
+        else:
+            messages.success(request, "Regulatory approval details saved. Changed authorization details may require re-verification.")
+            return redirect("stores:regulatory_approval_list")
+    return render(request, "form_page.html", {
+        "form": form, "title": f"Edit regulatory approval: {approval}",
+        "subtitle": "Changing authorization identity details resets verification and suspends linked active invoice series.",
+        "back_url": reverse("stores:regulatory_approval_list"),
+        "submit_label": "Save changes",
+    })
+
+
+@access_any("accounts.manage_regulatory_approvals", "accounts.verify_regulatory_approvals")
+@require_POST
+def regulatory_approval_action(request, pk, action):
+    approval = get_object_or_404(_approval_queryset_for(request.user), pk=pk)
+    notes = request.POST.get("notes", "").strip()
+    try:
+        if action == "verify":
+            regulatory_services.verify_regulatory_approval(
+                approval_id=pk, user=request.user, notes=notes, request=request
+            )
+            message = "Regulatory approval verified."
+        elif action == "reject":
+            regulatory_services.reject_regulatory_approval(
+                approval_id=pk, user=request.user, notes=notes, request=request
+            )
+            message = "Regulatory approval rejected."
+        elif action == "activate":
+            regulatory_services.set_regulatory_approval_active(
+                approval_id=pk, user=request.user, active=True, request=request
+            )
+            message = "Regulatory approval activated."
+        elif action == "deactivate":
+            regulatory_services.set_regulatory_approval_active(
+                approval_id=pk, user=request.user, active=False, request=request
+            )
+            message = "Regulatory approval deactivated."
+        elif action == "revoke":
+            regulatory_services.revoke_regulatory_approval(
+                approval_id=pk, user=request.user, notes=notes, request=request
+            )
+            message = "Regulatory approval revoked."
+        else:
+            raise Http404
+    except PermissionDenied:
+        raise
+    except ValidationError as exc:
+        messages.error(request, "; ".join(exc.messages))
+    else:
+        messages.success(request, message)
+    return redirect("stores:regulatory_approval_list")
