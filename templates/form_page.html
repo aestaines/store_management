@@ -161,6 +161,12 @@
               const terminalScope = invoiceScope.value === "terminal";
 
               invoiceStore.disabled = taxpayerScope;
+
+              if (taxpayerScope) {
+                  // Taxpayer-level approvals must not retain branch or terminal values.
+                  invoiceStore.value = "";
+              }
+
               if (!terminalScope) {
                   invoiceTerminal.value = "";
                   invoiceTerminal.disabled = true;
