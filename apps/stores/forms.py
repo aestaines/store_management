@@ -79,6 +79,9 @@ class StoreForm(BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = Store
         fields = STORE_FIELDS
+        widgets = {
+            "receipt_footer": forms.Textarea(attrs={"rows": 3}),
+        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
