@@ -184,3 +184,72 @@ class POSTerminalForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean_code(self):
         return self.cleaned_data["code"].strip().upper()
+
+
+class RegulatoryApprovalForm(BootstrapFormMixin, forms.ModelForm):
+    class Meta:
+        from .models import RegulatoryApproval
+        model = RegulatoryApproval
+        fields = [
+            "business_entity", "scope", "store", "terminal", "approval_type",
+            "reference_number", "issued_on", "valid_from", "valid_until",
+            "document_reference",
+        ]
+        widgets = {
+            "issued_on": forms.DateInput(attrs={"type": "date"}),
+            "valid_from": forms.DateInput(attrs={"type": "date"}),
+            "valid_until": forms.DateInput(attrs={"type": "date"}),
+            "document_reference": forms.TextInput(attrs={"autocomplete": "off"}),
+        }
+
+    def __init__(self, *args, user, **kwargs):
+        from django.db.models import Q
+        super().__init__(*args, **kwargs)
+        from .models import RegulatoryApproval
+        store_id = getattr(user, "store_id", None)
+        globally_scoped = user.has_perm("accounts.manage_settings")
+        if store_id and not globally_scoped:
+            stores = Store.objects.filter(pk=store_id)
+            entities = BusinessEntity.objects.filter(stores__pk=store_id).distinct()
+            terminals = POSTerminal.objects.filter(store_id=store_id)
+        else:
+            stores = Store.objects.all()
+            entities = BusinessEntity.objects.all()
+            terminals = POSTerminal.objects.all()
+        self.fields["business_entity"].queryset = entities
+        self.fields["store"].queryset = stores
+        self.fields["terminal"].queryset = terminals
+        self.fields["business_entity"].empty_label = "Select registered taxpayer"
+        self.fields["store"].required = False
+        self.fields["terminal"].required = False
+        self.fields["reference_number"].help_text = "Enter the authorization reference exactly as shown on the supporting document."
+        self.fields["document_reference"].help_text = "Private/internal evidence reference only. Do not paste a public media URL."
+        self.fields["approval_type"].help_text = "Use the authorization type/code applicable to this taxpayer and deployment."
+        self.fields["scope"].help_text = "Choose the scope supported by the actual authorization. Do not duplicate a taxpayer-level approval for each terminal."
+
+    def clean(self):
+        cleaned = super().clean()
+        scope = cleaned.get("scope")
+        store = cleaned.get("store")
+        terminal = cleaned.get("terminal")
+        if scope == "taxpayer":
+            cleaned["store"] = None
+            cleaned["terminal"] = None
+        elif scope == "branch":
+            cleaned["terminal"] = None
+            if not store:
+                self.add_error("store", "Select a branch for branch-level approval.")
+        elif scope == "terminal":
+            if not store:
+                self.add_error("store", "Select the branch that owns this terminal.")
+            if not terminal:
+                self.add_error("terminal", "Select the terminal covered by this approval.")
+            elif store and terminal.store_id != store.pk:
+                self.add_error("terminal", "The selected terminal does not belong to this branch.")
+        return cleaned
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        if commit:
+            instance.save()
+        return instance
