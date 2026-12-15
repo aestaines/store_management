@@ -80,8 +80,9 @@ def store_create(request):
         obj = _save(request, form, STORE_FIELDS, {}, "Store", created=True)
         messages.success(request, f"Store '{obj.name}' was created. Add a warehouse for it next.")
         return redirect(BACK)
-    return render(request, "form_page.html", {
-        "form": form, "title": "Add store / branch", "back_url": reverse(BACK), "submit_label": "Create store",
+    return render(request, "stores/store_form.html", {
+        "form": form, "title": "Add store / branch", "back_url": reverse(BACK),
+        "submit_label": "Create store", "form_sections": _store_form_sections(form),
     })
 
 
@@ -94,8 +95,9 @@ def store_edit(request, pk):
         _save(request, form, STORE_FIELDS, old, "Store", created=False)
         messages.success(request, "Store / branch settings were saved.")
         return redirect(BACK)
-    return render(request, "form_page.html", {
+    return render(request, "stores/store_form.html", {
         "form": form, "title": f"Edit store / branch: {store.name}", "back_url": reverse(BACK),
+        "submit_label": "Save changes", "form_sections": _store_form_sections(form),
     })
 
 
@@ -180,12 +182,29 @@ def pos_terminal_edit(request, pk):
     })
 
 
-def _verify_registration(request, obj, label, identity_complete):
-    if not identity_complete:
-        messages.error(request, "Complete the required registered identity details before verification.")
-        return redirect(BACK)
-    if not obj.registration_document_reference.strip():
-        messages.error(request, "Add an internal supporting-document reference before verification.")
+def _store_form_sections(form):
+    groups = [
+        ("Branch identity", "Enter the store details and registered taxpayer/branch identity.",
+         ["name", "code", "business_entity", "branch_code", "is_head_office", "address", "city", "province", "postal_code", "tin", "phone", "email"]),
+        ("POS and store operations", "Currency, VAT display, stock behavior and payment-proof requirements.",
+         ["currency_symbol", "vat_rate", "prices_include_tax", "loyalty_amount_per_point", "allow_negative_stock", "is_default", "is_active", "require_digital_payment_proof"]),
+        ("Receipt settings", "Configure the customer-facing receipt footer and optional exchange/return policy.",
+         ["receipt_policy_enabled", "receipt_policy_text", "receipt_footer"]),
+        ("Registration verification", "Internal reference to branch evidence checked by an authorized user. This does not upload a document.",
+         ["registration_document_reference", "registration_verification_notes"]),
+    ]
+    return [
+        {"title": title, "description": description, "fields": [form[name] for name in names if name in form.fields]}
+        for title, description, names in groups
+    ]
+
+
+def _verify_registration(request, obj, label, missing_fields):
+    if missing_fields:
+        messages.error(
+            request,
+            f"{label} cannot be verified yet. Complete: " + ", ".join(missing_fields) + ".",
+        )
         return redirect(BACK)
     old = {
         "registration_verification_status": obj.registration_verification_status,
@@ -222,25 +241,26 @@ def business_entity_verify(request, pk):
         missing.append("VAT / Non-VAT registration status")
     if not entity.registered_address.strip():
         missing.append("registered address")
-    if missing:
-        messages.error(
-            request,
-            "Business entity cannot be verified yet. Please complete: " + ", ".join(missing) + ". "
-            "Open Edit Business Entity, save the details, then try again.",
-        )
-        return redirect(BACK)
-    return _verify_registration(request, entity, "Business entity", True)
+    if not entity.registration_document_reference.strip():
+        missing.append("supporting registration document reference")
+    return _verify_registration(request, entity, "Business entity", missing)
 
 
 @access_required("accounts.manage_settings")
 @require_POST
 def store_verify(request, pk):
     store = get_object_or_404(Store, pk=pk)
-    complete = bool(
-        store.business_entity_id
-        and store.business_entity.registration_verification_status == RegistrationVerificationStatus.VERIFIED
-        and store.address.strip()
-        and store.city.strip()
-        and store.province.strip()
-    )
-    return _verify_registration(request, store, "Branch", complete)
+    missing = []
+    if not store.business_entity_id:
+        missing.append("assigned Business Entity")
+    elif store.business_entity.registration_verification_status != RegistrationVerificationStatus.VERIFIED:
+        missing.append("Business Entity marked as Verified")
+    if not store.address.strip():
+        missing.append("registered branch address")
+    if not store.city.strip():
+        missing.append("registered branch city / municipality")
+    if not store.province.strip():
+        missing.append("registered branch province")
+    if not store.registration_document_reference.strip():
+        missing.append("supporting branch registration document reference")
+    return _verify_registration(request, store, "Branch", missing)
