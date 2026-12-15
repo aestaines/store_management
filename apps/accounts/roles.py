@@ -38,6 +38,9 @@ MODULE_PERMISSIONS = [
     ("manage_settings", "Can change system settings"),
     ("view_audit_logs", "Can view audit logs"),
     ("verify_payment_proofs", "Can view, approve and reject digital payment proofs"),
+    ("manage_regulatory_approvals", "Can create and maintain regulatory approval records"),
+    ("verify_regulatory_approvals", "Can verify or reject regulatory approval evidence"),
+    ("manage_invoice_series", "Can configure, activate, suspend and close invoice series"),
 ]
 
 ALL_CODENAMES = [code for code, _ in MODULE_PERMISSIONS]
