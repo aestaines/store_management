@@ -61,9 +61,11 @@ def update_regulatory_approval(*, approval_id, user, changes, request=None):
     supplied = set(changes)
     if supplied - EDITABLE_FIELDS:
         raise ValidationError("Approval status and activation must use their dedicated lifecycle actions.")
+    identity_changed = any(getattr(approval, key) != value for key, value in changes.items()
+                           if key in REVERIFICATION_FIELDS)
     for key, value in changes.items():
         setattr(approval, key, value)
-    if supplied & REVERIFICATION_FIELDS:
+    if identity_changed:
         approval.status = RegulatoryApproval.Status.PENDING
         approval.is_active = False
         approval.verified_at = None
@@ -123,6 +125,16 @@ def revoke_regulatory_approval(*, approval_id, user, notes, request=None):
         raise ValidationError({"verification_notes": "Provide the reason for revocation."})
     current = RegulatoryApproval.objects.only("pk", "business_entity_id").get(pk=approval_id)
     BusinessEntity.objects.select_for_update().get(pk=current.business_entity_id)
+    # Lock dependent series before the approval, matching invoice-series activation's
+    # taxpayer -> series -> approval lock order and preventing deadlocks.
+    from apps.sales.models import InvoiceSeries
+
+    linked_series = list(
+        InvoiceSeries.objects.select_for_update().filter(
+            regulatory_approval_id=approval_id,
+            status=InvoiceSeries.Status.ACTIVE,
+        ).order_by("pk")
+    )
     approval = RegulatoryApproval.objects.select_for_update().get(pk=approval_id)
     old = audit.snapshot(approval, AUDIT_FIELDS)
     if approval.status != RegulatoryApproval.Status.VERIFIED:
@@ -133,6 +145,20 @@ def revoke_regulatory_approval(*, approval_id, user, notes, request=None):
     approval.full_clean()
     approval.save()
     _audit(approval, user, request, old, "Regulatory approval revoked")
+    for series in linked_series:
+        series_old = audit.snapshot(series, (
+            "business_entity", "scope", "store", "terminal", "regulatory_approval",
+            "document_type", "number_start", "number_end", "next_number", "status",
+            "activated_at", "activated_by", "notes",
+        ))
+        series.status = InvoiceSeries.Status.SUSPENDED
+        series.notes = (series.notes + "\\n" if series.notes else "") + "Automatically suspended because its regulatory approval was revoked."
+        series.notes = series.notes[-1000:]
+        series.save(update_fields=["status", "notes", "updated_at"])
+        new = audit.snapshot(series, tuple(series_old))
+        before, after = audit.changed_fields(series_old, new)
+        audit.record(Action.CONFIG, "sales", request=request, user=user, instance=series,
+                     old=before, new=after, message="Invoice series suspended after approval revocation")
     return approval
 
 
