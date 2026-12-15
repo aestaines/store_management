@@ -95,6 +95,21 @@ class BusinessEntityModelTests(TestCase):
         self.assertIsNone(entity.registration_verified_at)
         self.assertIsNone(entity.registration_verified_by)
 
+    def test_taxpayer_identity_change_also_invalidates_verified_branches(self):
+        entity = BusinessEntity.objects.create(
+            code="ABC", registered_name="ABC Retail",
+            registration_verification_status="verified",
+        )
+        branch = Store.objects.create(
+            name="Branch", code="BR1", business_entity=entity,
+            registration_verification_status="verified",
+        )
+        entity.registered_name = "ABC Retail Holdings"
+        entity.save(update_fields=["registered_name"])
+        branch.refresh_from_db()
+        self.assertEqual(branch.registration_verification_status, "unverified")
+        self.assertIsNone(branch.registration_verified_at)
+
 
 class StoreModelTests(TestCase):
     def test_only_one_default_store(self):
