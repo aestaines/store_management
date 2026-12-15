@@ -1,6 +1,6 @@
 # ENH-283 — Official Invoice Numbering and Series Management
 
- > Status: In Progress — Step 1 (issuing-terminal persistence and transactional lease revalidation) implemented and user-tested; approval/series configuration and official invoice issuance are not yet implemented.
+> Status: In Progress — Step 1 (issuing-terminal persistence and transactional lease revalidation) implemented and user-tested; approval/series configuration and official invoice issuance are not yet implemented.
 >
 > Review date: 15 December 2026
 >
@@ -18,9 +18,12 @@ This document is the engineering reference for the next implementation steps. It
 
 - ENH-282 seller identity and branch registration work is implemented. The user reported 47 tests passed in 13.902 seconds on 15 December 2026. The exact command was not included in the report.
 - The navbar alignment work was separately confirmed visually by the user; it is not part of invoice numbering.
-- The latest invoice-numbering review inspected the current sales models, store models, checkout/service and terminal flow, receipt template/view, backlog, architecture roadmap and BIR assessment.
-- No source-code changes or migrations were made as part of this review.
-- ENH-283 is now In Progress for design and implementation.
+- Step 1 is implemented: `Sale.terminal` stores the exact `POSTerminal` that issued the sale. Legacy and non-POS sales remain supported through a nullable relationship.
+- Checkout obtains validated terminal context at the API boundary and revalidates it inside the authoritative checkout transaction. The service locks the terminal and lease rows, then checks terminal/store activity, lease expiry, cashier ownership, browser-session identity and lease token before creating the sale.
+- Migration `apps/sales/migrations/0008_sale_terminal.py` adds the nullable terminal FK and depends on the stores migration that introduced POSTerminal.
+- User reported `python manage.py test apps.sales`: 141 tests passed in 108.409 seconds; Django system check reported no issues. Expected permission/not-found/bad-request/locked/conflict responses appeared during negative-path tests and the suite finished `OK`.
+- Step 1 is therefore user-tested. The official invoice serial, approval/series models, immutable issuance snapshot and reprint controls are not implemented yet.
+- ENH-283 remains In Progress for the remaining design and implementation phases.
 - ENH-315 is a required configuration dependency and is also In Progress.
 
 ## 3. Existing architecture findings
