@@ -39,6 +39,54 @@ class InvoiceSeriesViewTests(RoleTestCase):
         self.manager.user_permissions.add(perm); self.manager.store=self.branch; self.manager.save(update_fields=["store"]); self.client.force_login(self.manager)
         self.assertEqual(self.client.get(reverse("sales:invoice_series_detail",args=[other.pk])).status_code,404)
 
+    def test_edit_draft_prefills_saved_store_and_terminal(self):
+        terminal = POSTerminal.objects.create(
+            store=self.branch, code="SER-EDIT-01", name="Saved Edit Terminal"
+        )
+        series = InvoiceSeries.objects.create(
+            business_entity=self.entity,
+            scope=InvoiceSeries.Scope.TERMINAL,
+            store=self.branch,
+            terminal=terminal,
+            regulatory_approval=self.approval,
+            document_type="sales_invoice",
+            number_start=300,
+            number_end=399,
+            next_number=300,
+        )
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("sales:invoice_series_edit", args=[series.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["form"]["store"].value(), self.branch.pk)
+        self.assertEqual(response.context["form"]["terminal"].value(), terminal.pk)
+
+    def test_edit_draft_keeps_its_existing_inactive_terminal_selected(self):
+        terminal = POSTerminal.objects.create(
+            store=self.branch, code="SER-EDIT-02", name="Inactive Saved Terminal",
+            is_active=False,
+        )
+        series = InvoiceSeries.objects.create(
+            business_entity=self.entity,
+            scope=InvoiceSeries.Scope.TERMINAL,
+            store=self.branch,
+            terminal=terminal,
+            regulatory_approval=self.approval,
+            document_type="sales_invoice",
+            number_start=400,
+            number_end=499,
+            next_number=400,
+        )
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("sales:invoice_series_edit", args=[series.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["form"]["store"].value(), self.branch.pk)
+        self.assertEqual(response.context["form"]["terminal"].value(), terminal.pk)
+        options = self.client.get(
+            reverse("sales:api_invoice_series_terminal_options"),
+            {"store_id": self.branch.pk, "series_id": series.pk},
+        ).json()["results"]
+        self.assertIn(terminal.pk, {item["id"] for item in options})
+
     def test_invoice_series_terminal_options_are_limited_to_selected_branch(self):
         own_terminal = POSTerminal.objects.create(
             store=self.branch, code="SER-T1", name="Series Terminal 1"
