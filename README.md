@@ -654,7 +654,37 @@ python manage.py test apps.sales
 
 Record test results accurately. Passing tests for one application do not automatically mean that the entire system test suite passes.
 
-## 3. Documentation Maintenance
+## 3. Scheduled Maintenance Commands
+
+Some operational workflows are exposed as Django management commands and must be invoked by the deployment environment. Django does not run these commands automatically.
+
+### Expired regulatory approvals
+
+Run the following command once daily:
+
+```bash
+python manage.py process_expired_regulatory_approvals
+```
+
+The command deactivates expired regulatory approvals while retaining their Verified status, suspends linked invoice series that are still Active, and writes audit records. It is safe to run repeatedly; already-processed records are not changed again.
+
+**Windows deployment:** Configure Windows Task Scheduler to run daily at a consistent time (for example, shortly after midnight in the server's configured local timezone). Set the action's program to the Python executable inside the project's virtual environment, its arguments to:
+
+```text
+manage.py process_expired_regulatory_approvals
+```
+
+Set **Start in** to the project root directory (the directory containing `manage.py`). Use the same environment variables and production settings as the web application.
+
+**Linux deployment:** Add a cron entry using the absolute path to the project's virtual-environment Python executable and the absolute path to `manage.py`. For example:
+
+```cron
+10 0 * * * /path/to/project/.venv/bin/python /path/to/project/manage.py process_expired_regulatory_approvals
+```
+
+Configure the scheduler's timezone deliberately and ensure it matches the timezone used by Django's `TIME_ZONE` setting. Monitor task history or command output so failures are noticed. Until the scheduler is configured and verified in a deployment environment, the command must be run manually.
+
+## 4. Documentation Maintenance
 
 Keep the documentation divided into three areas:
 
@@ -662,7 +692,7 @@ Keep the documentation divided into three areas:
 
 - **Part 1 — Base System Documentation:** Core architecture, setup, modules and business rules.
 - **Part 2 — Additional Features and Improvements:** New features, enhancements, implementation status and planned work.
-- **Part 3 — Development and Maintenance Guidelines:** Development workflow, testing and documentation practices.
+- **Part 3 — Development and Maintenance Guidelines:** Development workflow, testing, scheduled maintenance commands and documentation practices.
 
 When a planned feature is implemented, update its status and record the relevant test or UI verification result.
 
