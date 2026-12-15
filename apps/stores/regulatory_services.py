@@ -290,24 +290,13 @@ def expire_regulatory_approvals(*, today=None, request=None):
         approval_old = audit.snapshot(approval, AUDIT_FIELDS)
         approval.is_active = False
         approval.save(update_fields=["is_active", "updated_at"])
-        _audit(
-            approval, None, request, approval_old,
-            "Regulatory approval automatically deactivated after expiry",
-        )
-        # Record the system actor explicitly because this lifecycle transition
-        # is not initiated by an authenticated staff member.
         latest = audit.snapshot(approval, AUDIT_FIELDS)
         before, after = audit.changed_fields(approval_old, latest)
-        # _audit above records the change; the system username is supplied by
-        # the dedicated record below only when no request user exists.
-        if before or after:
-            from apps.audit_logs.models import AuditLog
-            AuditLog.objects.filter(
-                record_type=approval._meta.label,
-                record_id=str(approval.pk),
-                message="Regulatory approval automatically deactivated after expiry",
-                username="",
-            ).update(username="system")
+        audit.record(
+            Action.CONFIG, "stores", request=request, username="system",
+            instance=approval, old=before, new=after,
+            message="Regulatory approval automatically deactivated after expiry",
+        )
 
         approvals_deactivated += 1
 
