@@ -894,6 +894,7 @@ def receipt(request, pk):
     store = sale.store
     entity = store.business_entity
     items = list(sale.items.select_related("variant__product"))
+    total_quantity = sum((item.quantity for item in items), Decimal("0"))
 
     # Use tax classification captured at checkout. Older sales use a best-effort product fallback.
     vatable_sales = Decimal("0.00")
@@ -953,6 +954,7 @@ def receipt(request, pk):
     return render(request, "sales/receipt.html", {
         "sale": sale,
         "items": items,
+        "total_quantity": total_quantity,
         "payments": sale.payments.all(),
         "store": store,
         "seller": seller,
