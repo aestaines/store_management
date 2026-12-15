@@ -1,4 +1,5 @@
 from django.contrib import messages
+from django.db import transaction
 from django.core.exceptions import PermissionDenied
 from django.http import Http404, JsonResponse
 from django.db import transaction
@@ -15,7 +16,7 @@ from .forms import (
     BusinessEntityForm, POSTerminalForm, StoreForm, WarehouseForm,
 )
 from .models import (
-    BusinessEntity, POSTerminal, RegistrationVerificationStatus, Store, Warehouse,
+    BusinessEntity, POSTerminal, RegistrationDocument, RegistrationVerificationStatus, Store, Warehouse,
 )
 
 Action = audit.Action
@@ -47,11 +48,51 @@ def _save(request, form, fields, old, label, created):
     return obj
 
 
+
+def _save_registration_document(request, owner, uploaded_file):
+    if not uploaded_file:
+        return
+
+    lookup = (
+        {"business_entity": owner}
+        if isinstance(owner, BusinessEntity)
+        else {"store": owner}
+    )
+    with transaction.atomic():
+        document = RegistrationDocument.objects.filter(**lookup).first()
+        old_name = document.file.name if document else ""
+        created = document is None
+        if created:
+            document = RegistrationDocument(**lookup)
+
+        document.uploaded_by = request.user
+        document.file.save(uploaded_file.name, uploaded_file, save=False)
+        document.save()
+
+        audit.record(
+            Action.CONFIG,
+            "stores",
+            request=request,
+            instance=document,
+            old={"document_attached": bool(old_name)},
+            new={"document_attached": True},
+            message=(
+                "Registration supporting document uploaded"
+                if created else "Registration supporting document replaced"
+            ),
+        )
+        if old_name:
+            storage = document.file.storage
+            transaction.on_commit(lambda: storage.delete(old_name))
+
+
+
 @access_required("accounts.manage_settings")
 def business_entity_create(request):
-    form = BusinessEntityForm(request.POST or None)
+    form = BusinessEntityForm(request.POST or None, request.FILES or None)
     if request.method == "POST" and form.is_valid():
         obj = _save(request, form, BUSINESS_ENTITY_FIELDS, {}, "Business entity", created=True)
+        _save_registration_document(request, obj, form.cleaned_data.get("registration_document_file"))
         messages.success(request, f"Business entity '{obj}' was created. You can now assign its stores and branches.")
         return redirect(BACK)
     return render(request, "form_page.html", {
@@ -64,9 +105,10 @@ def business_entity_create(request):
 def business_entity_edit(request, pk):
     entity = get_object_or_404(BusinessEntity, pk=pk)
     old = audit.snapshot(entity, BUSINESS_ENTITY_FIELDS)
-    form = BusinessEntityForm(request.POST or None, instance=entity)
+    form = BusinessEntityForm(request.POST or None, request.FILES or None, instance=entity)
     if request.method == "POST" and form.is_valid():
         _save(request, form, BUSINESS_ENTITY_FIELDS, old, "Business entity", created=False)
+        _save_registration_document(request, entity, form.cleaned_data.get("registration_document_file"))
         messages.success(request, "Business entity details were saved.")
         return redirect(BACK)
     return render(request, "form_page.html", {
@@ -77,9 +119,10 @@ def business_entity_edit(request, pk):
 
 @access_required("accounts.manage_settings")
 def store_create(request):
-    form = StoreForm(request.POST or None)
+    form = StoreForm(request.POST or None, request.FILES or None)
     if request.method == "POST" and form.is_valid():
         obj = _save(request, form, STORE_FIELDS, {}, "Store", created=True)
+        _save_registration_document(request, obj, form.cleaned_data.get("registration_document_file"))
         messages.success(request, f"Store '{obj.name}' was created. Add a warehouse for it next.")
         return redirect(BACK)
     return render(request, "stores/store_form.html", {
@@ -92,9 +135,10 @@ def store_create(request):
 def store_edit(request, pk):
     store = get_object_or_404(Store, pk=pk)
     old = audit.snapshot(store, STORE_FIELDS)
-    form = StoreForm(request.POST or None, instance=store)
+    form = StoreForm(request.POST or None, request.FILES or None, instance=store)
     if request.method == "POST" and form.is_valid():
         _save(request, form, STORE_FIELDS, old, "Store", created=False)
+        _save_registration_document(request, store, form.cleaned_data.get("registration_document_file"))
         messages.success(request, "Store / branch settings were saved.")
         return redirect(BACK)
     return render(request, "stores/store_form.html", {
