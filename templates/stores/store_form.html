@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+  <div>
+    <h3 class="page-title mb-1">{{ title }}</h3>
+    <p class="text-muted small mb-0">Manage the branch identity and store settings below. Required fields are marked with <span class="text-danger">*</span>.</p>
+  </div>
+  <a href="{{ back_url }}" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrow-left me-1"></i>Back to Settings</a>
+</div>
+
+<form method="post" enctype="multipart/form-data" novalidate>
+  {% csrf_token %}
+  {% for error in form.non_field_errors %}<div class="alert alert-danger py-2">{{ error }}</div>{% endfor %}
+  {% for field in form.hidden_fields %}{{ field }}{% endfor %}
+
+  <div class="row g-3">
+    {% for section in form_sections %}
+      <div class="col-12">
+        <section class="card shadow-sm h-100">
+          <div class="card-header bg-body-tertiary py-2">
+            <h5 class="mb-0 fs-6">{{ section.title }}</h5>
+            <div class="small text-muted mt-1">{{ section.description }}</div>
+          </div>
+          <div class="card-body py-3">
+            <div class="row g-3">
+              {% for field in section.fields %}
+                <div class="{% if field.field.widget.input_type == 'checkbox' %}col-md-6 col-xl-4{% elif field.name == 'receipt_policy_text' or field.name == 'registration_verification_notes' or field.name == 'address' %}col-12{% else %}col-md-6 col-xl-4{% endif %}">
+                  {% if field.field.widget.input_type == 'checkbox' %}
+                    <div class="form-check form-switch pt-2">
+                      {{ field }}
+                      <label class="form-check-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    </div>
+                  {% else %}
+                    <label class="form-label fw-semibold mb-1" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
+                    {{ field }}
+                  {% endif %}
+                  {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                  {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+        </section>
+      </div>
+    {% endfor %}
+  </div>
+
+  <div class="d-flex flex-wrap gap-2 mt-3 mb-4">
+    <button class="btn btn-primary" type="submit"><i class="fa-solid fa-check me-1"></i>{{ submit_label|default:"Save changes" }}</button>
+    <a href="{{ back_url }}" class="btn btn-light">Cancel</a>
+  </div>
+</form>
+{% endblock %}
