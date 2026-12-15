@@ -1,0 +1,40 @@
+from django.contrib.auth.models import Permission
+from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
+from apps.core.testing import RoleTestCase
+from apps.sales.models import InvoiceSeries
+from apps.stores.models import BusinessEntity,RegulatoryApproval,Store
+
+class InvoiceSeriesViewTests(RoleTestCase):
+    def setUp(self):
+        self.entity=BusinessEntity.objects.create(code="SER-VIEW",registered_name="Series View Taxpayer",tin="123456789")
+        self.branch=Store.objects.create(name="Series Branch",code="SER-BR",business_entity=self.entity)
+        self.other_entity=BusinessEntity.objects.create(code="SER-OTHER",registered_name="Other Taxpayer")
+        self.other_branch=Store.objects.create(name="Other Series Branch",code="SER-OBR",business_entity=self.other_entity)
+        self.approval=RegulatoryApproval.objects.create(business_entity=self.entity,scope=RegulatoryApproval.Scope.TAXPAYER,approval_type="sample_authorization",reference_number="SER-AUTH",document_reference="private://series/approval",status=RegulatoryApproval.Status.VERIFIED,is_active=True,verified_at=timezone.now(),verified_by=self.owner)
+        self.client=Client()
+    def make_series(self,entity=None,store=None):
+        entity=entity or self.entity
+        approval=self.approval if entity==self.entity else RegulatoryApproval.objects.create(business_entity=entity,scope=RegulatoryApproval.Scope.TAXPAYER,approval_type="sample_authorization",reference_number="OTHER-AUTH",document_reference="private://series/other",status=RegulatoryApproval.Status.VERIFIED,is_active=True,verified_at=timezone.now(),verified_by=self.owner)
+        return InvoiceSeries.objects.create(business_entity=entity,scope=InvoiceSeries.Scope.BRANCH if store else InvoiceSeries.Scope.TAXPAYER,store=store,regulatory_approval=approval,document_type="sales_invoice",number_start=100,number_end=199,next_number=100)
+    def test_owner_can_open_list_and_create_draft(self):
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(reverse("sales:invoice_series_list")).status_code,200)
+        response=self.client.post(reverse("sales:invoice_series_create"),{"business_entity":self.entity.pk,"scope":"taxpayer","regulatory_approval":self.approval.pk,"document_type":"sales_invoice","prefix":"","suffix":"","number_start":"200","number_end":"299","effective_from":"","effective_until":"","warning_threshold_1":"70","warning_threshold_2":"85","warning_threshold_3":"95","notes":""})
+        self.assertEqual(response.status_code,302)
+        self.assertTrue(InvoiceSeries.objects.filter(number_start=200,status="draft").exists())
+    def test_user_without_permission_is_forbidden(self):
+        self.client.force_login(self.manager)
+        self.assertEqual(self.client.get(reverse("sales:invoice_series_list")).status_code,403)
+    def test_branch_user_sees_taxpayer_and_own_branch_only(self):
+        taxpayer,branch=self.make_series(),self.make_series(store=self.branch); other=self.make_series(self.other_entity,self.other_branch)
+        perm=Permission.objects.get(content_type__app_label="accounts",codename="manage_invoice_series")
+        self.manager.user_permissions.add(perm); self.manager.store=self.branch; self.manager.save(update_fields=["store"]); self.client.force_login(self.manager)
+        response=self.client.get(reverse("sales:invoice_series_list")); self.assertEqual(response.status_code,200)
+        ids={obj.pk for obj,metrics in response.context["series_rows"]}
+        self.assertEqual(ids,{taxpayer.pk,branch.pk}); self.assertNotIn(other.pk,ids)
+    def test_cross_branch_detail_is_hidden(self):
+        other=self.make_series(self.other_entity,self.other_branch); perm=Permission.objects.get(content_type__app_label="accounts",codename="manage_invoice_series")
+        self.manager.user_permissions.add(perm); self.manager.store=self.branch; self.manager.save(update_fields=["store"]); self.client.force_login(self.manager)
+        self.assertEqual(self.client.get(reverse("sales:invoice_series_detail",args=[other.pk])).status_code,404)
