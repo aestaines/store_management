@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.audit_logs import services as audit
@@ -11,7 +12,9 @@ from .forms import (
     BUSINESS_ENTITY_FIELDS, STORE_FIELDS, WAREHOUSE_FIELDS,
     BusinessEntityForm, POSTerminalForm, StoreForm, WarehouseForm,
 )
-from .models import BusinessEntity, POSTerminal, Store, Warehouse
+from .models import (
+    BusinessEntity, POSTerminal, RegistrationVerificationStatus, Store, Warehouse,
+)
 
 Action = audit.Action
 BACK = "stores:settings"
@@ -175,3 +178,56 @@ def pos_terminal_edit(request, pk):
         "form": form, "title": f"Edit POS terminal: {terminal.name}",
         "back_url": reverse(BACK), "submit_label": "Save changes",
     })
+
+
+def _verify_registration(request, obj, label, identity_complete):
+    if not identity_complete:
+        messages.error(request, "Complete the required registered identity details before verification.")
+        return redirect(BACK)
+    if not obj.registration_document_reference.strip():
+        messages.error(request, "Add an internal supporting-document reference before verification.")
+        return redirect(BACK)
+    old = {
+        "registration_verification_status": obj.registration_verification_status,
+        "registration_verified_at": obj.registration_verified_at.isoformat() if obj.registration_verified_at else None,
+        "registration_verified_by": str(obj.registration_verified_by) if obj.registration_verified_by else None,
+    }
+    obj.registration_verification_status = RegistrationVerificationStatus.VERIFIED
+    obj.registration_verified_at = timezone.now()
+    obj.registration_verified_by = request.user
+    obj.save(update_fields=[
+        "registration_verification_status", "registration_verified_at", "registration_verified_by",
+    ])
+    new = {
+        "registration_verification_status": obj.registration_verification_status,
+        "registration_verified_at": obj.registration_verified_at.isoformat(),
+        "registration_verified_by": str(request.user),
+    }
+    audit.record(Action.CONFIG, "stores", request=request, instance=obj, old=old, new=new,
+                 message=f"{label} registration identity verified")
+    messages.success(request, f"{label} registration identity marked as verified.")
+    return redirect(BACK)
+
+
+@access_required("accounts.manage_settings")
+@require_POST
+def business_entity_verify(request, pk):
+    entity = get_object_or_404(BusinessEntity, pk=pk)
+    complete = all([
+        entity.registered_name.strip(), entity.tin.strip(),
+        entity.tax_registration_status != "unspecified", entity.registered_address.strip(),
+    ])
+    return _verify_registration(request, entity, "Business entity", complete)
+
+
+@access_required("accounts.manage_settings")
+@require_POST
+def store_verify(request, pk):
+    store = get_object_or_404(Store, pk=pk)
+    complete = bool(
+        store.business_entity_id
+        and store.address.strip()
+        and store.city.strip()
+        and store.province.strip()
+    )
+    return _verify_registration(request, store, "Branch", complete)
