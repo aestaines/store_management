@@ -63,6 +63,60 @@ class RegulatoryApprovalServiceTests(RoleTestCase):
         self.assertIsNone(approval.verified_at)
         self.assertIsNone(approval.verified_by)
 
+    def test_editing_approval_identity_suspends_active_series_and_audits_changes(self):
+        from apps.sales.invoice_series_services import activate_invoice_series, create_invoice_series
+        from apps.sales.models import InvoiceSeries
+
+        approval = self.make_approval()
+        approval = verify_regulatory_approval(approval_id=approval.pk, user=self.owner)
+        approval = set_regulatory_approval_active(approval_id=approval.pk, user=self.owner, active=True)
+        series = create_invoice_series(
+            user=self.owner,
+            data={
+                "business_entity": self.entity,
+                "scope": InvoiceSeries.Scope.BRANCH,
+                "store": self.branch,
+                "regulatory_approval": approval,
+                "document_type": "sales_invoice",
+                "number_start": 1,
+                "number_end": 100,
+                "next_number": 1,
+            },
+        )
+        series = activate_invoice_series(series_id=series.pk, user=self.owner)
+
+        approval = update_regulatory_approval(
+            approval_id=approval.pk,
+            user=self.owner,
+            changes={"reference_number": "AUTH-SVC-002"},
+        )
+        series.refresh_from_db()
+
+        self.assertEqual(approval.status, RegulatoryApproval.Status.PENDING)
+        self.assertFalse(approval.is_active)
+        self.assertEqual(series.status, InvoiceSeries.Status.SUSPENDED)
+
+        approval_log = AuditLog.objects.get(
+            module="stores",
+            record_id=str(approval.pk),
+            message="Regulatory approval updated",
+        )
+        self.assertEqual(approval_log.old_values["reference_number"], "AUTH-SVC-001")
+        self.assertEqual(approval_log.new_values["reference_number"], "AUTH-SVC-002")
+        self.assertTrue(approval_log.old_values["is_active"])
+        self.assertFalse(approval_log.new_values["is_active"])
+        self.assertEqual(approval_log.old_values["status"], RegulatoryApproval.Status.VERIFIED)
+        self.assertEqual(approval_log.new_values["status"], RegulatoryApproval.Status.PENDING)
+
+        series_log = AuditLog.objects.get(
+            module="sales",
+            record_id=str(series.pk),
+            message="Invoice series suspended after supporting approval changed",
+        )
+        self.assertEqual(series_log.old_values["status"], InvoiceSeries.Status.ACTIVE)
+        self.assertEqual(series_log.new_values["status"], InvoiceSeries.Status.SUSPENDED)
+        self.assertNotEqual(series_log.old_values["notes"], series_log.new_values["notes"])
+
     def test_rejection_requires_reason_and_deactivates_record(self):
         approval = self.make_approval()
         with self.assertRaises(ValidationError):
