@@ -234,10 +234,15 @@ Important distinction: a database rollback before issuance commits may roll back
 
 ### Phase B — Configuration models and permissions
 
-- Add approval/registration and invoice-series models with validation and database constraints.
-- Add permission-protected configuration views/forms and audit logging.
-- Validate actual ownership hierarchy and prevent invalid scope combinations.
-- Add tests for owner, manager, cashier, cross-store access, invalid ranges, overlap and inactive approvals.
+- [x] Add approval and invoice-series models with validation and database constraints.
+- [x] Add dedicated permissions for approval management, approval verification and invoice-series management.
+- [x] Add audited service operations for approval creation/editing, verification, rejection, activation/deactivation and revocation.
+- [x] Add audited invoice-series creation/editing, activation, suspension, closure and replacement-series creation.
+- [x] Serialize invoice-series activation by locking the owning BusinessEntity row before overlap validation.
+- [x] Automatically suspend active invoice series when their supporting approval is deactivated, revoked or its authorization identity is changed.
+- [x] Add focused service tests for lifecycle, permissions, overlap, replacement linkage and audit records.
+- [ ] Add permission-protected configuration views/forms and enforce list/detail store scoping.
+- [ ] Run the new service tests and the full Stores/Sales regression suites on the user's MySQL/MariaDB environment.
 
 ### Phase C — Allocation and checkout integration
 
@@ -273,10 +278,13 @@ Before writing models, inspect the complete current definitions and checkout pat
 - terminal acquisition/lease and checkout tests
 - sales migrations and current database constraints
 
-Next: finish the serial-identity/overlap decision using actual authorization examples, then implement Phase B in a small, reviewable change. The approved logical schema and lifecycle are documented above; do not create official invoice allocations until the legal serial identity and issuance boundary are confirmed. Do not redesign the receipt template or change tax calculations in the same step.
+Next: validate the audited service layer with the user's local test suite, then add permission-protected configuration views/forms and branch-scoped selectors. The approved logical schema and lifecycle are documented above; do not create official invoice allocations until the legal serial identity and issuance boundary are confirmed. Do not redesign the receipt template or change tax calculations in the same step.
 
 ## 12. Change log
 
 | Date | Change |
 |---|---|
-| 15 Dec 2026 | Initial repository review and design baseline. Confirmed existing taxpayer/branch/terminal models, internal Sale.number, session-bound terminal checkout, and missing official invoice serial/immutable issuance record. |\n| 15 Dec 2026 | Step 1 implemented and pushed: added nullable protected `Sale.terminal`, migration `0008_sale_terminal`, API-to-service terminal context passing, and transactional terminal/lease revalidation. User reported `python manage.py test apps.sales` passed: 141 tests in 108.409s; system check had no issues. |\n| 15 Dec 2026 | Step 2 logical schema and lifecycle agreed: separate scope-aware RegulatoryApproval and InvoiceSeries records; taxpayer/branch/terminal scopes; explicit verification and activation; overlap and ownership validation; configurable 70/85/95% exhaustion warnings; controlled renewal and old-to-new series linkage. |\n| 15 Dec 2026 | First Step 2 model slice pushed, not yet user-tested: added `RegulatoryApproval` and `InvoiceSeries`, scope/range/cursor/warning-threshold database constraints, cross-model validation, three dedicated permissions, migrations `stores.0011` and `sales.0009`, and focused model tests. Configuration UI, audit actions, concurrency-safe activation service and invoice allocation remain pending. |
+| 15 Dec 2026 | Initial repository review and design baseline. Confirmed existing BusinessEntity → Store → POSTerminal hierarchy, internal Sale.number, session-bound terminal checkout, and missing official invoice serial/immutable issuance record. |
+| 15 Dec 2026 | Step 1 implemented and pushed: added nullable protected Sale.terminal, migration 0008_sale_terminal, API-to-service terminal context passing, and transactional terminal/lease revalidation. User reported apps.sales passed: 141 tests in 108.409s. |
+| 15 Dec 2026 | Step 2 model foundation implemented: added scope-aware RegulatoryApproval and InvoiceSeries models, database scope/range/cursor/threshold constraints, validation, dedicated permissions and migrations stores.0011, sales.0009 and accounts.0003. User reported the combined Stores/Sales regression suite passed: 217 tests. |
+| 15 Dec 2026 | Audited service layer added: approval create/edit/verify/reject/activate/deactivate/revoke; invoice-series create/edit/activate/suspend/close/replacement; taxpayer-row locking for serialized activation; dependent-series suspension when approval validity is withdrawn or changed; focused service tests added. These new service tests have not yet been run by the user. |
