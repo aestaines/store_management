@@ -126,3 +126,18 @@ class RegulatoryApprovalModelTests(TestCase):
                 store=self.branch,
                 approval_type="sample_authorization",
             )
+
+    def test_days_to_expiry_is_calculated_from_local_date(self):
+        today = timezone.localdate()
+        cases = (
+            (today + timezone.timedelta(days=45), 45),
+            (today + timezone.timedelta(days=30), 30),
+            (today + timezone.timedelta(days=1), 1),
+            (today, 0),
+            (today - timezone.timedelta(days=4), -4),
+            (None, None),
+        )
+        for valid_until, expected in cases:
+            with self.subTest(valid_until=valid_until):
+                approval = self.make_approval(valid_until=valid_until)
+                self.assertEqual(approval.days_to_expiry, expected)
