@@ -31,7 +31,7 @@ from apps.customers.models import Customer
 from apps.inventory import services as stock
 from apps.inventory.services import StockError
 from apps.stores.selectors import get_active_store
-from .terminal_views import require_owned_terminal
+from .terminal_views import get_owned_terminal, require_owned_terminal
 
 from . import services
 from .models import Payment, PaymentProof, Sale, SaleReturn, SuspendedSale
@@ -436,7 +436,7 @@ def api_checkout(request):
     except (ValueError, TypeError, AttributeError):
         return JsonResponse({"error": "Invalid request."}, status=400)
 
-    terminal_error = require_owned_terminal(request, store)
+    terminal, terminal_error = get_owned_terminal(request, store)
     if terminal_error:
         return terminal_error
 
@@ -452,7 +452,9 @@ def api_checkout(request):
             user=request.user, store=store, warehouse=warehouse, lines=parse_cart(data), payments=data.get("payments") or [],
             idempotency_key=key, customer=customer, price_type=data.get("price_type", "retail"),
             discount_type=data.get("discount_type", ""), discount_value=data.get("discount_value") or 0,
-            hold_id=data.get("hold_id"), can_discount=request.user.has_perm("accounts.apply_discounts"), request=request)
+            hold_id=data.get("hold_id"), can_discount=request.user.has_perm("accounts.apply_discounts"), request=request,
+            terminal=terminal, terminal_session_key=request.session.session_key,
+            terminal_token=request.session.get("pos_terminal_token"))
     except (SaleError, StockError) as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     return JsonResponse({"ok": True, "number": sale.number, "duplicate": not created,
