@@ -55,6 +55,7 @@ class SalesBase(RoleTestCase):
                                  idempotency_key=key or uuid.uuid4(), **kw)
 
 
+class PricingTests(SalesBase):
     def test_checkout_revalidates_terminal_lease_inside_transaction(self):
         terminal = POSTerminal.objects.create(
             store=self.store,
@@ -77,7 +78,6 @@ class SalesBase(RoleTestCase):
         self.assertEqual(Sale.objects.count(), 0)
         self.assertEqual(on_hand(self.item), D("10"))
 
-class PricingTests(SalesBase):
     def test_vat_inclusive_totals_and_change(self):
         sale, created = self.sell(pay="300")
         self.assertTrue(created)
