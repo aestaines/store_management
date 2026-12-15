@@ -27,6 +27,10 @@ class InvoiceSeriesForm(BootstrapFormMixin, forms.ModelForm):
         else:
             terminals = terminals.none()
         self.fields["terminal"].queryset = terminals
+        self.fields["store"].label = "Store / Branch"
+        self.fields["terminal"].label = "POS Terminal"
+        self.initial.setdefault("store", selected_store_id)
+        self.initial.setdefault("terminal", getattr(self.instance, "terminal_id", None))
         self.fields["store"].widget.attrs["data-terminal-options-url"] = "/sales/api/invoice-series/terminals/"
         approvals = RegulatoryApproval.objects.filter(
             business_entity__in=entities, status=RegulatoryApproval.Status.VERIFIED, is_active=True
