@@ -6,6 +6,7 @@ from apps.stores.models import BusinessEntity, RegulatoryApproval, Store
 from apps.stores.regulatory_services import (
     create_regulatory_approval,
     reject_regulatory_approval,
+    revoke_regulatory_approval,
     set_regulatory_approval_active,
     update_regulatory_approval,
     verify_regulatory_approval,
@@ -96,6 +97,46 @@ class RegulatoryApprovalServiceTests(RoleTestCase):
         set_regulatory_approval_active(approval_id=approval.pk, user=self.owner, active=False)
         series.refresh_from_db()
         self.assertEqual(series.status, InvoiceSeries.Status.SUSPENDED)
+
+    def test_revoking_approval_suspends_its_active_invoice_series(self):
+        from apps.sales.invoice_series_services import activate_invoice_series, create_invoice_series
+        from apps.sales.models import InvoiceSeries
+
+        approval = self.make_approval()
+        approval = verify_regulatory_approval(approval_id=approval.pk, user=self.owner)
+        approval = set_regulatory_approval_active(approval_id=approval.pk, user=self.owner, active=True)
+        series = create_invoice_series(
+            user=self.owner,
+            data={
+                "business_entity": self.entity,
+                "scope": InvoiceSeries.Scope.BRANCH,
+                "store": self.branch,
+                "regulatory_approval": approval,
+                "document_type": "sales_invoice",
+                "number_start": 1,
+                "number_end": 100,
+                "next_number": 1,
+            },
+        )
+        series = activate_invoice_series(series_id=series.pk, user=self.owner)
+
+        revoked = revoke_regulatory_approval(
+            approval_id=approval.pk,
+            user=self.owner,
+            notes="Authorization is no longer valid.",
+        )
+
+        series.refresh_from_db()
+        self.assertEqual(revoked.status, RegulatoryApproval.Status.REVOKED)
+        self.assertFalse(revoked.is_active)
+        self.assertEqual(series.status, InvoiceSeries.Status.SUSPENDED)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                module="stores",
+                record_id=str(approval.pk),
+                message="Regulatory approval revoked",
+            ).exists()
+        )
 
     def test_manager_cannot_manage_or_verify_regulatory_approvals(self):
         with self.assertRaises(PermissionDenied):
