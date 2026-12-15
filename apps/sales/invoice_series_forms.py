@@ -37,6 +37,11 @@ class InvoiceSeriesForm(BootstrapFormMixin, forms.ModelForm):
         self.fields["terminal"].queryset = terminals
         self.fields["store"].label = "Store / Branch"
         self.fields["terminal"].label = "POS Terminal"
+        self.fields["scope"].widget.attrs["data-invoice-series-scope"] = "true"
+        self.fields["store"].widget.attrs["data-invoice-series-store"] = "true"
+        self.fields["terminal"].widget.attrs["data-invoice-series-terminal"] = "true"
+        self.fields["store"].help_text = "Required for Branch and POS Terminal scopes; not applicable to Taxpayer scope."
+        self.fields["terminal"].help_text = "Required only for POS Terminal scope. Branch and Taxpayer scopes do not use a terminal."
         if not self.is_bound:
             self.initial["store"] = getattr(self.instance, "store_id", None)
             self.initial["terminal"] = current_terminal_id
