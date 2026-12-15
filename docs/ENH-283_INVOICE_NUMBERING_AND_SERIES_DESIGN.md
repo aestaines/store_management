@@ -1,6 +1,6 @@
 # ENH-283 — Official Invoice Numbering and Series Management
 
-> Status: In Progress — Step 1 (issuing-terminal persistence and transactional lease revalidation) implemented and user-tested. Step 2 scope, schema direction and series-exhaustion lifecycle agreed with the user and documented; configuration models, migrations and official invoice issuance are not yet implemented.
+> Status: In Progress — issuing-terminal persistence and transactional lease revalidation are implemented and user-tested; scope-aware approval/series models, migrations, audited lifecycle services, Regulatory Approvals UI and Invoice Series administration UI are implemented. The Invoice Series UI's focused tests are awaiting local execution. Official invoice allocation and immutable issuance are not implemented; legal serial identity and taxpayer-specific CPA/BIR validation remain open.
 >
 > Review date: 15 December 2026
 >
