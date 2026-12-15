@@ -99,10 +99,18 @@
       ) {
           const terminalOptionsUrl = invoiceStore.dataset.terminalOptionsUrl;
 
+          const invoiceScope = document.getElementById("id_scope");
+
           async function loadInvoiceTerminals(storeId, selectedTerminal = "") {
               invoiceTerminal.innerHTML =
                   '<option value="">Select a POS terminal</option>';
               invoiceTerminal.disabled = true;
+
+              if (!invoiceScope || invoiceScope.value !== "terminal") {
+                  invoiceTerminal.innerHTML =
+                      '<option value="">Not applicable for this scope</option>';
+                  return;
+              }
 
               if (!storeId) {
                   invoiceTerminal.innerHTML =
@@ -147,12 +155,34 @@
               }
           }
 
-          const initialTerminal = invoiceTerminal.value;
-          loadInvoiceTerminals(invoiceStore.value, initialTerminal);
+          function updateInvoiceSeriesScope() {
+              if (!invoiceScope) return;
+              const taxpayerScope = invoiceScope.value === "taxpayer";
+              const terminalScope = invoiceScope.value === "terminal";
+
+              invoiceStore.disabled = taxpayerScope;
+              if (!terminalScope) {
+                  invoiceTerminal.value = "";
+                  invoiceTerminal.disabled = true;
+                  invoiceTerminal.innerHTML =
+                      '<option value="">Not applicable for this scope</option>';
+                  return;
+              }
+
+              loadInvoiceTerminals(invoiceStore.value, invoiceTerminal.value);
+          }
+
+          updateInvoiceSeriesScope();
 
           invoiceStore.addEventListener("change", function () {
-              loadInvoiceTerminals(this.value, "");
+              if (invoiceScope && invoiceScope.value === "terminal") {
+                  loadInvoiceTerminals(this.value, "");
+              }
           });
+
+          if (invoiceScope) {
+              invoiceScope.addEventListener("change", updateInvoiceSeriesScope);
+          }
       }
 
             // Category -> Subcategory dependency
