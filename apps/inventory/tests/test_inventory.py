@@ -162,11 +162,11 @@ class StockViewTests(RoleTestCase):
 
     def test_adjust_view_changes_stock(self):
         self.client.force_login(self.inventory)
-        resp = self.client.post(reverse("inventory:adjust"), {"warehouse": self.wh.pk, "variant": self.item.pk, "action": "damaged",
+        resp = self.client.post(reverse("inventory:adjust"), {"store": self.store.pk, "warehouse": self.wh.pk, "variant": self.item.pk, "action": "damaged",
                                                               "quantity": "3", "note": "Dropped on floor"})
         self.assertRedirects(resp, reverse("inventory:movement_list"))
         self.assertEqual(on_hand(self.item), Decimal("7"))
-        resp = self.client.post(reverse("inventory:adjust"), {"warehouse": self.wh.pk, "variant": self.item.pk, "action": "remove",
+        resp = self.client.post(reverse("inventory:adjust"), {"store": self.store.pk, "warehouse": self.wh.pk, "variant": self.item.pk, "action": "remove",
                                                               "quantity": "1.5", "note": "x"})
         self.assertEqual(resp.status_code, 200)  # pcs cannot be split
         self.assertEqual(on_hand(self.item), Decimal("7"))
