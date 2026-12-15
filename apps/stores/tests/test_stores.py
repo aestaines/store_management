@@ -271,7 +271,10 @@ class SettingsViewTests(RoleTestCase):
         self.assertEqual(entity.registration_verification_status, "unverified")
 
     def test_owner_can_verify_branch_and_identity_edit_invalidates_it(self):
-        entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
+        entity = BusinessEntity.objects.create(
+            code="ABC", registered_name="ABC Retail",
+            registration_verification_status="verified",
+        )
         store = Store.objects.create(
             name="Main", code="MAIN", business_entity=entity, address="1 Main St",
             city="Pasig", province="Metro Manila",
