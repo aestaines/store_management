@@ -31,11 +31,11 @@
 {% if can_manage and approval.status != "rejected" and approval.status != "revoked" %}<a class="btn btn-sm btn-outline-primary" href="{% url 'stores:regulatory_approval_edit' approval.pk %}">Edit</a>{% endif %}
 {% if can_verify and approval.status == "draft" or can_verify and approval.status == "pending" %}
 <form method="post" action="{% url 'stores:regulatory_approval_action' approval.pk 'verify' %}">{% csrf_token %}<button class="btn btn-sm btn-outline-success">Verify</button></form>
-<form method="post" action="{% url 'stores:regulatory_approval_action' approval.pk 'reject' %}">{% csrf_token %}<input type="hidden" name="notes" value="Rejected during review. Add detailed reason in the approval record before resubmission."><button class="btn btn-sm btn-outline-danger">Reject</button></form>
+<form method="post" action="{% url 'stores:regulatory_approval_action' approval.pk 'reject' %}">{% csrf_token %}<input class="form-control form-control-sm mb-1" name="notes" maxlength="1000" required placeholder="Reason for rejection"><button class="btn btn-sm btn-outline-danger">Reject</button></form>
 {% endif %}
 {% if can_manage and approval.status == "verified" and not approval.is_active %}<form method="post" action="{% url 'stores:regulatory_approval_action' approval.pk 'activate' %}">{% csrf_token %}<button class="btn btn-sm btn-success">Activate</button></form>{% endif %}
 {% if can_manage and approval.is_active %}<form method="post" action="{% url 'stores:regulatory_approval_action' approval.pk 'deactivate' %}">{% csrf_token %}<button class="btn btn-sm btn-outline-secondary">Deactivate</button></form>{% endif %}
-{% if can_manage and approval.status == "verified" %}<form method="post" action="{% url 'stores:regulatory_approval_action' approval.pk 'revoke' %}">{% csrf_token %}<input type="hidden" name="notes" value="Revoked by authorized administrator."><button class="btn btn-sm btn-outline-danger">Revoke</button></form>{% endif %}
+{% if can_manage and approval.status == "verified" %}<form method="post" action="{% url 'stores:regulatory_approval_action' approval.pk 'revoke' %}">{% csrf_token %}<input class="form-control form-control-sm mb-1" name="notes" maxlength="1000" required placeholder="Reason for revocation"><button class="btn btn-sm btn-outline-danger">Revoke</button></form>{% endif %}
 </div></td>
 </tr>
 {% empty %}<tr><td colspan="7" class="text-center text-muted py-5">No regulatory approvals match these filters.</td></tr>{% endfor %}</tbody></table></div></div>
