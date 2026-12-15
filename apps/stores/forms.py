@@ -7,7 +7,7 @@ from .models import BusinessEntity, POSTerminal, Store, Warehouse
 BUSINESS_ENTITY_FIELDS = [
     "code", "registered_name", "business_name", "tin", "tax_registration_status",
     "registered_address", "registered_city", "registered_province",
-    "registered_postal_code", "is_active",
+    "registered_postal_code", "registration_document_reference", "registration_verification_notes", "is_active",
 ]
 STORE_FIELDS = [
     "name", "code", "business_entity", "branch_code", "is_head_office",
@@ -15,7 +15,7 @@ STORE_FIELDS = [
     "receipt_policy_enabled", "receipt_policy_text", "receipt_footer",
     "currency_symbol", "vat_rate", "prices_include_tax",
     "loyalty_amount_per_point", "allow_negative_stock", "is_default", "is_active",
-    "require_digital_payment_proof",
+    "require_digital_payment_proof", "registration_document_reference", "registration_verification_notes",
 ]
 WAREHOUSE_FIELDS = ["store", "name", "code", "kind", "is_default", "is_active"]
 
