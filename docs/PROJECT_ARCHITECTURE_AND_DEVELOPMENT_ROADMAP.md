@@ -383,15 +383,19 @@ Keep domain ownership explicit:
 
 An order is not itself a sale, payment, stock movement or delivery. Link these records using stable references and explicit state transitions. Do not duplicate authoritative ledgers in Order Management.
 
-### 17.3 Customer-selected branch and warehouse allocation
+### 17.3 Customer-selected branch and default selling-warehouse policy
 
 1. Customer provides a delivery area/address or chooses pickup and sees only active branches that accept online orders and can serve the requested fulfillment method.
 2. Recommend the nearest eligible branch when reliable location/address data is available, but let the customer select another eligible branch.
 3. Persist the chosen branch as the order's fulfillment store. Changing address, branch or fulfillment method requires a full cart/eligibility/price/stock revalidation.
-4. Customer-facing availability is aggregated from the chosen branch's eligible warehouses/locations using available-to-promise logic. Exclude reserved/committed, damaged, quarantined, expired and otherwise ineligible quantities; apply safety stock and online channel rules.
-5. The customer chooses the branch only. The system/branch staff allocate each order line to actual warehouse/location and batch/lot according to availability and inventory rotation rules. The customer should not need to know internal warehouse topology.
-6. Record warehouse-level allocations and reservations so picking, replenishment, audit and inventory reconciliation can identify exactly where each item came from.
-7. First release uses one fulfillment branch per order; cross-branch sourcing and split fulfillment are later capabilities. Use transactional locking/atomic reservation and idempotency to prevent overselling.
+4. Do not aggregate every warehouse belonging to the branch. For the first release, online sellable stock comes only from that branch's designated default warehouse/location (Warehouse.is_default=True), which is also the POS operating location. It should represent the Storefront/Floor or other designated selling location.
+5. Stock in secondary Backroom, stockroom or Warehouse locations is internal branch inventory, not online-sellable stock. It becomes eligible only after an authorized Inventory Transfer replenishes the default selling location. Example: if Storefront holds 5 and Warehouse1 holds 50, online availability is based on 5, not 55; after transferring 20 to Storefront, availability may rise accordingly.
+6. Preserve is_default as a store-scoped operational default; POS already uses the store's default warehouse. For branches accepting online orders, validate that the default location is active and suitable for selling. If it is missing or invalid, do not silently fall back to another warehouse or publish stock.
+7. Calculate available-to-promise from eligible on-hand stock in the default location only. Subtract reservations/commitments and exclude damaged, quarantined, expired and otherwise ineligible stock; apply safety stock and online channel rules.
+8. The customer selects a branch, never a warehouse. Staff/system record the exact default warehouse/location and batch/lot for picking and reservation. Do not expose internal location names, bin details or sensitive stock figures to customers.
+9. Replenishment from secondary warehouses must use the existing Inventory Transfer workflow and its audit/stock ledger; do not create a parallel ecommerce replenishment ledger.
+10. Revalidate at cart refresh and atomically reserve stock from the default location at checkout. Prevent concurrent overselling and audit controlled release of abandoned reservations.
+11. Additional online-picking locations or fulfillment zones may be supported later only through an explicit branch-level policy and tested picking workflow; stock must never become sellable merely because it exists in another warehouse.
 
 ### 17.4 Delivery promise and readiness orchestration
 
