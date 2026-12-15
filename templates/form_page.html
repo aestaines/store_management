@@ -88,7 +88,71 @@
       }
   
   
-      // Category -> Subcategory dependency
+      // Invoice Series: Store -> POS Terminal dependency
+      const invoiceStore = document.getElementById("id_store");
+      const invoiceTerminal = document.getElementById("id_terminal");
+
+      if (
+          invoiceStore &&
+          invoiceTerminal &&
+          invoiceStore.dataset.terminalOptionsUrl
+      ) {
+          const terminalOptionsUrl = invoiceStore.dataset.terminalOptionsUrl;
+
+          async function loadInvoiceTerminals(storeId, selectedTerminal = "") {
+              invoiceTerminal.innerHTML =
+                  '<option value="">Select a POS terminal</option>';
+              invoiceTerminal.disabled = true;
+
+              if (!storeId) {
+                  invoiceTerminal.innerHTML =
+                      '<option value="">Select a branch first</option>';
+                  return;
+              }
+
+              try {
+                  const url = new URL(terminalOptionsUrl, window.location.origin);
+                  url.searchParams.set("store_id", storeId);
+                  const response = await fetch(url.toString(), {
+                      headers: {"X-Requested-With": "XMLHttpRequest"}
+                  });
+                  if (!response.ok) {
+                      throw new Error("Unable to load terminals for this branch.");
+                  }
+                  const data = await response.json();
+
+                  if (!data.results.length) {
+                      invoiceTerminal.innerHTML =
+                          '<option value="">No active terminals for this branch</option>';
+                      return;
+                  }
+
+                  data.results.forEach(function (terminal) {
+                      const option = document.createElement("option");
+                      option.value = terminal.id;
+                      option.textContent = terminal.label;
+                      if (String(terminal.id) === String(selectedTerminal)) {
+                          option.selected = true;
+                      }
+                      invoiceTerminal.appendChild(option);
+                  });
+                  invoiceTerminal.disabled = false;
+              } catch (error) {
+                  console.error(error);
+                  invoiceTerminal.innerHTML =
+                      '<option value="">Unable to load branch terminals</option>';
+              }
+          }
+
+          const initialTerminal = invoiceTerminal.value;
+          loadInvoiceTerminals(invoiceStore.value, initialTerminal);
+
+          invoiceStore.addEventListener("change", function () {
+              loadInvoiceTerminals(this.value, "");
+          });
+      }
+
+            // Category -> Subcategory dependency
       const categoryField = document.getElementById("id_category");
       const subcategoryField = document.getElementById("id_subcategory");
   
