@@ -80,7 +80,7 @@ class InvoiceSeriesViewTests(RoleTestCase):
         self.assertEqual(response.context["form"]["scope"].value(), InvoiceSeries.Scope.TAXPAYER)
         self.assertIsNone(response.context["form"]["store"].value())
         self.assertIsNone(response.context["form"]["terminal"].value())
-        self.assertContains(response, "Not applicable to Taxpayer scope")
+        self.assertContains(response, "not applicable to Taxpayer scope")
 
     def test_edit_draft_keeps_its_existing_inactive_terminal_selected(self):
         terminal = POSTerminal.objects.create(
