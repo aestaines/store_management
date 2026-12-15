@@ -31,8 +31,12 @@
 <div class="main" id="main">
   <header class="topbar">
     <button class="btn btn-light btn-sm" id="sidebarToggle" type="button" aria-label="Toggle menu"><i class="fa-solid fa-bars"></i></button>
-    <div class="text-muted small d-none d-md-block">
-      {{ active_store.name|default:"" }}{% if active_store.city %} &middot; {{ active_store.city }}{% endif %}
+    <div class="topbar-store-context me-auto d-none d-md-flex align-items-center gap-2">
+      <span class="topbar-store-icon"><i class="fa-solid fa-store"></i></span>
+      <span class="lh-sm">
+        <span class="d-block text-muted" style="font-size:.68rem; letter-spacing:.04em; text-transform:uppercase">Active store</span>
+        <span class="d-block fw-semibold small">{{ active_store.name|default:"No store selected" }}{% if active_store.city %}<span class="text-muted fw-normal"> · {{ active_store.city }}</span>{% endif %}</span>
+      </span>
     </div>
     {% block topbar_extra %}{% endblock %}
     <div class="dropdown">
