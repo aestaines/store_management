@@ -15,6 +15,11 @@ class TaxRegistrationStatus(models.TextChoices):
     NON_VAT = "non_vat", "Non-VAT registered"
 
 
+class RegistrationVerificationStatus(models.TextChoices):
+    UNVERIFIED = "unverified", "Not verified"
+    VERIFIED = "verified", "Verified"
+
+
 class BusinessEntity(TimeStampedModel):
     """A registered taxpayer that may operate one or more business locations."""
 
@@ -31,7 +36,45 @@ class BusinessEntity(TimeStampedModel):
     registered_city = models.CharField(max_length=100, blank=True)
     registered_province = models.CharField(max_length=100, blank=True)
     registered_postal_code = models.CharField(max_length=12, blank=True)
+    registration_verification_status = models.CharField(
+        max_length=12, choices=RegistrationVerificationStatus.choices,
+        default=RegistrationVerificationStatus.UNVERIFIED,
+    )
+    registration_document_reference = models.CharField(
+        max_length=255, blank=True,
+        help_text="Internal reference to supporting registration evidence. Do not enter a public file URL.",
+    )
+    registration_verification_notes = models.TextField(max_length=1000, blank=True)
+    registration_verified_at = models.DateTimeField(null=True, blank=True)
+    registration_verified_by = models.ForeignKey(
+        "accounts.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="verified_business_entities",
+    )
     is_active = models.BooleanField(default=True)
+
+    IDENTITY_FIELDS = (
+        "registered_name", "business_name", "tin", "tax_registration_status",
+        "registered_address", "registered_city", "registered_province", "registered_postal_code",
+    )
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if self.pk:
+            previous = type(self).objects.filter(pk=self.pk).values(*self.IDENTITY_FIELDS).first()
+            changed = previous and any(
+                previous[field] != getattr(self, field)
+                for field in self.IDENTITY_FIELDS
+                if update_fields is None or field in update_fields
+            )
+            if changed and self.registration_verification_status == RegistrationVerificationStatus.VERIFIED:
+                self.registration_verification_status = RegistrationVerificationStatus.UNVERIFIED
+                self.registration_verified_at = None
+                self.registration_verified_by = None
+                if update_fields is not None:
+                    kwargs["update_fields"] = set(update_fields) | {
+                        "registration_verification_status", "registration_verified_at", "registration_verified_by",
+                    }
+        super().save(*args, **kwargs)
 
     class Meta:
         ordering = ["registered_name", "code"]
@@ -89,6 +132,20 @@ class Store(TimeStampedModel):
     phone = models.CharField(max_length=30, blank=True)
     email = models.EmailField(blank=True)
     tin = models.CharField("Tax ID (TIN)", max_length=30, blank=True)
+    registration_verification_status = models.CharField(
+        max_length=12, choices=RegistrationVerificationStatus.choices,
+        default=RegistrationVerificationStatus.UNVERIFIED,
+    )
+    registration_document_reference = models.CharField(
+        max_length=255, blank=True,
+        help_text="Internal reference to supporting branch-registration evidence. Do not enter a public file URL.",
+    )
+    registration_verification_notes = models.TextField(max_length=1000, blank=True)
+    registration_verified_at = models.DateTimeField(null=True, blank=True)
+    registration_verified_by = models.ForeignKey(
+        "accounts.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="verified_stores",
+    )
     receipt_policy_enabled = models.BooleanField(
         default=False,
         help_text="Show the store's customer exchange / return policy on printed receipts.",
@@ -127,10 +184,31 @@ class Store(TimeStampedModel):
             ),
         ]
 
+    IDENTITY_FIELDS = (
+        "business_entity_id", "branch_code", "is_head_office",
+        "address", "city", "province", "postal_code", "tin",
+    )
+
     def __str__(self):
         return self.name
 
     def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if self.pk:
+            previous = type(self).objects.filter(pk=self.pk).values(*self.IDENTITY_FIELDS).first()
+            changed = previous and any(
+                previous[field] != getattr(self, field)
+                for field in self.IDENTITY_FIELDS
+                if update_fields is None or field in update_fields
+            )
+            if changed and self.registration_verification_status == RegistrationVerificationStatus.VERIFIED:
+                self.registration_verification_status = RegistrationVerificationStatus.UNVERIFIED
+                self.registration_verified_at = None
+                self.registration_verified_by = None
+                if update_fields is not None:
+                    kwargs["update_fields"] = set(update_fields) | {
+                        "registration_verification_status", "registration_verified_at", "registration_verified_by",
+                    }
         # Keep a nullable OneToOne slot in sync with the flag so MariaDB and
         # other databases can enforce one head office per taxpayer without
         # relying on unsupported conditional unique constraints.
