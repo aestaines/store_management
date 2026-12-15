@@ -203,19 +203,31 @@ class RegulatoryApprovalForm(BootstrapFormMixin, forms.ModelForm):
         }
 
     def __init__(self, *args, user, **kwargs):
-        from django.db.models import Q
         super().__init__(*args, **kwargs)
-        from .models import RegulatoryApproval
         store_id = getattr(user, "store_id", None)
         globally_scoped = user.has_perm("accounts.manage_settings")
         if store_id and not globally_scoped:
             stores = Store.objects.filter(pk=store_id)
             entities = BusinessEntity.objects.filter(stores__pk=store_id).distinct()
-            terminals = POSTerminal.objects.filter(store_id=store_id)
+            allowed_terminals = POSTerminal.objects.filter(store_id=store_id)
         else:
             stores = Store.objects.all()
             entities = BusinessEntity.objects.all()
-            terminals = POSTerminal.objects.all()
+            allowed_terminals = POSTerminal.objects.all()
+
+        # Keep the terminal choices tied to the selected branch. On edit, use
+        # the saved branch; on POST, use the submitted branch. This prevents
+        # terminals from other stores appearing in the approval form and also
+        # makes a cross-store terminal ID an invalid form choice.
+        selected_store_id = (
+            self.data.get("store") if self.is_bound
+            else getattr(self.instance, "store_id", None)
+        )
+        terminals = (
+            allowed_terminals.filter(store_id=selected_store_id)
+            if selected_store_id else allowed_terminals.none()
+        )
+
         self.fields["business_entity"].queryset = entities
         self.fields["store"].queryset = stores
         self.fields["terminal"].queryset = terminals
