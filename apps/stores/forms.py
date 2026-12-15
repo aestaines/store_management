@@ -1,4 +1,9 @@
+from pathlib import Path
+
 from django import forms
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from PIL import Image, UnidentifiedImageError
 
 from apps.core.forms import BootstrapFormMixin
 
@@ -20,7 +25,60 @@ STORE_FIELDS = [
 WAREHOUSE_FIELDS = ["store", "name", "code", "kind", "is_default", "is_active"]
 
 
+
+class RegistrationDocumentUploadField(forms.FileField):
+    """Optional PDF or verified raster image, limited to the configured upload size."""
+
+    allowed_extensions = {".pdf", ".jpg", ".jpeg", ".png", ".webp"}
+    image_formats = {
+        ".jpg": "JPEG",
+        ".jpeg": "JPEG",
+        ".png": "PNG",
+        ".webp": "WEBP",
+    }
+
+    def clean(self, data, initial=None):
+        uploaded = super().clean(data, initial)
+        if not uploaded:
+            return uploaded
+
+        max_bytes = getattr(settings, "UPLOAD_MAX_BYTES", 5 * 1024 * 1024)
+        if uploaded.size > max_bytes:
+            raise ValidationError(
+                f"File size must not exceed {max_bytes // (1024 * 1024)} MB."
+            )
+
+        extension = Path(uploaded.name).suffix.lower()
+        if extension not in self.allowed_extensions:
+            raise ValidationError("Upload a PDF, JPG, PNG, or WEBP document.")
+
+        uploaded.seek(0)
+        if extension == ".pdf":
+            signature = uploaded.read(5)
+            if signature != b"%PDF-":
+                raise ValidationError("The uploaded file is not a valid PDF document.")
+        else:
+            try:
+                image = Image.open(uploaded)
+                actual_format = image.format
+                image.verify()
+            except (UnidentifiedImageError, OSError, ValueError):
+                raise ValidationError("The uploaded image is invalid or corrupted.")
+            expected_format = self.image_formats[extension]
+            if actual_format != expected_format:
+                raise ValidationError("The file content does not match its extension.")
+
+        uploaded.seek(0)
+        return uploaded
+
+
+
 class BusinessEntityForm(BootstrapFormMixin, forms.ModelForm):
+    registration_document_file = RegistrationDocumentUploadField(
+        required=False,
+        label="Supporting registration document (optional)",
+        help_text="PDF, JPG, PNG or WEBP; maximum 5 MB. Uploading evidence does not automatically verify the entity.",
+    )
     class Meta:
         model = BusinessEntity
         fields = BUSINESS_ENTITY_FIELDS
@@ -76,6 +134,11 @@ class BusinessEntityForm(BootstrapFormMixin, forms.ModelForm):
 
 
 class StoreForm(BootstrapFormMixin, forms.ModelForm):
+    registration_document_file = RegistrationDocumentUploadField(
+        required=False,
+        label="Supporting branch registration document (optional)",
+        help_text="PDF, JPG, PNG or WEBP; maximum 5 MB. Uploading evidence does not automatically verify the branch.",
+    )
     class Meta:
         model = Store
         fields = STORE_FIELDS
