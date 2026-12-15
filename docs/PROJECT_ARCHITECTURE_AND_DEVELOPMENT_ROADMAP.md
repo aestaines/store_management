@@ -187,3 +187,49 @@ Do not describe the product as production-ready, BIR-approved/accredited or BIR-
 ## 12. Invoice-series administration milestone — 15 December 2026
 
 The ENH-283 configuration UI now includes Regulatory Approvals and Invoice Series administration. The Invoice Series UI supports draft configuration, activation/suspension/closure, linked replacement drafts, branch-scoped access, audit-backed service actions, and range-usage indicators. The official invoice allocator, immutable issuance snapshot, legal serial identity and production BIR validation remain out of scope until taxpayer-specific authorization and CPA/BIR review are complete. The focused Invoice Series UI tests are awaiting local execution.
+
+
+## 13. Registration evidence and operational permits — agreed design
+
+This workstream is tracked as ENH-320 and ENH-321 in `ENHANCEMENT_BACKLOG.md`. Implement registration evidence first, then build operational permit/license management as a separate capability.
+
+### 13.1 Registration identity and evidence (ENH-320)
+
+Keep legal/taxpayer identity and branch identity in their existing domain records:
+
+- **BusinessEntity** represents the registered taxpayer/business identity.
+- **Store** represents the store or branch and its branch-specific registration details.
+- Keep the existing registration document reference/number as a searchable text value. An uploaded file is supporting evidence and must not replace that reference.
+- Allow an optional supporting document for each BusinessEntity and Store/Branch. The absence of an attachment must not block saving or verification when the existing required registration data is complete.
+- Provide a clear paperclip/view action in the Settings listing only when an attachment exists. Place the view action before Edit; do not show a non-functional attachment action for records without a file.
+- Store documents privately outside public media storage. Serve them only through authenticated, permission-checked views. Enforce the existing global/store access rules and prevent cross-store disclosure.
+- Validate allowed file formats and maximum size. Use safe filenames/storage names and avoid trusting the uploaded content type alone.
+- Audit uploads, replacements and removals. A replacement of supporting evidence must not silently reset, grant or revoke registration verification; verification remains an explicit workflow.
+- Add focused tests for file validation, private access, role permissions, cross-store boundaries, replacement/removal and audit events.
+
+### 13.2 Operational permits and licenses (ENH-321)
+
+Operational permits are not the same thing as taxpayer or branch registration identity. Manage them as separate records, normally associated with a Store/Branch, allowing multiple permit types per branch.
+
+A permit/license record should support, where applicable:
+
+- Permit/license type and name.
+- Issuing authority.
+- Permit/reference number.
+- Issue date, valid-from date and valid-until/expiry date.
+- Optional private supporting document.
+- Status and renewal history, including prior permit periods and evidence.
+- Expiry monitoring with clearly distinguishable expired, due-soon, valid and non-expiring/not-applicable states as appropriate to the permit type.
+
+Do not assume every registration document has an expiry date. For example, a BIR Certificate of Registration is not generally renewed on a three-year cycle solely because time has passed, while a local Mayor's/Business Permit is generally renewed annually. Other permits have their own rules; capture dates from the actual document and applicable issuing authority rather than applying one global expiry rule.
+
+An expired operational permit should flag the permit for attention and renewal. It must not automatically deactivate the Store/Branch, delete the permit, or change the independent taxpayer/branch registration-verification status. Any operational restriction based on a particular permit must be an explicit, separately approved business rule with an audit trail.
+
+### 13.3 Implementation order and safeguards
+
+1. Complete ENH-320: private attachment storage, optional upload fields, authenticated document viewing, Settings listing actions, audit logging and tests.
+2. User verifies the migration, upload/view/replacement flows, permissions, cross-store behavior and targeted tests.
+3. Design and implement ENH-321 as a separate permit/license domain model and workflow, including renewal history and scheduled expiry monitoring.
+4. Keep registration verification, permit validity and Store/Branch operational status independent. Never infer one from another.
+
+The permit examples above describe common Philippine practice, not a complete legal inventory. Confirm the requirements and validity period for each actual permit with its issuing authority or a qualified local compliance professional.
