@@ -47,7 +47,7 @@ class RegistrationDocumentViewTests(TestCase):
 
     @patch("django.db.models.fields.files.FieldFile.open", return_value=BytesIO(b"%PDF-1.7 test"))
     def test_authorized_user_can_view_business_entity_document(self, mocked_open):
-        user = self.make_user("settings-user", group=self.group)
+        user = self.make_user("settings-user", store=self.store_one, group=self.group)
         self.client.force_login(user)
 
         response = self.client.get(
@@ -60,6 +60,26 @@ class RegistrationDocumentViewTests(TestCase):
         self.assertEqual(response["Cache-Control"], "private, no-store")
         self.assertIn("inline", response["Content-Disposition"])
         mocked_open.assert_called_once_with("rb")
+
+    def test_unassigned_settings_user_cannot_view_business_entity_document(self):
+        user = self.make_user("unassigned-entity-settings", group=self.group)
+        self.client.force_login(user)
+
+        response = self.client.get(
+            reverse("stores:registration_document_view", args=[self.document.pk])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_unassigned_settings_user_cannot_view_branch_document(self):
+        user = self.make_user("unassigned-branch-settings", group=self.group)
+        self.client.force_login(user)
+
+        response = self.client.get(
+            reverse("stores:registration_document_view", args=[self.branch_document.pk])
+        )
+
+        self.assertEqual(response.status_code, 404)
 
     def test_user_without_manage_settings_permission_is_forbidden(self):
         user = self.make_user("no-permission")
@@ -100,6 +120,19 @@ class RegistrationDocumentViewTests(TestCase):
         with patch("django.db.models.fields.files.FieldFile.open", return_value=BytesIO(b"%PDF-1.7 test")):
             response = self.client.get(
                 reverse("stores:registration_document_view", args=[self.document.pk])
+            )
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_super_administrator_can_view_document_for_another_branch(self):
+        admin_group = Group.objects.create(name=roles.SUPER_ADMIN)
+        admin_group.permissions.add(Permission.objects.get(codename="manage_settings"))
+        user = self.make_user("super-admin", group=admin_group)
+        self.client.force_login(user)
+
+        with patch("django.db.models.fields.files.FieldFile.open", return_value=BytesIO(b"%PDF-1.7 test")):
+            response = self.client.get(
+                reverse("stores:registration_document_view", args=[self.branch_document.pk])
             )
 
         self.assertEqual(response.status_code, 200)
