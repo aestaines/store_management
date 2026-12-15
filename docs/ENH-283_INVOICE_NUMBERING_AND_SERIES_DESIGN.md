@@ -241,8 +241,9 @@ Important distinction: a database rollback before issuance commits may roll back
 - [x] Serialize invoice-series activation by locking the owning BusinessEntity row before overlap validation.
 - [x] Automatically suspend active invoice series when their supporting approval is deactivated, revoked or its authorization identity is changed.
 - [x] Add focused service tests for lifecycle, permissions, overlap, replacement linkage and audit records.
-- [x] Add permission-protected Regulatory Approvals list/create/edit and POST lifecycle actions; scope taxpayer records to the assigned branch's taxpayer and branch/terminal records to the assigned branch. Invoice Series UI is implemented; its focused/local regression tests are pending.
-- [x] Add permission-protected Regulatory Approvals list/create/edit and POST lifecycle actions; scope taxpayer records to the assigned branch's taxpayer and branch/terminal records to the assigned branch. User reported the focused and Stores/Sales regression tests passed.\n- [x] Add permission-protected Invoice Series list/detail/create/edit and POST lifecycle actions, branch-aware querysets, draft-only editing, replacement-series workflow, usage/remaining-number display and 70/85/95% warning indicators. Added focused view tests; local execution is pending.\n- [ ] Run the new Invoice Series UI tests and the full Stores/Sales regression suites on the user's MySQL/MariaDB environment.
+- [x] Regulatory Approvals UI implemented and locally verified by the user; focused and Stores/Sales regression tests passed.
+- [x] Invoice Series list/detail/create/edit and POST lifecycle actions, branch-aware querysets, draft-only editing, replacement workflow, usage/remaining display and 70/85/95% warning indicators implemented; focused view tests added and awaiting local execution.
+- [ ] Run the new Invoice Series UI tests and full Stores/Sales regression suites on the user's MySQL/MariaDB environment.
 
 ### Phase C — Allocation and checkout integration
 
@@ -278,7 +279,7 @@ Before writing models, inspect the complete current definitions and checkout pat
 - terminal acquisition/lease and checkout tests
 - sales migrations and current database constraints
 
-Next: validate the audited service layer with the user's local test suite, then add permission-protected configuration views/forms and branch-scoped selectors. The approved logical schema and lifecycle are documented above; do not create official invoice allocations until the legal serial identity and issuance boundary are confirmed. Do not redesign the receipt template or change tax calculations in the same step.
+Next: run the focused Invoice Series UI tests and Stores/Sales regression suites on the user's MySQL/MariaDB environment, inspect the screens, and fix any issues. After UI verification, continue with exhaustion notification delivery and renewal controls. Do not create official invoice allocations until the legal serial identity and issuance boundary are confirmed. Do not redesign the receipt template or change tax calculations in the same step.
 
 ## 12. Change log
 
@@ -298,7 +299,7 @@ Next: validate the audited service layer with the user's local test suite, then 
 - Added branch-aware querysets: a branch-assigned user sees the taxpayer-level approvals for that branch's registered taxpayer and approvals scoped to that branch, without seeing other branches' records.
 - Rejection and revocation require a reason. Evidence references are displayed as internal references only; this UI does not serve files or expose a public evidence URL.
 - Added focused view tests for owner access/create, denied role access, branch scoping and cross-branch edit denial.
-- Pending local validation: Django checks, migration dry-run, focused approval tests and Stores/Sales regression suite. Invoice Series UI remains the next UI task after this screen passes.
+- User reported the focused approval UI and Stores/Sales regression tests passed without failures. Invoice Series UI has since been implemented; its focused tests are pending.
 
 
 ### 15 Dec 2026 — Invoice Series UI (initial implementation)
