@@ -213,11 +213,23 @@ def _verify_registration(request, obj, label, identity_complete):
 @require_POST
 def business_entity_verify(request, pk):
     entity = get_object_or_404(BusinessEntity, pk=pk)
-    complete = all([
-        entity.registered_name.strip(), entity.tin.strip(),
-        entity.tax_registration_status != "unspecified", entity.registered_address.strip(),
-    ])
-    return _verify_registration(request, entity, "Business entity", complete)
+    missing = []
+    if not entity.registered_name.strip():
+        missing.append("registered taxpayer name")
+    if not entity.tin.strip():
+        missing.append("TIN")
+    if entity.tax_registration_status == "unspecified":
+        missing.append("VAT / Non-VAT registration status")
+    if not entity.registered_address.strip():
+        missing.append("registered address")
+    if missing:
+        messages.error(
+            request,
+            "Business entity cannot be verified yet. Please complete: " + ", ".join(missing) + ". "
+            "Open Edit Business Entity, save the details, then try again.",
+        )
+        return redirect(BACK)
+    return _verify_registration(request, entity, "Business entity", True)
 
 
 @access_required("accounts.manage_settings")
