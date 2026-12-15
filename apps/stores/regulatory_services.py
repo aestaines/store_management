@@ -307,7 +307,7 @@ def expire_regulatory_approvals(*, today=None, request=None):
                 f"Automatically suspended because supporting regulatory approval "
                 f"#{approval.pk} expired on {approval.valid_until.isoformat()}."
             )
-            series.notes = (series.notes + "\\n" if series.notes else "") + reason
+            series.notes = (series.notes + "\n" if series.notes else "") + reason;
             series.notes = series.notes[-1000:]
             series.save(update_fields=["status", "notes", "updated_at"])
             new = audit.snapshot(series, series_fields)
