@@ -103,3 +103,49 @@ class InvoiceSeriesServiceTests(RoleTestCase):
                     "next_number": 1,
                 },
             )
+
+    def assert_activation_rejected_without_activation_audit(self, series):
+        before = AuditLog.objects.filter(
+            module="sales",
+            record_id=str(series.pk),
+            message="Invoice series activated",
+        ).count()
+        with self.assertRaises(ValidationError):
+            activate_invoice_series(series_id=series.pk, user=self.owner)
+        series.refresh_from_db()
+        self.assertEqual(series.status, InvoiceSeries.Status.DRAFT)
+        self.assertEqual(
+            AuditLog.objects.filter(
+                module="sales",
+                record_id=str(series.pk),
+                message="Invoice series activated",
+            ).count(),
+            before,
+        )
+
+    def test_activation_rejects_expired_regulatory_approval(self):
+        self.approval.valid_until = timezone.localdate() - timezone.timedelta(days=1)
+        self.approval.save(update_fields=["valid_until"])
+        series = self.create_series()
+        self.assert_activation_rejected_without_activation_audit(series)
+
+    def test_activation_rejects_regulatory_approval_not_yet_effective(self):
+        self.approval.valid_from = timezone.localdate() + timezone.timedelta(days=1)
+        self.approval.save(update_fields=["valid_from"])
+        series = self.create_series()
+        self.assert_activation_rejected_without_activation_audit(series)
+
+    def test_activation_rejects_expired_invoice_series(self):
+        series = self.create_series(
+            effective_from=timezone.localdate() - timezone.timedelta(days=30),
+            effective_until=timezone.localdate() - timezone.timedelta(days=1),
+        )
+        self.assert_activation_rejected_without_activation_audit(series)
+
+    def test_activation_rejects_invoice_series_not_yet_effective(self):
+        series = self.create_series(
+            effective_from=timezone.localdate() + timezone.timedelta(days=1),
+            effective_until=timezone.localdate() + timezone.timedelta(days=30),
+        )
+        self.assert_activation_rejected_without_activation_audit(series)
+
