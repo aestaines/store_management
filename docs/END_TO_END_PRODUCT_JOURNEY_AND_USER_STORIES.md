@@ -551,7 +551,7 @@ Acceptance: users without verification permission cannot view private proof imag
 
 Acceptance: cashier is view/use only where allowed; global/shared promotion ownership restrictions are preserved; expired or inactive promotions are not applied; reporting reconciles to sales lines.
 
-## 18. Journey N — Expenses and cash accountability
+## 17. Journey N — Expenses and cash accountability
 
 **Primary users:** Store Manager, Owner, Accountant/Finance.
 
@@ -578,7 +578,7 @@ Planned/required workflows include:
 
 X-Reading must not close POS. Z-Reading must stop new checkouts for the relevant scope, safely resolve active checkouts, and persist a consistent close. Reprints must not increment the Z-counter.
 
-## 19. Journey O — Reports and management intelligence
+## 18. Journey O — Reports and management intelligence
 
 **Primary users:** Owner, Store Manager, Accountant/Finance, other roles with explicit report permission.
 
@@ -609,7 +609,7 @@ X-Reading must not close POS. Z-Reading must stop new checkouts for the relevant
 - Timezone and business-date boundaries are explicit.
 - Reports distinguish revenue, gross profit, net profit and cash collected; cash collected is not profit.
 
-## 20. Journey P — Settings, compliance and administration
+## 19. Journey P — Settings, compliance and administration
 
 ### 19.1 Settings navigation
 
@@ -653,7 +653,7 @@ Maintain clear separation among:
 - Help & FAQ content based on verified workflows.
 - Support access must be least-privilege, time-bound where possible and audited.
 
-## 21. Journey Q — Help, support and issue resolution
+## 20. Journey Q — Help, support and issue resolution
 
 **As a** user, **I want** contextual help and a safe way to report a problem, **so that** I can recover without guessing or exposing sensitive information.
 
@@ -664,7 +664,7 @@ Maintain clear separation among:
 - Support staff access is controlled and audited.
 - Known limitations are stated accurately (for example, payment method recording is not the same as gateway processing; browser print is not direct ESC/POS printing).
 
-## 22. Cross-cutting non-functional requirements
+## 21. Cross-cutting non-functional requirements
 
 ### Security and privacy
 - Server-side authentication, permission and store checks on every protected view and action.
@@ -702,7 +702,7 @@ Maintain clear separation among:
 - HTTPS and secure private-file delivery in production.
 - Documented deployment, migration and rollback procedures.
 
-## 23. QA strategy and release gates
+## 22. QA strategy and release gates
 
 ### 22.1 Test levels
 
@@ -747,7 +747,7 @@ Do not mark a module complete solely because a page renders or a targeted test p
 
 Do not describe the product as production-ready, BIR-approved/accredited or BIR-compliant until applicable legal validation, approvals, security controls, deployment controls, backup/restore, and complete regression evidence are established.
 
-## 24. Project delivery plan and workstreams
+## 23. Project delivery plan and workstreams
 
 The exact sequence may change when code dependencies or regulatory validation require it. Keep each delivery small enough to test.
 
@@ -791,7 +791,7 @@ For every enhancement:
 - `docs/POS_CARD_TERMINAL_ECR_INTEGRATION.md`: planned physical card-terminal integration.
 - Module-specific guides and runbooks should be added when a workflow is sufficiently stable to document for operators.
 
-## 25. Open decisions register
+## 24. Open decisions register
 
 These are deliberate decision points; do not silently invent answers.
 
@@ -810,7 +810,7 @@ These are deliberate decision points; do not silently invent answers.
 | D-11 | Customer data retention, deletion and loyalty consent | Privacy obligations | Privacy professional / business owner |
 | D-12 | Data migration/import from existing POS or spreadsheets | Onboarding scope and data quality | Product owner/customer discovery |
 
-## 26. Traceability to existing modules and backlog
+## 25. Traceability to existing modules and backlog
 
 The existing application map includes: Dashboard, Accounts, Stores, Audit Logs, Catalog, Inventory, Suppliers, Customers, Purchasing, Sales/POS, Promotions, Expenses and Reports. The user journey above organizes them by the order a business encounters them; it does not imply every feature is complete.
 
@@ -831,7 +831,7 @@ Important existing workstreams to preserve:
 
 Treat the backlog and source code as the status authorities. This guide is the target journey and acceptance reference; update it as requirements are approved and implementations are verified.
 
-## 25. Journey R — Delivery and dispatch management (ENH-324)
+## 26. Journey R — Delivery and dispatch management (ENH-324)
 
 **Status:** Approved product direction; planned capability, not currently claimed as implemented.
 
