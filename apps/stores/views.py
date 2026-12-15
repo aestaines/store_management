@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.db import transaction
 from django.core.exceptions import PermissionDenied
-from django.http import Http404, JsonResponse
+from django.http import FileResponse, Http404, JsonResponse
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -10,6 +10,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.audit_logs import services as audit
 from apps.core.decorators import access_required
+from apps.accounts import roles
 
 from .forms import (
     BUSINESS_ENTITY_FIELDS, STORE_FIELDS, WAREHOUSE_FIELDS,
@@ -237,6 +238,50 @@ def pos_terminal_edit(request, pk):
         "form": form, "title": f"Edit POS terminal: {terminal.name}",
         "back_url": _settings_url("terminals"), "submit_label": "Save changes",
     })
+
+
+@access_required("accounts.manage_settings")
+@require_GET
+def registration_document_view(request, pk):
+    document = get_object_or_404(
+        RegistrationDocument.objects.select_related("business_entity", "store", "store__business_entity"),
+        pk=pk,
+    )
+
+    user = request.user
+    elevated = user.is_superuser or user.groups.filter(
+        name__in=[roles.SUPER_ADMIN, roles.OWNER]
+    ).exists()
+    if not elevated and user.store_id:
+        if document.store_id and document.store_id != user.store_id:
+            raise Http404
+        if document.business_entity_id and not Store.objects.filter(
+            pk=user.store_id, business_entity_id=document.business_entity_id
+        ).exists():
+            raise Http404
+
+    extension = document.file.name.rsplit(".", 1)[-1].lower() if "." in document.file.name else ""
+    content_types = {
+        "pdf": "application/pdf",
+        "jpg": "image/jpeg",
+        "jpeg": "image/jpeg",
+        "png": "image/png",
+        "webp": "image/webp",
+    }
+    content_type = content_types.get(extension)
+    if not content_type:
+        raise Http404
+
+    filename = document.file.name.rsplit("/", 1)[-1]
+    response = FileResponse(
+        document.file.open("rb"),
+        as_attachment=False,
+        filename=filename,
+        content_type=content_type,
+    )
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 def _store_form_sections(form):
