@@ -6,7 +6,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ("sales", "0007_sale_prices_include_tax"),
-        ("stores", "0001_initial"),
+        ("stores", "0010_registration_verification"),
     ]
 
     operations = [
