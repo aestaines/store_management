@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Regulatory Approvals{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div><h3 class="page-title mb-1"><i class="fa-solid fa-file-circle-check text-primary me-2"></i>Regulatory Approvals</h3>
+    <p class="text-muted mb-0">Track authorization evidence by taxpayer, branch or POS terminal.</p></div>
+  {% if can_manage %}<a class="btn btn-primary" href="{% url 'stores:regulatory_approval_create' %}"><i class="fa-solid fa-plus me-1"></i>Add approval</a>{% endif %}
+</div>
+<div class="card mb-3"><div class="card-body">
+  <form method="get" class="row g-2 align-items-end">
+    <div class="col-md-3"><label class="form-label" for="status">Status</label><select class="form-select" name="status" id="status">
+      <option value="">All statuses</option>{% for value,label in status_choices %}<option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      <option value="draft" {% if selected_status == "draft" %}selected{% endif %}>Draft</option><option value="pending" {% if selected_status == "pending" %}selected{% endif %}>Pending verification</option><option value="verified" {% if selected_status == "verified" %}selected{% endif %}>Verified</option><option value="rejected" {% if selected_status == "rejected" %}selected{% endif %}>Rejected</option><option value="revoked" {% if selected_status == "revoked" %}selected{% endif %}>Revoked</option>
+    </select></div>
+    <div class="col-md-3"><label class="form-label" for="scope">Scope</label><select class="form-select" name="scope" id="scope"><option value="">All scopes</option><option value="taxpayer" {% if selected_scope == "taxpayer" %}selected{% endif %}>Taxpayer</option><option value="branch" {% if selected_scope == "branch" %}selected{% endif %}>Branch</option><option value="terminal" {% if selected_scope == "terminal" %}selected{% endif %}>POS terminal</option></select></div>
+    <div class="col-auto"><button class="btn btn-outline-primary">Apply filters</button><a class="btn btn-light" href="{% url 'stores:regulatory_approval_list' %}">Clear</a></div>
+  </form>
+</div></div>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+<thead><tr><th>Authorization</th><th>Taxpayer</th><th>Coverage</th><th>Validity</th><th>Status</th><th>Evidence reference</th><th class="text-end">Actions</th></tr></thead>
+<tbody>{% for approval in approvals %}
+<tr>
+<td><div class="fw-semibold">{{ approval.approval_type }}</div><div class="small text-muted">{{ approval.reference_number|default:"No reference recorded" }}</div></td>
+<td>{{ approval.business_entity.registered_name }}<div class="small text-muted">TIN: {{ approval.business_entity.tin|default:"—" }}</div></td>
+<td><span class="badge text-bg-light">{{ approval.get_scope_display }}</span>{% if approval.store %}<div>{{ approval.store.name }}</div>{% endif %}{% if approval.terminal %}<div class="small text-muted">{{ approval.terminal.name }} ({{ approval.terminal.code }})</div>{% endif %}</td>
+<td class="small">Issued: {{ approval.issued_on|date:"M d, Y"|default:"—" }}<br>From: {{ approval.valid_from|date:"M d, Y"|default:"—" }}<br>Until: {{ approval.valid_until|date:"M d, Y"|default:"No expiry recorded" }}</td>
+<td>{% if approval.status == "verified" %}<span class="badge text-bg-success">Verified</span>{% elif approval.status == "pending" %}<span class="badge text-bg-warning">Pending</span>{% elif approval.status == "rejected" or approval.status == "revoked" %}<span class="badge text-bg-danger">{{ approval.get_status_display }}</span>{% else %}<span class="badge text-bg-secondary">Draft</span>{% endif %}<div class="small mt-1">{% if approval.is_active %}<span class="text-success fw-semibold">Active</span>{% else %}<span class="text-muted">Inactive</span>{% endif %}</div></td>
+<td class="small">{{ approval.document_reference|default:"—" }}</td>
+<td class="text-end">
+<div class="d-flex flex-wrap justify-content-end gap-1">
+{% if can_manage and approval.status != "rejected" and approval.status != "revoked" %}<a class="btn btn-sm btn-outline-primary" href="{% url 'stores:regulatory_approval_edit' approval.pk %}">Edit</a>{% endif %}
+{% if can_verify and approval.status == "draft" or can_verify and approval.status == "pending" %}
+<form method="post" action="{% url 'stores:regulatory_approval_action' approval.pk 'verify' %}">{% csrf_token %}<button class="btn btn-sm btn-outline-success">Verify</button></form>
+<form method="post" action="{% url 'stores:regulatory_approval_action' approval.pk 'reject' %}">{% csrf_token %}<input type="hidden" name="notes" value="Rejected during review. Add detailed reason in the approval record before resubmission."><button class="btn btn-sm btn-outline-danger">Reject</button></form>
+{% endif %}
+{% if can_manage and approval.status == "verified" and not approval.is_active %}<form method="post" action="{% url 'stores:regulatory_approval_action' approval.pk 'activate' %}">{% csrf_token %}<button class="btn btn-sm btn-success">Activate</button></form>{% endif %}
+{% if can_manage and approval.is_active %}<form method="post" action="{% url 'stores:regulatory_approval_action' approval.pk 'deactivate' %}">{% csrf_token %}<button class="btn btn-sm btn-outline-secondary">Deactivate</button></form>{% endif %}
+{% if can_manage and approval.status == "verified" %}<form method="post" action="{% url 'stores:regulatory_approval_action' approval.pk 'revoke' %}">{% csrf_token %}<input type="hidden" name="notes" value="Revoked by authorized administrator."><button class="btn btn-sm btn-outline-danger">Revoke</button></form>{% endif %}
+</div></td>
+</tr>
+{% empty %}<tr><td colspan="7" class="text-center text-muted py-5">No regulatory approvals match these filters.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="small text-muted mt-2">Evidence references are internal identifiers only. This screen does not publish or serve supporting documents.</div>
+{% endblock %}
