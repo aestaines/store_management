@@ -313,6 +313,108 @@ class POSTerminal(TimeStampedModel):
             super().save(*args, **kwargs)
 
 
+
+class RegulatoryApproval(TimeStampedModel):
+    """Taxpayer-, branch- or terminal-scoped regulatory authorization evidence."""
+
+    class Scope(models.TextChoices):
+        TAXPAYER = "taxpayer", "Taxpayer"
+        BRANCH = "branch", "Branch"
+        TERMINAL = "terminal", "POS terminal"
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PENDING = "pending", "Pending verification"
+        VERIFIED = "verified", "Verified"
+        REJECTED = "rejected", "Rejected"
+        REVOKED = "revoked", "Revoked"
+
+    business_entity = models.ForeignKey(
+        BusinessEntity, on_delete=models.PROTECT, related_name="regulatory_approvals",
+    )
+    scope = models.CharField(max_length=12, choices=Scope.choices, default=Scope.TAXPAYER)
+    store = models.ForeignKey(
+        Store, null=True, blank=True, on_delete=models.PROTECT, related_name="regulatory_approvals",
+    )
+    terminal = models.ForeignKey(
+        POSTerminal, null=True, blank=True, on_delete=models.PROTECT, related_name="regulatory_approvals",
+    )
+    approval_type = models.CharField(
+        max_length=60,
+        help_text="Authorization type/code exactly applicable to this taxpayer and deployment; do not assume a universal type.",
+    )
+    reference_number = models.CharField(max_length=100, blank=True)
+    issued_on = models.DateField(null=True, blank=True)
+    valid_from = models.DateField(null=True, blank=True)
+    valid_until = models.DateField(null=True, blank=True)
+    document_reference = models.CharField(
+        max_length=255, blank=True,
+        help_text="Internal/private reference to supporting evidence. Do not enter a public file URL.",
+    )
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    is_active = models.BooleanField(
+        default=False, help_text="Operationally enabled after the approval has been verified.",
+    )
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(
+        "accounts.User", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="verified_regulatory_approvals",
+    )
+    verification_notes = models.TextField(blank=True, max_length=1000)
+
+    class Meta:
+        ordering = ["business_entity__registered_name", "approval_type", "-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(scope="taxpayer", store__isnull=True, terminal__isnull=True)
+                    | models.Q(scope="branch", store__isnull=False, terminal__isnull=True)
+                    | models.Q(scope="terminal", store__isnull=False, terminal__isnull=False)
+                ),
+                name="reg_approval_scope_shape",
+            ),
+        ]
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        errors = {}
+        if self.scope == self.Scope.TAXPAYER:
+            if self.store_id or self.terminal_id:
+                errors["scope"] = "Taxpayer-level approvals must not select a branch or terminal."
+        elif self.scope == self.Scope.BRANCH:
+            if not self.store_id or self.terminal_id:
+                errors["scope"] = "Branch-level approvals require a branch and must not select a terminal."
+        elif self.scope == self.Scope.TERMINAL:
+            if not self.store_id or not self.terminal_id:
+                errors["scope"] = "Terminal-level approvals require both a branch and terminal."
+        else:
+            errors["scope"] = "Choose a valid approval scope."
+
+        if self.store_id and self.business_entity_id and self.store.business_entity_id != self.business_entity_id:
+            errors["store"] = "The selected branch does not belong to this taxpayer."
+        if self.terminal_id and self.store_id and self.terminal.store_id != self.store_id:
+            errors["terminal"] = "The selected terminal does not belong to the selected branch."
+        if self.valid_from and self.valid_until and self.valid_until < self.valid_from:
+            errors["valid_until"] = "The expiry date cannot be earlier than the effective date."
+        if self.status == self.Status.VERIFIED:
+            if not self.reference_number.strip():
+                errors["reference_number"] = "Enter the authorization reference before verification."
+            if not self.document_reference.strip():
+                errors["document_reference"] = "Enter the supporting document reference before verification."
+            if not self.verified_at or not self.verified_by_id:
+                errors["status"] = "Use the approval verification action to mark this record verified."
+        if self.is_active and self.status != self.Status.VERIFIED:
+            errors["is_active"] = "Only a verified approval can be active."
+        if self.status in {self.Status.REJECTED, self.Status.REVOKED} and self.is_active:
+            errors["is_active"] = "Rejected or revoked approvals cannot be active."
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return f"{self.get_scope_display()} — {self.approval_type} ({self.reference_number or 'No reference'})"
+
+
 class POSTerminalLease(TimeStampedModel):
     """Exclusive, time-limited ownership of a POS terminal by one browser session."""
 
