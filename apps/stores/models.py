@@ -55,6 +55,7 @@ class BusinessEntity(TimeStampedModel):
     IDENTITY_FIELDS = (
         "registered_name", "business_name", "tin", "tax_registration_status",
         "registered_address", "registered_city", "registered_province", "registered_postal_code",
+        "registration_document_reference",
     )
 
     def save(self, *args, **kwargs):
@@ -199,7 +200,7 @@ class Store(TimeStampedModel):
 
     IDENTITY_FIELDS = (
         "business_entity_id", "branch_code", "is_head_office",
-        "address", "city", "province", "postal_code", "tin",
+        "address", "city", "province", "postal_code", "tin", "registration_document_reference",
     )
 
     def __str__(self):
