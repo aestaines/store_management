@@ -38,8 +38,8 @@ def settings_view(request):
         selected_tab = "business"
     return render(request, "stores/settings.html", {
         "active_tab": selected_tab,
-        "business_entities": BusinessEntity.objects.all(),
-        "stores": Store.objects.select_related("business_entity").all(),
+        "business_entities": BusinessEntity.objects.select_related("registration_document").all(),
+        "stores": Store.objects.select_related("business_entity", "registration_document").all(),
         "warehouses": Warehouse.objects.select_related("store"),
         "terminals": POSTerminal.objects.select_related("store", "store__business_entity"),
     })
