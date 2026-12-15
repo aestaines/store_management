@@ -72,6 +72,31 @@ class RegulatoryApprovalServiceTests(RoleTestCase):
         self.assertEqual(approval.status, RegulatoryApproval.Status.REJECTED)
         self.assertFalse(approval.is_active)
 
+    def test_deactivating_approval_suspends_its_active_invoice_series(self):
+        from apps.sales.invoice_series_services import activate_invoice_series, create_invoice_series
+        from apps.sales.models import InvoiceSeries
+
+        approval = self.make_approval()
+        approval = verify_regulatory_approval(approval_id=approval.pk, user=self.owner)
+        approval = set_regulatory_approval_active(approval_id=approval.pk, user=self.owner, active=True)
+        series = create_invoice_series(
+            user=self.owner,
+            data={
+                "business_entity": self.entity,
+                "scope": InvoiceSeries.Scope.BRANCH,
+                "store": self.branch,
+                "regulatory_approval": approval,
+                "document_type": "sales_invoice",
+                "number_start": 1,
+                "number_end": 100,
+                "next_number": 1,
+            },
+        )
+        series = activate_invoice_series(series_id=series.pk, user=self.owner)
+        set_regulatory_approval_active(approval_id=approval.pk, user=self.owner, active=False)
+        series.refresh_from_db()
+        self.assertEqual(series.status, InvoiceSeries.Status.SUSPENDED)
+
     def test_manager_cannot_manage_or_verify_regulatory_approvals(self):
         with self.assertRaises(PermissionDenied):
             self.make_approval_for(self.manager)
