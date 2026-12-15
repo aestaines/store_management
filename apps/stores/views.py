@@ -21,11 +21,22 @@ from .models import (
 
 Action = audit.Action
 BACK = "stores:settings"
+REGISTRATION_TABS = {"business", "branches", "terminals", "warehouses"}
+
+
+def _settings_url(tab="business"):
+    if tab not in REGISTRATION_TABS:
+        tab = "business"
+    return f"{reverse(BACK)}?tab={tab}"
 
 
 @access_required("accounts.manage_settings")
 def settings_view(request):
+    selected_tab = request.GET.get("tab", "business")
+    if selected_tab not in REGISTRATION_TABS:
+        selected_tab = "business"
     return render(request, "stores/settings.html", {
+        "active_tab": selected_tab,
         "business_entities": BusinessEntity.objects.all(),
         "stores": Store.objects.select_related("business_entity").all(),
         "warehouses": Warehouse.objects.select_related("store"),
@@ -94,10 +105,10 @@ def business_entity_create(request):
         obj = _save(request, form, BUSINESS_ENTITY_FIELDS, {}, "Business entity", created=True)
         _save_registration_document(request, obj, form.cleaned_data.get("registration_document_file"))
         messages.success(request, f"Business entity '{obj}' was created. You can now assign its stores and branches.")
-        return redirect(BACK)
+        return redirect(_settings_url("business"))
     return render(request, "form_page.html", {
         "form": form, "title": "Add registered business entity",
-        "back_url": reverse(BACK), "submit_label": "Create business entity",
+        "back_url": _settings_url("business"), "submit_label": "Create business entity",
     })
 
 
@@ -110,10 +121,10 @@ def business_entity_edit(request, pk):
         _save(request, form, BUSINESS_ENTITY_FIELDS, old, "Business entity", created=False)
         _save_registration_document(request, entity, form.cleaned_data.get("registration_document_file"))
         messages.success(request, "Business entity details were saved.")
-        return redirect(BACK)
+        return redirect(_settings_url("business"))
     return render(request, "form_page.html", {
         "form": form, "title": f"Edit business entity: {entity}",
-        "back_url": reverse(BACK), "submit_label": "Save changes",
+        "back_url": _settings_url("business"), "submit_label": "Save changes",
     })
 
 
@@ -124,9 +135,9 @@ def store_create(request):
         obj = _save(request, form, STORE_FIELDS, {}, "Store", created=True)
         _save_registration_document(request, obj, form.cleaned_data.get("registration_document_file"))
         messages.success(request, f"Store '{obj.name}' was created. Add a warehouse for it next.")
-        return redirect(BACK)
+        return redirect(_settings_url("branches"))
     return render(request, "stores/store_form.html", {
-        "form": form, "title": "Add store / branch", "back_url": reverse(BACK),
+        "form": form, "title": "Add store / branch", "back_url": _settings_url("branches"),
         "submit_label": "Create store", "form_sections": _store_form_sections(form),
     })
 
@@ -140,9 +151,9 @@ def store_edit(request, pk):
         _save(request, form, STORE_FIELDS, old, "Store", created=False)
         _save_registration_document(request, store, form.cleaned_data.get("registration_document_file"))
         messages.success(request, "Store / branch settings were saved.")
-        return redirect(BACK)
+        return redirect(_settings_url("branches"))
     return render(request, "stores/store_form.html", {
-        "form": form, "title": f"Edit store / branch: {store.name}", "back_url": reverse(BACK),
+        "form": form, "title": f"Edit store / branch: {store.name}", "back_url": _settings_url("branches"),
         "submit_label": "Save changes", "form_sections": _store_form_sections(form),
     })
 
@@ -153,9 +164,9 @@ def warehouse_create(request):
     if request.method == "POST" and form.is_valid():
         obj = _save(request, form, WAREHOUSE_FIELDS, {}, "Warehouse", created=True)
         messages.success(request, f"Warehouse '{obj.name}' was created.")
-        return redirect(BACK)
+        return redirect(_settings_url("warehouses"))
     return render(request, "form_page.html", {
-        "form": form, "title": "Add warehouse / location", "back_url": reverse(BACK),
+        "form": form, "title": "Add warehouse / location", "back_url": _settings_url("warehouses"),
         "submit_label": "Create warehouse",
     })
 
@@ -168,9 +179,9 @@ def warehouse_edit(request, pk):
     if request.method == "POST" and form.is_valid():
         _save(request, form, WAREHOUSE_FIELDS, old, "Warehouse", created=False)
         messages.success(request, "Warehouse was saved.")
-        return redirect(BACK)
+        return redirect(_settings_url("warehouses"))
     return render(request, "form_page.html", {
-        "form": form, "title": f"Edit warehouse: {warehouse.name}", "back_url": reverse(BACK),
+        "form": form, "title": f"Edit warehouse: {warehouse.name}", "back_url": _settings_url("warehouses"),
     })
 
 
@@ -180,7 +191,7 @@ def warehouse_toggle(request, pk):
     warehouse = get_object_or_404(Warehouse, pk=pk)
     if warehouse.is_active and warehouse.is_default:
         messages.error(request, "Choose another default warehouse for this store before deactivating this one.")
-        return redirect(BACK)
+        return redirect(_settings_url(request.GET.get("tab", "warehouses")))
     old = {"is_active": warehouse.is_active}
     warehouse.is_active = not warehouse.is_active
     warehouse.save(update_fields=["is_active"])
@@ -188,7 +199,7 @@ def warehouse_toggle(request, pk):
                  new={"is_active": warehouse.is_active},
                  message=f"Warehouse {'activated' if warehouse.is_active else 'deactivated'}")
     messages.success(request, f"Warehouse '{warehouse.name}' is now {'active' if warehouse.is_active else 'inactive'}.")
-    return redirect(BACK)
+    return redirect(_settings_url(request.GET.get("tab", "warehouses")))
 
 
 @access_required("accounts.manage_settings")
@@ -202,10 +213,10 @@ def pos_terminal_create(request):
             {}, "POS terminal", created=True,
         )
         messages.success(request, f"POS terminal '{obj.name}' was created.")
-        return redirect(BACK)
+        return redirect(_settings_url("terminals"))
     return render(request, "form_page.html", {
         "form": form, "title": "Add POS terminal",
-        "back_url": reverse(BACK), "submit_label": "Create terminal",
+        "back_url": _settings_url("terminals"), "submit_label": "Create terminal",
     })
 
 
@@ -221,10 +232,10 @@ def pos_terminal_edit(request, pk):
     if request.method == "POST" and form.is_valid():
         _save(request, form, fields, old, "POS terminal", created=False)
         messages.success(request, "POS terminal settings were saved.")
-        return redirect(BACK)
+        return redirect(_settings_url("terminals"))
     return render(request, "form_page.html", {
         "form": form, "title": f"Edit POS terminal: {terminal.name}",
-        "back_url": reverse(BACK), "submit_label": "Save changes",
+        "back_url": _settings_url("terminals"), "submit_label": "Save changes",
     })
 
 
@@ -251,7 +262,7 @@ def _verify_registration(request, obj, label, missing_fields):
             request,
             f"{label} cannot be verified yet. Complete: " + ", ".join(missing_fields) + ".",
         )
-        return redirect(BACK)
+        return redirect(_settings_url(request.GET.get("tab", "business")))
     old = {
         "registration_verification_status": obj.registration_verification_status,
         "registration_verified_at": obj.registration_verified_at.isoformat() if obj.registration_verified_at else None,
@@ -271,7 +282,7 @@ def _verify_registration(request, obj, label, missing_fields):
     audit.record(Action.CONFIG, "stores", request=request, instance=obj, old=old, new=new,
                  message=f"{label} registration identity verified")
     messages.success(request, f"{label} registration identity marked as verified.")
-    return redirect(BACK)
+    return redirect(_settings_url(request.GET.get("tab", "business")))
 
 
 @access_required("accounts.manage_settings")
