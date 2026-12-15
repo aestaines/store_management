@@ -18,6 +18,20 @@ class InvoiceSeriesViewTests(RoleTestCase):
         entity=entity or self.entity
         approval=self.approval if entity==self.entity else RegulatoryApproval.objects.create(business_entity=entity,scope=RegulatoryApproval.Scope.TAXPAYER,approval_type="sample_authorization",reference_number="OTHER-AUTH",document_reference="private://series/other",status=RegulatoryApproval.Status.VERIFIED,is_active=True,verified_at=timezone.now(),verified_by=self.owner)
         return InvoiceSeries.objects.create(business_entity=entity,scope=InvoiceSeries.Scope.BRANCH if store else InvoiceSeries.Scope.TAXPAYER,store=store,regulatory_approval=approval,document_type="sales_invoice",number_start=100,number_end=199,next_number=100)
+    def test_invoice_series_close_form_renders_csrf_token(self):
+        series = self.make_series(store=self.branch)
+        series.status = InvoiceSeries.Status.ACTIVE
+        series.save(update_fields=["status"])
+        self.client.force_login(self.owner)
+
+        response = self.client.get(
+            reverse("sales:invoice_series_detail", args=[series.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'name="csrfmiddlewaretoken"')
+        self.assertNotContains(response, 'value="NOTPROVIDED"')
+
     def test_owner_can_open_list_and_create_draft(self):
         self.client.force_login(self.owner)
         self.assertEqual(self.client.get(reverse("sales:invoice_series_list")).status_code,200)
