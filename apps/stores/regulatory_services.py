@@ -43,8 +43,10 @@ def _audit(instance, user, request, old, message):
 @transaction.atomic
 def create_regulatory_approval(*, user, data, request=None):
     _require(user, "manage_regulatory_approvals")
-    values = {key: value for key, value in data.items() if key in EDITABLE_FIELDS}
-    approval = RegulatoryApproval(**values)
+    unknown = set(data) - EDITABLE_FIELDS
+    if unknown:
+        raise ValidationError(f"Unsupported approval fields: {', '.join(sorted(unknown))}.")
+    approval = RegulatoryApproval(**data)
     approval.full_clean()
     approval.save()
     _audit(approval, user, request, {}, "Regulatory approval created")
@@ -90,7 +92,7 @@ def update_regulatory_approval(*, approval_id, user, changes, request=None):
             )
             series_old = audit.snapshot(series, series_fields)
             series.status = InvoiceSeries.Status.SUSPENDED
-            series.notes = (series.notes + "\\n" if series.notes else "") + "Automatically suspended because its supporting approval details changed and require re-verification."
+            series.notes = (series.notes + "\n" if series.notes else "") + "Automatically suspended because its supporting approval details changed and require re-verification."
             series.notes = series.notes[-1000:]
             series.save(update_fields=["status", "notes", "updated_at"])
             new = audit.snapshot(series, series_fields)
@@ -107,8 +109,8 @@ def verify_regulatory_approval(*, approval_id, user, notes="", request=None):
     BusinessEntity.objects.select_for_update().get(pk=current.business_entity_id)
     approval = RegulatoryApproval.objects.select_for_update().get(pk=approval_id)
     old = audit.snapshot(approval, AUDIT_FIELDS)
-    if approval.status in {RegulatoryApproval.Status.REJECTED, RegulatoryApproval.Status.REVOKED}:
-        raise ValidationError("Rejected or revoked approvals cannot be verified. Create a new approval record.")
+    if approval.status not in {RegulatoryApproval.Status.DRAFT, RegulatoryApproval.Status.PENDING}:
+        raise ValidationError("Only draft or pending approvals can be verified. Rejected or revoked records require a new approval.")
     approval.status = RegulatoryApproval.Status.VERIFIED
     approval.is_active = False
     approval.verified_at = timezone.now()
@@ -129,8 +131,8 @@ def reject_regulatory_approval(*, approval_id, user, notes, request=None):
     BusinessEntity.objects.select_for_update().get(pk=current.business_entity_id)
     approval = RegulatoryApproval.objects.select_for_update().get(pk=approval_id)
     old = audit.snapshot(approval, AUDIT_FIELDS)
-    if approval.status == RegulatoryApproval.Status.REVOKED:
-        raise ValidationError("A revoked approval cannot be rejected.")
+    if approval.status not in {RegulatoryApproval.Status.DRAFT, RegulatoryApproval.Status.PENDING}:
+        raise ValidationError("Only draft or pending approvals can be rejected. Use revocation for a verified approval.")
     approval.status = RegulatoryApproval.Status.REJECTED
     approval.is_active = False
     approval.verified_at = None
@@ -176,7 +178,7 @@ def revoke_regulatory_approval(*, approval_id, user, notes, request=None):
             "activated_at", "activated_by", "notes",
         ))
         series.status = InvoiceSeries.Status.SUSPENDED
-        series.notes = (series.notes + "\\n" if series.notes else "") + "Automatically suspended because its regulatory approval was revoked."
+        series.notes = (series.notes + "\n" if series.notes else "") + "Automatically suspended because its regulatory approval was revoked."
         series.notes = series.notes[-1000:]
         series.save(update_fields=["status", "notes", "updated_at"])
         new = audit.snapshot(series, tuple(series_old))
@@ -229,7 +231,7 @@ def set_regulatory_approval_active(*, approval_id, user, active, request=None):
         )
         series_old = audit.snapshot(series, series_fields)
         series.status = InvoiceSeries.Status.SUSPENDED
-        series.notes = (series.notes + "\\n" if series.notes else "") + "Automatically suspended because its regulatory approval was deactivated."
+        series.notes = (series.notes + "\n" if series.notes else "") + "Automatically suspended because its regulatory approval was deactivated."
         series.notes = series.notes[-1000:]
         series.save(update_fields=["status", "notes", "updated_at"])
         new = audit.snapshot(series, series_fields)
