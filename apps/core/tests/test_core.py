@@ -139,5 +139,6 @@ class HelpCenterViewTests(RoleTestCase):
         self.assertContains(response, "Total quantity on the receipt")
         self.assertContains(response, "Regulatory approvals and invoice series")
         self.assertContains(response, "What do the colors in the Regulatory Approval expiry column mean?")
-        self.assertContains(response, "Automatic deactivation of expired approvals")
+        self.assertContains(response, "process_expired_regulatory_approvals")
+        self.assertContains(response, "scheduled to run daily")
         self.assertContains(response, "Does the system apply a grace period after an approval expires?")
