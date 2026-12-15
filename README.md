@@ -10,6 +10,7 @@ The system covers the daily retail workflow end to end: purchasing from supplier
 - [Enhancement backlog](ENHANCEMENT_BACKLOG.md) — implementation roadmap and verification status.
 - [Project architecture and development roadmap](docs/PROJECT_ARCHITECTURE_AND_DEVELOPMENT_ROADMAP.md) — module map, architecture boundaries, risks, priorities and development sequence.
 - [POS workspace and user guide](docs/POS_WORKSPACE_AND_USER_GUIDE.md) — cashier workflow and POS verification.
+- [POS card terminal / ECR integration plan](docs/POS_CARD_TERMINAL_ECR_INTEGRATION.md) — planned provider-independent card-terminal integration, safety and recovery requirements, vendor discovery, estimates and acceptance criteria.
 - In-app Help & FAQ — searchable guidance for verified workflows, available to signed-in users.
 - [BIR POS invoicing compliance assessment](docs/BIR_POS_INVOICING_COMPLIANCE_ASSESSMENT.md) — preliminary Philippine invoicing research; not a compliance certification.
 
