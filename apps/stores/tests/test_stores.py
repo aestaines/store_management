@@ -314,6 +314,32 @@ class SettingsViewTests(RoleTestCase):
         entity.refresh_from_db()
         self.assertEqual(entity.registration_verification_status, "unverified")
 
+    def test_branch_verification_reports_each_missing_requirement(self):
+        entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
+        store = Store.objects.create(name="Main", code="MAIN", business_entity=entity)
+        self.client.force_login(self.owner)
+        response = self.client.post(reverse("stores:store_verify", args=[store.pk]), follow=True)
+        self.assertContains(response, "Business Entity marked as Verified")
+        self.assertContains(response, "registered branch address")
+        self.assertContains(response, "registered branch city / municipality")
+        self.assertContains(response, "registered branch province")
+        self.assertContains(response, "supporting branch registration document reference")
+        store.refresh_from_db()
+        self.assertEqual(store.registration_verification_status, "unverified")
+
+    def test_store_form_has_all_branch_verification_fields(self):
+        store = Store.objects.create(name="Main", code="FORM-BRANCH")
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("stores:store_edit", args=[store.pk]))
+        for label in (
+            "Registered branch address",
+            "Registered branch city / municipality",
+            "Registered branch province",
+            "Supporting branch registration document reference",
+            "Branch verification notes",
+        ):
+            self.assertContains(response, label)
+
     def test_owner_can_verify_branch_and_identity_edit_invalidates_it(self):
         entity = BusinessEntity.objects.create(
             code="ABC", registered_name="ABC Retail",
