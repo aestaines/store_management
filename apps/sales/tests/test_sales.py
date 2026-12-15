@@ -35,6 +35,7 @@ from apps.sales.models import (
 )
 from apps.sales.services import SaleError
 from apps.stores.models import POSTerminal
+from apps.stores.terminal_services import acquire_terminal
 
 TODAY = dt.date.today()
 D = Decimal
@@ -53,6 +54,28 @@ class SalesBase(RoleTestCase):
         return services.checkout(user=user or self.cashier, store=self.store, warehouse=self.wh, lines=lines, payments=payments,
                                  idempotency_key=key or uuid.uuid4(), **kw)
 
+
+    def test_checkout_revalidates_terminal_lease_inside_transaction(self):
+        terminal = POSTerminal.objects.create(
+            store=self.store,
+            code="LEASE-CHECK",
+            name="Lease Check Terminal",
+        )
+        lease, _ = acquire_terminal(
+            terminal_id=terminal.pk,
+            user=self.cashier,
+            session_key="valid-browser-session",
+        )
+
+        with self.assertRaises(SaleError):
+            self.sell(
+                terminal=terminal,
+                terminal_session_key="different-browser-session",
+                terminal_token=str(lease.token),
+            )
+
+        self.assertEqual(Sale.objects.count(), 0)
+        self.assertEqual(on_hand(self.item), D("10"))
 
 class PricingTests(SalesBase):
     def test_vat_inclusive_totals_and_change(self):
