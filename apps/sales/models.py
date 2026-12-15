@@ -22,6 +22,14 @@ class Sale(TimeStampedModel):
 
     number = models.CharField(max_length=24, unique=True, null=True, blank=True)
     store = models.ForeignKey("stores.Store", on_delete=models.PROTECT, related_name="sales")
+    terminal = models.ForeignKey(
+        "stores.POSTerminal",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="sales",
+        help_text="POS terminal that issued this sale. Null for legacy or non-POS sales.",
+    )
     warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT, related_name="sales")
     cashier = models.ForeignKey(USER, null=True, on_delete=models.SET_NULL, related_name="sales")
     customer = models.ForeignKey("customers.Customer", null=True, blank=True, on_delete=models.SET_NULL, related_name="sales")
