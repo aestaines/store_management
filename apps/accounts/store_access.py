@@ -1,13 +1,16 @@
-"""Explicit user-to-store access selectors and validation helpers.
+"""Explicit user-to-store access selectors and assignment services.
 
 Module permissions decide what a user may do. Active store assignments decide
-where the user may perform those actions.
+where the user may perform those actions. The legacy User.store FK remains the
+single primary-store pointer during this migration.
 """
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import QuerySet
 
 from apps.stores.models import Store, Warehouse
 
-from .models import UserStoreAssignment
+from .models import User, UserStoreAssignment
 
 
 def accessible_stores(user) -> QuerySet:
@@ -72,3 +75,88 @@ def primary_store(user):
     if not store_id or not can_access_store(user, store_id):
         return None
     return Store.objects.filter(pk=store_id, is_active=True).first()
+
+
+@transaction.atomic
+def assign_user_to_store(user, store, *, make_primary=False):
+    """Create/reactivate an assignment and establish a primary when needed.
+
+    The first active assignment becomes primary automatically. Additional
+    assignments do not silently change an existing valid primary.
+    """
+    if not getattr(user, "pk", None):
+        raise ValidationError("Save the user before assigning stores.")
+    store_id = getattr(store, "pk", store)
+    selected_store = Store.objects.select_for_update().filter(
+        pk=store_id, is_active=True
+    ).first()
+    if selected_store is None:
+        raise ValidationError("Only an active store can be assigned.")
+
+    locked_user = User.objects.select_for_update().get(pk=user.pk)
+    assignment, _ = UserStoreAssignment.objects.update_or_create(
+        user=locked_user,
+        store=selected_store,
+        defaults={"is_active": True},
+    )
+    current_primary_is_valid = bool(
+        locked_user.store_id
+        and UserStoreAssignment.objects.filter(
+            user=locked_user,
+            store_id=locked_user.store_id,
+            is_active=True,
+            store__is_active=True,
+        ).exists()
+    )
+    if make_primary or not current_primary_is_valid:
+        locked_user.store = selected_store
+        locked_user.save(update_fields=["store"])
+    user.store_id = locked_user.store_id
+    return assignment
+
+
+@transaction.atomic
+def set_primary_store(user, store):
+    """Set the primary only to a store with an active assignment."""
+    if not getattr(user, "pk", None):
+        raise ValidationError("Save the user before selecting a primary store.")
+    store_id = getattr(store, "pk", store)
+    locked_user = User.objects.select_for_update().get(pk=user.pk)
+    assignment = UserStoreAssignment.objects.select_for_update().filter(
+        user=locked_user,
+        store_id=store_id,
+        is_active=True,
+        store__is_active=True,
+    ).select_related("store").first()
+    if assignment is None:
+        raise ValidationError("The selected store is not an active assignment for this user.")
+    locked_user.store = assignment.store
+    locked_user.save(update_fields=["store"])
+    user.store_id = locked_user.store_id
+    return assignment.store
+
+
+@transaction.atomic
+def deactivate_store_assignment(user, store):
+    """Deactivate an assignment and move the primary if it is being removed."""
+    if not getattr(user, "pk", None):
+        raise ValidationError("Save the user before changing store assignments.")
+    store_id = getattr(store, "pk", store)
+    locked_user = User.objects.select_for_update().get(pk=user.pk)
+    assignment = UserStoreAssignment.objects.select_for_update().filter(
+        user=locked_user, store_id=store_id, is_active=True
+    ).first()
+    if assignment is None:
+        raise ValidationError("No active assignment exists for the selected store.")
+
+    assignment.is_active = False
+    assignment.save(update_fields=["is_active", "updated_at"])
+
+    if locked_user.store_id == assignment.store_id:
+        replacement = UserStoreAssignment.objects.filter(
+            user=locked_user, is_active=True, store__is_active=True
+        ).select_related("store").order_by("store__name", "store_id").first()
+        locked_user.store = replacement.store if replacement else None
+        locked_user.save(update_fields=["store"])
+    user.store_id = locked_user.store_id
+    return assignment
