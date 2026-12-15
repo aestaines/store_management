@@ -239,3 +239,98 @@ def set_regulatory_approval_active(*, approval_id, user, active, request=None):
         audit.record(Action.CONFIG, "sales", request=request, user=user, instance=series,
                      old=before, new=after, message="Invoice series suspended after approval deactivation")
     return approval
+
+@transaction.atomic
+def expire_regulatory_approvals(*, today=None, request=None):
+    """Deactivate expired verified approvals and suspend their active invoice series.
+
+    This is an idempotent system operation intended to be run by a scheduled
+    management command. It preserves the approval's VERIFIED status and all
+    historical verification details.
+    """
+    today = today or timezone.localdate()
+    candidates = RegulatoryApproval.objects.filter(
+        status=RegulatoryApproval.Status.VERIFIED,
+        is_active=True,
+        valid_until__lt=today,
+    ).order_by("business_entity_id", "pk").values_list("pk", "business_entity_id")
+
+    approvals_deactivated = 0
+    invoice_series_suspended = 0
+
+    from apps.sales.models import InvoiceSeries
+
+    series_fields = (
+        "business_entity", "scope", "store", "terminal", "regulatory_approval",
+        "document_type", "prefix", "suffix", "number_start", "number_end",
+        "next_number", "status", "effective_from", "effective_until",
+        "replaces_series", "warning_threshold_1", "warning_threshold_2",
+        "warning_threshold_3", "activated_at", "activated_by", "notes",
+    )
+
+    for approval_id, entity_id in candidates:
+        # Keep the same lock order used by activation/revocation services:
+        # taxpayer -> linked series -> approval.
+        BusinessEntity.objects.select_for_update().get(pk=entity_id)
+        linked_series = list(
+            InvoiceSeries.objects.select_for_update().filter(
+                regulatory_approval_id=approval_id,
+                status=InvoiceSeries.Status.ACTIVE,
+            ).order_by("pk")
+        )
+        approval = RegulatoryApproval.objects.select_for_update().get(pk=approval_id)
+        if (
+            approval.status != RegulatoryApproval.Status.VERIFIED
+            or not approval.is_active
+            or not approval.valid_until
+            or approval.valid_until >= today
+        ):
+            continue
+
+        approval_old = audit.snapshot(approval, AUDIT_FIELDS)
+        approval.is_active = False
+        approval.save(update_fields=["is_active", "updated_at"])
+        _audit(
+            approval, None, request, approval_old,
+            "Regulatory approval automatically deactivated after expiry",
+        )
+        # Record the system actor explicitly because this lifecycle transition
+        # is not initiated by an authenticated staff member.
+        latest = audit.snapshot(approval, AUDIT_FIELDS)
+        before, after = audit.changed_fields(approval_old, latest)
+        # _audit above records the change; the system username is supplied by
+        # the dedicated record below only when no request user exists.
+        if before or after:
+            from apps.audit_logs.models import AuditLog
+            AuditLog.objects.filter(
+                record_type=approval._meta.label,
+                record_id=str(approval.pk),
+                message="Regulatory approval automatically deactivated after expiry",
+                username="",
+            ).update(username="system")
+
+        approvals_deactivated += 1
+
+        for series in linked_series:
+            old = audit.snapshot(series, series_fields)
+            series.status = InvoiceSeries.Status.SUSPENDED
+            reason = (
+                f"Automatically suspended because supporting regulatory approval "
+                f"#{approval.pk} expired on {approval.valid_until.isoformat()}."
+            )
+            series.notes = (series.notes + "\\n" if series.notes else "") + reason
+            series.notes = series.notes[-1000:]
+            series.save(update_fields=["status", "notes", "updated_at"])
+            new = audit.snapshot(series, series_fields)
+            before, after = audit.changed_fields(old, new)
+            audit.record(
+                Action.CONFIG, "sales", request=request, username="system",
+                instance=series, old=before, new=after,
+                message="Invoice series automatically suspended after regulatory approval expiry",
+            )
+            invoice_series_suspended += 1
+
+    return {
+        "approvals_deactivated": approvals_deactivated,
+        "invoice_series_suspended": invoice_series_suspended,
+    }
