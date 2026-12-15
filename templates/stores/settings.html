@@ -5,13 +5,13 @@
 
 <p class="text-muted mb-3">Manage business registrations and the operational resources associated with your stores and branches.</p>
 <ul class="nav nav-tabs flex-nowrap overflow-auto mb-3" id="registrationSettingsTabs" role="tablist">
-<li class="nav-item" role="presentation"><button class="nav-link active text-nowrap" id="tab-business" data-bs-toggle="tab" data-bs-target="#registration-business" type="button" role="tab" aria-controls="registration-business" aria-selected="true"><i class="fa-solid fa-building me-1"></i>Business Registration <span class="badge text-bg-secondary ms-1">{{ business_entities|length }}</span></button></li>
-<li class="nav-item" role="presentation"><button class="nav-link text-nowrap" id="tab-branches" data-bs-toggle="tab" data-bs-target="#registration-branches" type="button" role="tab" aria-controls="registration-branches" aria-selected="false"><i class="fa-solid fa-store me-1"></i>Store / Branch <span class="badge text-bg-secondary ms-1">{{ stores|length }}</span></button></li>
-<li class="nav-item" role="presentation"><button class="nav-link text-nowrap" id="tab-terminals" data-bs-toggle="tab" data-bs-target="#registration-terminals" type="button" role="tab" aria-controls="registration-terminals" aria-selected="false"><i class="fa-solid fa-cash-register me-1"></i>POS Terminal <span class="badge text-bg-secondary ms-1">{{ terminals|length }}</span></button></li>
-<li class="nav-item" role="presentation"><button class="nav-link text-nowrap" id="tab-warehouses" data-bs-toggle="tab" data-bs-target="#registration-warehouses" type="button" role="tab" aria-controls="registration-warehouses" aria-selected="false"><i class="fa-solid fa-warehouse me-1"></i>Warehouse / Location <span class="badge text-bg-secondary ms-1">{{ warehouses|length }}</span></button></li>
+<li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'business' %} active{% endif %} text-nowrap" id="tab-business" data-bs-toggle="tab" data-bs-target="#registration-business" type="button" role="tab" aria-controls="registration-business" aria-selected="{% if active_tab == 'business' %}true{% else %}false{% endif %}"><i class="fa-solid fa-building me-1"></i>Business Registration <span class="badge text-bg-secondary ms-1">{{ business_entities|length }}</span></button></li>
+<li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'branches' %} active{% endif %} text-nowrap" id="tab-branches" data-bs-toggle="tab" data-bs-target="#registration-branches" type="button" role="tab" aria-controls="registration-branches" aria-selected="{% if active_tab == 'branches' %}true{% else %}false{% endif %}"><i class="fa-solid fa-store me-1"></i>Store / Branch <span class="badge text-bg-secondary ms-1">{{ stores|length }}</span></button></li>
+<li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'terminals' %} active{% endif %} text-nowrap" id="tab-terminals" data-bs-toggle="tab" data-bs-target="#registration-terminals" type="button" role="tab" aria-controls="registration-terminals" aria-selected="{% if active_tab == 'terminals' %}true{% else %}false{% endif %}"><i class="fa-solid fa-cash-register me-1"></i>POS Terminal <span class="badge text-bg-secondary ms-1">{{ terminals|length }}</span></button></li>
+<li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'warehouses' %} active{% endif %} text-nowrap" id="tab-warehouses" data-bs-toggle="tab" data-bs-target="#registration-warehouses" type="button" role="tab" aria-controls="registration-warehouses" aria-selected="{% if active_tab == 'warehouses' %}true{% else %}false{% endif %}"><i class="fa-solid fa-warehouse me-1"></i>Warehouse / Location <span class="badge text-bg-secondary ms-1">{{ warehouses|length }}</span></button></li>
 </ul>
 <div class="tab-content" id="registrationSettingsTabContent">
-<div class="tab-pane fade show active" id="registration-business" role="tabpanel" aria-labelledby="tab-business" tabindex="0">
+<div class="tab-pane fade{% if active_tab == 'business' %} show active{% endif %}" id="registration-business" role="tabpanel" aria-labelledby="tab-business" tabindex="0">
 <div class="card mb-4">
   <div class="card-header d-flex justify-content-between align-items-center">
     <span><i class="fa-solid fa-building me-1"></i>Registered business entities</span>
@@ -50,7 +50,7 @@
   <div class="card-footer small text-muted">A business entity represents a registered taxpayer. Assign a store only after confirming its taxpayer registration details.</div>
 </div>
 </div>
-<div class="tab-pane fade" id="registration-branches" role="tabpanel" aria-labelledby="tab-branches" tabindex="0">
+<div class="tab-pane fade{% if active_tab == 'branches' %} show active{% endif %}" id="registration-branches" role="tabpanel" aria-labelledby="tab-branches" tabindex="0">
 <div class="card mb-4">
   <div class="card-header d-flex justify-content-between align-items-center"><span><i class="fa-solid fa-store me-1"></i>Stores &amp; branches</span>
     <a class="btn btn-sm btn-primary" href="{% url 'stores:store_create' %}?return_tab=branches"><i class="fa-solid fa-plus me-1"></i>Add store / branch</a></div>
@@ -90,7 +90,7 @@
   </table></div>
 </div>
 </div>
-<div class="tab-pane fade" id="registration-terminals" role="tabpanel" aria-labelledby="tab-terminals" tabindex="0">
+<div class="tab-pane fade{% if active_tab == 'terminals' %} show active{% endif %}" id="registration-terminals" role="tabpanel" aria-labelledby="tab-terminals" tabindex="0">
 <div class="card mb-4">
   <div class="card-header d-flex justify-content-between align-items-center">
     <span><i class="fa-solid fa-cash-register me-1"></i>POS terminals</span>
@@ -122,7 +122,7 @@
   <div class="card-footer small text-muted">Terminal records identify the POS machine and its store. The default setting is administrative only; POS checkout is not yet bound to a terminal.</div>
 </div>
 </div>
-<div class="tab-pane fade" id="registration-warehouses" role="tabpanel" aria-labelledby="tab-warehouses" tabindex="0">
+<div class="tab-pane fade{% if active_tab == 'warehouses' %} show active{% endif %}" id="registration-warehouses" role="tabpanel" aria-labelledby="tab-warehouses" tabindex="0">
 
 </div>
 </div>
