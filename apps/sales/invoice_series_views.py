@@ -1,10 +1,11 @@
 from decimal import Decimal
 from django.contrib import messages
+from django.http import JsonResponse
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db.models import Q
 from django.shortcuts import get_object_or_404,redirect,render
 from django.urls import reverse
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 from apps.core.decorators import access_required
 from apps.stores.models import Store,RegulatoryApproval
 from .models import InvoiceSeries
@@ -25,6 +26,28 @@ def _metrics(obj):
     percent=Decimal(used)*Decimal("100")/Decimal(total) if total else Decimal("0")
     warning=next((n for n in (obj.warning_threshold_3,obj.warning_threshold_2,obj.warning_threshold_1) if percent>=n),None)
     return {"total_numbers":total,"consumed_numbers":used,"remaining_numbers":remaining,"consumed_percent":percent,"warning_threshold":warning}
+
+
+@access_required("accounts.manage_invoice_series")
+@require_GET
+def invoice_series_terminal_options(request):
+    store_id = request.GET.get("store_id", "").strip()
+    if not store_id.isdigit():
+        return JsonResponse({"results": []})
+    stores = Store.objects.filter(pk=store_id, is_active=True)
+    assigned_store_id = getattr(request.user, "store_id", None)
+    if assigned_store_id and not request.user.has_perm("accounts.manage_settings"):
+        stores = stores.filter(pk=assigned_store_id)
+    store = stores.first()
+    if not store:
+        return JsonResponse({"results": []})
+    terminals = store.terminals.filter(is_active=True).order_by("name", "code")
+    return JsonResponse({
+        "results": [
+            {"id": terminal.pk, "label": f"{terminal.code} — {terminal.name}"}
+            for terminal in terminals
+        ]
+    })
 
 @access_required("accounts.manage_invoice_series")
 def invoice_series_list(request):
