@@ -11,6 +11,12 @@ The implementation extends the existing records rather than creating duplicate t
 - **Store:** assigned BusinessEntity, BIR branch code, head-office designation, registered branch address, and legacy store-level TIN field.
 - **POSTerminal:** existing MIN, machine serial number, and software license number fields remain unchanged.
 
+## Form validation and user guidance
+
+The Business Entity create/edit form explicitly labels the BIR tax registration type and offers only VAT registered or Non-VAT registered. The legacy Not specified value remains available in existing database records for migration/backward compatibility, but it is not selectable in this form. The taxpayer TIN and registered address are required on the form because they are prerequisites for verification. The supporting-document reference is explained as an internal reference only; it is required by the verification action but does not represent an uploaded document.
+
+The Store/Branch form labels the registered branch city and province and explains the supporting branch-document reference and verification notes. Branch address/city/province and evidence are checked by the verification action; saving a draft branch does not itself mark it verified.
+
 ## Added verification tracking
 
 Both BusinessEntity and Store now have:
