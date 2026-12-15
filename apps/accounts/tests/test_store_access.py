@@ -1,0 +1,105 @@
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+
+from apps.accounts.models import UserStoreAssignment
+from apps.accounts.store_access import (
+    accessible_stores,
+    accessible_warehouses,
+    can_access_store,
+    primary_store,
+)
+from apps.stores.models import Store, Warehouse
+
+
+User = get_user_model()
+
+
+class UserStoreAccessSelectorTests(TestCase):
+    def setUp(self):
+        self.store_one = Store.objects.create(name="Branch One", code="BR001")
+        self.store_two = Store.objects.create(name="Branch Two", code="BR002")
+        self.inactive_store = Store.objects.create(
+            name="Inactive Branch", code="BR003", is_active=False
+        )
+        self.warehouse_one = Warehouse.objects.create(
+            store=self.store_one, name="Main Warehouse", code="BR001-MAIN"
+        )
+        self.warehouse_two = Warehouse.objects.create(
+            store=self.store_two, name="Main Warehouse", code="BR002-MAIN"
+        )
+        self.user = User.objects.create_user(
+            username="multi-branch",
+            email="multi-branch@example.com",
+            password="test-password",
+            store=self.store_one,
+        )
+
+    def test_user_can_access_multiple_explicitly_assigned_stores(self):
+        UserStoreAssignment.objects.create(user=self.user, store=self.store_one)
+        UserStoreAssignment.objects.create(user=self.user, store=self.store_two)
+
+        self.assertSetEqual(
+            set(accessible_stores(self.user).values_list("pk", flat=True)),
+            {self.store_one.pk, self.store_two.pk},
+        )
+        self.assertTrue(can_access_store(self.user, self.store_two))
+
+    def test_primary_store_requires_an_active_assignment(self):
+        self.assertIsNone(primary_store(self.user))
+
+        UserStoreAssignment.objects.create(user=self.user, store=self.store_one)
+        self.assertEqual(primary_store(self.user), self.store_one)
+
+    def test_inactive_assignment_does_not_grant_access(self):
+        UserStoreAssignment.objects.create(
+            user=self.user, store=self.store_two, is_active=False
+        )
+
+        self.assertFalse(can_access_store(self.user, self.store_two))
+        self.assertFalse(accessible_stores(self.user).filter(pk=self.store_two.pk).exists())
+
+    def test_inactive_store_does_not_grant_access_even_with_active_assignment(self):
+        UserStoreAssignment.objects.create(user=self.user, store=self.inactive_store)
+
+        self.assertFalse(can_access_store(self.user, self.inactive_store))
+        self.assertFalse(accessible_stores(self.user).filter(pk=self.inactive_store.pk).exists())
+
+    def test_warehouse_selector_is_limited_to_assigned_stores(self):
+        UserStoreAssignment.objects.create(user=self.user, store=self.store_one)
+
+        warehouses = accessible_warehouses(self.user)
+        self.assertSetEqual(
+            set(warehouses.values_list("pk", flat=True)),
+            {self.warehouse_one.pk},
+        )
+
+    def test_selected_store_cannot_expand_warehouse_access(self):
+        UserStoreAssignment.objects.create(user=self.user, store=self.store_one)
+
+        self.assertFalse(
+            accessible_warehouses(self.user, self.store_two).exists()
+        )
+        self.assertSetEqual(
+            set(accessible_warehouses(self.user, self.store_one).values_list("pk", flat=True)),
+            {self.warehouse_one.pk},
+        )
+
+    def test_user_without_assignments_has_no_store_or_warehouse_access(self):
+        self.assertFalse(accessible_stores(self.user).exists())
+        self.assertFalse(accessible_warehouses(self.user).exists())
+        self.assertFalse(can_access_store(self.user, self.store_one))
+        self.assertIsNone(primary_store(self.user))
+
+    def test_superuser_retains_cross_store_access_to_active_stores(self):
+        admin = User.objects.create_superuser(
+            username="root",
+            email="root@example.com",
+            password="test-password",
+        )
+
+        self.assertSetEqual(
+            set(accessible_stores(admin).values_list("pk", flat=True)),
+            {self.store_one.pk, self.store_two.pk},
+        )
+        self.assertTrue(can_access_store(admin, self.store_two))
+        self.assertFalse(can_access_store(admin, self.inactive_store))
