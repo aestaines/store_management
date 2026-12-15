@@ -1,3 +1,5 @@
+from io import StringIO
+
 from django.core.management import call_command
 from django.utils import timezone
 
@@ -31,7 +33,6 @@ class RegulatoryApprovalExpiryCommandTests(RoleTestCase):
             verified_by=self.owner,
         )
 
-        from io import StringIO
         output = StringIO()
         call_command("process_expired_regulatory_approvals", stdout=output)
 
