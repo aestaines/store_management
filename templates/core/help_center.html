@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Help & FAQ{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+  <div><h1 class="h3 mb-1">Help &amp; FAQ</h1><p class="text-muted mb-0">Find practical answers about using the store management system.</p></div>
+</div>
+<div class="card border-0 shadow-sm mb-4"><div class="card-body">
+  <label for="helpSearch" class="form-label fw-semibold">Search help topics</label>
+  <input type="search" class="form-control" id="helpSearch" placeholder="Search questions, VAT, payments, receipts..." autocomplete="off">
+  <div class="form-text">Search by keyword or question. Clear the search to see all topics.</div>
+</div></div>
+{% for section in sections %}
+<section class="mb-4 help-section" data-section-title="{{ section.title|lower }}">
+  <div class="mb-2"><h2 class="h5 mb-1">{{ section.title }}</h2><p class="text-muted small mb-0">{{ section.description }}</p></div>
+  <div class="accordion shadow-sm" id="accordion-{{ section.id }}">
+    {% for faq in section.faqs %}
+    <div class="accordion-item help-item" data-search="{{ section.title|lower }} {{ faq.question|lower }} {{ faq.answer|lower }}">
+      <h3 class="accordion-header" id="heading-{{ section.id }}-{{ forloop.counter }}">
+        <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#answer-{{ section.id }}-{{ forloop.counter }}" aria-expanded="false" aria-controls="answer-{{ section.id }}-{{ forloop.counter }}">{{ faq.question }}</button>
+      </h3>
+      <div id="answer-{{ section.id }}-{{ forloop.counter }}" class="accordion-collapse collapse" aria-labelledby="heading-{{ section.id }}-{{ forloop.counter }}" data-bs-parent="#accordion-{{ section.id }}">
+        <div class="accordion-body text-body-secondary">{{ faq.answer }}</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+<div id="helpNoResults" class="alert alert-light border d-none" role="status">No matching help topics found. Try another keyword.</div>
+<div class="small text-muted mt-4">Help content is updated as workflows are implemented and verified. Features not yet available are not described as current functionality.</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+(() => {
+  const input = document.getElementById('helpSearch');
+  const items = [...document.querySelectorAll('.help-item')];
+  const sections = [...document.querySelectorAll('.help-section')];
+  const empty = document.getElementById('helpNoResults');
+  if (!input) return;
+  input.addEventListener('input', () => {
+    const query = input.value.trim().toLocaleLowerCase();
+    let visible = 0;
+    items.forEach(item => {
+      const match = !query || item.dataset.search.includes(query);
+      item.classList.toggle('d-none', !match);
+      if (match) visible += 1;
+    });
+    sections.forEach(section => {
+      section.classList.toggle('d-none', !section.querySelector('.help-item:not(.d-none)'));
+    });
+    empty.classList.toggle('d-none', visible > 0);
+  });
+})();
+</script>
+{% endblock %}
