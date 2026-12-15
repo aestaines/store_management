@@ -299,3 +299,10 @@ Names and exact interfaces (for example, `accessible_stores(user)`, `can_access_
 - Existing single-store workflows and unrelated module permissions continue to work.
 
 ENH-322 is a cross-cutting access-control change. Implement it incrementally and test each layer before broadening it to the next module. Do not combine it with unrelated UI redesigns or refactorings.
+
+
+## 15. End-to-end product journey and user stories
+
+The product-wide target journey is maintained in [End-to-End Product Journey and User Stories](END_TO_END_PRODUCT_JOURNEY_AND_USER_STORIES.md). It covers the public visitor/landing-page experience, inquiry and onboarding decisions, authentication, first-time business setup, user/store access, dashboard, catalog, suppliers and purchasing, inventory, customers, POS, payment-proof verification, promotions, expenses, cashier accountability, reports, compliance, help/support, non-functional requirements, QA strategy and release gates.
+
+Use the journey guide as the product requirements and acceptance reference across modules. It intentionally distinguishes target behavior from verified implementation. Do not treat a planned journey step as shipped merely because it is documented. Keep the backlog as the implementation-status authority, this roadmap as the architecture/dependency authority, and the module-specific guides as the detailed operational references. Resolve the open decisions in the journey guide before building commercial or regulatory behavior that depends on them.
