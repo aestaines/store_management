@@ -65,6 +65,7 @@ class BusinessEntity(TimeStampedModel):
                 previous[field] != getattr(self, field)
                 for field in self.IDENTITY_FIELDS
                 if update_fields is None or field in update_fields
+                or field.removesuffix("_id") in update_fields
             )
             if changed and self.registration_verification_status == RegistrationVerificationStatus.VERIFIED:
                 self.registration_verification_status = RegistrationVerificationStatus.UNVERIFIED
