@@ -9,7 +9,7 @@
     <a class="btn btn-sm btn-primary" href="{% url 'stores:business_entity_create' %}"><i class="fa-solid fa-plus me-1"></i>Add business entity</a>
   </div>
   <div class="table-responsive"><table class="table mb-0 align-middle">
-    <thead><tr><th>Registered name</th><th>Business name</th><th>TIN</th><th>Tax type</th><th>Locations</th><th>Status</th><th></th></tr></thead>
+    <thead><tr><th>Registered name</th><th>Business name</th><th>TIN</th><th>Tax type</th><th>Locations</th><th>Registration verification</th><th>Status</th><th></th></tr></thead>
     <tbody>
     {% for entity in business_entities %}
       <tr>
@@ -18,11 +18,23 @@
         <td>{{ entity.tin|default:"—" }}</td>
         <td>{{ entity.get_tax_registration_status_display }}</td>
         <td><span class="badge text-bg-info">{{ entity.stores.count }}</span></td>
+        <td>
+          {% if entity.registration_verification_status == "verified" %}
+            <span class="badge text-bg-success">Verified</span>
+            <div class="small text-muted">{% if entity.registration_verified_at %}{{ entity.registration_verified_at|date:"Y-m-d H:i" }}{% endif %}</div>
+          {% else %}
+            <span class="badge text-bg-warning">Not verified</span>
+            <form method="post" action="{% url 'stores:business_entity_verify' entity.pk %}" class="mt-1">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-success" type="submit">Verify identity</button>
+            </form>
+          {% endif %}
+          {% if entity.registration_document_reference %}<div class="small text-muted">Evidence: {{ entity.registration_document_reference }}</div>{% endif %}
+        </td>
         <td>{% if entity.is_active %}<span class="badge text-bg-success-subtle text-success-emphasis">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
         <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:business_entity_edit' entity.pk %}"><i class="fa-solid fa-pen"></i></a></td>
       </tr>
     {% empty %}
-      <tr><td colspan="7" class="text-center text-muted py-3">No registered business entities yet.</td></tr>
+      <tr><td colspan="8" class="text-center text-muted py-3">No registered business entities yet.</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
@@ -33,7 +45,7 @@
   <div class="card-header d-flex justify-content-between align-items-center"><span><i class="fa-solid fa-store me-1"></i>Stores &amp; branches</span>
     <a class="btn btn-sm btn-primary" href="{% url 'stores:store_create' %}"><i class="fa-solid fa-plus me-1"></i>Add store / branch</a></div>
   <div class="table-responsive"><table class="table mb-0 align-middle">
-    <thead><tr><th>Store / branch</th><th>Business entity</th><th>Branch code</th><th>Contact</th><th>Currency</th><th>Status</th><th></th></tr></thead>
+    <thead><tr><th>Store / branch</th><th>Business entity</th><th>Branch code</th><th>Contact</th><th>Currency</th><th>Registration verification</th><th>Status</th><th></th></tr></thead>
     <tbody>
     {% for s in stores %}
     <tr>
@@ -46,11 +58,23 @@
       {% else %}<span class="text-muted">Not assigned</span>{% endif %}</td>
       <td>{{ s.branch_code|default:"—" }}</td>
       <td class="small">{{ s.phone }}<br>{{ s.email }}</td><td>{{ s.currency_symbol }}</td>
+      <td>
+        {% if s.registration_verification_status == "verified" %}
+          <span class="badge text-bg-success">Verified</span>
+          <div class="small text-muted">{% if s.registration_verified_at %}{{ s.registration_verified_at|date:"Y-m-d H:i" }}{% endif %}</div>
+        {% else %}
+          <span class="badge text-bg-warning">Not verified</span>
+          <form method="post" action="{% url 'stores:store_verify' s.pk %}" class="mt-1">{% csrf_token %}
+            <button class="btn btn-sm btn-outline-success" type="submit">Verify branch</button>
+          </form>
+        {% endif %}
+        {% if s.registration_document_reference %}<div class="small text-muted">Evidence: {{ s.registration_document_reference }}</div>{% endif %}
+      </td>
       <td>{% if s.is_active %}<span class="badge text-bg-success-subtle text-success-emphasis">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
       <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:store_edit' s.pk %}"><i class="fa-solid fa-pen"></i></a></td>
     </tr>
     {% empty %}
-      <tr><td colspan="7" class="text-center text-muted py-3">No stores yet. Run: python manage.py seed_store</td></tr>
+      <tr><td colspan="8" class="text-center text-muted py-3">No stores yet. Run: python manage.py seed_store</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
