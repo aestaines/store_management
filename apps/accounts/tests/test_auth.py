@@ -79,7 +79,7 @@ class AccessMatrixTests(RoleTestCase):
     def test_403_page_is_friendly(self):
         self.client.force_login(self.cashier)
         resp = self.client.get(reverse("accounts:user_list"))
-        self.assertContains(resp, "Access denied", status_code=403)
+        self.assertContains(resp, "Access Denied", status_code=403)
 
     def test_404_page_renders_for_anonymous_and_signed_in(self):
         self.assertEqual(self.client.get("/does-not-exist/").status_code, 404)
