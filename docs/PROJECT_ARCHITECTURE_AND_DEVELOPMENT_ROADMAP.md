@@ -1,6 +1,6 @@
 # Project Architecture and Development Roadmap
 
-> Reviewed against the GitHub master branch on 15 December 2026.
+> Reviewed against the GitHub master branch on 16 December 2026.
 >
 > This is the working engineering guide for future enhancements. It records architecture visible in source, established business rules, known gaps, and a safe development order. It is not a full line-by-line audit, production security certification, or proof of regulatory compliance.
 
@@ -233,3 +233,69 @@ An expired operational permit should flag the permit for attention and renewal. 
 4. Keep registration verification, permit validity and Store/Branch operational status independent. Never infer one from another.
 
 The permit examples above describe common Philippine practice, not a complete legal inventory. Confirm the requirements and validity period for each actual permit with its issuing authority or a qualified local compliance professional.
+
+
+## 14. Explicit user store access and multi-store operations — ENH-322
+
+### 14.1 Problem and objective
+
+The current access design is centered on a single `User.store` assignment and the shared `scoped_store_id()` / `scope_store()` helpers. The existing behavior must be reviewed carefully before implementation: users with `accounts.manage_settings` can bypass the current store filter, and users without an assigned store can also receive an unfiltered queryset. Neither condition is a safe substitute for explicit operational access.
+
+ENH-322 introduces deliberate store assignments while keeping POS duty location separate from broader operational access. The implementation must be based on the live models, forms, views, services and tests on GitHub master; this document records the approved target behavior, not a decision to force a particular database implementation before inspection.
+
+### 14.2 Approved business rules
+
+1. **Explicit assignments:** A user may be assigned to one or more active stores/branches. A single-store assignment remains a simple and supported case.
+2. **Primary POS store:** A user who is allowed to operate POS must have exactly one primary/default POS store, and that store must be among the user's active assignments. This requirement also applies to managers and administrators when they use POS.
+3. **POS location:** POS opens at the user's primary store and uses an active warehouse belonging to that store. Ordinary cashiers cannot freely switch their operating store from within POS.
+4. **Terminal binding:** The POS terminal/register used for a session must be registered to the same store as the user's primary POS store. A mismatch must block access with a clear explanation; client-side selection is not authorization.
+5. **Manager-controlled duty allocation:** An authorized manager or administrator changes a user's store assignments or primary POS store before the user begins duty (for example, a reliever assignment). The initial implementation may use manual assignment changes; scheduled assignments can be considered separately.
+6. **Operational store selection:** Inventory, purchasing and other store-aware operational modules may let a user choose among explicitly assigned stores when the user's permissions allow the requested action.
+7. **Warehouse dependency:** Warehouse/location choices must be limited to active warehouses belonging to the selected authorized store. A warehouse ID submitted directly or tampered into a request must be rejected if it does not belong to that store or is not accessible to the user.
+8. **Transfers:** A stock transfer requires authorization for both the source and destination stores/warehouses. Access to only one side is insufficient.
+9. **Permissions remain separate:** Store assignment answers *where* a user may operate; Django permissions/roles answer *what* the user may do there. Assignment must not grant module permissions, and a module permission must not grant access to every store.
+10. **No implicit global access:** A missing store assignment must never mean unrestricted access. Cross-store access for Super Administrators and appropriately authorized Store Owners may remain deliberate and permission-controlled; it must not arise merely because a user has no store or has `manage_settings`.
+11. **Historical integrity:** Changing assignments or the primary POS store must not rewrite or relocate existing sales, held transactions, stock movements, transfers, purchases, returns or other historical records. Each transaction retains its actual operating store.
+12. **Auditability:** Assignment additions/removals and primary-store changes must record the actor, affected user, before/after store assignments and primary store, timestamp, and useful reason/context where available.
+
+### 14.3 Shared access architecture
+
+Create or refine a single shared store-access service/API rather than duplicating slightly different checks across modules. Its responsibilities should include:
+
+- Return the stores explicitly accessible to a user for the relevant operation.
+- Check whether a user may access a particular store.
+- Return warehouses accessible to a user, optionally constrained to a selected authorized store.
+- Resolve and validate the user's primary POS store.
+- Validate that a selected warehouse belongs to the selected store and is within the user's access.
+- Validate both endpoints of cross-store workflows such as transfers.
+
+Names and exact interfaces (for example, `accessible_stores(user)`, `can_access_store(user, store)`, and `accessible_warehouses(user, store=None)`) are illustrative. Inspect existing selectors and service conventions before choosing the final API. Replace unsafe implicit fallbacks centrally, then migrate consumers module by module. Do not rely on hidden dropdown options as the security boundary; validate every relevant GET/POST identifier and service call on the server.
+
+### 14.4 Implementation sequence
+
+1. **Repository inspection:** Review the current User and Store models, role/permission setup, account create/edit forms and views, current scope helpers, store/warehouse selectors, POS location resolution, terminal ownership/binding, and all consumers of `scope_store()`. Map the existing tests before changing behavior.
+2. **Assignment and primary-store data model:** Implement explicit user-to-store assignments and a primary-store invariant with a careful migration/backfill from existing `User.store` values. Preserve compatibility where needed during rollout; do not discard existing assignments.
+3. **Account administration UI:** Allow authorized administrators/managers to add or remove store assignments and designate one primary POS store where applicable. Prevent selecting an unassigned or inactive primary store. Audit changes.
+4. **Shared access service:** Implement the central store/warehouse access API and safe behavior for users with no assignments. Keep role permissions independent of store scope.
+5. **POS enforcement:** Resolve POS only from the primary store, require an eligible active warehouse, and verify terminal/store matching. Do not add a cashier-controlled store switch.
+6. **Operational modules:** Update inventory, purchasing, transfers, sales/returns, expenses, suppliers/customers where store-scoped, reports, dashboard, audit views and other consumers based on the access matrix. For transfers, validate both endpoints.
+7. **Regression and data-integrity verification:** Test migration/backfill, existing single-store users, multi-store users, inactive/unassigned stores, elevated roles, unauthorized IDs, cross-store boundaries, audit events and immutable historical ownership.
+8. **User verification:** After automated checks pass, provide a clear pull/test signal for local migration and targeted/full tests, followed by guided desktop/mobile UI and workflow checks. Mark the backlog complete only after both code/test verification and the required user workflow checks.
+
+### 14.5 Minimum acceptance tests
+
+- A single-store user sees and operates only the assigned store.
+- A multi-store user can select only assigned stores in authorized operational modules.
+- A POS-enabled user without a valid primary store cannot enter POS.
+- The primary POS store must be an active assignment; changing/removing that assignment must enforce the invariant.
+- Cashiers cannot switch POS store by changing browser parameters or submitting a forged request.
+- A terminal registered to a different store than the user's primary POS store is rejected.
+- A warehouse from another store or an unassigned store is rejected even when its ID is submitted directly.
+- A transfer is denied unless the user is authorized for both source and destination.
+- A user with no store assignments receives no implicit global operational access.
+- Elevated cross-store access is granted only by the explicit elevated-role/permission policy; it does not remove the primary-store requirement for POS.
+- Assignment and primary-store changes produce accurate audit records.
+- Existing sales, held sales, stock movements, transfers, purchases and returns retain their original store after assignment changes.
+- Existing single-store workflows and unrelated module permissions continue to work.
+
+ENH-322 is a cross-cutting access-control change. Implement it incrementally and test each layer before broadening it to the next module. Do not combine it with unrelated UI redesigns or refactorings.
