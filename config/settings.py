@@ -178,6 +178,7 @@ MEDIA_ROOT = BASE_DIR / "media"
 # Private payment proof storage.
 # This directory is not served through MEDIA_URL.
 PRIVATE_PAYMENT_PROOF_ROOT = BASE_DIR / "private_uploads" / "payment_proofs"
+PRIVATE_REGISTRATION_DOCUMENT_ROOT = BASE_DIR / "private_uploads" / "registration_documents"
 
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 UPLOAD_MAX_BYTES = 5 * 1024 * 1024
