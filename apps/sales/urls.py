@@ -8,6 +8,7 @@ app_name = "sales"
 
 urlpatterns = [
     path("pos/", views.pos, name="pos"),
+    path("api/invoice-series/terminals/", invoice_series_views.invoice_series_terminal_options, name="api_invoice_series_terminal_options"),
     path("invoice-series/", invoice_series_views.invoice_series_list, name="invoice_series_list"),
     path("invoice-series/new/", invoice_series_views.invoice_series_create, name="invoice_series_create"),
     path("invoice-series/<int:pk>/", invoice_series_views.invoice_series_detail, name="invoice_series_detail"),
