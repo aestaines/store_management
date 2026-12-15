@@ -395,6 +395,12 @@ class RegulatoryApproval(TimeStampedModel):
             errors["store"] = "The selected branch does not belong to this taxpayer."
         if self.terminal_id and self.store_id and self.terminal.store_id != self.store_id:
             errors["terminal"] = "The selected terminal does not belong to the selected branch."
+        if self.business_entity_id and not self.business_entity.is_active and self.is_active:
+            errors["is_active"] = "An inactive taxpayer cannot have an active regulatory approval."
+        if self.store_id and not self.store.is_active and self.is_active:
+            errors["is_active"] = "An inactive branch cannot have an active regulatory approval."
+        if self.terminal_id and not self.terminal.is_active and self.is_active:
+            errors["is_active"] = "An inactive terminal cannot have an active regulatory approval."
         if self.valid_from and self.valid_until and self.valid_until < self.valid_from:
             errors["valid_until"] = "The expiry date cannot be earlier than the effective date."
         if self.status == self.Status.VERIFIED:
