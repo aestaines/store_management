@@ -60,6 +60,28 @@ class InvoiceSeriesViewTests(RoleTestCase):
         self.assertEqual(response.context["form"]["store"].value(), self.branch.pk)
         self.assertEqual(response.context["form"]["terminal"].value(), terminal.pk)
 
+    def test_edit_branch_scope_shows_saved_store_and_disables_terminal_in_ui(self):
+        series = self.make_series(store=self.branch)
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("sales:invoice_series_edit", args=[series.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["form"]["scope"].value(), InvoiceSeries.Scope.BRANCH)
+        self.assertEqual(response.context["form"]["store"].value(), self.branch.pk)
+        self.assertIsNone(response.context["form"]["terminal"].value())
+        self.assertContains(response, f'<option value="{self.branch.pk}" selected')
+        self.assertContains(response, "Not applicable for this scope")
+        self.assertContains(response, "Required only for POS Terminal scope")
+
+    def test_edit_taxpayer_scope_has_no_store_or_terminal_selection(self):
+        series = self.make_series()
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("sales:invoice_series_edit", args=[series.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["form"]["scope"].value(), InvoiceSeries.Scope.TAXPAYER)
+        self.assertIsNone(response.context["form"]["store"].value())
+        self.assertIsNone(response.context["form"]["terminal"].value())
+        self.assertContains(response, "Not applicable to Taxpayer scope")
+
     def test_edit_draft_keeps_its_existing_inactive_terminal_selected(self):
         terminal = POSTerminal.objects.create(
             store=self.branch, code="SER-EDIT-02", name="Inactive Saved Terminal",
