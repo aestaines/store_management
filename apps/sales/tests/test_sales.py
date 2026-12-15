@@ -750,7 +750,10 @@ class PosViewTests(SalesBase):
         first = self.post_json("sales:api_checkout", payload).json()
         again = self.post_json("sales:api_checkout", payload).json()
         self.assertTrue(first["ok"] and again["duplicate"])
-        self.assertEqual(Sale.objects.get().total, D("224.00"))
+        sale = Sale.objects.get()
+        self.assertEqual(sale.total, D("224.00"))
+        self.assertIsNotNone(sale.terminal_id)
+        self.assertEqual(sale.terminal_id, self.client.session["pos_terminal_id"])
         self.assertEqual(on_hand(self.item), D("8"))
         self.assertIn("print=1", first["receipt_url"])
 
