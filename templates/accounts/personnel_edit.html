@@ -19,4 +19,59 @@
 <div class="row g-3 mt-2"><div class="col-md-6"><label class="form-label" for="{{ form.photo.id_for_label }}">Personnel photo (optional)</label><div class="mb-2">{% if has_photo %}<img src="{% url 'accounts:personnel_photo' membership.pk %}" alt="Personnel photo" width="96" height="96" class="rounded object-fit-cover">{% else %}<i class="fa-solid fa-user-circle fa-3x text-secondary"></i>{% endif %}</div>{{ form.photo }}{{ form.photo.errors }}<div class="form-text">JPEG, PNG or WebP, up to 2 MB.</div>{% if has_photo %}<div class="mt-2">{{ form.remove_photo }} <label for="{{ form.remove_photo.id_for_label }}">Remove photo</label></div>{% endif %}</div></div>
 <div class="d-flex gap-2 mt-3"><button type="submit" class="btn btn-primary">Save changes</button><a href="{% url 'accounts:personnel_list' %}" class="btn btn-outline-secondary">Cancel</a></div>
 </form>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const input = document.getElementById("id_photo");
+    if (!input) return;
+    const preview = document.createElement("img");
+    preview.alt = "Selected personnel photo preview";
+    preview.className = "rounded object-fit-contain mt-2 d-none";
+    preview.width = 120;
+    preview.height = 120;
+    const hint = document.createElement("div");
+    hint.className = "form-text";
+    hint.setAttribute("aria-live", "polite");
+    input.insertAdjacentElement("afterend", preview);
+    preview.insertAdjacentElement("afterend", hint);
+    let url = null;
+    function clearPreview() {
+        if (url) URL.revokeObjectURL(url);
+        url = null;
+        preview.removeAttribute("src");
+        preview.classList.add("d-none");
+        hint.textContent = "";
+    }
+    input.addEventListener("change", function () {
+        clearPreview();
+        const file = input.files[0];
+        if (!file) return;
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 2 * 1024 * 1024) {
+            input.value = "";
+            hint.textContent = "Choose a JPEG, PNG or WebP image up to 2 MB.";
+            return;
+        }
+        url = URL.createObjectURL(file);
+        preview.onload = function () {
+            preview.classList.remove("d-none");
+            hint.textContent = "Selected photo — saved only when you submit.";
+        };
+        preview.onerror = function () {
+            clearPreview();
+            input.value = "";
+            hint.textContent = "This image could not be previewed.";
+        };
+        preview.src = url;
+        const remove = document.getElementById("id_remove_photo");
+        if (remove) remove.checked = false;
+    });
+    const remove = document.getElementById("id_remove_photo");
+    if (remove) remove.addEventListener("change", function () {
+        if (remove.checked) {
+            input.value = "";
+            clearPreview();
+            hint.textContent = "Existing photo will be removed when you save.";
+        }
+    });
+});
+</script>
 {% endblock %}
