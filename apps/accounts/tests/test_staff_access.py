@@ -44,6 +44,7 @@ class StaffAccessTests(TestCase):
         self.staff.refresh_from_db()
         self.assertEqual(a.role, "Store Manager")
         self.assertFalse(a.is_active)
+        self.assertEqual(a.lifecycle_status, "inactive")
         self.assertTrue(b.is_active)
         self.assertEqual(b.role, "Cashier")
         self.assertTrue(self.staff.is_active)
