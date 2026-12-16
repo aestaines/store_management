@@ -488,3 +488,84 @@ Track review and preparation elapsed time by branch/order type. Use configurable
 - Test normal, bulk, stale-stock, concurrent reservation, quotation expiry, customer rejection, partial pick, approved substitution, delayed preparation, courier unavailable, pickup and notification failure scenarios.
 
 See Journey S in the end-to-end guide for customer/staff stories and acceptance criteria.
+
+
+## 18. Tenant Customization, Branding & Extension Framework (ENH-326)
+
+### 18.1 Product principle
+
+Adopt the principle **one core platform, multiple business experiences**. The shared platform should support tenant-specific presentation and approved business variations without creating and maintaining a separate application codebase for every subscribing customer.
+
+Customization is a product capability and a potential paid service, but it must not weaken tenant isolation, authorization, data integrity, auditability, upgradeability or operational reliability.
+
+### 18.2 Customization tiers
+
+1. **Self-service configuration (included according to plan):** business logo and branding, supported colors/theme options, receipt and storefront presentation, dashboard widgets, table/column preferences, permitted module settings and other safe tenant-level preferences.
+2. **Paid configuration and extensions:** additional report layouts, supported custom fields, configurable approval/workflow variations, specialized POS or storefront presentation, and integrations implemented through approved extension points.
+3. **Enterprise customization:** larger industry-specific workflows, complex integrations, substantial UI experiences or dedicated infrastructure/deployments, subject to technical review, quotation, support and maintenance terms.
+
+Subscription plans may control access to features and configuration limits, but plan entitlements must never replace server-side permission checks.
+
+### 18.3 Architecture capabilities
+
+Design for these capabilities progressively:
+
+- **Tenant settings and branding:** store configuration against the correct BusinessEntity/tenant, with explicit inheritance rules where branch-level overrides are supported.
+- **UI configuration:** supported themes, dashboard composition, visible widgets, table columns and page preferences. Keep core navigation, security controls and critical transaction steps consistent and accessible.
+- **Feature entitlements and flags:** distinguish platform capabilities, subscription entitlements, tenant enablement and individual user permissions. A feature is usable only when all required conditions are satisfied.
+- **Custom fields:** typed, validated, permission-aware fields with defined ownership, indexing/reporting behavior, retention and export rules. Avoid uncontrolled schema changes per customer.
+- **Workflow configuration:** allow only documented, validated variations of supported state transitions. Never permit tenant settings to skip required approvals, payment verification, stock reservation, audit events or compliance controls.
+- **Extension points and adapters:** expose stable, versioned interfaces for approved integrations and extensions rather than requiring edits to unrelated core modules.
+- **Audit and lifecycle management:** record who requested, approved, configured, activated, changed or disabled tenant customizations, including version and effective date.
+
+### 18.4 Extension security and governance
+
+Do not execute arbitrary customer-uploaded Python, Django applications, SQL or JavaScript inside the shared SaaS application. Customer-specific extensions must be developed or reviewed through a controlled process and must:
+
+- Declare the capabilities, data scopes and permissions they require.
+- Enforce tenant context and least-privilege access on every operation.
+- Use approved APIs/events and avoid direct mutation of protected core records.
+- Be tested for authorization, tenant isolation, data integrity, performance and failure recovery.
+- Declare supported platform/API versions and have a compatibility/deprecation policy.
+- Be explicitly approved and activated for the intended tenant.
+- Produce auditable activation, configuration, execution and failure records where applicable.
+- Be disableable without corrupting core business records or blocking essential operations.
+
+An extension must not be able to grant its users permissions they do not otherwise possess.
+
+### 18.5 Customer request and commercial process
+
+Use a controlled request lifecycle:
+
+1. Capture the customer's business problem and expected outcome.
+2. Evaluate whether an existing setting, plan feature or reusable product enhancement already solves it.
+3. Decide whether the requirement belongs in the shared product, a tenant configuration, a paid extension/professional-services engagement or a dedicated enterprise deployment.
+4. Provide an agreed scope, acceptance criteria, price, delivery estimate, ownership/licensing terms, support obligations and recurring maintenance costs where applicable.
+5. Develop and test in a non-production environment, obtain customer acceptance, then activate for the intended tenant.
+6. Record versions, changes, support status and deactivation/exit arrangements.
+
+Prefer adding broadly useful capabilities to the shared product when they fit its direction. Do not promise unlimited customization or commit to one-off changes that create unsafe forks.
+
+### 18.6 Commercial, deployment and data boundaries
+
+- The standard offer is a shared multi-tenant SaaS platform with tenant-isolated data and configurable experiences.
+- Platform-provided subdomains should be the initial domain option; customer-owned custom domains may be supported through verified tenant-domain mapping, ownership validation, TLS and safe routing.
+- Dedicated deployments or isolated infrastructure may be offered as a separately priced enterprise option after operational and security requirements are defined.
+- Define ownership and permitted reuse of custom development, ongoing maintenance, subscription cancellation effects, extension deactivation and customer data export before accepting paid work.
+- Never delete tenant data immediately because a subscription expires. Apply a documented grace, suspension, recovery, retention and export policy.
+
+### 18.7 Implementation sequence and release gates
+
+Do not build a general-purpose plugin marketplace or arbitrary extension runtime in the initial release. Implement incrementally:
+
+1. Establish reliable tenant boundaries and tenant-scoped settings.
+2. Add safe branding and basic appearance preferences.
+3. Add configurable dashboards and supported page/table preferences.
+4. Add subscription entitlements and feature flags with server-side enforcement.
+5. Add carefully scoped custom fields and workflow configuration where justified by real customer needs.
+6. Introduce versioned extension APIs/adapters and an approval lifecycle.
+7. Consider a marketplace or more advanced extension ecosystem only after governance, support and security operations are mature.
+
+Acceptance tests must verify that one tenant cannot read or change another tenant's settings, branding, custom fields, extension configuration or data; disabling a feature cannot be bypassed by direct requests; extensions cannot exceed granted permissions; and core workflows remain valid when customizations are absent, changed or disabled.
+
+ENH-326 is a planned architectural requirement, not a claim that these capabilities are already implemented.
