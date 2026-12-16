@@ -20,6 +20,10 @@ def personnel_for_user(actor, *, business_entity_id=None, search="", role="", st
                        Q(user__email__icontains=search))
     if role:
         qs = qs.filter(role=role)
-    if status in ("active", "inactive"):
-        qs = qs.filter(is_active=status == "active")
+    if status == "pending":
+        qs = qs.filter(lifecycle_status="pending", is_active=False)
+    elif status == "active":
+        qs = qs.filter(is_active=True)
+    elif status == "inactive":
+        qs = qs.filter(is_active=False).exclude(lifecycle_status="pending")
     return qs

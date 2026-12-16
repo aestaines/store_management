@@ -25,6 +25,7 @@ class StaffOnboardingTests(TestCase):
         self.assertEqual(membership.created_by, self.owner)
         self.assertEqual(membership.business_entity, self.entity)
         self.assertFalse(membership.is_active)
+        self.assertEqual(membership.lifecycle_status, "pending")
         self.assertFalse(user.is_active)
         self.assertFalse(user.has_usable_password())
         self.assertFalse(user.is_staff)

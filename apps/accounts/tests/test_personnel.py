@@ -20,6 +20,13 @@ class PersonnelDirectoryTests(TestCase):
         self.assertEqual(list(personnel_for_user(a, search="EMP-001")), [m])
         self.assertFalse(personnel_for_user(a, business_entity_id=y.pk).exists())
         self.assertFalse(personnel_for_user(a, search="cashier-b").exists())
-        self.assertEqual(list(personnel_for_user(a, role="Cashier", status="inactive")), [m])
+        self.assertEqual(list(personnel_for_user(a, role="Cashier", status="pending")), [m])
+        self.assertFalse(personnel_for_user(a, status="inactive").exists())
+        self.assertFalse(personnel_for_user(a, status="pending", business_entity_id=y.pk).exists())
         self.assertFalse(personnel_for_user(a, status="active").exists())
         self.assertFalse(personnel_for_user(m.user).exists())
+
+        m.lifecycle_status = "inactive"
+        m.save(update_fields=["lifecycle_status"])
+        self.assertEqual(list(personnel_for_user(a, status="inactive")), [m])
+        self.assertFalse(personnel_for_user(a, status="pending").exists())

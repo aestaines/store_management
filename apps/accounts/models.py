@@ -172,6 +172,7 @@ class BusinessEntityStaffMembership(models.Model):
     )
     employee_id = models.CharField(max_length=50, null=True, blank=True)
     role = models.CharField(max_length=40, choices=[["Store Manager","Store Manager"],["Cashier","Cashier"],["Inventory Staff","Inventory Staff"],["Purchasing Staff","Purchasing Staff"],["Accountant / Finance Staff","Accountant / Finance Staff"]])
+    lifecycle_status = models.CharField(max_length=10, choices=[("pending", "Pending"), ("active", "Active"), ("inactive", "Inactive")], default="active")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
