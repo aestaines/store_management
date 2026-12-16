@@ -25,3 +25,9 @@ class EmployeeIdEditTests(TestCase):
         args["employee_id"] = " "
         with self.assertRaises(ValidationError):
             change_employee_id(actor=a, **args)
+        args["employee_id"] = "e1"
+        with self.assertRaises(ValidationError):
+            change_employee_id(actor=a, **args)
+        with self.assertRaises(ValidationError):
+            provision_staff_account(actor=a, business_entity=entity, username="another",
+                                    email="another@example.com", role="Cashier", employee_id="e1")

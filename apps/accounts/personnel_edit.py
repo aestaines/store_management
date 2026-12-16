@@ -2,7 +2,7 @@
 from django.core.exceptions import ValidationError
 from django.db import transaction, IntegrityError
 from apps.audit_logs.services import Action, record
-from .models import BusinessEntityStaffMembership
+from .models import BusinessEntityStaffMembership, RetiredEmployeeId
 from .staff_access import _authorized_entity
 
 
@@ -24,8 +24,12 @@ def change_employee_id(*, actor, business_entity, user, employee_id):
     old = membership.employee_id
     if old == value:
         return membership
+    if RetiredEmployeeId.objects.filter(business_entity=entity, employee_id__iexact=value).exists():
+        raise ValidationError("Employee ID has been retired in this business.")
     try:
         with transaction.atomic():
+            if old:
+                RetiredEmployeeId.objects.create(business_entity=entity, membership=membership, employee_id=old.upper())
             membership.employee_id = value
             membership.save(update_fields=["employee_id", "updated_at"])
     except IntegrityError as exc:
