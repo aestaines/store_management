@@ -48,8 +48,13 @@ class BusinessEntityMembershipAdmin(admin.ModelAdmin):
     search_fields = ("business_entity__registered_name", "business_entity__business_name", "user__username", "user__email")
 
 
-# Membership changes must go through audited business_access services.
-# Keep this model visible for support inspection, but prevent direct edits.
-BusinessEntityMembershipAdmin.has_add_permission = lambda self, request: False
-BusinessEntityMembershipAdmin.has_change_permission = lambda self, request, obj=None: False
-BusinessEntityMembershipAdmin.has_delete_permission = lambda self, request, obj=None: False
+    # Membership changes must go through audited business_access services.
+    # Keep this model visible for support inspection, but prevent direct edits.
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
