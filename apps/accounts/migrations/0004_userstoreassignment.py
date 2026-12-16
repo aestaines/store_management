@@ -1,3 +1,5 @@
+from itertools import islice
+
 from django.db import migrations, models
 import django.db.models.deletion
 
@@ -6,14 +8,21 @@ def copy_legacy_store_assignments(apps, schema_editor):
     User = apps.get_model("accounts", "User")
     UserStoreAssignment = apps.get_model("accounts", "UserStoreAssignment")
     database = schema_editor.connection.alias
-    assignments = [
+    batch_size = 1000
+    legacy_assignments = (
         UserStoreAssignment(user_id=user_id, store_id=store_id, is_active=True)
-        for user_id, store_id in User.objects.using(database).exclude(store_id__isnull=True).values_list("pk", "store_id")
-    ]
-    UserStoreAssignment.objects.using(database).bulk_create(
-        assignments,
-        ignore_conflicts=True,
+        for user_id, store_id in User.objects.using(database)
+        .exclude(store_id__isnull=True)
+        .values_list("pk", "store_id")
+        .iterator(chunk_size=batch_size)
     )
+
+    while batch := list(islice(legacy_assignments, batch_size)):
+        UserStoreAssignment.objects.using(database).bulk_create(
+            batch,
+            batch_size=batch_size,
+            ignore_conflicts=True,
+        )
 
 
 class Migration(migrations.Migration):
