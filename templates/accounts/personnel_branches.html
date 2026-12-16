@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Personnel branches{% endblock %}
+{% block content %}
+<h3 class="page-title mb-3">Personnel branch assignments</h3>
+<div class="card card-body mb-3">
+<strong>{{ membership.user.display_name }} · {{ membership.employee_id|default:"Not assigned" }}</strong>
+<div class="text-muted">{{ membership.business_entity.registered_name }} · {{ membership.role }}</div>
+</div>
+{% if not can_assign %}<div class="alert alert-info">Operational branch assignment is unavailable until the account and business membership are active. Existing assignments can still be revoked.</div>{% endif %}
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+<thead><tr><th>Branch</th><th>Branch status</th><th>Assignment</th><th>Actions</th></tr></thead>
+<tbody>{% for branch in branches %}
+<tr><td>{{ branch.name }}</td><td>{% if branch.is_active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
+<td>{% if branch.assigned %}<span class="badge text-bg-success">Assigned</span>{% if membership.user.store_id == branch.pk %} <span class="badge text-bg-primary">Primary</span>{% endif %}{% else %}<span class="text-muted">Not assigned</span>{% endif %}</td>
+<td><form method="post" class="d-flex gap-2">{% csrf_token %}<input type="hidden" name="branch" value="{{ branch.pk }}">
+{% if branch.assigned %}
+{% if can_assign and branch.is_active and membership.user.store_id != branch.pk %}<button class="btn btn-sm btn-outline-primary" name="action" value="primary" type="submit">Set primary</button>{% endif %}
+<button class="btn btn-sm btn-outline-danger" name="action" value="remove" type="submit" onclick="return confirm('Remove this branch assignment?');">Remove</button>
+{% elif can_assign and branch.is_active %}<button class="btn btn-sm btn-outline-primary" name="action" value="assign" type="submit">Assign</button>{% else %}<span class="text-muted">Unavailable</span>{% endif %}
+</form></td></tr>
+{% empty %}<tr><td colspan="4" class="text-muted">No branches registered for this business.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+<a href="{% url 'accounts:personnel_list' %}" class="btn btn-outline-secondary mt-3">Back to personnel</a>
+{% endblock %}
