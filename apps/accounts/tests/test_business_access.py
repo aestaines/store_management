@@ -175,3 +175,24 @@ class BusinessEntityMembershipTests(TestCase):
             add_business_administrator(
                 actor=self.owner, business_entity=entity, user=self.admin
             )
+
+    def test_inactive_user_cannot_access_business_membership(self):
+        entity = self.create_entity()
+        self.owner.is_active = False
+        self.owner.save(update_fields=["is_active"])
+
+        self.assertFalse(can_administer_business_entity(self.owner, entity))
+        self.assertFalse(business_entities_for_user(self.owner).filter(pk=entity.pk).exists())
+
+    def test_inactive_superuser_cannot_access_business_membership(self):
+        platform_admin = User.objects.create_superuser(
+            username="inactive-platform-admin",
+            email="inactive-platform@example.com",
+            password="test-password",
+        )
+        entity = self.create_entity()
+        platform_admin.is_active = False
+        platform_admin.save(update_fields=["is_active"])
+
+        self.assertFalse(can_administer_business_entity(platform_admin, entity))
+        self.assertFalse(business_entities_for_user(platform_admin).filter(pk=entity.pk).exists())
