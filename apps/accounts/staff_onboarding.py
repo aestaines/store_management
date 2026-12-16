@@ -4,7 +4,8 @@ from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 
 from apps.audit_logs.services import Action, record
-from .models import BusinessEntityStaffMembership, RetiredEmployeeId, User
+from .models import BusinessEntityStaffMembership, User
+from .employee_ids import validate_new_employee_id
 from .staff_access import _authorized_entity
 
 
@@ -14,13 +15,7 @@ def provision_staff_account(*, actor, business_entity, username, email, role, em
     entity = _authorized_entity(actor, business_entity)
     if role not in dict(BusinessEntityStaffMembership._meta.get_field("role").choices):
         raise ValidationError("Choose a permitted staff role.")
-    employee_id = employee_id.strip().upper()
-    if not employee_id or len(employee_id) > 50:
-        raise ValidationError("Employee ID is required and must not exceed 50 characters.")
-    if BusinessEntityStaffMembership.objects.filter(business_entity=entity, employee_id__iexact=employee_id).exists():
-        raise ValidationError("Employee ID is already assigned in this business.")
-    if RetiredEmployeeId.objects.filter(business_entity=entity, employee_id__iexact=employee_id).exists():
-        raise ValidationError("Employee ID has been retired in this business.")
+    employee_id = validate_new_employee_id(entity, employee_id)
     username = User.normalize_username(username.strip())
     email = email.strip().lower()
     validate_email(email)

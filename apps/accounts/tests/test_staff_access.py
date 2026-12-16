@@ -18,11 +18,11 @@ class StaffAccessTests(TestCase):
         self.b = create_business_entity(owner=self.other, code="B", registered_name="B")
 
     def register(self, entity):
-        return register_staff_membership(actor=self.root, business_entity=entity, user=self.staff, role="Cashier")
+        return register_staff_membership(actor=self.root, business_entity=entity, user=self.staff, role="Cashier", employee_id="EMP-001")
 
     def test_owner_cannot_link_arbitrary_existing_identity(self):
         with self.assertRaises(PermissionDenied):
-            register_staff_membership(actor=self.owner, business_entity=self.a, user=self.staff, role="Cashier")
+            register_staff_membership(actor=self.owner, business_entity=self.a, user=self.staff, role="Cashier", employee_id="EMP-001")
 
     def test_cross_business_changes_denied(self):
         membership = self.register(self.b)
@@ -55,3 +55,19 @@ class StaffAccessTests(TestCase):
         self.register(self.a)
         with self.assertRaises(ValidationError):
             change_staff_role(actor=self.owner, business_entity=self.a, user=self.staff, role="Store Owner")
+
+    def test_employee_id_required_and_scoped(self):
+        with self.assertRaises(ValidationError):
+            register_staff_membership(actor=self.root, business_entity=self.a, user=self.staff, role="Cashier", employee_id=" ")
+        a = self.register(self.a)
+        b = self.register(self.b)
+        self.assertEqual(a.employee_id, b.employee_id)
+        with self.assertRaises(ValidationError):
+            register_staff_membership(actor=self.root, business_entity=self.a, user=self.other, role="Store Manager", employee_id=" emp-001 ")
+
+    def test_retired_id_rejected_when_linking(self):
+        from apps.accounts.personnel_edit import change_employee_id
+        self.register(self.a)
+        change_employee_id(actor=self.owner, business_entity=self.a, user=self.staff, employee_id="EMP-002")
+        with self.assertRaises(ValidationError):
+            register_staff_membership(actor=self.root, business_entity=self.a, user=self.other, role="Cashier", employee_id="emp-001")

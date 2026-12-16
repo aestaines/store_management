@@ -4,6 +4,7 @@ from django.db import transaction
 
 from apps.audit_logs.services import Action, record
 from apps.stores.models import BusinessEntity
+from .employee_ids import validate_new_employee_id
 from .business_access import can_administer_business_entity
 from .models import BusinessEntityStaffMembership, User, UserStoreAssignment
 
@@ -18,7 +19,7 @@ def _authorized_entity(actor, business_entity):
 
 
 @transaction.atomic
-def register_staff_membership(*, actor, business_entity, user, role):
+def register_staff_membership(*, actor, business_entity, user, role, employee_id):
     """Platform-only linking of existing identities pending secure onboarding.
 
     Business owners must not be able to attach arbitrary existing accounts.
@@ -32,14 +33,15 @@ def register_staff_membership(*, actor, business_entity, user, role):
         raise ValidationError("Choose an active non-platform user.")
     if role not in dict(BusinessEntityStaffMembership._meta.get_field("role").choices):
         raise ValidationError("Choose a permitted staff role.")
+    employee_id = validate_new_employee_id(entity, employee_id)
     membership, created = BusinessEntityStaffMembership.objects.get_or_create(
         business_entity=entity, user=target,
-        defaults={"created_by": actor, "role": role},
+        defaults={"created_by": actor, "role": role, "employee_id": employee_id},
     )
     if not created:
         raise ValidationError("A staff membership already exists.")
     record(Action.CREATE, "accounts", user=actor, instance=membership,
-           new={"business_entity_id": entity.pk, "user_id": target.pk, "role": role, "is_active": True},
+           new={"business_entity_id": entity.pk, "user_id": target.pk, "role": role, "employee_id": employee_id, "is_active": True},
            message="Business staff membership registered.")
     return membership
 
