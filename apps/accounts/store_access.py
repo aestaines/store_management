@@ -70,9 +70,21 @@ def accessible_warehouses(user, store=None) -> QuerySet:
 
 
 def primary_store(user):
-    """Return the user's active primary store only when it is assigned."""
+    """Return the user's active primary store only when it is assigned.
+
+    Broad platform access does not replace the explicit assignment required
+    for a user's POS duty location, including for superusers.
+    """
     store_id = getattr(user, "store_id", None)
-    if not store_id or not can_access_store(user, store_id):
+    if not store_id or not getattr(user, "is_authenticated", False):
+        return None
+    has_active_assignment = UserStoreAssignment.objects.filter(
+        user_id=user.pk,
+        store_id=store_id,
+        is_active=True,
+        store__is_active=True,
+    ).exists()
+    if not has_active_assignment:
         return None
     return Store.objects.filter(pk=store_id, is_active=True).first()
 
@@ -81,8 +93,8 @@ def primary_store(user):
 def assign_user_to_store(user, store, *, make_primary=False):
     """Create/reactivate an assignment and establish a primary when needed.
 
-    The first active assignment becomes primary automatically. Additional
-    assignments do not silently change an existing valid primary.
+    The first active assignment becomes primary. Additional assignments do
+    not silently change an existing valid primary.
     """
     if not getattr(user, "pk", None):
         raise ValidationError("Save the user before assigning stores.")
