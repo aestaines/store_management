@@ -156,6 +156,21 @@ class UserStoreAccessSelectorTests(TestCase):
         self.assertTrue(can_access_store(admin, self.store_two))
         self.assertFalse(can_access_store(admin, self.inactive_store))
 
+    def test_superuser_primary_store_still_requires_an_active_assignment(self):
+        admin = User.objects.create_superuser(
+            username="root-primary",
+            email="root-primary@example.com",
+            password="test-password",
+            store=self.store_one,
+        )
+
+        # Platform-wide access must not satisfy the separate POS duty-location rule.
+        self.assertTrue(can_access_store(admin, self.store_one))
+        self.assertIsNone(primary_store(admin))
+
+        UserStoreAssignment.objects.create(user=admin, store=self.store_one)
+        self.assertEqual(primary_store(admin), self.store_one)
+
     def test_superuser_can_access_warehouses_across_active_stores(self):
         admin = User.objects.create_superuser(
             username="root-warehouse",
