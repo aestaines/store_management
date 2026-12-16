@@ -131,7 +131,9 @@ def revoke_other_sessions(request):
 # --------------------------------------------------------------- user management
 def _guard_target(request, target):
     """Only super administrators may manage other super administrators."""
-    if target.is_superuser and not request.user.is_superuser:
+    if not request.user.is_superuser and (
+        target.is_superuser or target.groups.filter(name=roles.OWNER).exists()
+    ):
         raise PermissionDenied
 
 
