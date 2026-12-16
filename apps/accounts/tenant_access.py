@@ -3,6 +3,7 @@
 Not a replacement for module permissions. Legacy callers are unchanged.
 """
 from django.db.models import Q
+from apps.stores.models import Warehouse
 
 from apps.accounts.models import BusinessEntityMembership, BusinessEntityStaffMembership
 from apps.accounts.store_access import accessible_stores, primary_store
@@ -31,3 +32,11 @@ def tenant_primary_store(user):
     if store is None or not tenant_stores(user).filter(pk=store.pk).exists():
         return None
     return store
+
+
+def tenant_warehouses(user, store=None):
+    """Restrict active warehouses to strict operational branch scope."""
+    stores = tenant_stores(user)
+    if store is not None:
+        stores = stores.filter(pk=getattr(store, "pk", store))
+    return Warehouse.objects.filter(is_active=True, store__in=stores).select_related("store")
