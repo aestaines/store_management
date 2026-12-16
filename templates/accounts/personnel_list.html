@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Personnel{% endblock %}
+{% block content %}
+<h3 class="page-title mb-3"><i class="fa-solid fa-users text-primary me-2"></i>Personnel</h3>
+<p class="text-muted">Business-specific staff memberships. Account activation and editing are not available here yet.</p>
+<form method="get" class="row g-2 mb-3">
+<div class="col-md-3"><input class="form-control" name="q" value="{{ q }}" placeholder="Search personnel" aria-label="Search personnel"></div>
+<div class="col-md-3"><select class="form-select" name="business" aria-label="Business"><option value="">All authorized businesses</option>{% for e in entities %}<option value="{{ e.pk }}" {% if business == e.pk|stringformat:"s" %}selected{% endif %}>{{ e.registered_name }}</option>{% endfor %}</select></div>
+<div class="col-md-3"><select class="form-select" name="role" aria-label="Role"><option value="">All roles</option>{% for value,label in roles %}<option value="{{ value }}" {% if role == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div class="col-md-2"><select class="form-select" name="status" aria-label="Membership status"><option value="">Any status</option><option value="active" {% if status == "active" %}selected{% endif %}>Active</option><option value="inactive" {% if status == "inactive" %}selected{% endif %}>Inactive</option></select></div>
+<div class="col-auto"><button class="btn btn-outline-secondary">Filter</button></div>
+</form>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+<thead><tr><th>Personnel</th><th>Email</th><th>Business</th><th>Role</th><th>Membership</th></tr></thead>
+<tbody>{% for m in page_obj %}<tr><td>{{ m.user.display_name }}<div class="small text-muted">@{{ m.user.username }}</div></td><td>{{ m.user.email }}</td><td>{{ m.business_entity.registered_name }}</td><td>{{ m.role }}</td><td>{% if m.is_active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>{% if not page_obj.object_list %}{% include "partials/_empty.html" with icon="fa-users" text="No personnel match your filters." %}{% endif %}</div>
+{% include "partials/_pagination.html" %}
+{% endblock %}

@@ -1,7 +1,7 @@
 from django.contrib.auth.views import LogoutView
 from django.urls import path
 
-from . import views
+from . import views, personnel_views
 
 app_name = "accounts"
 
@@ -20,6 +20,7 @@ urlpatterns = [
     path("sessions/revoke-others/", views.revoke_other_sessions, name="session_revoke_others"),
     path("sessions/<str:key>/revoke/", views.revoke_session, name="session_revoke"),
 
+    path("personnel/", personnel_views.personnel_list, name="personnel_list"),
     path("users/", views.user_list, name="user_list"),
     path("users/new/", views.user_create, name="user_create"),
     path("users/<int:pk>/edit/", views.user_edit, name="user_edit"),
