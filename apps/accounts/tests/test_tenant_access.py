@@ -2,8 +2,8 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 
 from apps.accounts.models import BusinessEntityStaffMembership, UserStoreAssignment
-from apps.accounts.tenant_access import tenant_stores, tenant_primary_store
-from apps.stores.models import BusinessEntity, Store
+from apps.accounts.tenant_access import tenant_stores, tenant_primary_store, tenant_warehouses
+from apps.stores.models import BusinessEntity, Store, Warehouse
 
 
 class TenantAccessTests(TestCase):
@@ -36,3 +36,24 @@ class TenantAccessTests(TestCase):
         membership.save(update_fields=["lifecycle_status", "is_active"])
         self.assertFalse(tenant_stores(user).exists())
         self.assertSetEqual(set(tenant_stores(actor)), {branch, foreign})
+
+    def test_warehouse_scope_cannot_be_expanded_by_selected_branch(self):
+        User = get_user_model()
+        user = User.objects.create_user(username="warehouse-worker", email="warehouse@example.com")
+        actor = User.objects.create_superuser(username="warehouse-root", email="warehouse-root@example.com", password="test")
+        entity = BusinessEntity.objects.create(code="W1", registered_name="Warehouse Business")
+        other = BusinessEntity.objects.create(code="W2", registered_name="Other Business")
+        branch = Store.objects.create(code="W1B", name="Own Branch", business_entity=entity)
+        foreign = Store.objects.create(code="W2B", name="Foreign Branch", business_entity=other)
+        own = Warehouse.objects.create(store=branch, name="Main", code="W1-MAIN")
+        Warehouse.objects.create(store=branch, name="Inactive", code="W1-OFF", is_active=False)
+        Warehouse.objects.create(store=foreign, name="Foreign", code="W2-MAIN")
+        for store in (branch, foreign):
+            UserStoreAssignment.objects.create(user=user, store=store)
+        BusinessEntityStaffMembership.objects.create(
+            user=user, business_entity=entity, created_by=actor,
+            role="Inventory Staff", employee_id="W1", is_active=True, lifecycle_status="active",
+        )
+        self.assertEqual(list(tenant_warehouses(user)), [own])
+        self.assertEqual(list(tenant_warehouses(user, branch)), [own])
+        self.assertFalse(tenant_warehouses(user, foreign).exists())
