@@ -13,7 +13,7 @@ from apps.accounts.store_access import (
     primary_store,
     set_primary_store,
 )
-from apps.stores.models import Store, Warehouse
+from apps.stores.models import BusinessEntity, Store, Warehouse
 
 
 User = get_user_model()
@@ -196,4 +196,22 @@ class UserStoreAccessSelectorTests(TestCase):
                 self.assertFalse(accessible_stores(user).exists())
                 self.assertFalse(accessible_warehouses(user).exists())
                 self.assertFalse(can_access_store(user, self.store_one))
+                self.assertIsNone(primary_store(user))
+
+    def test_inactive_business_blocks_operational_access(self):
+        entity = BusinessEntity.objects.create(
+            code="DISABLED", registered_name="Disabled Business", is_active=False,
+        )
+        self.store_one.business_entity = entity
+        self.store_one.save(update_fields=["business_entity"])
+        admin = User.objects.create_superuser(
+            username="disabled-business-root", email="disabled-root@example.com",
+            password="test-password", store=self.store_one,
+        )
+        for user in (self.user, admin):
+            UserStoreAssignment.objects.create(user=user, store=self.store_one)
+            with self.subTest(superuser=user.is_superuser):
+                self.assertFalse(accessible_stores(user).filter(pk=self.store_one.pk).exists())
+                self.assertFalse(can_access_store(user, self.store_one))
+                self.assertFalse(accessible_warehouses(user, self.store_one).exists())
                 self.assertIsNone(primary_store(user))

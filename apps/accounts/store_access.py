@@ -6,11 +6,18 @@ single primary-store pointer during this migration.
 """
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 
 from apps.stores.models import Store, Warehouse
 
 from .models import User, UserStoreAssignment
+
+
+def _operational_stores():
+    # Preserve unregistered legacy branches during the tenant migration.
+    return Store.objects.filter(is_active=True).filter(
+        Q(business_entity__isnull=True) | Q(business_entity__is_active=True)
+    )
 
 
 def accessible_stores(user) -> QuerySet:
@@ -19,7 +26,7 @@ def accessible_stores(user) -> QuerySet:
     Superusers retain cross-store access. Other users, including users with
     settings-management permissions, must have an active assignment.
     """
-    stores = Store.objects.filter(is_active=True)
+    stores = _operational_stores()
 
     if (not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False)):
         return stores.none()
@@ -41,13 +48,8 @@ def can_access_store(user, store) -> bool:
     if not store_id or (not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False)):
         return False
     if getattr(user, "is_superuser", False):
-        return Store.objects.filter(pk=store_id, is_active=True).exists()
-    return UserStoreAssignment.objects.filter(
-        user_id=user.pk,
-        store_id=store_id,
-        is_active=True,
-        store__is_active=True,
-    ).exists()
+        return _operational_stores().filter(pk=store_id).exists()
+    return accessible_stores(user).filter(pk=store_id).exists()
 
 
 def accessible_warehouses(user, store=None) -> QuerySet:
@@ -86,7 +88,7 @@ def primary_store(user):
     ).exists()
     if not has_active_assignment:
         return None
-    return Store.objects.filter(pk=store_id, is_active=True).first()
+    return _operational_stores().filter(pk=store_id).first()
 
 
 @transaction.atomic
