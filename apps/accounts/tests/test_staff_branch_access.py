@@ -19,7 +19,7 @@ class StaffBranchAccessTests(TestCase):
         self.a1 = Store.objects.create(code="A1", name="A1", business_entity=self.a)
         self.a2 = Store.objects.create(code="A2", name="A2", business_entity=self.a)
         self.b1 = Store.objects.create(code="B1", name="B1", business_entity=self.b)
-        self.membership = register_staff_membership(actor=self.root, business_entity=self.a, user=self.staff, role="Cashier")
+        self.membership = register_staff_membership(actor=self.root, business_entity=self.a, user=self.staff, role="Cashier", employee_id="EMP-001")
 
     def assign(self, branch, **kwargs):
         return assign_staff_branch(actor=self.owner, business_entity=self.a, user=self.staff, store=branch, **kwargs)
@@ -46,7 +46,7 @@ class StaffBranchAccessTests(TestCase):
 
     def test_cross_business_primary_cannot_be_overridden(self):
         self.assign(self.a1)
-        register_staff_membership(actor=self.root, business_entity=self.b, user=self.staff, role="Cashier")
+        register_staff_membership(actor=self.root, business_entity=self.b, user=self.staff, role="Cashier", employee_id="EMP-001")
         assign_staff_branch(actor=self.other, business_entity=self.b, user=self.staff, store=self.b1)
         with self.assertRaises(PermissionDenied):
             set_staff_primary_branch(actor=self.other, business_entity=self.b, user=self.staff, store=self.b1)
@@ -60,7 +60,7 @@ class StaffBranchAccessTests(TestCase):
         from apps.accounts.models import UserStoreAssignment
         self.assign(self.a1)
         self.assign(self.a2)
-        register_staff_membership(actor=self.root, business_entity=self.b, user=self.staff, role="Cashier")
+        register_staff_membership(actor=self.root, business_entity=self.b, user=self.staff, role="Cashier", employee_id="EMP-001")
         assign_staff_branch(actor=self.root, business_entity=self.b, user=self.staff, store=self.b1, make_primary=True)
         deactivate_staff_membership(actor=self.owner, business_entity=self.a, user=self.staff)
         self.staff.refresh_from_db()
@@ -82,7 +82,7 @@ class StaffBranchAccessTests(TestCase):
         from apps.accounts.staff_access import deactivate_staff_membership
         from apps.accounts.models import UserStoreAssignment
         self.assign(self.a1)
-        register_staff_membership(actor=self.root, business_entity=self.b, user=self.staff, role="Cashier")
+        register_staff_membership(actor=self.root, business_entity=self.b, user=self.staff, role="Cashier", employee_id="EMP-001")
         assign_staff_branch(actor=self.other, business_entity=self.b, user=self.staff, store=self.b1)
         with self.assertRaises(ValidationError):
             deactivate_staff_membership(actor=self.owner, business_entity=self.a, user=self.staff)
