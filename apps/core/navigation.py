@@ -77,6 +77,8 @@ NAVIGATION = [
          "perms": [P + "view_reports", P + "view_financial_reports"], "match": ["reports:"]},
     ]},
     {"section": "Administration", "items": [
+        {"label": "Personnel Management", "icon": "fa-id-card", "url": "accounts:personnel_list",
+         "perms": [], "business_admin": True, "match": ["accounts:personnel"]},
         {"label": "Users", "icon": "fa-users", "url": "accounts:user_list",
          "perms": [P + "view_users"], "match": ["accounts:user"]},
         {"label": "Roles & permissions", "icon": "fa-user-shield", "url": "accounts:role_list",
@@ -92,6 +94,9 @@ NAVIGATION = [
 
 
 def _allowed(user, item):
+    if item.get("business_admin"):
+        from apps.accounts.business_access import business_entities_for_user
+        return user.is_active and (user.is_superuser or business_entities_for_user(user).exists())
     return not item["perms"] or any(user.has_perm(p) for p in item["perms"])
 
 
