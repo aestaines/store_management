@@ -145,6 +145,10 @@ class BusinessEntityMembership(models.Model):
                 fields=["business_entity", "user"],
                 name="uniq_business_entity_member",
             ),
+            models.CheckConstraint(
+                condition=models.Q(role__in=["owner", "administrator"]),
+                name="biz_member_valid_role",
+            ),
         ]
         indexes = [
             models.Index(fields=["user", "is_active"], name="biz_member_user_active_idx"),
