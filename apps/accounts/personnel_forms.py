@@ -27,6 +27,7 @@ class PersonnelProvisionForm(forms.Form):
 
 
 class PersonnelEditForm(forms.Form):
+    role = forms.ChoiceField(required=False, choices=BusinessEntityStaffMembership._meta.get_field("role").choices, widget=forms.Select(attrs={"class": "form-select"}))
     photo = forms.FileField(required=False, widget=forms.ClearableFileInput(attrs={"class": "form-control", "accept": "image/jpeg,image/png,image/webp"}))
     remove_photo = forms.BooleanField(required=False)
 

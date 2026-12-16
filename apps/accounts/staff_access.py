@@ -50,10 +50,14 @@ def change_staff_role(*, actor, business_entity, user, role):
     if role not in dict(BusinessEntityStaffMembership._meta.get_field("role").choices):
         raise ValidationError("Choose a permitted staff role.")
     membership = BusinessEntityStaffMembership.objects.select_for_update().filter(
-        business_entity=entity, user_id=getattr(user, "pk", None), is_active=True,
+        business_entity=entity, user_id=getattr(user, "pk", None),
     ).first()
     if membership is None:
-        raise ValidationError("No active staff membership exists.")
+        raise ValidationError("No staff membership exists.")
+    if not membership.is_active:
+        target = User.objects.select_for_update().get(pk=membership.user_id)
+        if target.is_active or target.has_usable_password():
+            raise ValidationError("Inactive staff roles cannot be changed.")
     old = membership.role
     if old != role:
         membership.role = role
