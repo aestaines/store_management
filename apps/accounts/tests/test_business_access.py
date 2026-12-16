@@ -6,11 +6,13 @@ from apps.accounts.business_access import (
     add_business_administrator,
     business_entities_for_user,
     can_administer_business_entity,
+    claim_existing_business_entity,
     create_business_entity,
     deactivate_business_membership,
     transfer_business_ownership,
 )
 from apps.accounts.models import BusinessEntityMembership
+from apps.audit_logs.models import AuditLog
 from apps.stores.models import BusinessEntity
 
 
@@ -30,6 +32,9 @@ class BusinessEntityMembershipTests(TestCase):
         )
         self.outsider = User.objects.create_user(
             username="business-outsider", email="outsider@example.com", password="test-password"
+        )
+        self.platform_admin = User.objects.create_superuser(
+            username="platform-admin", email="platform@example.com", password="test-password"
         )
 
     def create_entity(self, *, owner=None, code="BIZ001", registered_name="Business One"):
@@ -59,6 +64,104 @@ class BusinessEntityMembershipTests(TestCase):
         self.assertIsNone(entity.primary_owner)
         self.assertFalse(can_administer_business_entity(self.owner, entity))
         self.assertFalse(business_entities_for_user(self.owner).filter(pk=entity.pk).exists())
+
+    def test_platform_superuser_can_explicitly_claim_an_unowned_existing_business(self):
+        entity = BusinessEntity.objects.create(
+            code="CLAIM001",
+            registered_name="Claimable Legacy Business",
+        )
+
+        claimed = claim_existing_business_entity(
+            actor=self.platform_admin,
+            business_entity=entity,
+            owner=self.owner,
+        )
+
+        claimed.refresh_from_db()
+        membership = BusinessEntityMembership.objects.get(
+            business_entity=claimed,
+            user=self.owner,
+        )
+        self.assertEqual(claimed.primary_owner_id, self.owner.pk)
+        self.assertEqual(membership.role, BusinessEntityMembership.Role.OWNER)
+        self.assertTrue(membership.is_active)
+        self.assertTrue(can_administer_business_entity(self.owner, claimed))
+        self.assertTrue(AuditLog.objects.filter(
+            module="stores",
+            action="update",
+            record_id=str(claimed.pk),
+            message="Existing business explicitly claimed and assigned to its primary owner.",
+        ).exists())
+
+    def test_non_superuser_cannot_claim_an_existing_business(self):
+        entity = BusinessEntity.objects.create(
+            code="CLAIM002",
+            registered_name="Unclaimed Legacy Business",
+        )
+
+        with self.assertRaises(PermissionDenied):
+            claim_existing_business_entity(
+                actor=self.owner,
+                business_entity=entity,
+                owner=self.owner,
+            )
+
+        entity.refresh_from_db()
+        self.assertIsNone(entity.primary_owner_id)
+        self.assertFalse(BusinessEntityMembership.objects.filter(business_entity=entity).exists())
+
+    def test_existing_business_cannot_be_claimed_twice(self):
+        entity = BusinessEntity.objects.create(
+            code="CLAIM003",
+            registered_name="Already Claimed Business",
+            primary_owner=self.owner,
+        )
+
+        with self.assertRaises(ValidationError):
+            claim_existing_business_entity(
+                actor=self.platform_admin,
+                business_entity=entity,
+                owner=self.admin,
+            )
+
+        entity.refresh_from_db()
+        self.assertEqual(entity.primary_owner_id, self.owner.pk)
+
+    def test_inactive_user_cannot_be_selected_as_legacy_business_owner(self):
+        entity = BusinessEntity.objects.create(
+            code="CLAIM004",
+            registered_name="Inactive Owner Business",
+        )
+        self.admin.is_active = False
+        self.admin.save(update_fields=["is_active"])
+
+        with self.assertRaises(ValidationError):
+            claim_existing_business_entity(
+                actor=self.platform_admin,
+                business_entity=entity,
+                owner=self.admin,
+            )
+
+        entity.refresh_from_db()
+        self.assertIsNone(entity.primary_owner_id)
+
+    def test_inactive_platform_superuser_cannot_claim_an_existing_business(self):
+        entity = BusinessEntity.objects.create(
+            code="CLAIM005",
+            registered_name="Inactive Platform Admin Business",
+        )
+        self.platform_admin.is_active = False
+        self.platform_admin.save(update_fields=["is_active"])
+
+        with self.assertRaises(PermissionDenied):
+            claim_existing_business_entity(
+                actor=self.platform_admin,
+                business_entity=entity,
+                owner=self.owner,
+            )
+
+        entity.refresh_from_db()
+        self.assertIsNone(entity.primary_owner_id)
 
     def test_one_user_can_own_multiple_business_entities(self):
         first = self.create_entity(code="BIZ001")
