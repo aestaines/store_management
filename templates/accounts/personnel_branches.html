@@ -1,5 +1,20 @@
 {% extends "base.html" %}
-{% block title %}Personnel branches{% endblock %}
+{% block title %}Personnel branches<div class="modal fade" id="removeBranchModal" tabindex="-1" aria-labelledby="removeBranchTitle" aria-hidden="true">
+<div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+<form method="post">{% csrf_token %}
+<input type="hidden" name="branch" id="removeBranchId"><input type="hidden" name="action" value="remove">
+<div class="modal-header"><h5 class="modal-title" id="removeBranchTitle">Remove branch assignment?</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+<div class="modal-body">Remove access to <strong id="removeBranchName"></strong>? If this is the primary branch, the system may select another eligible branch or require explicit resolution.</div>
+<div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger">Remove assignment</button></div>
+</form></div></div></div>
+<script>
+document.getElementById("removeBranchModal").addEventListener("show.bs.modal", function (event) {
+    const button = event.relatedTarget;
+    document.getElementById("removeBranchId").value = button.dataset.branch;
+    document.getElementById("removeBranchName").textContent = button.dataset.branchName;
+});
+</script>
+{% endblock %}
 {% block content %}
 <h3 class="page-title mb-3">Personnel branch assignments</h3>
 <div class="card card-body mb-3">
@@ -15,7 +30,7 @@
 <td><form method="post" class="d-flex gap-2">{% csrf_token %}<input type="hidden" name="branch" value="{{ branch.pk }}">
 {% if branch.assigned %}
 {% if can_assign and branch.is_active and membership.user.store_id != branch.pk %}<button class="btn btn-sm btn-outline-primary" name="action" value="primary" type="submit">Set primary</button>{% endif %}
-<button class="btn btn-sm btn-outline-danger" name="action" value="remove" type="submit" onclick="return confirm('Remove this branch assignment?');">Remove</button>
+<button class="btn btn-sm btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#removeBranchModal" data-branch="{{ branch.pk }}" data-branch-name="{{ branch.name }}">Remove</button>
 {% elif can_assign and branch.is_active %}<button class="btn btn-sm btn-outline-primary" name="action" value="assign" type="submit">Assign</button>{% else %}<span class="text-muted">Unavailable</span>{% endif %}
 </form></td></tr>
 {% empty %}<tr><td colspan="4" class="text-muted">No branches registered for this business.</td></tr>{% endfor %}</tbody>

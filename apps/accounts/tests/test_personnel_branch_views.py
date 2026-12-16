@@ -28,3 +28,30 @@ class PersonnelBranchViewTests(TestCase):
         self.assertEqual(self.client.post(url, {"branch": branch.pk, "action": "assign"}).status_code, 403)
         self.assertEqual(self.client.post(url, {"branch": foreign_branch.pk, "action": "assign"}).status_code, 404)
         self.assertFalse(UserStoreAssignment.objects.filter(user=m.user).exists())
+
+
+    def test_active_staff_assignment_primary_and_removal(self):
+        U = get_user_model()
+        owner = U.objects.create_user(username="owner", email="owner@example.com")
+        entity = create_business_entity(owner=owner, code="A", registered_name="A")
+        first = Store.objects.create(name="First", code="A1", business_entity=entity)
+        second = Store.objects.create(name="Second", code="A2", business_entity=entity)
+        m = provision_staff_account(actor=owner, business_entity=entity, username="staff",
+                                    email="staff@example.com", role="Cashier", employee_id="E1")
+        # Test fixture only: simulate an already activated staff identity.
+        U.objects.filter(pk=m.user_id).update(is_active=True)
+        type(m).objects.filter(pk=m.pk).update(is_active=True)
+        self.client.force_login(owner)
+        url = reverse("accounts:personnel_branches", args=[m.pk])
+        for branch in (first, second):
+            self.assertRedirects(self.client.post(url, {"branch": branch.pk, "action": "assign"}), url)
+        self.assertEqual(UserStoreAssignment.objects.filter(user=m.user, is_active=True).count(), 2)
+        m.user.refresh_from_db()
+        self.assertEqual(m.user.store_id, first.pk)
+        self.assertRedirects(self.client.post(url, {"branch": second.pk, "action": "primary"}), url)
+        m.user.refresh_from_db()
+        self.assertEqual(m.user.store_id, second.pk)
+        self.assertRedirects(self.client.post(url, {"branch": second.pk, "action": "remove"}), url)
+        m.user.refresh_from_db()
+        self.assertEqual(m.user.store_id, first.pk)
+        self.assertFalse(UserStoreAssignment.objects.get(user=m.user, store=second).is_active)
