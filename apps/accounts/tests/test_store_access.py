@@ -182,3 +182,18 @@ class UserStoreAccessSelectorTests(TestCase):
             set(accessible_warehouses(admin).values_list("pk", flat=True)),
             {self.warehouse_one.pk, self.warehouse_two.pk},
         )
+
+    def test_inactive_accounts_have_no_operational_access(self):
+        admin = User.objects.create_superuser(
+            username="inactive-root", email="inactive-root@example.com",
+            password="test-password", store=self.store_one,
+        )
+        for user in (self.user, admin):
+            UserStoreAssignment.objects.create(user=user, store=self.store_one)
+            user.is_active = False
+            user.save(update_fields=["is_active"])
+            with self.subTest(superuser=user.is_superuser):
+                self.assertFalse(accessible_stores(user).exists())
+                self.assertFalse(accessible_warehouses(user).exists())
+                self.assertFalse(can_access_store(user, self.store_one))
+                self.assertIsNone(primary_store(user))

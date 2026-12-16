@@ -21,7 +21,7 @@ def accessible_stores(user) -> QuerySet:
     """
     stores = Store.objects.filter(is_active=True)
 
-    if not getattr(user, "is_authenticated", False):
+    if (not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False)):
         return stores.none()
 
     if getattr(user, "is_superuser", False):
@@ -38,7 +38,7 @@ def accessible_stores(user) -> QuerySet:
 def can_access_store(user, store) -> bool:
     """Return whether the user has an active assignment for this store."""
     store_id = getattr(store, "pk", store)
-    if not store_id or not getattr(user, "is_authenticated", False):
+    if not store_id or (not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False)):
         return False
     if getattr(user, "is_superuser", False):
         return Store.objects.filter(pk=store_id, is_active=True).exists()
@@ -76,7 +76,7 @@ def primary_store(user):
     for a user's POS duty location, including for superusers.
     """
     store_id = getattr(user, "store_id", None)
-    if not store_id or not getattr(user, "is_authenticated", False):
+    if not store_id or (not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False)):
         return None
     has_active_assignment = UserStoreAssignment.objects.filter(
         user_id=user.pk,
