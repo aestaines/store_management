@@ -56,6 +56,14 @@ class BusinessEntity(TimeStampedModel):
         related_name="verified_business_entities",
     )
     is_active = models.BooleanField(default=True)
+    primary_owner = models.ForeignKey(
+        "accounts.User",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="owned_business_entities",
+        help_text="The designated primary owner. Existing businesses remain unassigned until ownership is explicitly established.",
+    )
 
     IDENTITY_FIELDS = (
         "registered_name", "business_name", "tin", "tax_registration_status",
