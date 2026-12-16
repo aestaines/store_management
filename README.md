@@ -689,6 +689,8 @@ Configure the scheduler's timezone deliberately and ensure it matches the timezo
 
 Keep the documentation divided into three areas:
 
+- **SaaS architecture and UI/UX wireframes:** [SaaS Platform Architecture, Process Flows & UI/UX Wireframes](docs/SAAS_PLATFORM_ARCHITECTURE_PROCESS_FLOWS_AND_UI_WIREFRAMES.md). This is the target design reference for tenant isolation, subscription/domain lifecycles, operational process flows, role-based screens and future user manuals. It documents planned capabilities, not proof of implementation.
+
 - **POS design and cashier guide:** [POS Workspace Design and User Guide](docs/POS_WORKSPACE_AND_USER_GUIDE.md). This is the reference for the agreed terminal-entry flow, desktop/mobile workspace, barcode and product search behavior, compact split-payment proof controls, and future cashier instructions. Planned items are clearly distinguished from shipped functionality.
 
 - **Part 1 — Base System Documentation:** Core architecture, setup, modules and business rules.
