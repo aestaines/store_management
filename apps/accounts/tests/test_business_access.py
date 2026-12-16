@@ -79,9 +79,9 @@ class BusinessEntityMembershipTests(TestCase):
         self.assertEqual(membership.role, BusinessEntityMembership.Role.ADMINISTRATOR)
         self.assertTrue(can_administer_business_entity(self.admin, entity))
         self.assertFalse(can_administer_business_entity(self.admin, other))
-        self.assertQuerySetEqual(
-            business_entities_for_user(self.admin),
-            [entity],
+        self.assertSetEqual(
+            set(business_entities_for_user(self.admin).values_list("pk", flat=True)),
+            {entity.pk},
         )
 
     def test_non_member_cannot_add_administrator(self):
