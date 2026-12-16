@@ -32,7 +32,7 @@ def provision_staff_account(*, actor, business_entity, username, email, role, em
             target.save(force_insert=True)
             membership = BusinessEntityStaffMembership.objects.create(
                 business_entity=entity, user=target, created_by=actor, role=role, employee_id=employee_id,
-                is_active=False,
+                is_active=False, lifecycle_status="pending",
             )
     except IntegrityError as exc:
         raise ValidationError("An account with these details cannot be provisioned.") from exc
