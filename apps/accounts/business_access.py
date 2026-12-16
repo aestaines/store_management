@@ -13,7 +13,7 @@ from .models import BusinessEntityMembership
 def business_entities_for_user(user) -> QuerySet:
     """Return businesses the user is explicitly authorized to administer."""
     entities = BusinessEntity.objects.filter(is_active=True)
-    if not getattr(user, "is_authenticated", False):
+    if not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
         return entities.none()
     if getattr(user, "is_superuser", False):
         return entities
@@ -28,7 +28,7 @@ def business_entities_for_user(user) -> QuerySet:
 def can_administer_business_entity(user, business_entity) -> bool:
     """Check tenant-level administration independently of branch assignments."""
     entity_id = getattr(business_entity, "pk", business_entity)
-    if not entity_id or not getattr(user, "is_authenticated", False):
+    if not entity_id or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
         return False
     if getattr(user, "is_superuser", False):
         return BusinessEntity.objects.filter(pk=entity_id, is_active=True).exists()
@@ -143,8 +143,8 @@ def deactivate_business_membership(*, actor, business_entity, user):
 
 
 def _require_primary_owner(actor, business_entity):
-    if not getattr(actor, "is_authenticated", False):
-        raise PermissionDenied("Sign in before transferring business ownership.")
+    if not getattr(actor, "is_authenticated", False) or not getattr(actor, "is_active", False):
+        raise PermissionDenied("An active signed-in user is required to transfer business ownership.")
     if getattr(actor, "is_superuser", False):
         return
     if business_entity.primary_owner_id != actor.pk:
