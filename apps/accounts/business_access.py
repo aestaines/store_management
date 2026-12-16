@@ -48,6 +48,82 @@ def _require_actor(actor, business_entity):
 
 
 @transaction.atomic
+def claim_existing_business_entity(*, actor, business_entity, owner):
+    """Explicitly claim an unowned legacy business for an active user.
+
+    Only an active platform superuser may perform this recovery/onboarding
+    action. Ownership is never inferred from a legacy Store Owner role,
+    User.store value, or branch assignment.
+    """
+    if (
+        not getattr(actor, "is_authenticated", False)
+        or not getattr(actor, "is_active", False)
+        or not getattr(actor, "is_superuser", False)
+    ):
+        raise PermissionDenied("Only an active platform Super Administrator may claim an existing business.")
+
+    if not getattr(owner, "pk", None) or not getattr(owner, "is_active", False):
+        raise ValidationError("Choose an active, saved user as the business owner.")
+
+    entity_id = getattr(business_entity, "pk", business_entity)
+    if not entity_id:
+        raise ValidationError("Choose an existing business entity.")
+
+    locked_entity = (
+        BusinessEntity.objects.select_for_update()
+        .filter(pk=entity_id, is_active=True)
+        .first()
+    )
+    if locked_entity is None:
+        raise ValidationError("The selected business does not exist or is inactive.")
+    if locked_entity.primary_owner_id is not None:
+        raise ValidationError("This business already has a primary owner.")
+
+    # The primary_owner FK is authoritative. An OWNER membership without that
+    # FK indicates inconsistent legacy/manual data and must not be overwritten.
+    if BusinessEntityMembership.objects.filter(
+        business_entity=locked_entity,
+        role=BusinessEntityMembership.Role.OWNER,
+    ).exists():
+        raise ValidationError("This business has an owner membership but no primary owner; resolve the inconsistency first.")
+
+    membership, created = BusinessEntityMembership.objects.update_or_create(
+        business_entity=locked_entity,
+        user=owner,
+        defaults={
+            "role": BusinessEntityMembership.Role.OWNER,
+            "is_active": True,
+        },
+    )
+    locked_entity.primary_owner = owner
+    locked_entity.save(update_fields=["primary_owner", "updated_at"])
+
+    record(
+        Action.UPDATE,
+        "stores",
+        user=actor,
+        instance=locked_entity,
+        old={"primary_owner_id": None},
+        new={"primary_owner_id": owner.pk, "primary_owner": owner.get_username()},
+        message="Existing business explicitly claimed and assigned to its primary owner.",
+    )
+    record(
+        Action.CREATE if created else Action.UPDATE,
+        "accounts",
+        user=actor,
+        instance=membership,
+        new={
+            "business_entity_id": locked_entity.pk,
+            "user_id": owner.pk,
+            "role": membership.role,
+            "is_active": membership.is_active,
+        },
+        message="Primary-owner membership established for an existing business.",
+    )
+    return locked_entity
+
+
+@transaction.atomic
 def create_business_entity(*, owner, **entity_fields):
     """Create a tenant and its primary-owner membership as one transaction."""
     if not getattr(owner, "pk", None) or not getattr(owner, "is_authenticated", False):
