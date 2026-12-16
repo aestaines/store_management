@@ -15,7 +15,7 @@ class StaffOnboardingTests(TestCase):
 
     def provision(self, **overrides):
         args = dict(actor=self.owner, business_entity=self.entity, username="staff",
-                    email="staff@example.com", role="Cashier")
+                    email="staff@example.com", role="Cashier", employee_id="EMP-001")
         args.update(overrides)
         return provision_staff_account(**args)
 
@@ -45,3 +45,12 @@ class StaffOnboardingTests(TestCase):
         self.other.refresh_from_db()
         self.assertTrue(self.other.is_active)
         self.assertFalse(BusinessEntityStaffMembership.objects.exists())
+
+    def test_employee_id_required_and_unique(self):
+        membership = self.provision(employee_id=" emp-001 ")
+        self.assertEqual(membership.employee_id, "EMP-001")
+        with self.assertRaises(ValidationError):
+            self.provision(username="new", email="new@example.com", employee_id="emp-001")
+        with self.assertRaises(ValidationError):
+            self.provision(username="new", email="new@example.com", employee_id=" ")
+        self.assertFalse(type(self.owner).objects.filter(username="new").exists())

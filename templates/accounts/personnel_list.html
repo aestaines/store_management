@@ -12,8 +12,8 @@
 <div class="col-auto"><button class="btn btn-outline-secondary">Filter</button></div>
 </form>
 <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
-<thead><tr><th>Personnel</th><th>Email</th><th>Business</th><th>Role</th><th>Membership</th></tr></thead>
-<tbody>{% for m in page_obj %}<tr><td>{{ m.user.display_name }}<div class="small text-muted">@{{ m.user.username }}</div></td><td>{{ m.user.email }}</td><td>{{ m.business_entity.registered_name }}</td><td>{{ m.role }}</td><td>{% if m.is_active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td></tr>{% endfor %}</tbody>
+<thead><tr><th>Employee ID</th><th>Personnel</th><th>Email</th><th>Business</th><th>Role</th><th>Membership</th></tr></thead>
+<tbody>{% for m in page_obj %}<tr><td>{{ m.employee_id|default:"Not assigned" }}</td><td>{{ m.user.display_name }}<div class="small text-muted">@{{ m.user.username }}</div></td><td>{{ m.user.email }}</td><td>{{ m.business_entity.registered_name }}</td><td>{{ m.role }}</td><td>{% if m.is_active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td></tr>{% endfor %}</tbody>
 </table></div>{% if not page_obj.object_list %}{% include "partials/_empty.html" with icon="fa-users" text="No personnel match your filters." %}{% endif %}</div>
 {% include "partials/_pagination.html" %}
 {% endblock %}

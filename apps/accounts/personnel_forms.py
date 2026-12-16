@@ -5,6 +5,7 @@ from .business_access import business_entities_for_user
 
 class PersonnelProvisionForm(forms.Form):
     business_entity = forms.ModelChoiceField(queryset=None)
+    employee_id = forms.CharField(max_length=50)
     username = forms.CharField(max_length=150)
     email = forms.EmailField()
     first_name = forms.CharField(max_length=150, required=False)

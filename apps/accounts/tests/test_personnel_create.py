@@ -15,7 +15,7 @@ class PersonnelCreateTests(TestCase):
         self.client.force_login(a)
         url = reverse("accounts:personnel_create")
         self.assertContains(self.client.get(url), "Create pending account")
-        data = dict(business_entity=y.pk, username="new-staff", email="staff@example.com", role="Cashier")
+        data = dict(business_entity=y.pk, username="new-staff", email="staff@example.com", role="Cashier", employee_id="EMP-001")
         self.assertEqual(self.client.post(url, data).status_code, 200)
         self.assertFalse(U.objects.filter(username="new-staff").exists())
         data["business_entity"] = x.pk

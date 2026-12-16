@@ -15,7 +15,7 @@ class PersonnelViewTests(TestCase):
         for owner, entity, suffix in [(a, x, "a"), (b, y, "b")]:
             provision_staff_account(actor=owner, business_entity=entity,
                                     username="cashier-"+suffix, email=suffix+"@staff.example.com",
-                                    role="Cashier")
+                                    role="Cashier", employee_id="EMP-001")
         self.client.force_login(a)
         url = reverse("accounts:personnel_list")
         response = self.client.get(url)
