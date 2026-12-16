@@ -17,3 +17,7 @@ class PersonnelProvisionForm(forms.Form):
         self.fields["business_entity"].queryset = business_entities_for_user(actor)
         for field in self.fields.values():
             field.widget.attrs["class"] = "form-select" if isinstance(field.widget, forms.Select) else "form-control"
+
+
+class PersonnelEditForm(forms.Form):
+    employee_id = forms.CharField(max_length=50, widget=forms.TextInput(attrs={"class": "form-control"}))
