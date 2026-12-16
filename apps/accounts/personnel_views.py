@@ -69,6 +69,7 @@ def personnel_edit(request, pk):
     from django.shortcuts import get_object_or_404, redirect
     from .personnel_forms import PersonnelEditForm
     from .personnel_edit import change_employee_id
+    from .staff_access import change_staff_role
 
     if not request.user.is_active:
         raise PermissionDenied
@@ -78,12 +79,15 @@ def personnel_edit(request, pk):
         return HttpResponseNotAllowed(["GET", "POST"])
     form = PersonnelEditForm(request.POST if request.method == "POST" else None,
                              files=request.FILES if request.method == "POST" else None,
-                             initial={"employee_id": membership.employee_id})
+                             initial={"employee_id": membership.employee_id, "role": membership.role})
     if request.method == "POST" and form.is_valid():
         try:
             with transaction.atomic():
                 change_employee_id(actor=request.user, business_entity=membership.business_entity,
                                    user=membership.user, employee_id=form.cleaned_data["employee_id"])
+                if form.cleaned_data.get("role") and form.cleaned_data["role"] != membership.role:
+                    change_staff_role(actor=request.user, business_entity=membership.business_entity,
+                                      user=membership.user, role=form.cleaned_data["role"])
                 update_photo(actor=request.user, membership=membership, content=form.cleaned_data.get("photo"),
                              remove=form.cleaned_data.get("remove_photo", False))
         except ValidationError as exc:
