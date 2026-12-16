@@ -9,11 +9,16 @@ from .staff_access import _authorized_entity
 
 
 @transaction.atomic
-def provision_staff_account(*, actor, business_entity, username, email, role,
+def provision_staff_account(*, actor, business_entity, username, email, role, employee_id,
                             first_name="", last_name=""):
     entity = _authorized_entity(actor, business_entity)
     if role not in dict(BusinessEntityStaffMembership._meta.get_field("role").choices):
         raise ValidationError("Choose a permitted staff role.")
+    employee_id = employee_id.strip().upper()
+    if not employee_id or len(employee_id) > 50:
+        raise ValidationError("Employee ID is required and must not exceed 50 characters.")
+    if BusinessEntityStaffMembership.objects.filter(business_entity=entity, employee_id__iexact=employee_id).exists():
+        raise ValidationError("Employee ID is already assigned in this business.")
     username = User.normalize_username(username.strip())
     email = email.strip().lower()
     validate_email(email)
@@ -29,7 +34,7 @@ def provision_staff_account(*, actor, business_entity, username, email, role,
         with transaction.atomic():
             target.save(force_insert=True)
             membership = BusinessEntityStaffMembership.objects.create(
-                business_entity=entity, user=target, created_by=actor, role=role,
+                business_entity=entity, user=target, created_by=actor, role=role, employee_id=employee_id,
                 is_active=False,
             )
     except IntegrityError as exc:
@@ -38,6 +43,6 @@ def provision_staff_account(*, actor, business_entity, username, email, role,
            new={"user_id": target.pk, "business_entity_id": entity.pk, "is_active": False},
            message="Pending staff identity provisioned.")
     record(Action.CREATE, "accounts", user=actor, instance=membership,
-           new={"user_id": target.pk, "business_entity_id": entity.pk, "role": role, "is_active": False},
+           new={"user_id": target.pk, "business_entity_id": entity.pk, "role": role, "employee_id": employee_id, "is_active": False},
            message="Pending business staff membership provisioned.")
     return membership

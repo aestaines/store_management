@@ -20,6 +20,7 @@ urlpatterns = [
     path("sessions/revoke-others/", views.revoke_other_sessions, name="session_revoke_others"),
     path("sessions/<str:key>/revoke/", views.revoke_session, name="session_revoke"),
 
+    path("personnel/new/", personnel_views.personnel_create, name="personnel_create"),
     path("personnel/", personnel_views.personnel_list, name="personnel_list"),
     path("users/", views.user_list, name="user_list"),
     path("users/new/", views.user_create, name="user_create"),

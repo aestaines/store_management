@@ -14,7 +14,7 @@ def personnel_for_user(actor, *, business_entity_id=None, search="", role="", st
     if business_entity_id is not None:
         qs = qs.filter(business_entity_id=business_entity_id)
     if search:
-        qs = qs.filter(Q(user__username__icontains=search) |
+        qs = qs.filter(Q(employee_id__icontains=search) | Q(user__username__icontains=search) |
                        Q(user__first_name__icontains=search) |
                        Q(user__last_name__icontains=search) |
                        Q(user__email__icontains=search))

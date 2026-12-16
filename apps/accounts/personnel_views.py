@@ -26,3 +26,27 @@ def personnel_list(request):
         "business": entity, "q": q, "role": role, "status": status,
         "roles": BusinessEntityStaffMembership._meta.get_field("role").choices,
     })
+
+
+@access_required()
+def personnel_create(request):
+    from django.core.exceptions import ValidationError
+    from django.contrib import messages
+    from django.shortcuts import redirect
+    from .personnel_forms import PersonnelProvisionForm
+    from .staff_onboarding import provision_staff_account
+
+    entities = business_entities_for_user(request.user)
+    if not request.user.is_active or (not request.user.is_superuser and not entities.exists()):
+        raise PermissionDenied
+    form = PersonnelProvisionForm(request.POST if request.method == "POST" else None,
+                                  actor=request.user)
+    if request.method == "POST" and form.is_valid():
+        try:
+            provision_staff_account(actor=request.user, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            messages.success(request, "Pending personnel account created. Sign-in is not enabled.")
+            return redirect("accounts:personnel_list")
+    return render(request, "accounts/personnel_create.html", {"form": form})

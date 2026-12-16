@@ -170,6 +170,7 @@ class BusinessEntityStaffMembership(models.Model):
     created_by = models.ForeignKey(
         User, on_delete=models.PROTECT, related_name="created_staff_memberships",
     )
+    employee_id = models.CharField(max_length=50, null=True, blank=True)
     role = models.CharField(max_length=40, choices=[["Store Manager","Store Manager"],["Cashier","Cashier"],["Inventory Staff","Inventory Staff"],["Purchasing Staff","Purchasing Staff"],["Accountant / Finance Staff","Accountant / Finance Staff"]])
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -178,6 +179,7 @@ class BusinessEntityStaffMembership(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["business_entity", "user"], name="uniq_business_staff_member"),
+            models.UniqueConstraint(fields=["business_entity", "employee_id"], name="uniq_business_employee_id"),
             models.CheckConstraint(condition=models.Q(role__in=["Store Manager","Cashier","Inventory Staff","Purchasing Staff","Accountant / Finance Staff"]), name="biz_staff_valid_role"),
         ]
         indexes = [
