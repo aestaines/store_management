@@ -158,3 +158,29 @@ class BusinessEntityMembership(models.Model):
     def __str__(self):
         status = "active" if self.is_active else "inactive"
         return f"{self.user} - {self.business_entity} ({self.get_role_display()}, {status})"
+
+
+class BusinessEntityStaffMembership(models.Model):
+    """Explicit personnel association; not an administrative membership."""
+
+    business_entity = models.ForeignKey(
+        "stores.BusinessEntity", on_delete=models.PROTECT, related_name="staff_memberships",
+    )
+    user = models.ForeignKey(User, on_delete=models.PROTECT, related_name="staff_memberships")
+    created_by = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="created_staff_memberships",
+    )
+    role = models.CharField(max_length=40, choices=[["Store Manager","Store Manager"],["Cashier","Cashier"],["Inventory Staff","Inventory Staff"],["Purchasing Staff","Purchasing Staff"],["Accountant / Finance Staff","Accountant / Finance Staff"]])
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["business_entity", "user"], name="uniq_business_staff_member"),
+            models.CheckConstraint(condition=models.Q(role__in=["Store Manager","Cashier","Inventory Staff","Purchasing Staff","Accountant / Finance Staff"]), name="biz_staff_valid_role"),
+        ]
+        indexes = [
+            models.Index(fields=["user", "is_active"], name="biz_staff_user_active_idx"),
+            models.Index(fields=["business_entity", "is_active"], name="biz_staff_entity_active_idx"),
+        ]
