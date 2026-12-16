@@ -1,0 +1,198 @@
+"""Tenant membership selectors and ownership administration services."""
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.db.models import QuerySet
+
+from apps.audit_logs.services import Action, record
+from apps.stores.models import BusinessEntity
+
+from .models import BusinessEntityMembership
+
+
+def business_entities_for_user(user) -> QuerySet:
+    """Return businesses the user is explicitly authorized to administer."""
+    entities = BusinessEntity.objects.filter(is_active=True)
+    if not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+        return entities.none()
+    if getattr(user, "is_superuser", False):
+        return entities
+    membership_ids = BusinessEntityMembership.objects.filter(
+        user_id=user.pk,
+        is_active=True,
+        business_entity__is_active=True,
+    ).values("business_entity_id")
+    return entities.filter(pk__in=membership_ids)
+
+
+def can_administer_business_entity(user, business_entity) -> bool:
+    """Check tenant-level administration independently of branch assignments."""
+    entity_id = getattr(business_entity, "pk", business_entity)
+    if not entity_id or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+        return False
+    if getattr(user, "is_superuser", False):
+        return BusinessEntity.objects.filter(pk=entity_id, is_active=True).exists()
+    return BusinessEntityMembership.objects.filter(
+        user_id=user.pk,
+        business_entity_id=entity_id,
+        is_active=True,
+        business_entity__is_active=True,
+    ).exists()
+
+
+def _require_actor(actor, business_entity):
+    if not getattr(actor, "is_authenticated", False):
+        raise PermissionDenied("Sign in before managing a business.")
+    if not can_administer_business_entity(actor, business_entity):
+        raise PermissionDenied("You are not authorized to administer this business.")
+
+
+@transaction.atomic
+def create_business_entity(*, owner, **entity_fields):
+    """Create a tenant and its primary-owner membership as one transaction."""
+    if not getattr(owner, "pk", None) or not getattr(owner, "is_authenticated", False):
+        raise ValidationError("A saved, authenticated user is required as the business owner.")
+    if not getattr(owner, "is_active", False):
+        raise ValidationError("An inactive user cannot own a business.")
+
+    entity = BusinessEntity.objects.create(primary_owner=owner, **entity_fields)
+    BusinessEntityMembership.objects.create(
+        business_entity=entity,
+        user=owner,
+        role=BusinessEntityMembership.Role.OWNER,
+        is_active=True,
+    )
+    record(
+        Action.CREATE,
+        "stores",
+        user=owner,
+        instance=entity,
+        new={"primary_owner_id": owner.pk, "primary_owner": owner.get_username()},
+        message="Business entity created with its primary owner.",
+    )
+    return entity
+
+
+@transaction.atomic
+def add_business_administrator(*, actor, business_entity, user):
+    """Add or reactivate an administrator without changing the primary owner."""
+    locked_entity = BusinessEntity.objects.select_for_update().filter(
+        pk=getattr(business_entity, "pk", business_entity),
+        is_active=True,
+    ).first()
+    if locked_entity is None:
+        raise ValidationError("The selected business does not exist or is inactive.")
+    _require_actor(actor, locked_entity)
+    if not getattr(user, "pk", None) or not user.is_active:
+        raise ValidationError("An active, saved user is required.")
+    if locked_entity.primary_owner_id == user.pk:
+        membership, _ = BusinessEntityMembership.objects.update_or_create(
+            business_entity=locked_entity,
+            user=user,
+            defaults={"role": BusinessEntityMembership.Role.OWNER, "is_active": True},
+        )
+        return membership
+
+    membership, created = BusinessEntityMembership.objects.update_or_create(
+        business_entity=locked_entity,
+        user=user,
+        defaults={"role": BusinessEntityMembership.Role.ADMINISTRATOR, "is_active": True},
+    )
+    record(
+        Action.CREATE if created else Action.UPDATE,
+        "accounts",
+        user=actor,
+        instance=membership,
+        new={"business_entity_id": locked_entity.pk, "user_id": user.pk, "role": membership.role, "is_active": True},
+        message="Business administrator membership granted or reactivated.",
+    )
+    return membership
+
+
+@transaction.atomic
+def deactivate_business_membership(*, actor, business_entity, user):
+    """Deactivate an administrator; the primary owner cannot be removed this way."""
+    locked_entity = BusinessEntity.objects.select_for_update().filter(
+        pk=getattr(business_entity, "pk", business_entity),
+        is_active=True,
+    ).first()
+    if locked_entity is None:
+        raise ValidationError("The selected business does not exist or is inactive.")
+    _require_actor(actor, locked_entity)
+    if locked_entity.primary_owner_id == getattr(user, "pk", None):
+        raise ValidationError("Transfer primary ownership before deactivating the owner.")
+    membership = BusinessEntityMembership.objects.select_for_update().filter(
+        business_entity=locked_entity,
+        user=user,
+        is_active=True,
+    ).first()
+    if membership is None:
+        raise ValidationError("No active membership exists for this user.")
+    membership.is_active = False
+    membership.save(update_fields=["is_active", "updated_at"])
+    record(
+        Action.UPDATE,
+        "accounts",
+        user=actor,
+        instance=membership,
+        old={"is_active": True},
+        new={"is_active": False},
+        message="Business administrator membership deactivated.",
+    )
+    return membership
+
+
+def _require_primary_owner(actor, business_entity):
+    if not getattr(actor, "is_authenticated", False) or not getattr(actor, "is_active", False):
+        raise PermissionDenied("An active signed-in user is required to transfer business ownership.")
+    if getattr(actor, "is_superuser", False):
+        return
+    if business_entity.primary_owner_id != actor.pk:
+        raise PermissionDenied("Only the primary owner may transfer business ownership.")
+
+
+@transaction.atomic
+def transfer_business_ownership(*, actor, business_entity, new_owner):
+    """Transfer primary ownership explicitly and retain the former owner as admin."""
+    locked_entity = BusinessEntity.objects.select_for_update().filter(
+        pk=getattr(business_entity, "pk", business_entity),
+        is_active=True,
+    ).first()
+    if locked_entity is None:
+        raise ValidationError("The selected business does not exist or is inactive.")
+    _require_primary_owner(actor, locked_entity)
+    if not getattr(new_owner, "pk", None) or not new_owner.is_active:
+        raise ValidationError("An active, saved user is required as the new owner.")
+    if locked_entity.primary_owner_id == new_owner.pk:
+        raise ValidationError("The selected user is already the primary owner.")
+
+    old_owner_id = locked_entity.primary_owner_id
+    old_owner = None
+    if old_owner_id:
+        from django.contrib.auth import get_user_model
+        old_owner = get_user_model().objects.get(pk=old_owner_id)
+
+    BusinessEntityMembership.objects.update_or_create(
+        business_entity=locked_entity,
+        user=new_owner,
+        defaults={"role": BusinessEntityMembership.Role.OWNER, "is_active": True},
+    )
+    if old_owner:
+        BusinessEntityMembership.objects.update_or_create(
+            business_entity=locked_entity,
+            user=old_owner,
+            defaults={"role": BusinessEntityMembership.Role.ADMINISTRATOR, "is_active": True},
+        )
+
+    locked_entity.primary_owner = new_owner
+    locked_entity.save(update_fields=["primary_owner", "updated_at"])
+    record(
+        Action.UPDATE,
+        "stores",
+        user=actor,
+        instance=locked_entity,
+        old={"primary_owner_id": old_owner_id},
+        new={"primary_owner_id": new_owner.pk},
+        message="Business primary ownership transferred.",
+    )
+    return locked_entity

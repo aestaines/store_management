@@ -112,3 +112,49 @@ class UserStoreAssignment(models.Model):
     def __str__(self):
         status = "active" if self.is_active else "inactive"
         return f"{self.user} - {self.store} ({status})"
+
+class BusinessEntityMembership(models.Model):
+    """A user's explicit administrative membership in a business tenant."""
+
+    class Role(models.TextChoices):
+        OWNER = "owner", "Owner"
+        ADMINISTRATOR = "administrator", "Administrator"
+
+    business_entity = models.ForeignKey(
+        "stores.BusinessEntity",
+        on_delete=models.CASCADE,
+        related_name="memberships",
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="business_memberships",
+    )
+    role = models.CharField(max_length=20, choices=Role.choices)
+    is_active = models.BooleanField(
+        default=True,
+        help_text="Inactive memberships do not grant business administration access.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["business_entity__registered_name", "user__username"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business_entity", "user"],
+                name="uniq_business_entity_member",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(role__in=["owner", "administrator"]),
+                name="biz_member_valid_role",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["user", "is_active"], name="biz_member_user_active_idx"),
+            models.Index(fields=["business_entity", "is_active"], name="biz_member_entity_active_idx"),
+        ]
+
+    def __str__(self):
+        status = "active" if self.is_active else "inactive"
+        return f"{self.user} - {self.business_entity} ({self.get_role_display()}, {status})"
