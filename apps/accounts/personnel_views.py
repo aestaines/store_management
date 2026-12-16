@@ -1,5 +1,9 @@
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import render
+from django.db import transaction
+from django.db.models import Exists, OuterRef
+from .models import PersonnelPhoto
+from .personnel_photos import update_photo
 from apps.core.decorators import access_required
 from apps.core.utils import paginate
 from .business_access import business_entities_for_user
@@ -20,6 +24,7 @@ def personnel_list(request):
     status = request.GET.get("status", "")
     qs = personnel_for_user(request.user, business_entity_id=int(entity) if entity else None,
                             search=q, role=role, status=status)
+    qs = qs.annotate(has_photo=Exists(PersonnelPhoto.objects.filter(membership_id=OuterRef("pk"))))
     page_obj, querystring = paginate(request, qs, per_page=20)
     return render(request, "accounts/personnel_list.html", {
         "page_obj": page_obj, "querystring": querystring, "entities": entities,
@@ -40,10 +45,15 @@ def personnel_create(request):
     if not request.user.is_active or (not request.user.is_superuser and not entities.exists()):
         raise PermissionDenied
     form = PersonnelProvisionForm(request.POST if request.method == "POST" else None,
-                                  actor=request.user)
+                                  files=request.FILES if request.method == "POST" else None, actor=request.user)
     if request.method == "POST" and form.is_valid():
         try:
-            provision_staff_account(actor=request.user, **form.cleaned_data)
+            with transaction.atomic():
+                data = dict(form.cleaned_data)
+                photo = data.pop("photo", None)
+                membership = provision_staff_account(actor=request.user, **data)
+                if photo is not None:
+                    update_photo(actor=request.user, membership=membership, content=photo)
         except ValidationError as exc:
             form.add_error(None, ValidationError(exc.messages))
         else:
@@ -67,14 +77,34 @@ def personnel_edit(request, pk):
         from django.http import HttpResponseNotAllowed
         return HttpResponseNotAllowed(["GET", "POST"])
     form = PersonnelEditForm(request.POST if request.method == "POST" else None,
+                             files=request.FILES if request.method == "POST" else None,
                              initial={"employee_id": membership.employee_id})
     if request.method == "POST" and form.is_valid():
         try:
-            change_employee_id(actor=request.user, business_entity=membership.business_entity,
-                               user=membership.user, employee_id=form.cleaned_data["employee_id"])
+            with transaction.atomic():
+                change_employee_id(actor=request.user, business_entity=membership.business_entity,
+                                   user=membership.user, employee_id=form.cleaned_data["employee_id"])
+                update_photo(actor=request.user, membership=membership, content=form.cleaned_data.get("photo"),
+                             remove=form.cleaned_data.get("remove_photo", False))
         except ValidationError as exc:
-            form.add_error("employee_id", ValidationError(exc.messages))
+            form.add_error(None, ValidationError(exc.messages))
         else:
-            messages.success(request, "Personnel employee ID updated.")
+            messages.success(request, "Personnel updated.")
             return redirect("accounts:personnel_list")
-    return render(request, "accounts/personnel_edit.html", {"form": form, "membership": membership})
+    return render(request, "accounts/personnel_edit.html", {"form": form, "membership": membership, "has_photo": PersonnelPhoto.objects.filter(membership=membership).exists()})
+
+
+@access_required()
+def personnel_photo(request, pk):
+    from django.shortcuts import get_object_or_404
+    from django.http import HttpResponse, HttpResponseNotAllowed
+    if not request.user.is_active:
+        raise PermissionDenied
+    if request.method not in ("GET", "HEAD"):
+        return HttpResponseNotAllowed(["GET", "HEAD"])
+    membership = get_object_or_404(personnel_for_user(request.user), pk=pk)
+    photo = get_object_or_404(PersonnelPhoto, membership=membership)
+    response = HttpResponse(bytes(photo.content), content_type="image/jpeg")
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response

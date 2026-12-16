@@ -199,3 +199,9 @@ class RetiredEmployeeId(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["business_entity", "employee_id"], name="uniq_retired_employee_id"),
         ]
+
+
+class PersonnelPhoto(models.Model):
+    membership = models.OneToOneField(BusinessEntityStaffMembership, on_delete=models.CASCADE, related_name="photo")
+    content = models.BinaryField(editable=False)
+    updated_at = models.DateTimeField(auto_now=True)

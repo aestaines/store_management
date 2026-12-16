@@ -21,6 +21,7 @@ urlpatterns = [
     path("sessions/<str:key>/revoke/", views.revoke_session, name="session_revoke"),
 
     path("personnel/new/", personnel_views.personnel_create, name="personnel_create"),
+    path("personnel/<int:pk>/photo/", personnel_views.personnel_photo, name="personnel_photo"),
     path("personnel/<int:pk>/edit/", personnel_views.personnel_edit, name="personnel_edit"),
     path("personnel/", personnel_views.personnel_list, name="personnel_list"),
     path("users/", views.user_list, name="user_list"),
