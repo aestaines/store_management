@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 
-from .models import LoginHistory, User, UserSession
+from .models import BusinessEntityMembership, LoginHistory, User, UserSession
 
 
 class StaffUserCreationForm(UserCreationForm):
@@ -39,3 +39,10 @@ class LoginHistoryAdmin(admin.ModelAdmin):
 
 
 admin.site.register(UserSession)
+
+
+@admin.register(BusinessEntityMembership)
+class BusinessEntityMembershipAdmin(admin.ModelAdmin):
+    list_display = ("business_entity", "user", "role", "is_active", "updated_at")
+    list_filter = ("role", "is_active")
+    search_fields = ("business_entity__registered_name", "business_entity__business_name", "user__username", "user__email")
