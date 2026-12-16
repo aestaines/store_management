@@ -569,3 +569,12 @@ Do not build a general-purpose plugin marketplace or arbitrary extension runtime
 Acceptance tests must verify that one tenant cannot read or change another tenant's settings, branding, custom fields, extension configuration or data; disabling a feature cannot be bypassed by direct requests; extensions cannot exceed granted permissions; and core workflows remain valid when customizations are absent, changed or disabled.
 
 ENH-326 is a planned architectural requirement, not a claim that these capabilities are already implemented.
+
+
+## 19. SaaS Platform Architecture, Process Flows and UI/UX Wireframes (ENH-327)
+
+The agreed target is a multi-tenant retail SaaS platform: one shared application and codebase, isolated BusinessEntity tenant workspaces, Store Owner administration limited to their own tenant, platform administration kept separate, subscription entitlements, optional customer-owned domains, and controlled tenant customization. A dedicated enterprise deployment may be offered later.
+
+The full logical architecture, tenant and role boundaries, Mermaid architecture/process diagrams, subscription and domain lifecycle, POS/purchasing/online-order/delivery/customization flows, low-fidelity desktop/mobile wireframes, UX standards, non-functional requirements, phased implementation dependencies, acceptance checklist and future role-based user-manual outline are documented in [SaaS Platform Architecture, Process Flows & UI/UX Wireframes](SAAS_PLATFORM_ARCHITECTURE_PROCESS_FLOWS_AND_UI_WIREFRAMES.md).
+
+**Status:** Target design and documentation only. SaaS tenant provisioning, subscription billing, domain routing, tenant customization and the illustrated screens are not claimed as implemented. Follow the enhancement backlog and verify each implementation phase with tests and UI review. User manuals must be updated from the actual released interface, not from conceptual wireframes.
