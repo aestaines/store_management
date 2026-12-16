@@ -186,3 +186,16 @@ class BusinessEntityStaffMembership(models.Model):
             models.Index(fields=["user", "is_active"], name="biz_staff_user_active_idx"),
             models.Index(fields=["business_entity", "is_active"], name="biz_staff_entity_active_idx"),
         ]
+
+
+class RetiredEmployeeId(models.Model):
+    """An identifier retired by a personnel correction; never reassigned."""
+    business_entity = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
+    membership = models.ForeignKey(BusinessEntityStaffMembership, on_delete=models.PROTECT)
+    employee_id = models.CharField(max_length=50)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["business_entity", "employee_id"], name="uniq_retired_employee_id"),
+        ]
