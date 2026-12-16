@@ -46,3 +46,10 @@ class BusinessEntityMembershipAdmin(admin.ModelAdmin):
     list_display = ("business_entity", "user", "role", "is_active", "updated_at")
     list_filter = ("role", "is_active")
     search_fields = ("business_entity__registered_name", "business_entity__business_name", "user__username", "user__email")
+
+
+# Membership changes must go through audited business_access services.
+# Keep this model visible for support inspection, but prevent direct edits.
+BusinessEntityMembershipAdmin.has_add_permission = lambda self, request: False
+BusinessEntityMembershipAdmin.has_change_permission = lambda self, request, obj=None: False
+BusinessEntityMembershipAdmin.has_delete_permission = lambda self, request, obj=None: False
