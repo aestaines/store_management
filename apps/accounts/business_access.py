@@ -142,6 +142,15 @@ def deactivate_business_membership(*, actor, business_entity, user):
     return membership
 
 
+def _require_primary_owner(actor, business_entity):
+    if not getattr(actor, "is_authenticated", False):
+        raise PermissionDenied("Sign in before transferring business ownership.")
+    if getattr(actor, "is_superuser", False):
+        return
+    if business_entity.primary_owner_id != actor.pk:
+        raise PermissionDenied("Only the primary owner may transfer business ownership.")
+
+
 @transaction.atomic
 def transfer_business_ownership(*, actor, business_entity, new_owner):
     """Transfer primary ownership explicitly and retain the former owner as admin."""
@@ -151,7 +160,7 @@ def transfer_business_ownership(*, actor, business_entity, new_owner):
     ).first()
     if locked_entity is None:
         raise ValidationError("The selected business does not exist or is inactive.")
-    _require_actor(actor, locked_entity)
+    _require_primary_owner(actor, locked_entity)
     if not getattr(new_owner, "pk", None) or not new_owner.is_active:
         raise ValidationError("An active, saved user is required as the new owner.")
     if locked_entity.primary_owner_id == new_owner.pk:
