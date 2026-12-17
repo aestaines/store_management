@@ -662,3 +662,42 @@ def business_administrator_remove(request, pk, membership_pk):
     else:
         messages.success(request, "Administrator membership deactivated.")
     return redirect("stores:business_administrators", pk=entity.pk)
+
+
+@access_required()
+def business_administrator_permissions(request, pk, membership_pk):
+    from django import forms
+    from django.core.exceptions import ValidationError
+    from django.http import HttpResponseNotAllowed
+    from apps.accounts.business_access import business_entities_for_user, can_manage_business_administrators
+    from apps.accounts.business_permissions import BusinessPermission
+    from apps.accounts.business_permission_service import replace_business_permissions
+
+    if request.method not in ("GET", "POST"):
+        return HttpResponseNotAllowed(["GET", "POST"])
+    entity = get_object_or_404(business_entities_for_user(request.user), pk=pk)
+    if not can_manage_business_administrators(request.user, entity):
+        raise PermissionDenied
+    member = get_object_or_404(entity.memberships.select_related("user").filter(
+        role="administrator", is_active=True, user__is_active=True,
+    ).exclude(user_id=entity.primary_owner_id), pk=membership_pk)
+
+    class PermissionForm(forms.Form):
+        permissions = forms.MultipleChoiceField(
+            required=False, choices=[(p.value, p.name.replace("_", " ").title()) for p in BusinessPermission],
+            widget=forms.CheckboxSelectMultiple,
+        )
+
+    form = PermissionForm(request.POST if request.method == "POST" else None,
+                          initial={"permissions": list(member.permission_grants.values_list("code", flat=True))})
+    if request.method == "POST" and form.is_valid():
+        try:
+            replace_business_permissions(actor=request.user, business_entity=entity,
+                                         membership_id=member.pk, codes=form.cleaned_data["permissions"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            messages.success(request, "Business administrator permissions updated.")
+            return redirect("stores:business_administrators", pk=entity.pk)
+    return render(request, "stores/business_administrator_permissions.html",
+                  {"entity": entity, "member": member, "form": form})
