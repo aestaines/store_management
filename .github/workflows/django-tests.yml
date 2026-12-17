@@ -142,4 +142,79 @@ jobs:
         run: python manage.py makemigrations --check --dry-run
 
       - name: Run automated tests
-        run: python manage.py test --verbosity 2
+        shell: bash
+        run: |
+          set -o pipefail
+          python manage.py test --verbosity 2 2>&1 | tee django-test-results.log
+
+      - name: Upload Django test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: django-test-results
+          path: django-test-results.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  browser:
+    name: Browser smoke tests (Chromium)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_django_tests == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DJANGO_SECRET_KEY: ci-browser-only-secret
+      DJANGO_DEBUG: "True"
+      DB_ENGINE: sqlite
+      DJANGO_TIME_ZONE: Asia/Manila
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-browser.txt
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config default-libmysqlclient-dev
+          python -m pip install -r requirements.txt -r requirements-browser.txt
+          python -m playwright install --with-deps chromium
+      - name: Run browser smoke tests
+        run: python manage.py test browser_tests --verbosity 2
+      - name: Upload browser failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-failure-evidence
+          path: browser-test-artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  quality-gate:
+    name: Quality gate
+    needs: [detect-changes, test, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all applicable checks
+        env:
+          DETECT: ${{ needs.detect-changes.result }}
+          REQUIRED: ${{ needs.detect-changes.outputs.run_django_tests }}
+          DJANGO: ${{ needs.test.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          set -eu
+          test "$DETECT" = success
+          if [ "$REQUIRED" = true ]; then
+            test "$DJANGO" = success
+            test "$BROWSER" = success
+          elif [ "$REQUIRED" = false ]; then
+            test "$DJANGO" = skipped
+            test "$BROWSER" = skipped
+          else
+            exit 1
+          fi
+
