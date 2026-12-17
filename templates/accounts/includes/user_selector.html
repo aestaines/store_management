@@ -1,0 +1,101 @@
+<div class="border rounded p-2" data-user-selector data-url="{% url options_url_name entity.pk %}">
+<div class="d-flex align-items-center gap-2 mb-2">
+<span data-selected class="flex-grow-1">{% if selected_user %}{{ selected_user.get_full_name }} - {{ selected_user.username }}{% else %}No user selected{% endif %}</span>
+<button type="button" class="btn btn-sm btn-outline-secondary" data-clear>Clear</button>
+</div>
+<input type="search" class="form-control" id="user-selector-search" placeholder="Search name, username, employee ID or email" autocomplete="off" aria-label="Search eligible users">
+<div data-status class="small text-muted mt-2" role="status"></div>
+<div data-results class="list-group mt-2" style="max-height:16rem;overflow-y:auto"></div>
+<button type="button" class="btn btn-sm btn-outline-secondary mt-2" data-more hidden>Load more</button>
+<noscript><p class="text-danger">JavaScript is required to search for an account.</p></noscript>
+</div>
+<script>
+(function () {
+  const root = document.currentScript.previousElementSibling;
+  const field = root.closest("form").querySelector('input[name="user"]');
+  const search = root.querySelector("input[type=search]");
+  const results = root.querySelector("[data-results]");
+  const status = root.querySelector("[data-status]");
+  const more = root.querySelector("[data-more]");
+  let timer, controller, page = 1, generation = 0;
+  async function load(append) {
+    const token = ++generation;
+    if (controller) controller.abort();
+    controller = new AbortController();
+    more.hidden = true;
+    status.textContent = "Loading…";
+    if (!append) { page = 1; results.replaceChildren(); }
+    try {
+      const url = new URL(root.dataset.url, location.origin);
+      url.searchParams.set("q", search.value);
+      url.searchParams.set("page", String(page));
+      const response = await fetch(url, {signal: controller.signal, credentials: "same-origin"});
+      if (!response.ok) throw new Error("Search failed");
+      const data = await response.json();
+      if (token !== generation) return;
+      for (const user of data.results) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "list-group-item list-group-item-action";
+        button.classList.add("d-flex", "align-items-center", "gap-2");
+        const avatar = document.createElement("span");
+        avatar.className = "rounded-circle bg-light text-secondary d-inline-flex align-items-center justify-content-center flex-shrink-0";
+        avatar.style.width = avatar.style.height = "36px";
+        avatar.textContent = user.label.charAt(0).toUpperCase();
+        avatar.setAttribute("aria-hidden", "true");
+        if (user.photo_url) {
+          const photo = document.createElement("img");
+          photo.alt = "";
+          photo.className = "rounded-circle";
+          photo.width = photo.height = 36;
+          photo.style.objectFit = "cover";
+          photo.addEventListener("error", () => photo.remove());
+          avatar.append(photo);
+          photo.addEventListener("load", () => { avatar.replaceChildren(photo); });
+          photo.src = user.photo_url;
+        }
+        const label = document.createElement("span");
+        label.textContent = user.label + (user.employee_id ? " · " + user.employee_id : "");
+        button.append(avatar, label);
+        button.addEventListener("click", () => {
+          field.value = user.id;
+          root.querySelector("[data-selected]").textContent = user.label;
+          search.focus();
+        });
+        results.append(button);
+      }
+      status.textContent = results.children.length ? "" : "No eligible users found.";
+      page = data.page + 1;
+      more.hidden = !data.has_more;
+    } catch (error) {
+      if (token === generation && error.name !== "AbortError") status.textContent = "Unable to load users. Try searching again.";
+    }
+  }
+  search.addEventListener("input", () => {
+    ++generation;
+    if (controller) controller.abort();
+    results.replaceChildren();
+    more.hidden = true;
+    clearTimeout(timer);
+    timer = setTimeout(() => load(false), 250);
+  });
+  search.addEventListener("focus", () => { if (!results.children.length) load(false); });
+  root.addEventListener("keydown", event => {
+    if (!["ArrowDown", "ArrowUp", "Escape"].includes(event.key)) return;
+    if (event.key === "Escape") { search.focus(); return; }
+    const buttons = Array.from(results.querySelectorAll("button"));
+    if (!buttons.length) return;
+    event.preventDefault();
+    const index = buttons.indexOf(document.activeElement);
+    const next = event.key === "ArrowDown" ? Math.min(index + 1, buttons.length - 1) : Math.max(index - 1, 0);
+    buttons[next].focus();
+  });
+  search.addEventListener("keydown", event => { if (event.key === "Enter") event.preventDefault(); });
+  more.addEventListener("click", () => load(true));
+  root.querySelector("[data-clear]").addEventListener("click", () => {
+    field.value = "";
+    root.querySelector("[data-selected]").textContent = "No user selected";
+    search.focus();
+  });
+})();
+</script>

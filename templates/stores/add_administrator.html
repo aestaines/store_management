@@ -7,8 +7,9 @@
 <div class="alert alert-info">This grants administrative membership for this business only. Primary ownership, global account permissions and branch assignments remain unchanged.</div>
 <form method="post">{% csrf_token %}
 {{ form.non_field_errors }}
-<label for="{{ form.user.id_for_label }}" class="form-label">Administrator <span class="text-danger">*</span></label>
+<label for="user-selector-search" class="form-label">Administrator <span class="text-danger">*</span></label>
 {{ form.user }}{{ form.user.errors }}
+{% include "accounts/includes/user_selector.html" with options_url_name="stores:administrator_user_options" %}
 <p class="form-text">Select an eligible active account. Confirming grants or reactivates administrative access.</p>
 <button type="submit" class="btn btn-primary">Confirm appointment</button>
 <a class="btn btn-outline-secondary" href="{% url 'stores:business_administrators' entity.pk %}">Cancel</a>

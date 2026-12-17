@@ -611,17 +611,11 @@ def business_administrator_add(request, pk):
         raise PermissionDenied
 
     def eligible_users(business):
-        users = get_user_model().objects.filter(is_active=True, is_superuser=False)
-        users = users.exclude(pk=business.primary_owner_id).exclude(
-            pk__in=business.memberships.filter(is_active=True).values("user_id"))
-        if not request.user.is_superuser:
-            users = users.filter(pk__in=business.staff_memberships.filter(
-                is_active=True, lifecycle_status="active").values("user_id"))
-        return users.order_by("username")
+        return eligible_administrator_users(request.user, business)
 
     class AdministratorForm(forms.Form):
         user = forms.ModelChoiceField(queryset=eligible_users(entity),
-            label="Administrator", widget=forms.Select(attrs={"class": "form-select"}))
+            label="Administrator", widget=forms.HiddenInput())
 
     initial = {}
     if request.method == "GET" and request.GET.get("user", "").isdecimal():
@@ -644,7 +638,13 @@ def business_administrator_add(request, pk):
         else:
             messages.success(request, "Administrator membership granted.")
             return redirect("stores:business_administrators", pk=entity.pk)
-    return render(request, "stores/add_administrator.html", {"entity": entity, "form": form})
+    selected = None
+    selected_id = str(form["user"].value() or "")
+    if selected_id.isdecimal() and len(selected_id) <= 19:
+        selected = eligible_users(entity).filter(pk=selected_id).first()
+    return render(request, "stores/add_administrator.html", {
+        "entity": entity, "form": form, "selected_user": selected,
+    })
 
 @access_required()
 @require_POST
@@ -714,3 +714,30 @@ def business_administrator_permissions(request, pk, membership_pk):
                   {"entity": entity, "member": member, "form": form,
                    "permission_groups": form.fields["permissions"].choices,
                    "selected_permissions": form["permissions"].value() or []})
+
+
+def eligible_administrator_users(actor, business):
+    from django.contrib.auth import get_user_model
+    users = get_user_model().objects.filter(is_active=True, is_superuser=False)
+    users = users.exclude(pk=business.primary_owner_id).exclude(
+        pk__in=business.memberships.filter(is_active=True).values("user_id"))
+    if not actor.is_superuser:
+        users = users.filter(pk__in=business.staff_memberships.filter(
+            is_active=True, lifecycle_status="active").values("user_id"))
+    return users.order_by("username")
+
+
+
+@access_required()
+@require_GET
+def administrator_user_options(request, pk):
+    from apps.accounts.business_access import business_entities_for_user, can_manage_business_administrators
+    from apps.accounts.user_selector import search_user_options
+
+    entity = get_object_or_404(business_entities_for_user(request.user), pk=pk)
+    if not can_manage_business_administrators(request.user, entity):
+        raise PermissionDenied
+    response = JsonResponse(search_user_options(eligible_administrator_users(request.user, entity),
+                                               entity, request.GET.get("q", ""), request.GET.get("page", "1")))
+    response["Cache-Control"] = "private, no-store"
+    return response
