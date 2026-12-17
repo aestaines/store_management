@@ -234,6 +234,7 @@ def deactivate_business_membership(*, actor, business_entity, user):
     ).first()
     if membership is None:
         raise ValidationError("No active membership exists for this user.")
+    membership.permission_grants.all().delete()
     membership.is_active = False
     membership.save(update_fields=["is_active", "updated_at"])
     record(
