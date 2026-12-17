@@ -18,7 +18,7 @@
     <a class="btn btn-sm btn-primary" href="{% url 'stores:business_entity_create' %}?return_tab=business"><i class="fa-solid fa-plus me-1"></i>Add business entity</a>
   </div>
   <div class="table-responsive"><table class="table mb-0 align-middle">
-    <thead><tr><th>Registered name</th><th>Business name</th><th>TIN</th><th>Tax type</th><th>Locations</th><th>Registration verification</th><th>Status</th><th></th></tr></thead>
+    <thead><tr><th>Registered name</th><th>Business name</th><th>TIN</th><th>Tax type</th><th>Locations</th>{% if request.user.is_superuser %}<th>Primary owner</th>{% endif %}<th>Registration verification</th><th>Status</th><th></th></tr></thead>
     <tbody>
     {% for entity in business_entities %}
       <tr>
@@ -27,6 +27,7 @@
         <td>{{ entity.tin|default:"—" }}</td>
         <td>{{ entity.get_tax_registration_status_display }}</td>
         <td><span class="badge text-bg-info">{{ entity.stores.count }}</span></td>
+        {% if request.user.is_superuser %}<td>{% if entity.primary_owner %}<div class="fw-semibold">{{ entity.primary_owner.get_full_name|default:entity.primary_owner.username }}</div><div class="small text-muted">@{{ entity.primary_owner.username }}</div>{% if not entity.primary_owner.is_active %}<span class="badge text-bg-warning">Inactive account</span>{% endif %}{% else %}<span class="badge text-bg-warning">Unassigned</span>{% endif %}</td>{% endif %}
         <td>
           {% if entity.registration_verification_status == "verified" %}
             <span class="badge text-bg-success">Verified</span>
@@ -43,7 +44,7 @@
         <td class="text-end text-nowrap">{% if entity.registration_document %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'stores:registration_document_view' entity.registration_document.pk %}" target="_blank" rel="noopener" title="View registration document" aria-label="View registration document"><i class="fa-solid fa-paperclip"></i></a> {% endif %}<a class="btn btn-sm btn-outline-primary" href="{% url 'stores:business_entity_edit' entity.pk %}?return_tab=business"><i class="fa-solid fa-pen"></i></a></td>
       </tr>
     {% empty %}
-      <tr><td colspan="8" class="text-center text-muted py-3">No registered business entities yet.</td></tr>
+      <tr><td colspan="{% if request.user.is_superuser %}9{% else %}8{% endif %}" class="text-center text-muted py-3">No registered business entities yet.</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
