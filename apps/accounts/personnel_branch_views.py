@@ -7,6 +7,7 @@ from apps.core.decorators import access_required
 from apps.stores.models import Store
 from .models import UserStoreAssignment
 from .personnel import personnel_for_user
+from .staff_readiness import staff_activation_readiness
 from .business_permission_service import has_business_permission
 from .staff_branch_access import assign_staff_branch, set_staff_primary_branch, deactivate_staff_branch
 
@@ -49,4 +50,5 @@ def personnel_branches(request, pk):
     ))).order_by("name", "pk")
     return render(request, "accounts/personnel_branches.html", {
         "membership": membership, "branches": branches, "can_assign": active, "pending": pending,
+        "readiness": staff_activation_readiness(actor=request.user, membership=membership) if membership.lifecycle_status == "pending" else None,
     })
