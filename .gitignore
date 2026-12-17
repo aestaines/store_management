@@ -9,3 +9,6 @@ staticfiles/
 .idea/
 .vscode/
 private_uploads/
+
+# Generated browser screenshots and UI diagnostics
+/browser-test-artifacts/
