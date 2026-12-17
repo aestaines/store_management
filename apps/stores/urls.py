@@ -13,6 +13,7 @@ urlpatterns = [
     path("regulatory-approvals/<int:pk>/edit/", views.regulatory_approval_edit, name="regulatory_approval_edit"),
     path("regulatory-approvals/<int:pk>/action/<str:action>/", views.regulatory_approval_action, name="regulatory_approval_action"),
     path("business-entities/<int:pk>/assign-owner/", views.business_entity_assign_owner, name="business_entity_assign_owner"),
+    path("business-entities/<int:pk>/administrators/", views.business_administrators, name="business_administrators"),
     path("business-entities/new/", views.business_entity_create, name="business_entity_create"),
     path("business-entities/<int:pk>/edit/", views.business_entity_edit, name="business_entity_edit"),
     path("business-entities/<int:pk>/verify/", views.business_entity_verify, name="business_entity_verify"),

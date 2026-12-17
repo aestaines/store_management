@@ -572,3 +572,15 @@ def business_entity_assign_owner(request, pk):
     return render(request, "stores/assign_owner.html", {"form": form, "entity": entity,
                                                          "back_url": _settings_url("business")})
 
+
+@access_required()
+@require_GET
+def business_administrators(request, pk):
+    from apps.accounts.business_access import business_entities_for_user
+
+    entity = get_object_or_404(business_entities_for_user(request.user).select_related("primary_owner"), pk=pk)
+    memberships = entity.memberships.select_related("user").order_by("role", "user__username")
+    return render(request, "stores/business_administrators.html", {
+        "entity": entity, "memberships": memberships,
+        "can_manage": request.user.is_superuser or entity.primary_owner_id == request.user.pk,
+    })
