@@ -274,6 +274,12 @@ def transfer_business_ownership(*, actor, business_entity, new_owner):
         raise ValidationError("The selected user is already the primary owner.")
 
     old_owner_id = locked_entity.primary_owner_id
+    # Neither incoming nor outgoing owner inherits historical delegated grants.
+    from .models import BusinessPermissionGrant
+    BusinessPermissionGrant.objects.filter(
+        membership__business_entity=locked_entity,
+        membership__user_id__in=[old_owner_id, new_owner.pk],
+    ).delete()
     old_owner = None
     if old_owner_id:
         from django.contrib.auth import get_user_model
