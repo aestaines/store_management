@@ -16,8 +16,8 @@ class AdministratorUserOptionsTests(TestCase):
         add_business_administrator(actor=self.owner, business_entity=self.a, user=self.delegate)
         self.staff = self.user("eligible", first_name="Juan", last_name="Cruz")
         self.foreign = self.user("foreign")
-        self.membership(self.a, self.staff, "EMP-123")
-        self.membership(self.b, self.foreign, "EMP-123")
+        self.staff_membership = self.membership(self.a, self.staff, "EMP-123")
+        self.foreign_membership = self.membership(self.b, self.foreign, "EMP-123")
         self.url = reverse("stores:administrator_user_options", args=[self.a.pk])
         self.client.force_login(self.owner)
 
@@ -27,6 +27,7 @@ class AdministratorUserOptionsTests(TestCase):
     def membership(self, entity, user, employee_id):
         return BusinessEntityStaffMembership.objects.create(
             business_entity=entity, user=user, employee_id=employee_id,
+            created_by=entity.primary_owner,
             role="Store Manager", is_active=True, lifecycle_status="active")
 
     def test_search_and_scope(self):
@@ -62,3 +63,19 @@ class AdministratorUserOptionsTests(TestCase):
         self.assertEqual(len(second["results"]), 2)
         self.assertFalse(second["has_more"])
         self.assertFalse({u["id"] for u in first["results"]} & {u["id"] for u in second["results"]})
+
+    def test_photo_links_are_business_scoped_and_protected(self):
+        from apps.accounts.models import PersonnelPhoto
+        PersonnelPhoto.objects.create(membership=self.staff_membership, content=b"test-photo")
+        PersonnelPhoto.objects.create(membership=self.foreign_membership, content=b"foreign-photo")
+        result = self.client.get(self.url).json()["results"]
+        photo_url = reverse("accounts:personnel_photo", args=[self.staff_membership.pk])
+        foreign_url = reverse("accounts:personnel_photo", args=[self.foreign_membership.pk])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["photo_url"], photo_url)
+        response = self.client.get(photo_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertEqual(self.client.get(foreign_url).status_code, 404)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(photo_url).status_code, 404)
