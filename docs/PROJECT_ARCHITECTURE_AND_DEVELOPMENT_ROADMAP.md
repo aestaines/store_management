@@ -299,3 +299,282 @@ Names and exact interfaces (for example, `accessible_stores(user)`, `can_access_
 - Existing single-store workflows and unrelated module permissions continue to work.
 
 ENH-322 is a cross-cutting access-control change. Implement it incrementally and test each layer before broadening it to the next module. Do not combine it with unrelated UI redesigns or refactorings.
+
+
+## 15. End-to-end product journey and user stories
+
+The product-wide target journey is maintained in [End-to-End Product Journey and User Stories](END_TO_END_PRODUCT_JOURNEY_AND_USER_STORIES.md). It covers the public visitor/landing-page experience, inquiry and onboarding decisions, authentication, first-time business setup, user/store access, dashboard, catalog, suppliers and purchasing, inventory, customers, POS, payment-proof verification, promotions, expenses, cashier accountability, reports, compliance, help/support, non-functional requirements, QA strategy and release gates.
+
+Use the journey guide as the product requirements and acceptance reference across modules. It intentionally distinguishes target behavior from verified implementation. Do not treat a planned journey step as shipped merely because it is documented. Keep the backlog as the implementation-status authority, this roadmap as the architecture/dependency authority, and the module-specific guides as the detailed operational references. Resolve the open decisions in the journey guide before building commercial or regulatory behavior that depends on them.
+
+
+## 16. Delivery & Dispatch Management — ENH-324
+
+### 16.1 Domain boundary
+
+Add Delivery & Dispatch as a logistics coordination module with two delivery types:
+
+- **Internal:** Branch-to-branch or warehouse-to-warehouse movement, linked to Inventory Transfers. The transfer remains authoritative for stock reservation, in-transit balance and destination receipt; the delivery record coordinates driver, vehicle, schedule, dispatch and proof/receiving events.
+- **External:** Customer/business delivery, linked to the originating Sales Order or Sale. Sales remains authoritative for the sale, payment and stock deduction; the delivery record coordinates fulfillment, transport and delivery confirmation.
+
+Never create duplicate stock movements, sales, payments or refunds in the delivery module.
+
+### 16.2 Core capabilities
+
+- Delivery dashboard and searchable delivery register.
+- Internal/external delivery records and originating transaction references.
+- Reusable driver records, including company staff and authorized third-party personnel.
+- Reusable vehicle records with plate/reference, type, capacity, ownership/provider and active status.
+- Dispatch scheduling, assignment/reassignment and availability/conflict validation.
+- Product-level prepared, dispatched, received/delivered, damaged, missing, refused and returned quantities.
+- Scheduled dispatch, actual dispatch, estimated arrival, actual arrival, completion and return timestamps.
+- Receiver confirmation, notes and private proof-of-delivery attachments/signature/photo where appropriate.
+- Controlled exception handling for partial, failed, cancelled and returned deliveries.
+- Delivery expenses/fees and operational reporting.
+
+### 16.3 Invariants and controls
+
+1. Validate permissions and explicit store access for every action; internal deliveries require access to both source and destination.
+2. Validate warehouse/store relationships on the server, including all submitted IDs.
+3. Internal delivery must reference a transfer and must not post a second stock deduction or receipt.
+4. External delivery must reference an eligible order/sale and must not post a second sale, payment or stock deduction.
+5. Record actual event times server-side with the acting user. Keep planned/estimated values distinct; corrections require reason and immutable history.
+6. Prevent driver/vehicle schedule conflicts according to configured availability and turnaround rules.
+7. Partial/failure/refusal/return outcomes require explicit quantity and inventory/payment resolution; no silent restock or refund.
+8. Audit assignments, dispatch, arrival, receiving, completion, exceptions, cancellations, proof changes and expense reconciliation.
+9. Protect customer addresses, driver personal information and proof-of-delivery files with least-privilege access and private storage.
+
+### 16.4 Delivery sequence
+
+1. Foundation: records, delivery types, drivers, vehicles, assignment, schedule and dispatch.
+2. Completion: receiving, proof of delivery, partial/failure/return and quantity reconciliation.
+3. Finance/reporting: delivery expenses, fees, reconciliation and operational reports.
+4. Advanced logistics: multi-stop routes, notifications and optional GPS tracking after technical, privacy and provider review.
+
+See Journey R in docs/END_TO_END_PRODUCT_JOURNEY_AND_USER_STORIES.md for user stories and detailed acceptance criteria. ENH-324 is planned and must not be represented as implemented until code, automated tests, database verification and user workflow testing are complete.
+
+
+## 17. Omnichannel commerce and central Order Management — ENH-325
+
+### 17.1 Architecture objective
+
+Extend the existing store/branch POS and inventory product with an owned customer-facing online storefront and future sales channels, without creating parallel product, stock, payment or delivery ledgers.
+
+Target channels may include:
+- Physical POS transactions.
+- The retailer's branded online storefront/customer portal.
+- Staff-assisted orders entered by authorized employees.
+- Future marketplace/channel connectors, subject to separate commercial and technical validation.
+
+All channels should use shared catalog, customer, pricing, tax, promotion, inventory availability, order, payment, fulfillment and reporting services. A multi-retailer marketplace is a later product decision; the initial online model should support a retailer's own branded storefront.
+
+### 17.2 Central Order Management boundary
+
+Introduce a central Order Management capability as the orchestration layer for customer orders from online and other non-POS channels. It should own order identity, order lines and snapshots, customer/address snapshots, selected fulfillment branch, order status, acceptance, cancellation policy, preparation progress and links to payment, stock reservation and delivery records.
+
+Keep domain ownership explicit:
+- **Order Management:** Order lifecycle and orchestration.
+- **Catalog/pricing/promotions:** Product publication, channel eligibility, price/tax/discount calculation.
+- **Inventory:** Available-to-promise calculation, warehouse/batch allocation, reservations and stock movements.
+- **Sales:** Completed/posted sale and its legal/accounting transaction lifecycle.
+- **Payments:** Payment attempts, provider references, confirmation, collection, refunds and reconciliation.
+- **Delivery & Dispatch (ENH-324):** Driver/provider, dispatch, tracking, proof of delivery and delivery exceptions.
+- **Customers:** Customer identity, profile, consent and order ownership.
+
+An order is not itself a sale, payment, stock movement or delivery. Link these records using stable references and explicit state transitions. Do not duplicate authoritative ledgers in Order Management.
+
+### 17.3 Customer-selected branch and default selling-warehouse policy
+
+1. Customer provides a delivery area/address or chooses pickup and sees only active branches that accept online orders and can serve the requested fulfillment method.
+2. Recommend the nearest eligible branch when reliable location/address data is available, but let the customer select another eligible branch.
+3. Persist the chosen branch as the order's fulfillment store. Changing address, branch or fulfillment method requires a full cart/eligibility/price/stock revalidation.
+4. Do not aggregate every warehouse belonging to the branch. For the first release, online sellable stock comes only from that branch's designated default warehouse/location (Warehouse.is_default=True), which is also the POS operating location. It should represent the Storefront/Floor or other designated selling location.
+5. Stock in secondary Backroom, stockroom or Warehouse locations is internal branch inventory, not online-sellable stock. It becomes eligible only after an authorized Inventory Transfer replenishes the default selling location. Example: if Storefront holds 5 and Warehouse1 holds 50, online availability is based on 5, not 55; after transferring 20 to Storefront, availability may rise accordingly.
+6. Preserve is_default as a store-scoped operational default; POS already uses the store's default warehouse. For branches accepting online orders, validate that the default location is active and suitable for selling. If it is missing or invalid, do not silently fall back to another warehouse or publish stock.
+7. Calculate available-to-promise from eligible on-hand stock in the default location only. Subtract reservations/commitments and exclude damaged, quarantined, expired and otherwise ineligible stock; apply safety stock and online channel rules.
+8. The customer selects a branch, never a warehouse. Staff/system record the exact default warehouse/location and batch/lot for picking and reservation. Do not expose internal location names, bin details or sensitive stock figures to customers.
+9. Replenishment from secondary warehouses must use the existing Inventory Transfer workflow and its audit/stock ledger; do not create a parallel ecommerce replenishment ledger.
+10. Revalidate at cart refresh and atomically reserve stock from the default location at checkout. Prevent concurrent overselling and audit controlled release of abandoned reservations.
+11. Additional online-picking locations or fulfillment zones may be supported later only through an explicit branch-level policy and tested picking workflow; stock must never become sellable merely because it exists in another warehouse.
+
+### 17.4 Delivery promise and readiness orchestration
+
+Do not promise a precise delivery time solely from order placement. Maintain separate:
+- Preparation estimate and actual preparation/ready events.
+- Delivery estimate or selected delivery window.
+- Courier/driver assignment and booking.
+- Actual dispatch, arrival and completion timestamps.
+
+For the first release, default to **ASAP after the order is accepted, picked and packed**, showing a provisional preparation range and delivery ETA range. Where the provider supports it, obtain an early quote/estimate for checkout but normally confirm the courier booking close to readiness to reduce driver waiting and cancellation. Scheduled delivery should be offered only when branch preparation capacity and driver/provider capacity can be reserved together. Store pickup uses a ready-for-collection notification. Delays, provider unavailability, quote changes and failed delivery require explicit customer communication and controlled alternatives.
+
+### 17.5 Dependencies and implementation sequence
+
+- **ENH-322:** Explicit user-to-store access and warehouse scoping are foundational for staff branch operations and safe fulfillment.
+- **ENH-324:** Delivery & Dispatch provides the internal logistics record and provider/driver orchestration. ENH-325 should integrate with it, not create a parallel delivery module.
+- **Inventory foundation:** Warehouse-level stock balances, reservations, batches/expiry eligibility and concurrency-safe allocation must be verified before exposing online availability.
+- **Sales/payment foundation:** Define the exact event at which an online order becomes a posted sale and how payment capture/collection, refunds and reconciliation link to it.
+- **Customer foundation:** Keep customer accounts separate from employee accounts; support guest checkout only with secure ownership verification.
+
+Suggested sequence:
+1. Online catalog publication, customer identity/guest policy, branch discovery and branch selection.
+2. Branch-aware available-to-promise service and warehouse allocation/reservation.
+3. Cart, checkout, central Order Management and staff order acceptance/pick/pack workflow.
+4. COD/manual payment proof and hosted gateway integrations with webhook verification and reconciliation.
+5. ASAP/scheduled delivery and pickup, ENH-324 integration, courier adapters and customer notifications/tracking.
+6. Advanced branch routing, split fulfillment, marketplace connectors and cross-channel reporting.
+
+### 17.6 Security and consistency controls
+
+- Apply server-side authorization and validation to every customer, branch, warehouse, product, address, price, promotion and fulfillment identifier.
+- Never treat hidden fields, browser-calculated totals, browser redirects or client-reported stock as authoritative.
+- Use atomic stock reservations, idempotent checkout/payment/provider callbacks and controlled reservation expiry.
+- Preserve immutable snapshots for order price, tax, customer address and selected branch at the appropriate business event.
+- Keep order status, payment status, sale status, reservation status and delivery status separate but consistently linked.
+- Apply least-privilege access to customer data, staff tools, warehouse detail and private delivery/payment evidence.
+- Audit acceptance, rejection, allocation, substitutions, picking, packing, cancellation, refunds, dispatch and exception resolution.
+
+See Journey S in the end-to-end product journey for customer and staff workflows and acceptance tests. ENH-325 remains planned until the relevant architecture, code, automated tests, provider validation and user workflows are complete.
+
+
+### 17.7 Online Order Management work queue and operating role
+
+The initial release uses online submission for both regular and bulk customer orders. Phone ordering is not a required channel. Staff process orders through a dedicated, branch-scoped Online Order Management queue rather than maintaining separate order records or inbox-based workflows.
+
+Define an **Online Order Staff / Online Order Processor** permission profile using the existing employee identity, role and permission framework. It is a work responsibility, not a new authentication domain. Managers may receive the same permissions. The profile should grant only the actions needed to review and process orders; it must not implicitly grant stock adjustments, payment-proof verification, refunds, financial approvals or unrestricted customer-data access.
+
+Queue capabilities:
+- Branch-scoped new, awaiting-review, awaiting-customer-approval, confirmed, preparing, ready, dispatch/pickup and exception views.
+- Assignment to an authorized processor, age/SLA indicators, regular/bulk classification and manager oversight.
+- Review of customer, address, items, quantities, unit conversions, price/tax/promotion snapshots, payment state and fulfillment request.
+- Accept/reject with reason, clarification request, quotation/revision, customer approval capture and controlled state transitions.
+- Pick/pack instructions, actual quantities, shortages, customer-approved substitutions and readiness handoff.
+- Customer notifications, delivery coordination through ENH-324, pickup readiness and exception resolution.
+- Immutable actor/time/status history and audit events.
+
+The queue is an operational interface over the central order records; it is not a second order database. Store assignment and module permission are independent checks. Every submitted branch/order/warehouse identifier must be validated server-side.
+
+### 17.8 Regular and bulk order policies
+
+Provide two customer experiences over the same catalog and Order Management foundation:
+
+- **Regular Order:** A conventional branch-specific cart and checkout for everyday purchases. Use the configured standard acceptance/reservation policy and the regular preparation estimate.
+- **Bulk Order:** A dedicated page for customers buying replenishment quantities for a small retail business. Support multi-line quantity entry, product SKU/barcode search, defined unit-of-measure conversions (piece/pack/box/case/sack where configured), optional validated CSV template upload, indicative availability, eligible business pricing, and a staff-reviewed quotation/confirmation workflow. Saved lists and one-click reorder may follow later.
+
+Bulk-order safeguards:
+1. Submission creates an awaiting-review request/quotation; it is not a completed sale and does not guarantee stock or final price.
+2. The processor validates customer pricing eligibility, units/conversions, requested quantities, default-selling-location availability, preparation capacity, delivery constraints and any minimum order rules.
+3. Material changes to quantities, price, fees, branch or timing require a revised proposal and customer acceptance.
+4. Recheck stock and atomically reserve from the designated default selling location only after the order and quotation are accepted/confirmed. Use reservation expiry and controlled release. Do not hold scarce stock indefinitely while a quotation awaits customer response.
+5. If the request cannot be fulfilled, offer an explicit revised quantity, later fulfillment date, another eligible branch (with customer approval) or cancellation. Never silently substitute.
+6. A 1–2 business-day bulk preparation estimate may be used as an initial configurable planning range, but must not be hard-coded or guaranteed. The branch's operating hours, workload, item mix, cut-off times and delivery capacity determine the confirmed promise.
+7. The same order, inventory, sales, payment and delivery domain boundaries apply to bulk orders. Do not create separate bulk inventory, sale or payment ledgers.
+
+### 17.9 Order status, service levels and notifications
+
+Model internal workflow states separately from customer-facing summaries and from payment/reservation/delivery states. At minimum, support awaiting review, awaiting customer approval, confirmed, preparing, ready, dispatched/out for delivery, ready for pickup, completed, rejected/cancelled and exception handling. Exact transition graph, cancellation cutoff and sale-posting event must be specified before implementation.
+
+Track review and preparation elapsed time by branch/order type. Use configurable operational targets and escalation indicators, not unsupported guarantees. Send customer notifications for submission, quotation/revision, confirmation, preparation/readiness, dispatch, delay, pickup availability, completion and cancellation. Notification failure must be retried/audited without mutating the underlying order or payment state.
+
+### 17.10 Implementation dependencies and release gates
+
+- Customer storefront and branch selection must be in place before customer orders can be submitted.
+- Default-selling-location availability and atomic reservations must be verified before the system confirms stock.
+- ENH-322 store assignments and permissions are required for staff queue scoping.
+- ENH-324 provides dispatch/delivery records and provider coordination; Order Management must not duplicate them.
+- Product unit conversions and variant packaging must be reliable before case/box/sack bulk ordering or CSV imports are enabled.
+- Customer-specific/wholesale pricing eligibility and quotation rules require explicit product approval before promising wholesale rates.
+- Branch preparation capacity, bulk lead-time policy, cancellation/return rules and the precise event that posts a sale must be defined before implementation.
+- Initial release should support one fulfillment branch per order; multi-branch split fulfillment is deferred.
+- Test normal, bulk, stale-stock, concurrent reservation, quotation expiry, customer rejection, partial pick, approved substitution, delayed preparation, courier unavailable, pickup and notification failure scenarios.
+
+See Journey S in the end-to-end guide for customer/staff stories and acceptance criteria.
+
+
+## 18. Tenant Customization, Branding & Extension Framework (ENH-326)
+
+### 18.1 Product principle
+
+Adopt the principle **one core platform, multiple business experiences**. The shared platform should support tenant-specific presentation and approved business variations without creating and maintaining a separate application codebase for every subscribing customer.
+
+Customization is a product capability and a potential paid service, but it must not weaken tenant isolation, authorization, data integrity, auditability, upgradeability or operational reliability.
+
+### 18.2 Customization tiers
+
+1. **Self-service configuration (included according to plan):** business logo and branding, supported colors/theme options, receipt and storefront presentation, dashboard widgets, table/column preferences, permitted module settings and other safe tenant-level preferences.
+2. **Paid configuration and extensions:** additional report layouts, supported custom fields, configurable approval/workflow variations, specialized POS or storefront presentation, and integrations implemented through approved extension points.
+3. **Enterprise customization:** larger industry-specific workflows, complex integrations, substantial UI experiences or dedicated infrastructure/deployments, subject to technical review, quotation, support and maintenance terms.
+
+Subscription plans may control access to features and configuration limits, but plan entitlements must never replace server-side permission checks.
+
+### 18.3 Architecture capabilities
+
+Design for these capabilities progressively:
+
+- **Tenant settings and branding:** store configuration against the correct BusinessEntity/tenant, with explicit inheritance rules where branch-level overrides are supported.
+- **UI configuration:** supported themes, dashboard composition, visible widgets, table columns and page preferences. Keep core navigation, security controls and critical transaction steps consistent and accessible.
+- **Feature entitlements and flags:** distinguish platform capabilities, subscription entitlements, tenant enablement and individual user permissions. A feature is usable only when all required conditions are satisfied.
+- **Custom fields:** typed, validated, permission-aware fields with defined ownership, indexing/reporting behavior, retention and export rules. Avoid uncontrolled schema changes per customer.
+- **Workflow configuration:** allow only documented, validated variations of supported state transitions. Never permit tenant settings to skip required approvals, payment verification, stock reservation, audit events or compliance controls.
+- **Extension points and adapters:** expose stable, versioned interfaces for approved integrations and extensions rather than requiring edits to unrelated core modules.
+- **Audit and lifecycle management:** record who requested, approved, configured, activated, changed or disabled tenant customizations, including version and effective date.
+
+### 18.4 Extension security and governance
+
+Do not execute arbitrary customer-uploaded Python, Django applications, SQL or JavaScript inside the shared SaaS application. Customer-specific extensions must be developed or reviewed through a controlled process and must:
+
+- Declare the capabilities, data scopes and permissions they require.
+- Enforce tenant context and least-privilege access on every operation.
+- Use approved APIs/events and avoid direct mutation of protected core records.
+- Be tested for authorization, tenant isolation, data integrity, performance and failure recovery.
+- Declare supported platform/API versions and have a compatibility/deprecation policy.
+- Be explicitly approved and activated for the intended tenant.
+- Produce auditable activation, configuration, execution and failure records where applicable.
+- Be disableable without corrupting core business records or blocking essential operations.
+
+An extension must not be able to grant its users permissions they do not otherwise possess.
+
+### 18.5 Customer request and commercial process
+
+Use a controlled request lifecycle:
+
+1. Capture the customer's business problem and expected outcome.
+2. Evaluate whether an existing setting, plan feature or reusable product enhancement already solves it.
+3. Decide whether the requirement belongs in the shared product, a tenant configuration, a paid extension/professional-services engagement or a dedicated enterprise deployment.
+4. Provide an agreed scope, acceptance criteria, price, delivery estimate, ownership/licensing terms, support obligations and recurring maintenance costs where applicable.
+5. Develop and test in a non-production environment, obtain customer acceptance, then activate for the intended tenant.
+6. Record versions, changes, support status and deactivation/exit arrangements.
+
+Prefer adding broadly useful capabilities to the shared product when they fit its direction. Do not promise unlimited customization or commit to one-off changes that create unsafe forks.
+
+### 18.6 Commercial, deployment and data boundaries
+
+- The standard offer is a shared multi-tenant SaaS platform with tenant-isolated data and configurable experiences.
+- Platform-provided subdomains should be the initial domain option; customer-owned custom domains may be supported through verified tenant-domain mapping, ownership validation, TLS and safe routing.
+- Dedicated deployments or isolated infrastructure may be offered as a separately priced enterprise option after operational and security requirements are defined.
+- Define ownership and permitted reuse of custom development, ongoing maintenance, subscription cancellation effects, extension deactivation and customer data export before accepting paid work.
+- Never delete tenant data immediately because a subscription expires. Apply a documented grace, suspension, recovery, retention and export policy.
+
+### 18.7 Implementation sequence and release gates
+
+Do not build a general-purpose plugin marketplace or arbitrary extension runtime in the initial release. Implement incrementally:
+
+1. Establish reliable tenant boundaries and tenant-scoped settings.
+2. Add safe branding and basic appearance preferences.
+3. Add configurable dashboards and supported page/table preferences.
+4. Add subscription entitlements and feature flags with server-side enforcement.
+5. Add carefully scoped custom fields and workflow configuration where justified by real customer needs.
+6. Introduce versioned extension APIs/adapters and an approval lifecycle.
+7. Consider a marketplace or more advanced extension ecosystem only after governance, support and security operations are mature.
+
+Acceptance tests must verify that one tenant cannot read or change another tenant's settings, branding, custom fields, extension configuration or data; disabling a feature cannot be bypassed by direct requests; extensions cannot exceed granted permissions; and core workflows remain valid when customizations are absent, changed or disabled.
+
+ENH-326 is a planned architectural requirement, not a claim that these capabilities are already implemented.
+
+
+## 19. SaaS Platform Architecture, Process Flows and UI/UX Wireframes (ENH-327)
+
+The agreed target is a multi-tenant retail SaaS platform: one shared application and codebase, isolated BusinessEntity tenant workspaces, Store Owner administration limited to their own tenant, platform administration kept separate, subscription entitlements, optional customer-owned domains, and controlled tenant customization. A dedicated enterprise deployment may be offered later.
+
+The full logical architecture, tenant and role boundaries, Mermaid architecture/process diagrams, subscription and domain lifecycle, POS/purchasing/online-order/delivery/customization flows, low-fidelity desktop/mobile wireframes, UX standards, non-functional requirements, phased implementation dependencies, acceptance checklist and future role-based user-manual outline are documented in [SaaS Platform Architecture, Process Flows & UI/UX Wireframes](SAAS_PLATFORM_ARCHITECTURE_PROCESS_FLOWS_AND_UI_WIREFRAMES.md).
+
+**Status:** Target design and documentation only. SaaS tenant provisioning, subscription billing, domain routing, tenant customization and the illustrated screens are not claimed as implemented. Follow the enhancement backlog and verify each implementation phase with tests and UI review. User manuals must be updated from the actual released interface, not from conceptual wireframes.
