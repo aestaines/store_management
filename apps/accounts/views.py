@@ -139,6 +139,8 @@ def _guard_target(request, target):
 
 @access_required("accounts.view_users")
 def user_list(request):
+    if not request.user.is_active or not request.user.is_superuser:
+        raise PermissionDenied
     qs = User.objects.select_related("store").prefetch_related("groups").order_by("username")
     q = request.GET.get("q", "").strip()
     role = request.GET.get("role", "")
@@ -163,6 +165,8 @@ def user_list(request):
 
 @access_required("accounts.manage_users")
 def user_create(request):
+    if not request.user.is_active or not request.user.is_superuser:
+        raise PermissionDenied
     form = UserForm(request.POST or None, actor=request.user)
     if request.method == "POST" and form.is_valid():
         with transaction.atomic():
@@ -179,6 +183,8 @@ def user_create(request):
 
 @access_required("accounts.manage_users")
 def user_edit(request, pk):
+    if not request.user.is_active or not request.user.is_superuser:
+        raise PermissionDenied
     target = get_object_or_404(User, pk=pk)
     _guard_target(request, target)
     old = user_snapshot(target)
@@ -210,6 +216,8 @@ def user_edit(request, pk):
 @access_required("accounts.manage_users")
 @require_POST
 def user_toggle_active(request, pk):
+    if not request.user.is_active or not request.user.is_superuser:
+        raise PermissionDenied
     target = get_object_or_404(User, pk=pk)
     _guard_target(request, target)
     if target.pk == request.user.pk:
@@ -230,6 +238,8 @@ def user_toggle_active(request, pk):
 # --------------------------------------------------------------- roles
 @access_required("accounts.manage_users")
 def role_list(request):
+    if not request.user.is_active or not request.user.is_superuser:
+        raise PermissionDenied
     groups = Group.objects.filter(name__in=roles.ROLE_NAMES).annotate(
         user_count=Count("user", distinct=True), perm_count=Count("permissions", distinct=True)
     )
@@ -239,6 +249,8 @@ def role_list(request):
 
 @access_required("accounts.manage_users")
 def role_edit(request, pk):
+    if not request.user.is_active or not request.user.is_superuser:
+        raise PermissionDenied
     group = get_object_or_404(Group, pk=pk, name__in=roles.ROLE_NAMES)
     if group.name == roles.SUPER_ADMIN:
         messages.info(request, "Super Administrators always have every permission.")
@@ -267,6 +279,8 @@ def role_edit(request, pk):
 # --------------------------------------------------------------- login history
 @access_required("accounts.view_users")
 def login_history(request):
+    if not request.user.is_active or not request.user.is_superuser:
+        raise PermissionDenied
     qs = LoginHistory.objects.select_related("user")
     q = request.GET.get("q", "").strip()
     event = request.GET.get("event", "")

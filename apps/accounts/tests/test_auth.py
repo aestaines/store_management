@@ -54,10 +54,10 @@ class AccessMatrixTests(RoleTestCase):
     def test_pages_are_limited_by_role(self):
         matrix = {
             "dashboard:index": dict(owner=200, manager=200, cashier=200, inventory=200, purchasing=200, accountant=200),
-            "accounts:user_list": dict(owner=200, manager=200, cashier=403, inventory=403, purchasing=403, accountant=403),
-            "accounts:login_history": dict(owner=200, manager=200, cashier=403, inventory=403, purchasing=403, accountant=403),
-            "accounts:role_list": dict(owner=200, manager=403, cashier=403, inventory=403, purchasing=403, accountant=403),
-            "accounts:user_create": dict(owner=200, manager=403, cashier=403, inventory=403, purchasing=403, accountant=403),
+            "accounts:user_list": dict(superuser=200, owner=403, manager=403, cashier=403, inventory=403, purchasing=403, accountant=403),
+            "accounts:login_history": dict(superuser=200, owner=403, manager=403, cashier=403, inventory=403, purchasing=403, accountant=403),
+            "accounts:role_list": dict(superuser=200, owner=403, manager=403, cashier=403, inventory=403, purchasing=403, accountant=403),
+            "accounts:user_create": dict(superuser=200, owner=403, manager=403, cashier=403, inventory=403, purchasing=403, accountant=403),
             "audit_logs:list": dict(owner=200, manager=403, cashier=403, inventory=403, purchasing=403, accountant=403),
             "stores:settings": dict(owner=200, manager=403, cashier=403, inventory=403, purchasing=403, accountant=403),
         }
@@ -73,8 +73,13 @@ class AccessMatrixTests(RoleTestCase):
             self.assertNotContains(cashier_page, reverse(name))
         self.client.force_login(self.owner)
         owner_page = self.client.get(reverse("dashboard:index"))
-        for name in ("audit_logs:list", "accounts:user_list", "stores:settings", "accounts:role_list"):
+        for name in ("audit_logs:list", "stores:settings"):
             self.assertContains(owner_page, reverse(name))
+        self.client.force_login(self.superuser)
+        platform_page = self.client.get(reverse("dashboard:index"))
+        for name in ("accounts:user_list", "accounts:role_list", "accounts:login_history"):
+            self.assertNotContains(owner_page, reverse(name))
+            self.assertContains(platform_page, reverse(name))
 
     def test_403_page_is_friendly(self):
         self.client.force_login(self.cashier)

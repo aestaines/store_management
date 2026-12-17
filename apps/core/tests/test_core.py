@@ -104,24 +104,28 @@ class NavigationTests(RoleTestCase):
         labels = self.labels(self.cashier)
         for expected in ("Dashboard", "POS Terminal", "Help & FAQ", "Transactions", "Products", "Customers"):
             self.assertIn(expected, labels)
-        for hidden in ("Users", "Settings", "Audit logs", "Reports", "Purchase orders", "Stock adjustments", "Expenses", "Suppliers"):
+        for hidden in ("Platform Users", "Platform Roles & permissions", "Platform Login history", "Settings", "Audit logs", "Reports", "Purchase orders", "Stock adjustments", "Expenses", "Suppliers"):
             self.assertNotIn(hidden, labels)
 
     def test_owner_sees_administration(self):
         labels = self.labels(self.owner)
-        for expected in ("Dashboard", "Users", "Roles & permissions", "Login history", "Settings", "Audit logs"):
+        for expected in ("Dashboard", "Settings", "Audit logs"):
             self.assertIn(expected, labels)
 
-    def test_manager_sees_users_but_not_settings(self):
+        for hidden in ("Platform Users", "Platform Roles & permissions", "Platform Login history"):
+            self.assertNotIn(hidden, labels)
+            self.assertIn(hidden, self.labels(self.superuser))
+
+    def test_manager_cannot_see_platform_users_or_settings(self):
         labels = self.labels(self.manager)
-        self.assertIn("Users", labels)
+        self.assertNotIn("Platform Users", labels)
         self.assertNotIn("Settings", labels)
         self.assertNotIn("Audit logs", labels)
 
     def test_active_flag(self):
-        nav = build_navigation(self.owner, "accounts:user_edit")
+        nav = build_navigation(self.superuser, "accounts:user_edit")
         active = [i["label"] for i in nav if i["type"] == "link" and i["active"]]
-        self.assertEqual(active, ["Users"])
+        self.assertEqual(active, ["Platform Users"])
 
 
 class HelpCenterViewTests(RoleTestCase):
