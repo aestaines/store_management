@@ -1,6 +1,6 @@
-<div class="border rounded p-2" data-user-selector data-url="{% url options_url_name entity.pk %}">
+<div class="border rounded p-2" data-user-selector data-field="{{ field_name|default:'user' }}" data-url="{% url options_url_name entity.pk %}">
 <div class="d-flex align-items-center gap-2 mb-2">
-<span data-selected class="flex-grow-1">{% if selected_user %}{{ selected_user.get_full_name }} - {{ selected_user.username }}{% else %}No user selected{% endif %}</span>
+<span data-selected class="flex-grow-1">{% if selected_user %}{% if selected_user.get_full_name %}{{ selected_user.get_full_name }} - {% endif %}{{ selected_user.username }}{% else %}No user selected{% endif %}</span>
 <button type="button" class="btn btn-sm btn-outline-secondary" data-clear>Clear</button>
 </div>
 <input type="search" class="form-control" id="user-selector-search" placeholder="Search name, username, employee ID or email" autocomplete="off" aria-label="Search eligible users">
@@ -12,7 +12,7 @@
 <script>
 (function () {
   const root = document.currentScript.previousElementSibling;
-  const field = root.closest("form").querySelector('input[name="user"]');
+  const field = root.closest("form").elements.namedItem(root.dataset.field);
   const search = root.querySelector("input[type=search]");
   const results = root.querySelector("[data-results]");
   const status = root.querySelector("[data-status]");

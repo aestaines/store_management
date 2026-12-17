@@ -551,11 +551,9 @@ def business_entity_assign_owner(request, pk):
 
     class OwnerForm(forms.Form):
         owner = forms.ModelChoiceField(
-            queryset=get_user_model().objects.filter(
-                is_active=True, is_superuser=False, groups__name=roles.OWNER
-            ).distinct().order_by("username"),
+            queryset=eligible_owner_users(),
             label="Primary owner",
-            widget=forms.Select(attrs={"class": "form-select"}),
+            widget=forms.HiddenInput(),
             help_text="Only existing active Store Owner accounts are eligible.",
         )
 
@@ -569,7 +567,9 @@ def business_entity_assign_owner(request, pk):
         else:
             messages.success(request, "Primary owner assigned successfully.")
             return redirect(_settings_url("business"))
-    return render(request, "stores/assign_owner.html", {"form": form, "entity": entity,
+    selected = form["owner"].value()
+    selected_user = eligible_owner_users().filter(pk=selected).first() if str(selected).isdecimal() and len(str(selected)) <= 19 else None
+    return render(request, "stores/assign_owner.html", {"form": form, "entity": entity, "selected_user": selected_user,
                                                          "back_url": _settings_url("business")})
 
 
@@ -739,5 +739,23 @@ def administrator_user_options(request, pk):
         raise PermissionDenied
     response = JsonResponse(search_user_options(eligible_administrator_users(request.user, entity),
                                                entity, request.GET.get("q", ""), request.GET.get("page", "1")))
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+def eligible_owner_users():
+    from django.contrib.auth import get_user_model
+    return get_user_model().objects.filter(is_active=True, is_superuser=False, groups__name=roles.OWNER).distinct().order_by("username")
+
+
+@access_required("accounts.manage_settings")
+@require_GET
+def owner_user_options(request, pk):
+    from django.http import JsonResponse
+    from apps.accounts.user_selector import search_user_options
+    if not request.user.is_superuser or not request.user.is_active:
+        raise PermissionDenied
+    entity = get_object_or_404(BusinessEntity, pk=pk, is_active=True, primary_owner__isnull=True)
+    response = JsonResponse(search_user_options(eligible_owner_users(), entity, request.GET.get("q", ""), request.GET.get("page", "1")))
     response["Cache-Control"] = "private, no-store"
     return response
