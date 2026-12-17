@@ -62,3 +62,8 @@ Phases: local development -> isolated staging -> modest production with managed 
 ## Governance
 
 For each enhancement: requirements and acceptance criteria, process flow, architecture/data model, UI wireframe, threat/privacy review, migration/rollback, tests, CI exact-head evidence, manual acceptance, user guide/FAQ, release notes. Jira work items should reference this roadmap and existing ENH identifiers; do not invent duplicate IDs. Track dependencies and status, not arbitrary deadlines. Finish ENH-322 and tenant isolation before exposing collaboration or payroll to clients. No infrastructure spend or legal/commercial commitments authorized by this document.
+
+
+## Company identity
+
+The CEO has selected **AESBizNiz Technologies** as the working company name. See [Company and Product Charter](COMPANY_AND_PRODUCT_CHARTER.md) for governance, branding, funding and additional candidate modules. Legal registration and trademark clearance remain pending.
