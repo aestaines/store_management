@@ -25,18 +25,21 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 slow_mo=int(os.environ.get('BROWSER_SLOW_MS', '0')),
             )
             try:
-                for width, height in [(1440, 900), (390, 844)]:
+                for width, height in [(1440, 900), (768, 1024), (390, 844)]:
                     with self.subTest(width=width):
                         context = browser.new_context(viewport={"width": width, "height": height})
                         page = context.new_page()
                         try:
                             page.goto(self.live_server_url + reverse("accounts:login"), wait_until="domcontentloaded")
+                            self.capture_ui(page, "login", width)
                             page.get_by_label("Username").fill("browseradmin")
                             page.get_by_label("Password", exact=True).fill("Browser-Test-Only!42")
                             page.get_by_role("button", name="Log in").click()
                             expect(page.get_by_role("heading", name="Dashboard")).to_be_visible()
+                            self.capture_ui(page, "dashboard", width)
                             page.goto(self.live_server_url + reverse("accounts:user_list"), wait_until="domcontentloaded")
                             expect(page.get_by_text("browseradmin", exact=True).first).to_be_attached()
+                            self.capture_ui(page, "platform-users", width)
                         except Exception:
                             folder = Path("browser-test-artifacts")
                             folder.mkdir(exist_ok=True)
@@ -46,3 +49,24 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             context.close()
             finally:
                 browser.close()
+
+    def capture_ui(self, page, name, width):
+        """Collect synthetic-data evidence and objective layout diagnostics."""
+        import json
+        folder = Path("browser-test-artifacts")
+        folder.mkdir(exist_ok=True)
+        page.screenshot(path=str(folder / f"{name}-{width}.png"), full_page=True, timeout=10000)
+        metrics = page.evaluate("""() => ({
+            viewport: document.documentElement.clientWidth,
+            documentWidth: document.documentElement.scrollWidth,
+            brokenImages: Array.from(document.images)
+                .filter(img => img.complete && img.naturalWidth === 0 && img.getAttribute('src'))
+                .map(img => img.getAttribute('src')),
+            unlabeledInputs: Array.from(document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea'))
+                .filter(el => el.getClientRects().length && !el.labels?.length &&
+                    !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby'))
+                .map(el => el.id || el.name || el.tagName)
+        })""")
+        metrics["horizontalOverflow"] = max(0, metrics["documentWidth"] - metrics["viewport"])
+        (folder / f"{name}-{width}.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+        print(f"UI review {name} ({width}px): {json.dumps(metrics)}")
