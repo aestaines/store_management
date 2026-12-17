@@ -594,3 +594,48 @@ def business_administrator_index(request):
     if not request.user.is_active or (not request.user.is_superuser and not entities.exists()):
         raise PermissionDenied
     return render(request, "stores/business_administrator_index.html", {"entities": entities})
+
+@access_required()
+def business_administrator_add(request, pk):
+    from django import forms
+    from django.contrib.auth import get_user_model
+    from django.core.exceptions import ValidationError
+    from django.http import HttpResponseNotAllowed
+    from apps.accounts.business_access import business_entities_for_user, add_business_administrator
+
+    if request.method not in ("GET", "POST"):
+        return HttpResponseNotAllowed(["GET", "POST"])
+    entity = get_object_or_404(business_entities_for_user(request.user), pk=pk)
+    if not request.user.is_superuser and entity.primary_owner_id != request.user.pk:
+        raise PermissionDenied
+
+    def eligible_users(business):
+        users = get_user_model().objects.filter(is_active=True, is_superuser=False)
+        users = users.exclude(pk=business.primary_owner_id).exclude(
+            pk__in=business.memberships.filter(is_active=True).values("user_id"))
+        if not request.user.is_superuser:
+            users = users.filter(pk__in=business.staff_memberships.filter(
+                is_active=True, lifecycle_status="active").values("user_id"))
+        return users.order_by("username")
+
+    class AdministratorForm(forms.Form):
+        user = forms.ModelChoiceField(queryset=eligible_users(entity),
+            label="Administrator", widget=forms.Select(attrs={"class": "form-select"}))
+
+    form = AdministratorForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            with transaction.atomic():
+                locked = get_object_or_404(BusinessEntity.objects.select_for_update(), pk=entity.pk, is_active=True)
+                if not request.user.is_superuser and locked.primary_owner_id != request.user.pk:
+                    raise PermissionDenied
+                candidate = eligible_users(locked).filter(pk=form.cleaned_data["user"].pk).first()
+                if candidate is None:
+                    raise ValidationError("This account is no longer eligible.")
+                add_business_administrator(actor=request.user, business_entity=locked, user=candidate)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            messages.success(request, "Administrator membership granted.")
+            return redirect("stores:business_administrators", pk=entity.pk)
+    return render(request, "stores/add_administrator.html", {"entity": entity, "form": form})
