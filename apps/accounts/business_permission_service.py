@@ -52,7 +52,7 @@ def replace_business_permissions(*, actor, business_entity, membership_id, codes
             BusinessPermissionGrant(membership=membership, code=code)
             for code in sorted(desired - previous)
         ])
-        record(Action.UPDATE, "accounts", user=actor, instance=membership,
+        record(Action.PERMISSION_CHANGE, "accounts", user=actor, instance=membership,
                old={"permissions": sorted(previous)},
                new={"permissions": sorted(desired), "business_entity_id": entity.pk},
                message="Delegated business permissions replaced.")

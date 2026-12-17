@@ -61,3 +61,36 @@ class DelegatedPermissionTests(TestCase):
         self.assertFalse(self.ma.permission_grants.exists())
         self.assertFalse(has_business_permission(self.owner, self.a, "reports.view"))
         self.assertTrue(has_business_permission(self.delegate, self.a, "reports.view"))
+
+    def test_permission_changes_are_audited_and_noop_is_not(self):
+        from apps.audit_logs.models import AuditLog
+        self.grant(["reports.view"])
+        entries = AuditLog.objects.filter(
+            user=self.owner, action=AuditLog.Action.PERMISSION_CHANGE,
+            message="Delegated business permissions replaced.",
+        )
+        self.assertEqual(entries.count(), 1)
+        entry = entries.get()
+        self.assertEqual(entry.old_values["permissions"], [])
+        self.assertEqual(entry.new_values["permissions"], ["reports.view"])
+        self.assertEqual(entry.new_values["business_entity_id"], self.a.pk)
+        self.grant(["reports.view"])
+        self.assertEqual(entries.count(), 1)
+        self.grant([])
+        self.assertEqual(entries.count(), 2)
+        self.assertEqual(entries.first().new_values["permissions"], [])
+
+    def test_inactive_user_and_business_are_denied(self):
+        self.grant(["reports.view"])
+        self.delegate.is_active = False
+        self.delegate.save(update_fields=["is_active"])
+        self.assertFalse(has_business_permission(self.delegate, self.a, "reports.view"))
+        with self.assertRaises(ValidationError):
+            self.grant(["reports.export"])
+        self.delegate.is_active = True
+        self.delegate.save(update_fields=["is_active"])
+        self.a.is_active = False
+        self.a.save(update_fields=["is_active"])
+        self.assertFalse(has_business_permission(self.delegate, self.a, "reports.view"))
+        with self.assertRaises(PermissionDenied):
+            self.grant([])
