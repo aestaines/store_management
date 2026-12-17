@@ -94,3 +94,18 @@ class DelegatedPermissionTests(TestCase):
         self.assertFalse(has_business_permission(self.delegate, self.a, "reports.view"))
         with self.assertRaises(PermissionDenied):
             self.grant([])
+
+    def test_automatic_cleanup_audit(self):
+        from apps.audit_logs.models import AuditLog
+        self.grant(["reports.view"])
+        deactivate_business_membership(actor=self.owner, business_entity=self.a, user=self.delegate)
+        entry = AuditLog.objects.get(message="Delegated permissions cleared on administrator removal.")
+        self.assertEqual(entry.old_values["permissions"], ["reports.view"])
+        self.assertEqual(entry.new_values["permissions"], [])
+        self.assertEqual(entry.new_values["business_entity_id"], self.a.pk)
+        add_business_administrator(actor=self.owner, business_entity=self.a, user=self.delegate)
+        self.grant(["reports.export"])
+        transfer_business_ownership(actor=self.owner, business_entity=self.a, new_owner=self.delegate)
+        entry = AuditLog.objects.get(message="Delegated permissions cleared on ownership transfer.")
+        self.assertEqual(entry.old_values["permissions"], ["reports.export"])
+        self.assertEqual(entry.new_values["permissions"], [])

@@ -213,6 +213,19 @@ def add_business_administrator(*, actor, business_entity, user):
     return membership
 
 
+
+def _clear_delegated_grants(*, actor, membership, reason):
+    previous = sorted(membership.permission_grants.values_list("code", flat=True))
+    if previous:
+        membership.permission_grants.all().delete()
+        record(
+            Action.PERMISSION_CHANGE, "accounts", user=actor, instance=membership,
+            old={"permissions": previous},
+            new={"permissions": [], "business_entity_id": membership.business_entity_id},
+            message=reason,
+        )
+
+
 @transaction.atomic
 def deactivate_business_membership(*, actor, business_entity, user):
     """Deactivate an administrator; the primary owner cannot be removed this way."""
@@ -234,7 +247,8 @@ def deactivate_business_membership(*, actor, business_entity, user):
     ).first()
     if membership is None:
         raise ValidationError("No active membership exists for this user.")
-    membership.permission_grants.all().delete()
+    _clear_delegated_grants(actor=actor, membership=membership,
+                            reason="Delegated permissions cleared on administrator removal.")
     membership.is_active = False
     membership.save(update_fields=["is_active", "updated_at"])
     record(
@@ -275,11 +289,11 @@ def transfer_business_ownership(*, actor, business_entity, new_owner):
 
     old_owner_id = locked_entity.primary_owner_id
     # Neither incoming nor outgoing owner inherits historical delegated grants.
-    from .models import BusinessPermissionGrant
-    BusinessPermissionGrant.objects.filter(
-        membership__business_entity=locked_entity,
-        membership__user_id__in=[old_owner_id, new_owner.pk],
-    ).delete()
+    for membership in BusinessEntityMembership.objects.select_for_update().filter(
+        business_entity=locked_entity, user_id__in=[old_owner_id, new_owner.pk],
+    ):
+        _clear_delegated_grants(actor=actor, membership=membership,
+                                reason="Delegated permissions cleared on ownership transfer.")
     old_owner = None
     if old_owner_id:
         from django.contrib.auth import get_user_model
