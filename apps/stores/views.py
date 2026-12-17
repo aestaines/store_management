@@ -615,7 +615,7 @@ def business_administrator_add(request, pk):
 
     class AdministratorForm(forms.Form):
         user = forms.ModelChoiceField(queryset=eligible_users(entity),
-            label="Administrator", widget=forms.Select(attrs={"class": "form-select"}))
+            label="Administrator", widget=forms.HiddenInput())
 
     initial = {}
     if request.method == "GET" and request.GET.get("user", "").isdecimal():
@@ -638,7 +638,13 @@ def business_administrator_add(request, pk):
         else:
             messages.success(request, "Administrator membership granted.")
             return redirect("stores:business_administrators", pk=entity.pk)
-    return render(request, "stores/add_administrator.html", {"entity": entity, "form": form})
+    selected = None
+    selected_id = str(form["user"].value() or "")
+    if selected_id.isdecimal() and len(selected_id) <= 19:
+        selected = eligible_users(entity).filter(pk=selected_id).first()
+    return render(request, "stores/add_administrator.html", {
+        "entity": entity, "form": form, "selected_user": selected,
+    })
 
 @access_required()
 @require_POST
