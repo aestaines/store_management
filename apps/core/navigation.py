@@ -81,6 +81,8 @@ NAVIGATION = [
          "perms": [], "business_admin": True, "match": ["stores:business_administrator"]},
         {"label": "Personnel Management", "icon": "fa-id-card", "url": "accounts:personnel_list",
          "perms": [], "business_admin": True, "match": ["accounts:personnel"]},
+        {"label": "Business Users", "icon": "fa-users", "url": "accounts:business_user_list",
+         "perms": [], "business_admin": True, "match": ["accounts:business_user"]},
         {"label": "Users", "icon": "fa-users", "url": "accounts:user_list",
          "perms": [P + "view_users"], "match": ["accounts:user"]},
         {"label": "Roles & permissions", "icon": "fa-user-shield", "url": "accounts:role_list",
