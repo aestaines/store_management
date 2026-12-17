@@ -27,7 +27,7 @@
         <td>{{ entity.tin|default:"—" }}</td>
         <td>{{ entity.get_tax_registration_status_display }}</td>
         <td><span class="badge text-bg-info">{{ entity.stores.count }}</span></td>
-        {% if request.user.is_superuser %}<td>{% if entity.primary_owner %}<div class="fw-semibold">{{ entity.primary_owner.get_full_name|default:entity.primary_owner.username }}</div><div class="small text-muted">@{{ entity.primary_owner.username }}</div>{% if not entity.primary_owner.is_active %}<span class="badge text-bg-warning">Inactive account</span>{% endif %}{% else %}<span class="badge text-bg-warning">Unassigned</span>{% endif %}</td>{% endif %}
+        {% if request.user.is_superuser %}<td>{% if entity.primary_owner %}<div class="fw-semibold">{{ entity.primary_owner.get_full_name|default:entity.primary_owner.username }}</div><div class="small text-muted">@{{ entity.primary_owner.username }}</div>{% if not entity.primary_owner.is_active %}<span class="badge text-bg-warning">Inactive account</span>{% endif %}{% else %}<span class="badge text-bg-warning">Unassigned</span>{% if entity.is_active %}<div class="mt-1"><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:business_entity_assign_owner' entity.pk %}">Assign owner</a></div>{% endif %}{% endif %}</td>{% endif %}
         <td>
           {% if entity.registration_verification_status == "verified" %}
             <span class="badge text-bg-success">Verified</span>
