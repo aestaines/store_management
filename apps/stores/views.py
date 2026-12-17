@@ -639,3 +639,21 @@ def business_administrator_add(request, pk):
             messages.success(request, "Administrator membership granted.")
             return redirect("stores:business_administrators", pk=entity.pk)
     return render(request, "stores/add_administrator.html", {"entity": entity, "form": form})
+
+@access_required()
+@require_POST
+def business_administrator_remove(request, pk, membership_pk):
+    from apps.accounts.business_access import business_entities_for_user, deactivate_business_membership
+
+    entity = get_object_or_404(business_entities_for_user(request.user), pk=pk)
+    if not request.user.is_superuser and entity.primary_owner_id != request.user.pk:
+        raise PermissionDenied
+    membership = get_object_or_404(entity.memberships.select_related("user"),
+        pk=membership_pk, role="administrator", is_active=True)
+    try:
+        deactivate_business_membership(actor=request.user, business_entity=entity, user=membership.user)
+    except ValidationError as exc:
+        messages.error(request, "; ".join(exc.messages))
+    else:
+        messages.success(request, "Administrator membership deactivated.")
+    return redirect("stores:business_administrators", pk=entity.pk)
