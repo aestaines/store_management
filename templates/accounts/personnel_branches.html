@@ -7,6 +7,14 @@
 <div class="text-muted">{{ membership.business_entity.registered_name }} · {{ membership.role }}</div>
 </div>
 {% if pending %}<div class="alert alert-info">Prepare branch assignments and primary branch before activation. Sign-in and operational access remain disabled.</div>{% elif not can_assign %}<div class="alert alert-info">Branch assignment is unavailable for this membership. Existing assignments can still be revoked.</div>{% endif %}
+{% if readiness %}
+<div class="card card-body mb-3">
+<h4 class="h6">Activation readiness</h4>
+<p class="mb-2">{% if readiness.configuration_ready %}Configuration complete.{% else %}Configuration incomplete.{% endif %} Account activation is not available yet.</p>
+<ul class="list-unstyled mb-0">
+{% for label, passed in readiness.checks %}<li><span class="badge {% if passed %}text-bg-success{% else %}text-bg-secondary{% endif %}">{% if passed %}Ready{% else %}Review{% endif %}</span> {{ label }}</li>{% endfor %}
+</ul></div>
+{% endif %}
 <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
 <thead><tr><th>Branch</th><th>Branch status</th><th>Assignment</th><th>Actions</th></tr></thead>
 <tbody>{% for branch in branches %}
