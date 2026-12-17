@@ -66,7 +66,7 @@ class UserForm(_UniqueEmailMixin, BootstrapFormMixin, forms.ModelForm):
         self.actor = actor
         self.fields["email"].required = True
         self.fields["role"].choices = [
-            (r, r) for r in roles.ROLE_NAMES if r != roles.SUPER_ADMIN or actor.is_superuser
+            (r, r) for r in roles.ROLE_NAMES if r not in (roles.SUPER_ADMIN, roles.OWNER) or actor.is_superuser
         ]
         self.fields["role"].initial = self.instance.role_name if self.instance.pk else roles.CASHIER
         self.fields["store"].queryset = Store.objects.filter(

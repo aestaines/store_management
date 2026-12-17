@@ -58,6 +58,12 @@ class UserManagementTests(RoleTestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(User.objects.filter(username="newbie").exists())
 
+    def test_owner_cannot_create_another_owner(self):
+        self.client.force_login(self.owner)
+        resp = self.client.post(reverse("accounts:user_create"), user_data(role=roles.OWNER))
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(User.objects.filter(username="newbie").exists())
+
     def test_superuser_can_create_super_administrator(self):
         self.client.force_login(self.superuser)
         self.client.post(reverse("accounts:user_create"), user_data(role=roles.SUPER_ADMIN))
@@ -93,9 +99,9 @@ class UserManagementTests(RoleTestCase):
         self.client.force_login(self.owner)
         data = user_data(username="owner", email="owner@example.com", role=roles.MANAGER, password1="", password2="")
         resp = self.client.post(reverse("accounts:user_edit", args=[self.owner.pk]), data)
-        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 403)
         self.assertEqual(User.objects.get(pk=self.owner.pk).role_name, roles.OWNER)
-        self.client.post(reverse("accounts:user_toggle", args=[self.owner.pk]))
+        self.assertEqual(self.client.post(reverse("accounts:user_toggle", args=[self.owner.pk])).status_code, 403)
         self.assertTrue(User.objects.get(pk=self.owner.pk).is_active)
 
     def test_toggle_requires_post(self):
