@@ -576,13 +576,13 @@ def business_entity_assign_owner(request, pk):
 @access_required()
 @require_GET
 def business_administrators(request, pk):
-    from apps.accounts.business_access import business_entities_for_user
+    from apps.accounts.business_access import business_entities_for_user, can_manage_business_administrators
 
     entity = get_object_or_404(business_entities_for_user(request.user).select_related("primary_owner"), pk=pk)
     memberships = entity.memberships.select_related("user").order_by("role", "user__username")
     return render(request, "stores/business_administrators.html", {
         "entity": entity, "memberships": memberships,
-        "can_manage": request.user.is_superuser or entity.primary_owner_id == request.user.pk,
+        "can_manage": can_manage_business_administrators(request.user, entity),
     })
 
 @access_required()
@@ -601,12 +601,12 @@ def business_administrator_add(request, pk):
     from django.contrib.auth import get_user_model
     from django.core.exceptions import ValidationError
     from django.http import HttpResponseNotAllowed
-    from apps.accounts.business_access import business_entities_for_user, add_business_administrator
+    from apps.accounts.business_access import business_entities_for_user, add_business_administrator, can_manage_business_administrators
 
     if request.method not in ("GET", "POST"):
         return HttpResponseNotAllowed(["GET", "POST"])
     entity = get_object_or_404(business_entities_for_user(request.user), pk=pk)
-    if not request.user.is_superuser and entity.primary_owner_id != request.user.pk:
+    if not can_manage_business_administrators(request.user, entity):
         raise PermissionDenied
 
     def eligible_users(business):
@@ -632,7 +632,7 @@ def business_administrator_add(request, pk):
         try:
             with transaction.atomic():
                 locked = get_object_or_404(BusinessEntity.objects.select_for_update(), pk=entity.pk, is_active=True)
-                if not request.user.is_superuser and locked.primary_owner_id != request.user.pk:
+                if not can_manage_business_administrators(request.user, locked):
                     raise PermissionDenied
                 candidate = eligible_users(locked).filter(pk=form.cleaned_data["user"].pk).first()
                 if candidate is None:
@@ -648,10 +648,10 @@ def business_administrator_add(request, pk):
 @access_required()
 @require_POST
 def business_administrator_remove(request, pk, membership_pk):
-    from apps.accounts.business_access import business_entities_for_user, deactivate_business_membership
+    from apps.accounts.business_access import business_entities_for_user, deactivate_business_membership, can_manage_business_administrators
 
     entity = get_object_or_404(business_entities_for_user(request.user), pk=pk)
-    if not request.user.is_superuser and entity.primary_owner_id != request.user.pk:
+    if not can_manage_business_administrators(request.user, entity):
         raise PermissionDenied
     membership = get_object_or_404(entity.memberships.select_related("user"),
         pk=membership_pk, role="administrator", is_active=True)
