@@ -3,7 +3,10 @@
 param([ValidateRange(15,3600)][int]$IntervalSeconds = 30)
 $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$python = (Get-Command python -CommandType Application -ErrorAction Stop).Source
+if (-not $env:VIRTUAL_ENV) { throw "Activate the project virtual environment before starting the watcher." }
+$python = Join-Path $env:VIRTUAL_ENV "Scripts\python.exe"
+if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw "Virtual environment Python executable not found: $python" }
+$python = (Resolve-Path -LiteralPath $python).Path
 $remote = "https://github.com/aestaines/store_management.git"
 $root = Join-Path ([System.IO.Path]::GetTempPath()) ("aesbizniz-watch-" + [guid]::NewGuid().ToString("N"))
 $logs = Join-Path $env:LOCALAPPDATA "AESBizNiz\headed-test-logs"
