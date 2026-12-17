@@ -684,7 +684,17 @@ def business_administrator_permissions(request, pk, membership_pk):
 
     class PermissionForm(forms.Form):
         permissions = forms.MultipleChoiceField(
-            required=False, choices=[(p.value, p.name.replace("_", " ").title()) for p in BusinessPermission],
+            required=False, choices=[
+                (category, [(p.value, p.name.replace("_", " ").title()) for p in BusinessPermission
+                            if p.value.split(".")[0] in prefixes])
+                for category, prefixes in (
+                    ("Business configuration", {"settings", "branches", "warehouses", "terminals"}),
+                    ("Personnel", {"personnel", "staff_access"}),
+                    ("Inventory and purchasing", {"inventory", "purchases", "suppliers"}),
+                    ("Sales and catalog", {"sales", "catalog", "pricing", "promotions"}),
+                    ("Finance and compliance", {"expenses", "payments", "reports", "readings", "audit", "regulatory"}),
+                )
+            ],
             widget=forms.CheckboxSelectMultiple,
         )
 
