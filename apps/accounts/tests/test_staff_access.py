@@ -90,7 +90,7 @@ class StaffAccessTests(TestCase):
         from django.urls import reverse
         membership = self.register(self.a)
         admin = add_business_administrator(actor=self.owner, business_entity=self.a, user=self.other)
-        replace_business_permissions(actor=self.owner, business_entity=self.a, membership=admin, codes=["personnel.manage"])
+        replace_business_permissions(actor=self.owner, business_entity=self.a, membership_id=admin.pk, codes=["personnel.manage"])
         with self.assertRaises(PermissionDenied):
             change_staff_role(actor=self.other, business_entity=self.a, user=self.staff, role="Store Manager")
         self.client.force_login(self.other)
