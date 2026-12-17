@@ -70,3 +70,62 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
         metrics["horizontalOverflow"] = max(0, metrics["documentWidth"] - metrics["viewport"])
         (folder / f"{name}-{width}.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
         print(f"UI review {name} ({width}px): {json.dumps(metrics)}")
+
+    def test_pending_personnel_branch_workflow(self):
+        from apps.accounts.business_access import create_business_entity
+        from apps.accounts.staff_onboarding import provision_staff_account
+        from apps.stores.models import Store
+
+        owner = get_user_model().objects.get(username="browseradmin")
+        entity = create_business_entity(owner=owner, code="UIA", registered_name="UI Test Business")
+        branch = Store.objects.create(name="Main test branch", code="UIA1", business_entity=entity)
+        membership = provision_staff_account(
+            actor=owner, business_entity=entity, username="pendingbrowser",
+            email="pending@example.test", role="Cashier", employee_id="UI001",
+        )
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=os.environ.get("BROWSER_HEADED") != "1",
+                slow_mo=int(os.environ.get("BROWSER_SLOW_MS", "0")),
+            )
+            try:
+                for width, height in [(1440, 900), (768, 1024), (390, 844)]:
+                    with self.subTest(width=width):
+                        context = browser.new_context(viewport={"width": width, "height": height})
+                        page = context.new_page()
+                        try:
+                            page.goto(self.live_server_url + reverse("accounts:login"))
+                            page.get_by_label("Username").fill("browseradmin")
+                            page.get_by_label("Password", exact=True).fill("Browser-Test-Only!42")
+                            page.get_by_role("button", name="Log in").click()
+                            expect(page.get_by_role("heading", name="Dashboard")).to_be_visible()
+                            page.goto(self.live_server_url + reverse("accounts:personnel_branches", args=[membership.pk]))
+                            expect(page.get_by_text("Configuration incomplete.", exact=False)).to_be_visible()
+                            self.capture_ui(page, "personnel-branches-pending", width)
+                            page.get_by_role("button", name="Assign", exact=True).click()
+                            expect(page.get_by_text("Configuration complete.", exact=False)).to_be_visible()
+                            expect(page.get_by_text("Primary", exact=True)).to_be_visible()
+                            self.capture_ui(page, "personnel-branches-ready", width)
+                            page.get_by_role("button", name="Remove", exact=True).click()
+                            dialog = page.locator("#removeBranchModal")
+                            expect(dialog).to_be_visible()
+                            self.capture_ui(page, "personnel-branch-removal", width)
+                            dialog.get_by_role("button", name="Cancel").click()
+                            expect(dialog).not_to_be_visible()
+                            page.get_by_role("button", name="Remove", exact=True).click()
+                            dialog.get_by_role("button", name="Remove assignment").click()
+                            expect(page.get_by_text("Configuration incomplete.", exact=False)).to_be_visible()
+                            expect(page.get_by_text("Disabled login and unusable password", exact=False)).to_be_visible()
+                        except Exception:
+                            folder = Path("browser-test-artifacts")
+                            folder.mkdir(exist_ok=True)
+                            page.screenshot(path=str(folder / f"personnel-failure-{width}.png"), full_page=True, timeout=5000)
+                            raise
+                        finally:
+                            context.close()
+            finally:
+                browser.close()
+        # Verify persisted credentials after Playwright has stopped its event loop.
+        membership.user.refresh_from_db()
+        self.assertFalse(membership.user.is_active)
+        self.assertFalse(membership.user.has_usable_password())
