@@ -8,7 +8,7 @@ from apps.stores.models import Store
 
 
 class PersonnelBranchViewTests(TestCase):
-    def test_pending_staff_cannot_receive_branch_access(self):
+    def test_pending_staff_can_prepare_branches_without_operational_access(self):
         U = get_user_model()
         owner = U.objects.create_user(username="owner", email="owner@example.com")
         other = U.objects.create_user(username="other", email="other@example.com")
@@ -25,9 +25,18 @@ class PersonnelBranchViewTests(TestCase):
         response = self.client.get(url)
         self.assertContains(response, "Own branch")
         self.assertNotContains(response, "Foreign branch")
-        self.assertEqual(self.client.post(url, {"branch": branch.pk, "action": "assign"}).status_code, 403)
+        self.assertRedirects(self.client.post(url, {"branch": branch.pk, "action": "assign"}), url)
         self.assertEqual(self.client.post(url, {"branch": foreign_branch.pk, "action": "assign"}).status_code, 404)
-        self.assertFalse(UserStoreAssignment.objects.filter(user=m.user).exists())
+        self.assertTrue(UserStoreAssignment.objects.filter(user=m.user, store=branch, is_active=True).exists())
+        m.user.refresh_from_db()
+        m.refresh_from_db()
+        self.assertEqual(m.user.store_id, branch.pk)
+        self.assertFalse(m.user.is_active)
+        self.assertFalse(m.user.has_usable_password())
+        self.assertFalse(m.is_active)
+        self.assertEqual(m.lifecycle_status, "pending")
+        from apps.accounts.tenant_access import tenant_stores
+        self.assertFalse(tenant_stores(m.user).exists())
 
 
     def test_active_staff_assignment_primary_and_removal(self):
@@ -40,7 +49,7 @@ class PersonnelBranchViewTests(TestCase):
                                     email="staff@example.com", role="Cashier", employee_id="E1")
         # Test fixture only: simulate an already activated staff identity.
         U.objects.filter(pk=m.user_id).update(is_active=True)
-        type(m).objects.filter(pk=m.pk).update(is_active=True)
+        type(m).objects.filter(pk=m.pk).update(is_active=True, lifecycle_status="active")
         self.client.force_login(owner)
         url = reverse("accounts:personnel_branches", args=[m.pk])
         for branch in (first, second):

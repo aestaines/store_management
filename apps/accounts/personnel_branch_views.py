@@ -19,7 +19,9 @@ def personnel_branches(request, pk):
     if not has_business_permission(request.user, membership.business_entity, "staff_access.manage"):
         raise PermissionDenied
     branches = Store.objects.filter(business_entity=membership.business_entity)
-    active = membership.is_active and membership.user.is_active
+    pending = (membership.lifecycle_status == "pending" and not membership.is_active
+               and not membership.user.is_active and not membership.user.has_usable_password())
+    active = (membership.lifecycle_status == "active" and membership.is_active and membership.user.is_active) or pending
     if request.method == "POST":
         branch_id = request.POST.get("branch", "")
         if not branch_id.isdecimal():
@@ -46,5 +48,5 @@ def personnel_branches(request, pk):
         user=membership.user, store_id=OuterRef("pk"), is_active=True,
     ))).order_by("name", "pk")
     return render(request, "accounts/personnel_branches.html", {
-        "membership": membership, "branches": branches, "can_assign": active,
+        "membership": membership, "branches": branches, "can_assign": active, "pending": pending,
     })

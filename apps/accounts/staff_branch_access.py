@@ -23,9 +23,13 @@ def _context(actor, business_entity, user, store, *, require_active=True):
         business_entity=entity, user=target,
     )
     if require_active:
-        membership = membership.filter(is_active=True)
-        if not target.is_active or not branch.is_active:
-            raise ValidationError("Staff and branch must be active.")
+        from django.db.models import Q
+        eligible = Q(is_active=True, lifecycle_status="active") if target.is_active else Q(is_active=False, lifecycle_status="pending")
+        if not target.is_active and target.has_usable_password():
+            raise ValidationError("Pending staff must not have usable credentials.")
+        membership = membership.filter(eligible)
+        if not branch.is_active:
+            raise ValidationError("Branch must be active.")
     if not membership.exists():
         raise PermissionDenied("Staff membership is required.")
     return entity, target, branch

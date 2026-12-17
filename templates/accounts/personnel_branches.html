@@ -1,27 +1,12 @@
 {% extends "base.html" %}
-{% block title %}Personnel branches<div class="modal fade" id="removeBranchModal" tabindex="-1" aria-labelledby="removeBranchTitle" aria-hidden="true">
-<div class="modal-dialog modal-dialog-centered"><div class="modal-content">
-<form method="post">{% csrf_token %}
-<input type="hidden" name="branch" id="removeBranchId"><input type="hidden" name="action" value="remove">
-<div class="modal-header"><h5 class="modal-title" id="removeBranchTitle">Remove branch assignment?</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
-<div class="modal-body">Remove access to <strong id="removeBranchName"></strong>? If this is the primary branch, the system may select another eligible branch or require explicit resolution.</div>
-<div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger">Remove assignment</button></div>
-</form></div></div></div>
-<script>
-document.getElementById("removeBranchModal").addEventListener("show.bs.modal", function (event) {
-    const button = event.relatedTarget;
-    document.getElementById("removeBranchId").value = button.dataset.branch;
-    document.getElementById("removeBranchName").textContent = button.dataset.branchName;
-});
-</script>
-{% endblock %}
+{% block title %}Personnel branches{% endblock %}
 {% block content %}
 <h3 class="page-title mb-3">Personnel branch assignments</h3>
 <div class="card card-body mb-3">
 <strong>{{ membership.user.display_name }} · {{ membership.employee_id|default:"Not assigned" }}</strong>
 <div class="text-muted">{{ membership.business_entity.registered_name }} · {{ membership.role }}</div>
 </div>
-{% if not can_assign %}<div class="alert alert-info">Operational branch assignment is unavailable until the account and business membership are active. Existing assignments can still be revoked.</div>{% endif %}
+{% if pending %}<div class="alert alert-info">Prepare branch assignments and primary branch before activation. Sign-in and operational access remain disabled.</div>{% elif not can_assign %}<div class="alert alert-info">Branch assignment is unavailable for this membership. Existing assignments can still be revoked.</div>{% endif %}
 <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
 <thead><tr><th>Branch</th><th>Branch status</th><th>Assignment</th><th>Actions</th></tr></thead>
 <tbody>{% for branch in branches %}
@@ -36,4 +21,19 @@ document.getElementById("removeBranchModal").addEventListener("show.bs.modal", f
 {% empty %}<tr><td colspan="4" class="text-muted">No branches registered for this business.</td></tr>{% endfor %}</tbody>
 </table></div></div>
 <a href="{% url 'accounts:personnel_list' %}" class="btn btn-outline-secondary mt-3">Back to personnel</a>
+<div class="modal fade" id="removeBranchModal" tabindex="-1" aria-labelledby="removeBranchTitle" aria-hidden="true">
+<div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+<form method="post">{% csrf_token %}
+<input type="hidden" name="branch" id="removeBranchId"><input type="hidden" name="action" value="remove">
+<div class="modal-header"><h5 class="modal-title" id="removeBranchTitle">Remove branch assignment?</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+<div class="modal-body">Remove access to <strong id="removeBranchName"></strong>? If this is the primary branch, the system may select another eligible branch or require explicit resolution.</div>
+<div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger">Remove assignment</button></div>
+</form></div></div></div>
+<script>
+document.getElementById("removeBranchModal").addEventListener("show.bs.modal", function (event) {
+    const button = event.relatedTarget;
+    document.getElementById("removeBranchId").value = button.dataset.branch;
+    document.getElementById("removeBranchName").textContent = button.dataset.branchName;
+});
+</script>
 {% endblock %}
