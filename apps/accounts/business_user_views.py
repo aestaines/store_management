@@ -1,12 +1,12 @@
 """Read-only business identity directory; no global account mutations."""
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q
+from django.db.models import Q, F, Value, CharField, OuterRef, Subquery, Exists, BooleanField
 from django.shortcuts import render
 from django.views.decorators.http import require_GET
 from apps.core.decorators import access_required
 from apps.core.utils import paginate
 from .business_access import business_entities_for_user
-from .models import BusinessEntityStaffMembership
+from .models import BusinessEntityStaffMembership, BusinessEntityMembership, PersonnelPhoto
 
 
 @access_required()
@@ -20,14 +20,35 @@ def business_user_list(request):
         if not business.isdecimal() or not entities.filter(pk=business).exists():
             raise PermissionDenied
         entities = entities.filter(pk=business)
-    qs = BusinessEntityStaffMembership.objects.filter(business_entity__in=entities).select_related(
-        "user", "business_entity").order_by("user__first_name", "user__last_name", "user__username", "pk")
-    q = request.GET.get("q", "").strip()
+    staff = BusinessEntityStaffMembership.objects.filter(business_entity__in=entities)
+    admins = BusinessEntityMembership.objects.filter(business_entity__in=entities)
+    matching_admin = admins.filter(business_entity_id=OuterRef("business_entity_id"), user_id=OuterRef("user_id"))
+    matching_staff = staff.filter(business_entity_id=OuterRef("business_entity_id"), user_id=OuterRef("user_id"))
+    staff = staff.annotate(admin_role=Subquery(matching_admin.values("role")[:1]),
+        admin_active=Subquery(matching_admin.values("is_active")[:1]),
+        staff_role=F("role"), staff_active=F("is_active"), staff_status=F("lifecycle_status"))
+    admins = admins.annotate(has_staff=Exists(matching_staff)).filter(has_staff=False).annotate(
+        admin_role=F("role"), admin_active=F("is_active"), staff_role=Value("", output_field=CharField()),
+        staff_active=Value(False, output_field=BooleanField()), staff_status=Value("", output_field=CharField()),
+        employee_id=Value("", output_field=CharField()))
+    q = request.GET.get("q", "").strip()[:200]
     for term in q.split()[:8]:
-        qs = qs.filter(Q(user__first_name__icontains=term) | Q(user__last_name__icontains=term) |
-                       Q(user__username__icontains=term) | Q(user__email__icontains=term) |
-                       Q(employee_id__icontains=term))
+        condition = Q(user__first_name__icontains=term) | Q(user__last_name__icontains=term) | Q(user__username__icontains=term) | Q(user__email__icontains=term) | Q(employee_id__icontains=term)
+        staff = staff.filter(condition)
+        admins = admins.filter(condition)
+    fields = ("business_entity_id", "user_id", "user__first_name", "user__last_name", "user__username",
+        "user__is_active", "business_entity__registered_name", "admin_role", "admin_active",
+        "staff_role", "staff_active", "staff_status", "employee_id")
+    qs = staff.order_by().values(*fields).union(admins.order_by().values(*fields), all=True).order_by(
+        "user__first_name", "user__last_name", "user__username", "business_entity_id", "user_id")
     page_obj, querystring = paginate(request, qs, per_page=20)
+    rows = list(page_obj.object_list)
+    photos = {(business_id, user_id): membership_id for business_id, user_id, membership_id in PersonnelPhoto.objects.filter(
+        membership__business_entity__in=entities, membership__user_id__in=[row["user_id"] for row in rows]
+    ).values_list("membership__business_entity_id", "membership__user_id", "membership_id")}
+    for row in rows:
+        row["photo_membership_id"] = photos.get((row["business_entity_id"], row["user_id"]))
+    page_obj.object_list = rows
     return render(request, "accounts/business_user_list.html", {
         "page_obj": page_obj, "querystring": querystring, "q": q, "business": business,
         "entities": business_entities_for_user(request.user),
