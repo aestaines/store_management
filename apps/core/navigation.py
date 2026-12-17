@@ -77,6 +77,8 @@ NAVIGATION = [
          "perms": [P + "view_reports", P + "view_financial_reports"], "match": ["reports:"]},
     ]},
     {"section": "Administration", "items": [
+        {"label": "Business Administrators", "icon": "fa-user-shield", "url": "stores:business_administrator_index",
+         "perms": [], "business_admin": True, "match": ["stores:business_administrator"]},
         {"label": "Personnel Management", "icon": "fa-id-card", "url": "accounts:personnel_list",
          "perms": [], "business_admin": True, "match": ["accounts:personnel"]},
         {"label": "Users", "icon": "fa-users", "url": "accounts:user_list",
@@ -86,7 +88,7 @@ NAVIGATION = [
         {"label": "Login history", "icon": "fa-clock-rotate-left", "url": "accounts:login_history",
          "perms": [P + "view_users"], "match": ["accounts:login_history"]},
         {"label": "Settings", "icon": "fa-gear", "url": "stores:settings",
-         "perms": [P + "manage_settings"], "match": ["stores:"]},
+         "perms": [P + "manage_settings"], "match": ["stores:settings", "stores:business_entity", "stores:store_", "stores:warehouse_", "stores:pos_terminal", "stores:regulatory_approval", "stores:registration_document"]},
         {"label": "Audit logs", "icon": "fa-clipboard-list", "url": "audit_logs:list",
          "perms": [P + "view_audit_logs"], "match": ["audit_logs:"]},
     ]},

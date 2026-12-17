@@ -584,3 +584,13 @@ def business_administrators(request, pk):
         "entity": entity, "memberships": memberships,
         "can_manage": request.user.is_superuser or entity.primary_owner_id == request.user.pk,
     })
+
+@access_required()
+@require_GET
+def business_administrator_index(request):
+    from apps.accounts.business_access import business_entities_for_user
+
+    entities = business_entities_for_user(request.user).select_related("primary_owner").order_by("registered_name", "pk")
+    if not request.user.is_active or (not request.user.is_superuser and not entities.exists()):
+        raise PermissionDenied
+    return render(request, "stores/business_administrator_index.html", {"entities": entities})
