@@ -115,9 +115,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             page.get_by_role("button", name="Remove", exact=True).click()
                             dialog.get_by_role("button", name="Remove assignment").click()
                             expect(page.get_by_text("Configuration incomplete.", exact=False)).to_be_visible()
-                            membership.user.refresh_from_db()
-                            self.assertFalse(membership.user.is_active)
-                            self.assertFalse(membership.user.has_usable_password())
+                            expect(page.get_by_text("Disabled login and unusable password", exact=False)).to_be_visible()
                         except Exception:
                             folder = Path("browser-test-artifacts")
                             folder.mkdir(exist_ok=True)
@@ -127,3 +125,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             context.close()
             finally:
                 browser.close()
+        # Verify persisted credentials after Playwright has stopped its event loop.
+        membership.user.refresh_from_db()
+        self.assertFalse(membership.user.is_active)
+        self.assertFalse(membership.user.has_usable_password())
