@@ -5,6 +5,7 @@ from . import views
 app_name = "stores"
 
 urlpatterns = [
+    path("business-administrators/", views.business_administrator_index, name="business_administrator_index"),
     path("settings/", views.settings_view, name="settings"),
     path("registration-documents/<int:pk>/view/", views.registration_document_view, name="registration_document_view"),
     path("api/regulatory-approvals/terminals/", views.regulatory_approval_terminal_options, name="api_regulatory_approval_terminal_options"),
