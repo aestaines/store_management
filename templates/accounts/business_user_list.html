@@ -2,15 +2,15 @@
 {% block title %}Business Users{% endblock %}
 {% block content %}
 <h3 class="page-title mb-3"><i class="fa-solid fa-users text-primary me-2"></i>Business Users</h3>
-<p class="text-muted">Business staff identities and access status. Account activation and permission editing are not yet available here.</p>
+<p class="text-muted">Business owner, administrator and staff identities and access status. Account activation and permission editing are not yet available here.</p>
 <form method="get" class="row g-2 mb-3">
 <div class="col-md-5"><input class="form-control" name="q" value="{{ q }}" placeholder="Search full name, username, employee ID or email" aria-label="Search users"></div>
 <div class="col-md-4"><select class="form-select" name="business" aria-label="Business"><option value="">All authorized businesses</option>{% for e in entities %}<option value="{{ e.pk }}" {% if business == e.pk|stringformat:"s" %}selected{% endif %}>{{ e.registered_name }}</option>{% endfor %}</select></div>
 <div class="col-auto"><button class="btn btn-outline-secondary">Search</button></div>
 </form>
 <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
-<thead><tr><th>User</th><th>Business</th><th>Staff role</th><th>Membership</th><th>Login account</th></tr></thead>
-<tbody>{% for m in page_obj %}<tr><td>{{ m.user.get_full_name|default:m.user.username }} - {{ m.user.username }}</td><td>{{ m.business_entity.registered_name }}</td><td>{{ m.role }}</td><td>{% if m.is_active and m.lifecycle_status == "active" %}<span class="badge text-bg-success">Active</span>{% elif m.lifecycle_status == "pending" %}<span class="badge text-bg-warning">Pending</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td><td>{% if m.user.is_active %}Enabled{% else %}Disabled{% endif %}</td></tr>{% empty %}<tr><td colspan="5" class="text-center text-muted">No matching business staff.</td></tr>{% endfor %}</tbody>
+<thead><tr><th>User</th><th>Business</th><th>Business authority</th><th>Staff role</th><th>Staff membership</th><th>Login account</th></tr></thead>
+<tbody>{% for m in page_obj %}<tr><td>{% if m.user__first_name or m.user__last_name %}{{ m.user__first_name }} {{ m.user__last_name }} - {% endif %}{{ m.user__username }}</td><td>{{ m.business_entity__registered_name }}</td><td>{% if m.admin_role == "owner" %}Primary Owner{% elif m.admin_role == "administrator" %}Business Administrator{% else %}—{% endif %}{% if m.admin_role and not m.admin_active %} (Inactive){% endif %}</td><td>{{ m.staff_role|default:"—" }}</td><td>{% if not m.staff_role %}—{% elif m.staff_active and m.staff_status == "active" %}<span class="badge text-bg-success">Active</span>{% elif m.staff_status == "pending" %}<span class="badge text-bg-warning">Pending</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td><td>{% if m.user__is_active %}Enabled{% else %}Disabled{% endif %}</td></tr>{% empty %}<tr><td colspan="6" class="text-center text-muted">No matching business users.</td></tr>{% endfor %}</tbody>
 </table></div></div>
 <nav class="mt-3" aria-label="Pagination">{% if page_obj.has_previous %}<a class="btn btn-outline-secondary btn-sm" href="?{{ querystring }}&page={{ page_obj.previous_page_number }}">Previous</a>{% endif %} <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span> {% if page_obj.has_next %}<a class="btn btn-outline-secondary btn-sm" href="?{{ querystring }}&page={{ page_obj.next_page_number }}">Next</a>{% endif %}</nav>
 {% endblock %}
