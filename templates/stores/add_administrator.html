@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Add Business Administrator{% endblock %}
+{% block content %}
+<h3 class="page-title mb-3">Add Business Administrator</h3>
+<div class="card"><div class="card-body">
+<p><strong>{{ entity.registered_name }}</strong> ({{ entity.code }})</p>
+<div class="alert alert-info">This grants administrative membership for this business only. Primary ownership, global account permissions and branch assignments remain unchanged.</div>
+<form method="post">{% csrf_token %}
+{{ form.non_field_errors }}
+<label for="{{ form.user.id_for_label }}" class="form-label">Administrator <span class="text-danger">*</span></label>
+{{ form.user }}{{ form.user.errors }}
+<p class="form-text">Select an eligible active account. Confirming grants administrative access.</p>
+<button type="submit" class="btn btn-primary">Confirm appointment</button>
+<a class="btn btn-outline-secondary" href="{% url 'stores:business_administrators' entity.pk %}">Cancel</a>
+</form></div></div>
+{% endblock %}
