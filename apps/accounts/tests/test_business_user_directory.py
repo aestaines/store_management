@@ -62,3 +62,35 @@ class BusinessUserDirectoryTests(TestCase):
         self.assertEqual(filtered.context["page_obj"][0]["user_id"], delegate.pk)
         filtered = self.client.get(url, {"business": b.pk})
         self.assertEqual(len(filtered.context["page_obj"]), 2)
+
+    def test_photo_isolation_for_shared_identity(self):
+        from apps.accounts.models import PersonnelPhoto
+        User = get_user_model()
+        owner, other, shared = [User.objects.create_user(username=n, email=n+"@example.com")
+            for n in ("photoowner", "photoother", "photoshared")]
+        a = create_business_entity(owner=owner, code="PHOA", registered_name="Photo A")
+        b = create_business_entity(owner=other, code="PHOB", registered_name="Photo B")
+        ma = BusinessEntityStaffMembership.objects.create(business_entity=a, user=shared,
+            created_by=owner, role="Store Manager", employee_id="PHOTO-1")
+        mb = BusinessEntityStaffMembership.objects.create(business_entity=b, user=shared,
+            created_by=other, role="Store Manager", employee_id="PHOTO-1")
+        PersonnelPhoto.objects.create(membership=mb, content=b"foreign-photo")
+        url = reverse("accounts:business_user_list")
+        foreign_url = reverse("accounts:personnel_photo", args=[mb.pk])
+        own_url = reverse("accounts:personnel_photo", args=[ma.pk])
+        self.client.force_login(owner)
+        response = self.client.get(url, {"q": shared.username})
+        self.assertEqual(len(response.context["page_obj"]), 1)
+        self.assertIsNone(response.context["page_obj"][0]["photo_membership_id"])
+        self.assertNotContains(response, foreign_url)
+        self.assertEqual(self.client.get(foreign_url).status_code, 404)
+        PersonnelPhoto.objects.create(membership=ma, content=b"own-photo")
+        response = self.client.get(url, {"q": shared.username})
+        self.assertContains(response, own_url)
+        self.assertNotContains(response, foreign_url)
+        self.assertEqual(self.client.get(own_url)["Cache-Control"], "private, no-store")
+        self.client.force_login(other)
+        response = self.client.get(url, {"q": shared.username})
+        self.assertContains(response, foreign_url)
+        self.assertNotContains(response, own_url)
+        self.assertEqual(self.client.get(own_url).status_code, 404)
