@@ -299,3 +299,17 @@ class BusinessEntityMembershipTests(TestCase):
 
         self.assertFalse(can_administer_business_entity(platform_admin, entity))
         self.assertFalse(business_entities_for_user(platform_admin).filter(pk=entity.pk).exists())
+
+    def test_delegated_administrator_cannot_grant_or_revoke_memberships(self):
+        entity = self.create_entity()
+        add_business_administrator(actor=self.owner, business_entity=entity, user=self.admin)
+        add_business_administrator(actor=self.platform_admin, business_entity=entity, user=self.employee)
+        with self.assertRaises(PermissionDenied):
+            add_business_administrator(actor=self.admin, business_entity=entity, user=self.outsider)
+        with self.assertRaises(PermissionDenied):
+            deactivate_business_membership(actor=self.admin, business_entity=entity, user=self.employee)
+        self.assertFalse(BusinessEntityMembership.objects.filter(business_entity=entity, user=self.outsider).exists())
+        self.assertTrue(can_administer_business_entity(self.employee, entity))
+        self.assertTrue(can_administer_business_entity(self.admin, entity))
+        deactivate_business_membership(actor=self.platform_admin, business_entity=entity, user=self.employee)
+        self.assertFalse(can_administer_business_entity(self.employee, entity))
