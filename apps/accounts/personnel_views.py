@@ -28,7 +28,21 @@ def personnel_list(request):
                             search=q, role=role, status=status)
     qs = qs.annotate(has_photo=Exists(PersonnelPhoto.objects.filter(membership_id=OuterRef("pk"))))
     page_obj, querystring = paginate(request, qs, per_page=20)
+    rows = list(page_obj.object_list)
+    permissions = {}
+    for membership in rows:
+        if membership.business_entity_id not in permissions:
+            permissions[membership.business_entity_id] = (
+                has_business_permission(request.user, membership.business_entity, "personnel.manage"),
+                has_business_permission(request.user, membership.business_entity, "staff_access.manage"),
+            )
+        membership.can_edit, membership.can_manage_branches = permissions[membership.business_entity_id]
+    page_obj.object_list = rows
+    manageable = personnel_manageable_entities(request.user)
+    if entity:
+        manageable = manageable.filter(pk=entity)
     return render(request, "accounts/personnel_list.html", {
+        "can_add_personnel": manageable.exists(),
         "page_obj": page_obj, "querystring": querystring, "entities": entities,
         "business": entity, "q": q, "role": role, "status": status,
         "roles": BusinessEntityStaffMembership._meta.get_field("role").choices,
