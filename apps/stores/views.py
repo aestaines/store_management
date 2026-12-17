@@ -579,7 +579,8 @@ def business_administrators(request, pk):
     from apps.accounts.business_access import business_entities_for_user, can_manage_business_administrators
 
     entity = get_object_or_404(business_entities_for_user(request.user).select_related("primary_owner"), pk=pk)
-    memberships = entity.memberships.select_related("user").order_by("role", "user__username")
+    from django.db.models import Count
+    memberships = entity.memberships.select_related("user").annotate(permission_count=Count("permission_grants")).order_by("role", "user__username")
     return render(request, "stores/business_administrators.html", {
         "entity": entity, "memberships": memberships,
         "can_manage": can_manage_business_administrators(request.user, entity),
@@ -710,4 +711,6 @@ def business_administrator_permissions(request, pk, membership_pk):
             messages.success(request, "Business administrator permissions updated.")
             return redirect("stores:business_administrators", pk=entity.pk)
     return render(request, "stores/business_administrator_permissions.html",
-                  {"entity": entity, "member": member, "form": form})
+                  {"entity": entity, "member": member, "form": form,
+                   "permission_groups": form.fields["permissions"].choices,
+                   "selected_permissions": form["permissions"].value() or []})
