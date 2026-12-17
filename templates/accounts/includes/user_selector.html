@@ -37,7 +37,26 @@
         const button = document.createElement("button");
         button.type = "button";
         button.className = "list-group-item list-group-item-action";
-        button.textContent = user.label + (user.employee_id ? " · " + user.employee_id : "");
+        button.classList.add("d-flex", "align-items-center", "gap-2");
+        const avatar = document.createElement("span");
+        avatar.className = "rounded-circle bg-light text-secondary d-inline-flex align-items-center justify-content-center flex-shrink-0";
+        avatar.style.width = avatar.style.height = "36px";
+        avatar.textContent = user.label.charAt(0).toUpperCase();
+        avatar.setAttribute("aria-hidden", "true");
+        if (user.photo_url) {
+          const photo = document.createElement("img");
+          photo.alt = "";
+          photo.className = "rounded-circle";
+          photo.width = photo.height = 36;
+          photo.style.objectFit = "cover";
+          photo.addEventListener("error", () => photo.remove());
+          avatar.append(photo);
+          photo.addEventListener("load", () => { avatar.replaceChildren(photo); });
+          photo.src = user.photo_url;
+        }
+        const label = document.createElement("span");
+        label.textContent = user.label + (user.employee_id ? " · " + user.employee_id : "");
+        button.append(avatar, label);
         button.addEventListener("click", () => {
           field.value = user.id;
           root.querySelector("[data-selected]").textContent = user.label;
@@ -61,6 +80,17 @@
     timer = setTimeout(() => load(false), 250);
   });
   search.addEventListener("focus", () => { if (!results.children.length) load(false); });
+  root.addEventListener("keydown", event => {
+    if (!["ArrowDown", "ArrowUp", "Escape"].includes(event.key)) return;
+    if (event.key === "Escape") { search.focus(); return; }
+    const buttons = Array.from(results.querySelectorAll("button"));
+    if (!buttons.length) return;
+    event.preventDefault();
+    const index = buttons.indexOf(document.activeElement);
+    const next = event.key === "ArrowDown" ? Math.min(index + 1, buttons.length - 1) : Math.max(index - 1, 0);
+    buttons[next].focus();
+  });
+  search.addEventListener("keydown", event => { if (event.key === "Enter") event.preventDefault(); });
   more.addEventListener("click", () => load(true));
   root.querySelector("[data-clear]").addEventListener("click", () => {
     field.value = "";
