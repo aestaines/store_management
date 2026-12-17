@@ -172,6 +172,12 @@ class StockViewTests(RoleTestCase):
         self.assertEqual(on_hand(self.item), Decimal("7"))
 
     def test_movement_list_filters(self):
+        from apps.accounts.business_access import create_business_entity
+        from apps.accounts.store_access import assign_user_to_store
+        entity = create_business_entity(owner=self.manager, code="MOV", registered_name="Movement test business")
+        self.store.business_entity = entity
+        self.store.save(update_fields=["business_entity"])
+        assign_user_to_store(self.manager, self.store)
         stock.adjust_stock(warehouse=self.wh, variant=self.item, quantity=2, reason=Type.DAMAGED, user=None, note="n")
         self.client.force_login(self.manager)
         resp = self.client.get(reverse("inventory:movement_list"), {"type": "damaged"})
