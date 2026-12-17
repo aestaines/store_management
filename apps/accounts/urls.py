@@ -1,7 +1,7 @@
 from django.contrib.auth.views import LogoutView
 from django.urls import path
 
-from . import views, personnel_views, personnel_branch_views
+from . import views, personnel_views, personnel_branch_views, business_user_views
 
 app_name = "accounts"
 
@@ -25,6 +25,7 @@ urlpatterns = [
     path("personnel/<int:pk>/branches/", personnel_branch_views.personnel_branches, name="personnel_branches"),
     path("personnel/<int:pk>/edit/", personnel_views.personnel_edit, name="personnel_edit"),
     path("personnel/", personnel_views.personnel_list, name="personnel_list"),
+    path("business-users/", business_user_views.business_user_list, name="business_user_list"),
     path("users/", views.user_list, name="user_list"),
     path("users/new/", views.user_create, name="user_create"),
     path("users/<int:pk>/edit/", views.user_edit, name="user_edit"),
