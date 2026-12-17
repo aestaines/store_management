@@ -622,7 +622,12 @@ def business_administrator_add(request, pk):
         user = forms.ModelChoiceField(queryset=eligible_users(entity),
             label="Administrator", widget=forms.Select(attrs={"class": "form-select"}))
 
-    form = AdministratorForm(request.POST if request.method == "POST" else None)
+    initial = {}
+    if request.method == "GET" and request.GET.get("user", "").isdecimal():
+        candidate = eligible_users(entity).filter(pk=request.GET["user"]).first()
+        if candidate is not None:
+            initial["user"] = candidate.pk
+    form = AdministratorForm(request.POST if request.method == "POST" else None, initial=initial)
     if request.method == "POST" and form.is_valid():
         try:
             with transaction.atomic():
