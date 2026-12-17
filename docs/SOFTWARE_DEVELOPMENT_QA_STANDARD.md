@@ -1,0 +1,13 @@
+# AESBizNiz Technologies — Software Development and QA Standard
+
+## Delivery policy
+Group related requirements, implementation, UI, tests and documentation in coherent milestone PRs. Maintain individual acceptance criteria, not individual PRs for every checkbox. Use targeted tests during development and full MySQL regression plus browser smoke checks on the final exact head before merge. Existing CI cancels superseded runs. Never merge failed, cancelled or unverified application checks. Documentation-only changes may skip application checks; mixed changes may not. Critical authentication, tenant boundaries, migrations and financial or inventory changes may require intermediate regression runs.
+
+## Quality gates
+Django system checks, migration drift checks and full MySQL 8 suite remain mandatory. Chromium smoke tests run separately on an isolated SQLite test database for fast UI feedback; this does not replace MySQL testing. The aggregate Quality gate must pass. Retain synthetic test logs and failure screenshots for seven days. No production credentials or data in CI. Browser coverage starts with login and platform user navigation at desktop and mobile viewports; expand to role denial, forms, selectors, POS, exports and accessibility as features are delivered. A viewport smoke test is not comprehensive responsive or accessibility certification.
+
+## Design and definition of done
+Use consistent Bootstrap components, compact responsive layouts, meaningful status badges, accessible labels, keyboard navigation, visible focus, required-field indicators, clear validation and empty/loading/error states. Confirm destructive actions; use CSRF on state-changing forms. Enforce authorization server-side, not merely by hiding controls. Test positive and negative paths, cross-tenant access, revoked permissions, transaction integrity and relevant edge cases. Update FAQ, user guide, backlog and Jira acceptance criteria where applicable. Review screenshots and actual workflows before acceptance. Zero known critical defects is a release goal, not a guarantee of zero bugs.
+
+## Governance
+Routine implementation and fixes may proceed within approved architecture. Escalate material policy, security, regulatory, destructive data or cost decisions to the CEO. Consolidate local GO SIGNALS after verified merges. Do not assume branch protection is enabled; configure the aggregate required check after the first successful run and verify repository plan support. No paid infrastructure is authorized. Monitor CI usage before increasing browser coverage. Future enhancements: targeted manual CI mode, accessibility checks, dependency scanning, static analysis baseline and staging deployment.
