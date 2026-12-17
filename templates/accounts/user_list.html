@@ -7,10 +7,10 @@
 </div>
 <form class="row g-2 mb-3" method="get">
   <div class="col-md-4"><div class="input-group"><span class="input-group-text"><i class="fa-solid fa-magnifying-glass"></i></span>
-    <input name="q" value="{{ q }}" class="form-control" placeholder="Search name, username, email"></div></div>
-  <div class="col-md-3"><select name="role" class="form-select"><option value="">All roles</option>
+    <input aria-label="Search users" name="q" value="{{ q }}" class="form-control" placeholder="Search name, username, email"></div></div>
+  <div class="col-md-3"><select aria-label="Filter by role" name="role" class="form-select"><option value="">All roles</option>
     {% for r in roles %}<option value="{{ r }}" {% if role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></div>
-  <div class="col-md-2"><select name="status" class="form-select"><option value="">Any status</option>
+  <div class="col-md-2"><select aria-label="Filter by status" name="status" class="form-select"><option value="">Any status</option>
     <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
     <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option></select></div>
   <div class="col-auto"><button class="btn btn-outline-secondary" type="submit"><i class="fa-solid fa-filter me-1"></i>Filter</button></div>
