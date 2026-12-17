@@ -83,11 +83,11 @@ NAVIGATION = [
          "perms": [], "business_admin": True, "match": ["accounts:personnel"]},
         {"label": "Business Users", "icon": "fa-users", "url": "accounts:business_user_list",
          "perms": [], "business_admin": True, "match": ["accounts:business_user"]},
-        {"label": "Users", "icon": "fa-users", "url": "accounts:user_list",
+        {"label": "Platform Users", "icon": "fa-users", "url": "accounts:user_list", "platform_only": True,
          "perms": [P + "view_users"], "match": ["accounts:user"]},
-        {"label": "Roles & permissions", "icon": "fa-user-shield", "url": "accounts:role_list",
+        {"label": "Platform Roles & permissions", "icon": "fa-user-shield", "url": "accounts:role_list", "platform_only": True,
          "perms": [P + "manage_users"], "match": ["accounts:role"]},
-        {"label": "Login history", "icon": "fa-clock-rotate-left", "url": "accounts:login_history",
+        {"label": "Platform Login history", "icon": "fa-clock-rotate-left", "url": "accounts:login_history", "platform_only": True,
          "perms": [P + "view_users"], "match": ["accounts:login_history"]},
         {"label": "Settings", "icon": "fa-gear", "url": "stores:settings",
          "perms": [P + "manage_settings"], "match": ["stores:settings", "stores:business_entity", "stores:store_", "stores:warehouse_", "stores:pos_terminal", "stores:regulatory_approval", "stores:registration_document"]},
@@ -98,6 +98,8 @@ NAVIGATION = [
 
 
 def _allowed(user, item):
+    if item.get("platform_only") and not (user.is_active and user.is_superuser):
+        return False
     if item.get("business_admin"):
         from apps.accounts.business_access import business_entities_for_user
         return user.is_active and (user.is_superuser or business_entities_for_user(user).exists())
