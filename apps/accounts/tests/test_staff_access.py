@@ -72,3 +72,31 @@ class StaffAccessTests(TestCase):
         change_employee_id(actor=self.owner, business_entity=self.a, user=self.staff, employee_id="EMP-002")
         with self.assertRaises(ValidationError):
             register_staff_membership(actor=self.root, business_entity=self.a, user=self.other, role="Cashier", employee_id="emp-001")
+
+    def test_inactive_membership_cannot_change_role_even_with_unusable_password(self):
+        membership = self.register(self.a)
+        deactivate_staff_membership(actor=self.owner, business_entity=self.a, user=self.staff)
+        self.staff.is_active = False
+        self.staff.set_unusable_password()
+        self.staff.save()
+        with self.assertRaises(ValidationError):
+            change_staff_role(actor=self.owner, business_entity=self.a, user=self.staff, role="Store Manager")
+        membership.refresh_from_db()
+        self.assertEqual(membership.role, "Cashier")
+
+    def test_personnel_permission_alone_cannot_change_existing_role(self):
+        from apps.accounts.business_access import add_business_administrator
+        from apps.accounts.business_permission_service import replace_business_permissions
+        from django.urls import reverse
+        membership = self.register(self.a)
+        admin = add_business_administrator(actor=self.owner, business_entity=self.a, user=self.other)
+        replace_business_permissions(actor=self.owner, business_entity=self.a, membership=admin, codes=["personnel.manage"])
+        with self.assertRaises(PermissionDenied):
+            change_staff_role(actor=self.other, business_entity=self.a, user=self.staff, role="Store Manager")
+        self.client.force_login(self.other)
+        url = reverse("accounts:personnel_edit", args=[membership.pk])
+        self.assertNotContains(self.client.get(url), 'name="role"')
+        self.assertEqual(self.client.post(url, {"employee_id": "EMP-002", "role": "Store Manager"}).status_code, 403)
+        membership.refresh_from_db()
+        self.assertEqual(membership.employee_id, "EMP-001")
+        self.assertEqual(membership.role, "Cashier")

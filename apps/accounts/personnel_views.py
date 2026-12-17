@@ -100,7 +100,10 @@ def personnel_edit(request, pk):
     form = PersonnelEditForm(request.POST if request.method == "POST" else None,
                              files=request.FILES if request.method == "POST" else None,
                              initial={"employee_id": membership.employee_id, "role": membership.role})
+    can_change_role = has_business_permission(request.user, membership.business_entity, "staff_access.manage") and membership.lifecycle_status != "inactive"
     if request.method == "POST" and form.is_valid():
+        if form.cleaned_data.get("role") and form.cleaned_data["role"] != membership.role and not can_change_role:
+            raise PermissionDenied
         try:
             with transaction.atomic():
                 change_employee_id(actor=request.user, business_entity=membership.business_entity,
@@ -115,7 +118,7 @@ def personnel_edit(request, pk):
         else:
             messages.success(request, "Personnel updated.")
             return redirect("accounts:personnel_list")
-    return render(request, "accounts/personnel_edit.html", {"form": form, "membership": membership, "has_photo": PersonnelPhoto.objects.filter(membership=membership).exists()})
+    return render(request, "accounts/personnel_edit.html", {"form": form, "membership": membership, "can_change_role": can_change_role, "has_photo": PersonnelPhoto.objects.filter(membership=membership).exists()})
 
 
 @access_required()
