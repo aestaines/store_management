@@ -2,6 +2,15 @@ from django import forms
 from .personnel_photos import normalize_photo
 from .models import BusinessEntityStaffMembership
 from .business_access import business_entities_for_user
+from .business_permission_service import has_business_permission
+
+
+def personnel_manageable_entities(actor):
+    entities = business_entities_for_user(actor)
+    if actor.is_superuser:
+        return entities
+    return entities.filter(pk__in=[entity.pk for entity in entities
+                                  if has_business_permission(actor, entity, "personnel.manage")])
 
 
 class PersonnelProvisionForm(forms.Form):
@@ -21,7 +30,7 @@ class PersonnelProvisionForm(forms.Form):
 
     def __init__(self, *args, actor, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["business_entity"].queryset = business_entities_for_user(actor)
+        self.fields["business_entity"].queryset = personnel_manageable_entities(actor)
         for field in self.fields.values():
             field.widget.attrs["class"] = "form-select" if isinstance(field.widget, forms.Select) else "form-control"
 

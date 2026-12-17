@@ -5,15 +5,15 @@ from django.db import transaction
 from apps.audit_logs.services import Action, record
 from apps.stores.models import BusinessEntity
 from .employee_ids import validate_new_employee_id
-from .business_access import can_administer_business_entity
+from .business_permission_service import has_business_permission
 from .models import BusinessEntityStaffMembership, User, UserStoreAssignment
 
 
-def _authorized_entity(actor, business_entity):
+def _authorized_entity(actor, business_entity, permission="personnel.manage"):
     entity = BusinessEntity.objects.select_for_update().filter(
         pk=getattr(business_entity, "pk", business_entity), is_active=True,
     ).first()
-    if entity is None or not can_administer_business_entity(actor, entity):
+    if entity is None or not has_business_permission(actor, entity, permission):
         raise PermissionDenied("You are not authorized to administer this business.")
     return entity
 
@@ -72,7 +72,7 @@ def change_staff_role(*, actor, business_entity, user, role):
 @transaction.atomic
 def deactivate_staff_membership(*, actor, business_entity, user):
     """Revoke membership and its branch assignments atomically."""
-    entity = _authorized_entity(actor, business_entity)
+    entity = _authorized_entity(actor, business_entity, "staff_access.manage")
     membership = BusinessEntityStaffMembership.objects.select_for_update().filter(
         business_entity=entity, user_id=getattr(user, "pk", None), is_active=True,
     ).first()

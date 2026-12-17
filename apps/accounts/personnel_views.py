@@ -9,6 +9,8 @@ from apps.core.utils import paginate
 from .business_access import business_entities_for_user
 from .models import BusinessEntityStaffMembership
 from .personnel import personnel_for_user
+from .business_permission_service import has_business_permission
+from .personnel_forms import personnel_manageable_entities
 
 
 @access_required()
@@ -26,7 +28,21 @@ def personnel_list(request):
                             search=q, role=role, status=status)
     qs = qs.annotate(has_photo=Exists(PersonnelPhoto.objects.filter(membership_id=OuterRef("pk"))))
     page_obj, querystring = paginate(request, qs, per_page=20)
+    rows = list(page_obj.object_list)
+    permissions = {}
+    for membership in rows:
+        if membership.business_entity_id not in permissions:
+            permissions[membership.business_entity_id] = (
+                has_business_permission(request.user, membership.business_entity, "personnel.manage"),
+                has_business_permission(request.user, membership.business_entity, "staff_access.manage"),
+            )
+        membership.can_edit, membership.can_manage_branches = permissions[membership.business_entity_id]
+    page_obj.object_list = rows
+    manageable = personnel_manageable_entities(request.user)
+    if entity:
+        manageable = manageable.filter(pk=entity)
     return render(request, "accounts/personnel_list.html", {
+        "can_add_personnel": manageable.exists(),
         "page_obj": page_obj, "querystring": querystring, "entities": entities,
         "business": entity, "q": q, "role": role, "status": status,
         "roles": BusinessEntityStaffMembership._meta.get_field("role").choices,
@@ -43,6 +59,8 @@ def personnel_create(request):
 
     entities = business_entities_for_user(request.user)
     if not request.user.is_active or (not request.user.is_superuser and not entities.exists()):
+        raise PermissionDenied
+    if not personnel_manageable_entities(request.user).exists():
         raise PermissionDenied
     form = PersonnelProvisionForm(request.POST if request.method == "POST" else None,
                                   files=request.FILES if request.method == "POST" else None, actor=request.user)
@@ -74,6 +92,8 @@ def personnel_edit(request, pk):
     if not request.user.is_active:
         raise PermissionDenied
     membership = get_object_or_404(personnel_for_user(request.user), pk=pk)
+    if not has_business_permission(request.user, membership.business_entity, "personnel.manage"):
+        raise PermissionDenied
     if request.method not in ("GET", "POST"):
         from django.http import HttpResponseNotAllowed
         return HttpResponseNotAllowed(["GET", "POST"])

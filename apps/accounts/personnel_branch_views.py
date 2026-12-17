@@ -7,6 +7,7 @@ from apps.core.decorators import access_required
 from apps.stores.models import Store
 from .models import UserStoreAssignment
 from .personnel import personnel_for_user
+from .business_permission_service import has_business_permission
 from .staff_branch_access import assign_staff_branch, set_staff_primary_branch, deactivate_staff_branch
 
 
@@ -15,6 +16,8 @@ def personnel_branches(request, pk):
     if not request.user.is_active:
         raise PermissionDenied
     membership = get_object_or_404(personnel_for_user(request.user), pk=pk)
+    if not has_business_permission(request.user, membership.business_entity, "staff_access.manage"):
+        raise PermissionDenied
     branches = Store.objects.filter(business_entity=membership.business_entity)
     active = membership.is_active and membership.user.is_active
     if request.method == "POST":
