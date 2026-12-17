@@ -40,6 +40,32 @@ def can_administer_business_entity(user, business_entity) -> bool:
     ).exists()
 
 
+def business_administration_role(user, business_entity):
+    """Resolve authority for one tenant, never from global Django groups."""
+    entity_id = getattr(business_entity, "pk", business_entity)
+    if not entity_id or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+        return None
+    entity = BusinessEntity.objects.filter(pk=entity_id, is_active=True).first()
+    if entity is None:
+        return None
+    if user.is_superuser:
+        return "platform"
+    membership = BusinessEntityMembership.objects.filter(
+        business_entity=entity, user=user, is_active=True).first()
+    if membership is None:
+        return None
+    if membership.role == BusinessEntityMembership.Role.OWNER and entity.primary_owner_id == user.pk:
+        return "owner"
+    if membership.role == BusinessEntityMembership.Role.ADMINISTRATOR:
+        return "administrator"
+    return None
+
+
+def can_manage_business_administrators(user, business_entity):
+    """Delegated administrators cannot grant or revoke administrative authority."""
+    return business_administration_role(user, business_entity) in ("platform", "owner")
+
+
 def _require_actor(actor, business_entity):
     if not getattr(actor, "is_authenticated", False):
         raise PermissionDenied("Sign in before managing a business.")
