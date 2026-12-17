@@ -41,3 +41,19 @@ class AssignOwnerTests(RoleTestCase):
             self.assertEqual(self.client.post(url, {"owner": invalid.pk}).status_code, 200)
         entity.refresh_from_db()
         self.assertIsNone(entity.primary_owner_id)
+
+    def test_owner_search_is_platform_only_and_eligible(self):
+        entity = BusinessEntity.objects.create(code="SEARCHOWNER", registered_name="Search owner")
+        url = reverse("stores:owner_user_options", args=[entity.pk])
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.superuser)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertEqual([item["id"] for item in response.json()["results"]], [self.owner.pk])
+        self.assertEqual(self.client.get(url, {"q": self.cashier.username}).json()["results"], [])
+        self.assertEqual(self.client.post(url).status_code, 405)
+        entity.primary_owner = self.owner
+        entity.save(update_fields=["primary_owner"])
+        self.assertEqual(self.client.get(url).status_code, 404)
