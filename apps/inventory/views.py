@@ -173,30 +173,18 @@ def overview(request):
 # ================================================================== movements
 @access_required(VIEW)
 def movement_list(request):
-    stores = Store.objects.filter(is_active=True)
+    from apps.accounts.tenant_access import tenant_stores, tenant_warehouses
+    from django.core.exceptions import PermissionDenied
 
-    user_store_id = scoped_store_id(request.user)
-    if user_store_id:
-        stores = stores.filter(pk=user_store_id)
-        
+    stores = tenant_stores(request.user)
     store_id = request.GET.get("store") or None
-    if store_id and not stores.filter(pk=store_id).exists():
-        store_id = None
-    
-    warehouses = allowed_warehouses(request.user)
-    
-    if store_id:
-        warehouses = warehouses.filter(store_id=store_id)
-    elif user_store_id:
-        warehouses = warehouses.filter(store_id=user_store_id)
-    else:
-        warehouses = warehouses.none()
-    
+    if store_id and (not store_id.isdecimal() or not stores.filter(pk=store_id).exists()):
+        raise PermissionDenied("Store is outside the authorized scope.")
+    warehouses = tenant_warehouses(request.user, store=store_id)
     warehouse_id = request.GET.get("warehouse") or None
-    
-    if warehouse_id and not warehouses.filter(pk=warehouse_id).exists():
-        warehouse_id = None
-        
+    if warehouse_id and (not warehouse_id.isdecimal() or not warehouses.filter(pk=warehouse_id).exists()):
+        raise PermissionDenied("Warehouse is outside the authorized scope.")
+
     qs = StockMovement.objects.select_related(
         "warehouse",
         "warehouse__store",
@@ -205,7 +193,7 @@ def movement_list(request):
         "variant__product__base_unit",
         "created_by",
     )
-    qs = scope_store(qs, request.user, "warehouse__store")
+    qs = qs.filter(warehouse__store__in=stores)
     # qs = scope_store(StockMovement.objects.select_related(
     #     "warehouse", "variant", "variant__product", "variant__product__base_unit", "created_by"), request.user, "warehouse__store")
     
