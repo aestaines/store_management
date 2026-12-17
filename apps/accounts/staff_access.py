@@ -48,7 +48,7 @@ def register_staff_membership(*, actor, business_entity, user, role, employee_id
 
 @transaction.atomic
 def change_staff_role(*, actor, business_entity, user, role):
-    entity = _authorized_entity(actor, business_entity)
+    entity = _authorized_entity(actor, business_entity, "staff_access.manage")
     if role not in dict(BusinessEntityStaffMembership._meta.get_field("role").choices):
         raise ValidationError("Choose a permitted staff role.")
     membership = BusinessEntityStaffMembership.objects.select_for_update().filter(
@@ -56,10 +56,14 @@ def change_staff_role(*, actor, business_entity, user, role):
     ).first()
     if membership is None:
         raise ValidationError("No staff membership exists.")
-    if not membership.is_active:
+    if membership.lifecycle_status == "inactive":
+        raise ValidationError("Inactive staff roles cannot be changed.")
+    if membership.lifecycle_status == "active" and not membership.is_active:
+        raise ValidationError("Inconsistent staff membership status.")
+    if membership.lifecycle_status == "pending":
         target = User.objects.select_for_update().get(pk=membership.user_id)
-        if target.is_active or target.has_usable_password():
-            raise ValidationError("Inactive staff roles cannot be changed.")
+        if membership.is_active or target.is_active or target.has_usable_password():
+            raise ValidationError("Inconsistent pending staff status.")
     old = membership.role
     if old != role:
         membership.role = role
