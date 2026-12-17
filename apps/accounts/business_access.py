@@ -159,6 +159,8 @@ def add_business_administrator(*, actor, business_entity, user):
     if locked_entity is None:
         raise ValidationError("The selected business does not exist or is inactive.")
     _require_actor(actor, locked_entity)
+    if not actor.is_superuser and locked_entity.primary_owner_id != actor.pk:
+        raise PermissionDenied("Only the primary owner or platform Super Administrator may manage administrator memberships.")
     if not getattr(user, "pk", None) or not user.is_active:
         raise ValidationError("An active, saved user is required.")
     if locked_entity.primary_owner_id == user.pk:
@@ -195,6 +197,8 @@ def deactivate_business_membership(*, actor, business_entity, user):
     if locked_entity is None:
         raise ValidationError("The selected business does not exist or is inactive.")
     _require_actor(actor, locked_entity)
+    if not actor.is_superuser and locked_entity.primary_owner_id != actor.pk:
+        raise PermissionDenied("Only the primary owner or platform Super Administrator may manage administrator memberships.")
     if locked_entity.primary_owner_id == getattr(user, "pk", None):
         raise ValidationError("Transfer primary ownership before deactivating the owner.")
     membership = BusinessEntityMembership.objects.select_for_update().filter(
