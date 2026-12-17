@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Assign primary owner{% endblock %}
+{% block content %}
+<h3 class="page-title mb-3">Assign primary owner</h3>
+<div class="card"><div class="card-body">
+<h5>{{ entity.registered_name }}</h5>
+<p class="text-muted">{{ entity.code }}</p>
+<div class="alert alert-warning">This grants business administration membership to the selected existing account. It does not activate an account or assign branches. Verify the intended owner before confirming.</div>
+<form method="post">{% csrf_token %}
+{{ form.non_field_errors }}
+<label class="form-label" for="{{ form.owner.id_for_label }}">Primary owner <span class="text-danger" aria-hidden="true">*</span></label>
+{{ form.owner }}{{ form.owner.errors }}
+<div class="form-text">{{ form.owner.help_text }}</div>
+<div class="mt-3"><button class="btn btn-primary" type="submit">Confirm assignment</button> <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a></div>
+</form></div></div>
+{% endblock %}

@@ -534,3 +534,41 @@ def regulatory_approval_action(request, pk, action):
     else:
         messages.success(request, message)
     return redirect("stores:regulatory_approval_list")
+
+@access_required("accounts.manage_settings")
+def business_entity_assign_owner(request, pk):
+    from django import forms
+    from django.contrib.auth import get_user_model
+    from django.core.exceptions import ValidationError
+    from django.http import HttpResponseNotAllowed
+    from apps.accounts.business_access import claim_existing_business_entity
+
+    if not request.user.is_superuser or not request.user.is_active:
+        raise PermissionDenied
+    if request.method not in ("GET", "POST"):
+        return HttpResponseNotAllowed(["GET", "POST"])
+    entity = get_object_or_404(BusinessEntity, pk=pk, is_active=True, primary_owner__isnull=True)
+
+    class OwnerForm(forms.Form):
+        owner = forms.ModelChoiceField(
+            queryset=get_user_model().objects.filter(
+                is_active=True, is_superuser=False, groups__name=roles.OWNER
+            ).distinct().order_by("username"),
+            label="Primary owner",
+            widget=forms.Select(attrs={"class": "form-select"}),
+            help_text="Only existing active Store Owner accounts are eligible.",
+        )
+
+    form = OwnerForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            claim_existing_business_entity(actor=request.user, business_entity=entity,
+                                           owner=form.cleaned_data["owner"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            messages.success(request, "Primary owner assigned successfully.")
+            return redirect(_settings_url("business"))
+    return render(request, "stores/assign_owner.html", {"form": form, "entity": entity,
+                                                         "back_url": _settings_url("business")})
+
