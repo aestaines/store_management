@@ -10,7 +10,7 @@ from .store_access import assign_user_to_store, set_primary_store
 
 
 def _context(actor, business_entity, user, store, *, require_active=True):
-    entity = _authorized_entity(actor, business_entity)
+    entity = _authorized_entity(actor, business_entity, "staff_access.manage")
     branch = Store.objects.select_for_update().filter(
         pk=getattr(store, "pk", store), business_entity=entity,
     ).first()

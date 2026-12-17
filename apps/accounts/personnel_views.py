@@ -9,6 +9,8 @@ from apps.core.utils import paginate
 from .business_access import business_entities_for_user
 from .models import BusinessEntityStaffMembership
 from .personnel import personnel_for_user
+from .business_permission_service import has_business_permission
+from .personnel_forms import personnel_manageable_entities
 
 
 @access_required()
@@ -44,6 +46,8 @@ def personnel_create(request):
     entities = business_entities_for_user(request.user)
     if not request.user.is_active or (not request.user.is_superuser and not entities.exists()):
         raise PermissionDenied
+    if not personnel_manageable_entities(request.user).exists():
+        raise PermissionDenied
     form = PersonnelProvisionForm(request.POST if request.method == "POST" else None,
                                   files=request.FILES if request.method == "POST" else None, actor=request.user)
     if request.method == "POST" and form.is_valid():
@@ -74,6 +78,8 @@ def personnel_edit(request, pk):
     if not request.user.is_active:
         raise PermissionDenied
     membership = get_object_or_404(personnel_for_user(request.user), pk=pk)
+    if not has_business_permission(request.user, membership.business_entity, "personnel.manage"):
+        raise PermissionDenied
     if request.method not in ("GET", "POST"):
         from django.http import HttpResponseNotAllowed
         return HttpResponseNotAllowed(["GET", "POST"])
