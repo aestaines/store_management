@@ -206,3 +206,28 @@ class PersonnelPhoto(models.Model):
     membership = models.OneToOneField(BusinessEntityStaffMembership, on_delete=models.CASCADE, related_name="photo")
     content = models.BinaryField(editable=False)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class BusinessPermissionGrant(models.Model):
+    """Explicit capability for one administrative membership; no implicit grants."""
+
+    membership = models.ForeignKey(
+        BusinessEntityMembership, on_delete=models.CASCADE, related_name="permission_grants",
+    )
+    code = models.CharField(max_length=80)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["membership", "code"], name="uniq_business_permission_grant"),
+        ]
+        ordering = ["membership_id", "code"]
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        from .business_permissions import is_delegable_business_permission
+
+        if not is_delegable_business_permission(self.code):
+            raise ValidationError({"code": "Unknown or non-delegable business permission."})
+        if self.membership_id and self.membership.role != BusinessEntityMembership.Role.ADMINISTRATOR:
+            raise ValidationError({"membership": "Only delegated administrator memberships receive grants."})
