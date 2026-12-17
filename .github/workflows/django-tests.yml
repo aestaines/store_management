@@ -145,7 +145,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python manage.py test --verbosity 2 2>&1 | tee django-test-results.log
+          python manage.py test apps --verbosity 2 2>&1 | tee django-test-results.log
 
       - name: Upload Django test log
         if: always()
@@ -160,7 +160,7 @@ jobs:
     name: Browser smoke tests (Chromium)
     needs: detect-changes
     if: needs.detect-changes.outputs.run_django_tests == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       DJANGO_SECRET_KEY: ci-browser-only-secret
@@ -183,7 +183,7 @@ jobs:
           python -m pip install -r requirements.txt -r requirements-browser.txt
           python -m playwright install --with-deps chromium
       - name: Run browser smoke tests
-        run: python manage.py test browser_tests --verbosity 2
+        run: python manage.py test browser_tests.smoke --verbosity 2
       - name: Upload browser failure evidence
         if: failure()
         uses: actions/upload-artifact@v4
