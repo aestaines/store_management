@@ -3,6 +3,9 @@ from decimal import Decimal
 
 from django.urls import reverse
 
+from apps.accounts.business_access import create_business_entity
+from apps.accounts.models import BusinessEntityMembership
+from apps.accounts.store_access import assign_user_to_store
 from apps.audit_logs.models import AuditLog
 from apps.catalog.models import UnitConversion
 from apps.core.factories import make_product, make_store, make_unit, on_hand, stock_in
@@ -182,6 +185,33 @@ class PaymentAndReturnTests(PurchaseBase):
 
 
 class PurchaseViewTests(PurchaseBase):
+    def setUp(self):
+        super().setUp()
+        entity = create_business_entity(owner=self.manager, code="PUR", registered_name="Purchase business")
+        self.store.business_entity = entity
+        self.store.save(update_fields=["business_entity"])
+        for user in (self.purchasing, self.inventory):
+            BusinessEntityMembership.objects.create(user=user, business_entity=entity, role="administrator", is_active=True)
+        for user in (self.manager, self.purchasing, self.inventory):
+            assign_user_to_store(user, self.store)
+
+    def test_foreign_order_and_warehouse_denied(self):
+        po = self.draft()
+        other = create_business_entity(owner=self.owner, code="OTHER", registered_name="Other business")
+        branch, warehouse = make_store("OTHER", is_default=False, business_entity=other)
+        assign_user_to_store(self.purchasing, branch)
+        self.client.force_login(self.purchasing)
+        response = self.client.post(reverse("purchases:order_create"), self.order_post(warehouse=warehouse.pk))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(PurchaseOrder.objects.count(), 1)
+        self.client.force_login(self.owner)
+        assign_user_to_store(self.owner, self.store)
+        for name in ("purchases:order_detail", "purchases:order_edit", "purchases:order_print"):
+            self.assertEqual(self.client.get(reverse(name, args=[po.pk])).status_code, 404)
+        self.assertEqual(self.client.post(reverse("purchases:order_submit", args=[po.pk])).status_code, 404)
+        po.refresh_from_db()
+        self.assertEqual(po.status, "draft")
+
     def order_post(self, **extra):
         data = {"supplier": self.supplier.pk, "warehouse": self.wh.pk, "order_date": TODAY.isoformat(), "expected_date": "",
                 "discount_amount": "0", "tax_rate": "0", "notes": "", "variant": [self.item.pk], "quantity": ["3"], "unit_cost": ["1000"]}
