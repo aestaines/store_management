@@ -49,6 +49,25 @@ class AdministratorInvitationTests(TestCase):
         self.assertRedirects(response, reverse("accounts:business_user_list"))
         self.assertEqual(self.visitor.post(self.send, {"email": "other@example.test"}).status_code, 403)
 
+    def test_delegate_titles_and_pending_permissions(self):
+        self.assertEqual(self.visitor.post(self.accept, self.issue()).status_code, 302)
+        delegate = User.objects.get(email=self.email)
+        self.visitor.force_login(delegate)
+        profile = reverse("accounts:profile")
+        response = self.visitor.get(profile)
+        self.assertContains(response, "Business Administrator")
+        self.assertContains(response, "Example Company")
+        self.assertContains(response, "Permissions pending")
+        self.assertNotContains(response, "No role")
+        self.assertNotContains(self.visitor.get(reverse("accounts:business_user_list")), "No role")
+        membership = delegate.business_memberships.get()
+        membership.permission_grants.create(code="reports.view")
+        self.assertNotContains(self.visitor.get(profile), "Permissions pending")
+        membership.is_active = False
+        membership.save(update_fields=["is_active"])
+        self.assertNotContains(self.visitor.get(profile), "Business Administrator")
+        self.assertFalse(delegate.groups.exists())
+
     def test_cancellation_and_foreign_scope(self):
         data = self.issue()
         invitation = AdministratorInvitation.objects.get()

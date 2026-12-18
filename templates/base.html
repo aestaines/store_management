@@ -44,7 +44,17 @@
         <i class="fa-solid fa-circle-user fa-lg text-secondary"></i>
         <span class="text-start lh-sm d-none d-sm-block">
           <span class="d-block fw-semibold small">{{ user.display_name }}</span>
-          <span class="d-block text-muted" style="font-size:.72rem">{{ user.role_name }}</span>
+          <span class="d-block text-muted" style="font-size:.72rem">
+            {% with role=user.role_name %}
+              {% if role != "No role" %}
+                {{ role }}
+              {% elif my_business_roles %}
+                {{ my_business_roles.0.title }}{% if my_business_roles|length > 1 %} +{{ my_business_roles|length|add:"-1" }}{% endif %}
+              {% else %}
+                No role assigned
+              {% endif %}
+            {% endwith %}
+          </span>
         </span>
       </button>
       <ul class="dropdown-menu dropdown-menu-end shadow-sm">
