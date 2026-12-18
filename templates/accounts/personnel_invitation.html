@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Personnel invitation{% endblock %}
+{% block content %}
+<h3 class="page-title mb-3">Personnel invitation</h3>
+<div class="card"><div class="card-body">
+<h5>{{ member.user.display_name }}</h5>
+<p>{{ member.user.email }} · {{ member.business_entity.registered_name }}</p>
+<p>Status: {% if expired %}Expired{% elif invitation %}Invited{% else %}Pending{% endif %}</p>
+{% if invitation %}<p>Expires: {{ invitation.expires_at }}</p>{% endif %}
+<h6>Activation readiness</h6>
+<ul>{% for label, passed in readiness.checks %}<li>{{ label }} — {% if passed %}Ready{% else %}Required{% endif %}</li>{% endfor %}</ul>
+<form method="post">
+{% csrf_token %}
+{% if readiness.configuration_ready %}
+{% if invitation %}<button class="btn btn-primary" name="action" value="resend">Resend invitation</button>
+{% else %}<button class="btn btn-primary" name="action" value="send">Send invitation</button>{% endif %}
+{% endif %}
+{% if invitation %}<button class="btn btn-outline-danger" name="action" value="cancel">Cancel invitation</button>{% endif %}
+<a class="btn btn-outline-secondary" href="{% url 'accounts:personnel_list' %}">Back</a>
+</form></div></div>
+{% endblock %}

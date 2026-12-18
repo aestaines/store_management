@@ -35,7 +35,7 @@ def _log(actor, member, message):
 
 
 @transaction.atomic
-def issue_personnel_invitation(*, actor, membership, resend=False):
+def issue_personnel_invitation(*, actor, membership, resend=False, acceptance_url=None):
     """Send a private code; public acceptance is not exposed yet."""
     actor, member = _locked_membership(actor, membership)
     if not staff_activation_readiness(actor=actor, membership=member)["configuration_ready"]:
@@ -54,8 +54,8 @@ def issue_personnel_invitation(*, actor, membership, resend=False):
         code_hash=hashlib.sha256(code.encode()).hexdigest(),
         expires_at=now + timedelta(hours=24),
     )
-    # Do not expose this service in a view until acceptance is implemented.
     if not send_mail("Personnel invitation",
+                     (f"Open {acceptance_url} to accept your invitation.\n" if acceptance_url else "") +
                      f"Your private personnel invitation code is: {code}\n"
                      "It expires in 24 hours. Do not share it.",
                      None, [invitation.email]):
