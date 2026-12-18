@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Bulk personnel invitations{% endblock %}
+{% block content %}
+<h3 class="page-title mb-3">Bulk personnel invitations</h3>
+<p class="text-muted">Send or renew secure invitations for pending personnel. This does not activate accounts. Select up to {{ limit }} per request.</p>
+<a class="btn btn-outline-secondary mb-3" href="{% url 'accounts:personnel_list' %}">Back to personnel</a>
+<form method="get" class="row g-2 mb-3"><div class="col-md-6"><label for="business" class="form-label">Business</label><select id="business" name="business" class="form-select" required><option value="">Select business</option>{% for e in entities %}<option value="{{ e.pk }}" {% if entity.pk == e.pk %}selected{% endif %}>{{ e.registered_name }}</option>{% endfor %}</select></div><div class="col-auto align-self-end"><button class="btn btn-primary">Load personnel</button></div></form>
+{% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+{% if results %}<div class="card mb-3"><div class="card-header">Delivery results</div><div class="card-body">{% for member,ok,message in results %}<div>{{ member.employee_id }} — {{ member.user.username }}: <span class="{% if ok %}text-success{% else %}text-danger{% endif %}">{{ message }}</span></div>{% endfor %}</div></div>{% endif %}
+{% if entity %}<form method="post">{% csrf_token %}<input type="hidden" name="business" value="{{ entity.pk }}">
+<div class="card"><div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Select</th><th>Employee ID</th><th>Personnel</th><th>Email</th><th>Role</th></tr></thead><tbody>
+{% for member in page_obj %}<tr><td><input class="form-check-input" type="checkbox" name="members" value="{{ member.pk }}" aria-label="Select {{ member.user.username }}"></td><td>{{ member.employee_id }}</td><td>{{ member.user.display_name }}</td><td>{{ member.user.email }}</td><td>{{ member.role }}</td></tr>{% empty %}<tr><td colspan="5">No pending personnel.</td></tr>{% endfor %}
+</tbody></table></div></div>
+<div class="my-3">{% if page_obj.has_previous %}<a href="?business={{ entity.pk }}&page={{ page_obj.previous_page_number }}">Previous</a>{% endif %} Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} {% if page_obj.has_next %}<a href="?business={{ entity.pk }}&page={{ page_obj.next_page_number }}">Next</a>{% endif %}</div>
+<div class="form-check mb-3"><input type="checkbox" id="confirmed" name="confirmed" value="yes" class="form-check-input" required><label for="confirmed" class="form-check-label">I confirm sending invitations to the selected personnel. Renewing invalidates previous invitation codes.</label></div>
+<button class="btn btn-primary" name="action" value="send">Send invitations</button> <button class="btn btn-outline-primary" name="action" value="resend">Renew invitations</button>
+</form>{% endif %}
+{% endblock %}

@@ -5,11 +5,12 @@ from . import administrator_invitations, views, personnel_views, personnel_branc
 
 from . import personnel_acceptance, personnel_invitation_views, personnel_lifecycle_views
 
-from . import personnel_permission_views, appearance_views, personnel_import_views
+from . import personnel_permission_views, appearance_views, personnel_import_views, personnel_bulk_invitation_views
 
 app_name = "accounts"
 
 urlpatterns = [
+    path('personnel/bulk-invitations/', personnel_bulk_invitation_views.manage, name='personnel_bulk_invitations'),
     path('personnel/import/', personnel_import_views.manage, name='personnel_import'),
     path('personnel/import/template/', personnel_import_views.template, name='personnel_import_template'),
     path('personnel/import/history/', personnel_import_views.history, name='personnel_import_history'),
