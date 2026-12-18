@@ -3,9 +3,9 @@
 {% block auth_title %}Assisted password setup{% endblock %}
 {% block content %}
 {% if signed_in %}
-<p>Sign out or open a private window before accepting your invitation.</p>
+<p>Sign out or open a private window before setting your permanent password.</p>
 {% else %}
-<p>Enter the private code from your invitation email and choose a password. Your initial access is limited to personal account management.</p>
+<p>Enter your username and the temporary credential provided privately by your administrator. Choose a permanent password. Your initial access is limited to personal account management.</p>
 <form method="post">
   {% csrf_token %}
   {{ form.as_p }}

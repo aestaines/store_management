@@ -82,3 +82,36 @@ class AssistedCredentialTests(TestCase):
         data["code"] = secret
         self.assertRedirects(self.client.post(url, data), reverse("accounts:login"))
         self.assertNotIn("_auth_user_id", self.client.session)
+
+
+    def test_expired_credential_does_not_activate(self):
+        from django.utils import timezone
+        from datetime import timedelta
+        from apps.accounts.personnel_assisted import complete_assisted_setup
+        assign_staff_branch(actor=self.owner, business_entity=self.entity,
+            user=self.member.user, store=self.branch)
+        secret = issue_temporary_credential(actor=self.owner, membership=self.member)
+        PersonnelTemporaryCredential.objects.filter(membership=self.member).update(
+            expires_at=timezone.now() - timedelta(seconds=1))
+        with self.assertRaises(ValidationError):
+            complete_assisted_setup(membership=self.member, secret=secret,
+                password="Permanent-example!42", confirmation="Permanent-example!42")
+        self.member.refresh_from_db()
+        self.assertFalse(self.member.user.is_active)
+
+    def test_management_secret_response_and_csrf(self):
+        from django.urls import reverse
+        from django.test import Client
+        assign_staff_branch(actor=self.owner, business_entity=self.entity,
+            user=self.member.user, store=self.branch)
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.owner)
+        url = reverse("accounts:personnel_invitation", args=[self.member.pk])
+        self.assertEqual(client.post(url, {"action": "assisted_issue"}).status_code, 403)
+        self.assertEqual(client.get(url).status_code, 200)
+        response = client.post(url, {"action": "assisted_issue",
+            "csrfmiddlewaretoken": client.cookies["csrftoken"].value})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response["Cache-Control"])
+        secret = response.context["secret"]
+        self.assertNotContains(client.get(url), secret)
