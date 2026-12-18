@@ -21,10 +21,13 @@ class RestrictedPersonnelTests(TestCase):
 
     def test_account_page_allowed_and_operations_denied(self):
         self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 200)
-        for path in ("/dashboard/", "/catalog/", "/sales/", "/inventory/", "/admin/",
+        for path in ("/dashboard/", reverse("catalog:product_list"), "/sales/", "/inventory/", "/admin/",
                      reverse("accounts:personnel_list"), reverse("accounts:user_list")):
             self.assertEqual(self.client.get(path).status_code, 403, path)
         self.assertEqual(self.client.post(reverse("accounts:personnel_create")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("catalog:api_variant_search")).status_code, 403)
+        self.assertEqual(self.client.post(reverse("sales:api_checkout")).status_code, 403)
+        self.assertEqual(self.client.get("/catalog/").status_code, 404)
 
     def test_inactive_membership_denies_account_page(self):
         self.member.is_active = False
