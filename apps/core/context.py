@@ -1,3 +1,5 @@
+from functools import cache
+
 from django.conf import settings
 
 from .navigation import build_navigation
@@ -14,6 +16,15 @@ def app_context(request):
         if match and match.url_name:
             current = f"{match.namespace}:{match.url_name}" if match.namespace else match.url_name
         ctx["nav"] = build_navigation(user, current)
+
+        # Resolve only when the profile or a group-less user's header needs it.
+        from apps.accounts.role_display import business_roles_by_user
+
+        @cache
+        def my_business_roles():
+            return business_roles_by_user([user.pk])[user.pk]
+
+        ctx["my_business_roles"] = my_business_roles
         store = get_active_store(user)
         ctx["active_store"] = store
         ctx["CURRENCY"] = store.currency_symbol if store else "₱"

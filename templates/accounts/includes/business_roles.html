@@ -1,0 +1,9 @@
+{% for assignment in assignments %}
+  <div class="{% if not forloop.first %}mt-2{% endif %}">
+    <div class="fw-semibold">{{ assignment.title }}</div>
+    <div class="small text-muted text-break">{{ assignment.business }}</div>
+    {% if assignment.pending %}<span class="badge text-bg-warning">Permissions pending</span>{% endif %}
+  </div>
+{% empty %}
+  <span class="text-muted">—</span>
+{% endfor %}

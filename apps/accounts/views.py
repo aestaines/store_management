@@ -17,6 +17,7 @@ from . import roles
 from .forms import (LoginForm, ProfileForm, RolePermissionsForm, StyledPasswordChangeForm,
                     StyledPasswordResetForm, StyledSetPasswordForm, UserForm)
 from .models import LoginHistory, UserSession
+from .role_display import business_roles_by_user
 from .services import (USER_AUDIT_FIELDS, active_sessions, role_permission_codes, terminate_sessions,
                        update_role_permissions, user_snapshot)
 
@@ -165,6 +166,9 @@ def user_list(request):
     elif status == "inactive":
         qs = qs.filter(is_active=False)
     page_obj, querystring = paginate(request, qs, per_page=20)
+    titles = business_roles_by_user([account.pk for account in page_obj.object_list])
+    for account in page_obj.object_list:
+        account.business_titles = titles[account.pk]
     return render(request, "accounts/user_list.html", {
         "page_obj": page_obj, "querystring": querystring, "roles": roles.ROLE_NAMES,
         "q": q, "role": role, "status": status,

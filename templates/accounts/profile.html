@@ -12,7 +12,10 @@
   </div></div></div>
   <div class="col-lg-5">
     <div class="card mb-3"><div class="card-body">
-      <div class="text-muted small">Role</div><div class="fw-semibold mb-2">{{ user.role_name }}</div>
+      <div class="text-muted small">Platform role</div>
+      <div class="fw-semibold mb-2">{% if user.role_name == "No role" %}—{% else %}{{ user.role_name }}{% endif %}</div>
+      <div class="text-muted small">Business roles</div>
+      <div class="mb-3">{% include "accounts/includes/business_roles.html" with assignments=my_business_roles only %}</div>
       <div class="text-muted small">Store</div><div class="fw-semibold mb-3">{{ user.store|default:"Not assigned" }}</div>
       <a class="btn btn-outline-primary btn-sm" href="{% url 'accounts:password_change' %}"><i class="fa-solid fa-key me-1"></i>Change password</a>
       <a class="btn btn-outline-secondary btn-sm" href="{% url 'accounts:sessions' %}"><i class="fa-solid fa-laptop me-1"></i>My sessions</a>

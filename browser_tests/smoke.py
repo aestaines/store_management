@@ -40,6 +40,13 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             context.close()
 
     def test_login_and_platform_navigation_desktop_and_mobile(self):
+        from apps.accounts.business_access import add_business_administrator, create_business_entity
+
+        owner = get_user_model().objects.get(username="browseradmin")
+        entity = create_business_entity(owner=owner, code="R01", registered_name="Sample Retail")
+        delegate = get_user_model().objects.create_user(username="delegate", email="delegate@example.test")
+        add_business_administrator(actor=owner, business_entity=entity, user=delegate)
+
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
                 headless=os.environ.get('BROWSER_HEADED') != '1',
@@ -58,6 +65,11 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             self.capture_ui(page, "dashboard", width)
                             page.goto(self.live_server_url + reverse("accounts:user_list"), wait_until="domcontentloaded")
                             expect(page.get_by_text("browseradmin", exact=True).first).to_be_attached()
+                            row = page.get_by_role("row").filter(has_text="@delegate")
+                            expect(row).to_contain_text("Business Administrator")
+                            expect(row).to_contain_text("Sample Retail")
+                            expect(row).to_contain_text("Permissions pending")
+                            expect(row).not_to_contain_text("No role")
                             self.capture_ui(page, "platform-users", width)
 
             finally:
