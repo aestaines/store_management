@@ -82,3 +82,24 @@ class PersonnelInvitationServiceTests(TestCase):
             validate_personnel_invitation(code="private-test-code")
         self.member.user.refresh_from_db()
         self.assertFalse(self.member.user.is_active)
+
+
+    def test_password_setup_validation_preserves_pending_account(self):
+        from apps.accounts.personnel_invitations import validate_personnel_password_setup
+        self.ready()
+        with patch("apps.accounts.personnel_invitations.secrets.token_urlsafe", return_value="setup-code"):
+            invitation = self.issue()
+        with self.assertRaises(ValidationError):
+            validate_personnel_password_setup(code="setup-code", password="123", confirmation="123")
+        with self.assertRaises(ValidationError):
+            validate_personnel_password_setup(code="setup-code", password="Strong-example!42", confirmation="different")
+        validate_personnel_password_setup(code="setup-code", password="Strong-example!42", confirmation="Strong-example!42")
+        self.member.user.refresh_from_db()
+        self.member.refresh_from_db()
+        self.assertFalse(self.member.user.is_active)
+        self.assertFalse(self.member.user.has_usable_password())
+        self.assertEqual(self.member.lifecycle_status, "pending")
+        self.assertTrue(PersonnelInvitation.objects.filter(pk=invitation.pk).exists())
+        cancel_personnel_invitation(actor=self.owner, membership=self.member)
+        with self.assertRaises(ValidationError):
+            validate_personnel_password_setup(code="setup-code", password="Strong-example!42", confirmation="Strong-example!42")

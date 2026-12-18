@@ -4,6 +4,7 @@ import hashlib
 import secrets
 from smtplib import SMTPException
 
+from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import send_mail
 from django.db import transaction
@@ -96,3 +97,32 @@ def validate_personnel_invitation(*, code):
     if not ready["configuration_ready"]:
         raise ValidationError(invalid)
     return invitation
+
+
+@transaction.atomic
+def validate_personnel_password_setup(*, code, password, confirmation):
+    """Validate acceptance inputs under locks without persisting a password.
+
+    Keep this internal until the restricted-login boundary is implemented.
+    Final acceptance must repeat validation and consume the code in the
+    same transaction as activation.
+    """
+    invitation = validate_personnel_invitation(code=code)
+    try:
+        actor, member = _locked_membership(invitation.invited_by, invitation.membership)
+    except (PermissionDenied, User.DoesNotExist, BusinessEntity.DoesNotExist,
+            BusinessEntityStaffMembership.DoesNotExist):
+        raise ValidationError("This code is invalid, expired or no longer available.") from None
+    locked = PersonnelInvitation.objects.select_for_update().filter(
+        pk=invitation.pk, membership=member, code_hash=invitation.code_hash,
+        expires_at__gt=timezone.now(),
+    ).first()
+    if (locked is None or locked.invited_by_id != actor.pk
+            or locked.email != member.user.email
+            or not staff_activation_readiness(actor=actor, membership=member)["configuration_ready"]):
+        raise ValidationError("This code is invalid, expired or no longer available.")
+    if not isinstance(password, str) or not password or len(password) > 1024:
+        raise ValidationError("Enter a valid password.")
+    if password != confirmation:
+        raise ValidationError("Passwords do not match.")
+    validate_password(password, user=member.user)
