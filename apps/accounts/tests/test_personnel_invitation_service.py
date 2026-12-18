@@ -1,0 +1,64 @@
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core import mail
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.test import TestCase, override_settings
+from django.utils import timezone
+
+from apps.accounts.business_access import create_business_entity
+from apps.accounts.staff_onboarding import provision_staff_account
+from apps.accounts.staff_branch_access import assign_staff_branch
+from apps.accounts.models import PersonnelInvitation
+from apps.accounts.personnel_invitations import issue_personnel_invitation, cancel_personnel_invitation
+from apps.stores.models import Store
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class PersonnelInvitationServiceTests(TestCase):
+    def setUp(self):
+        U = get_user_model()
+        self.owner = U.objects.create_user(username="owner", email="owner@example.test")
+        self.outsider = U.objects.create_user(username="outsider", email="other@example.test")
+        self.entity = create_business_entity(owner=self.owner, code="A", registered_name="A")
+        self.branch = Store.objects.create(name="Main", code="A1", business_entity=self.entity)
+        self.member = provision_staff_account(actor=self.owner, business_entity=self.entity,
+            username="staff", email="staff@example.test", role="Cashier", employee_id="E1")
+
+    def ready(self):
+        assign_staff_branch(actor=self.owner, business_entity=self.entity, user=self.member.user, store=self.branch)
+
+    def issue(self, **kwargs):
+        return issue_personnel_invitation(actor=self.owner, membership=self.member, **kwargs)
+
+    def test_requires_readiness_and_authority(self):
+        with self.assertRaises(ValidationError):
+            self.issue()
+        self.ready()
+        with self.assertRaises(PermissionDenied):
+            issue_personnel_invitation(actor=self.outsider, membership=self.member)
+        self.assertFalse(PersonnelInvitation.objects.exists())
+
+    def test_issue_resend_cancel_without_activation(self):
+        self.ready()
+        first = self.issue()
+        self.assertEqual(mail.outbox[0].to, ["staff@example.test"])
+        self.assertNotIn(first.code_hash, mail.outbox[0].body)
+        with self.assertRaises(ValidationError):
+            self.issue(resend=True)
+        PersonnelInvitation.objects.filter(pk=first.pk).update(created_at=timezone.now()-timedelta(minutes=2))
+        second = self.issue(resend=True)
+        self.assertNotEqual(first.code_hash, second.code_hash)
+        self.assertEqual(PersonnelInvitation.objects.count(), 1)
+        self.assertTrue(cancel_personnel_invitation(actor=self.owner, membership=self.member))
+        self.assertFalse(PersonnelInvitation.objects.exists())
+        self.member.user.refresh_from_db()
+        self.assertFalse(self.member.user.is_active)
+
+    def test_failed_delivery_rolls_back(self):
+        self.ready()
+        with patch("apps.accounts.personnel_invitations.send_mail", side_effect=OSError):
+            with self.assertRaises(OSError):
+                self.issue()
+        self.assertFalse(PersonnelInvitation.objects.exists())
