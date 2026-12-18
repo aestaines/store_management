@@ -30,6 +30,14 @@ class LoginView(auth_views.LoginView):
     authentication_form = LoginForm
     redirect_authenticated_user = True
 
+    def get_default_redirect_url(self):
+        user = self.request.user
+        if user.is_authenticated and not user.has_perm("accounts.view_dashboard"):
+            from .business_access import business_entities_for_user
+            if business_entities_for_user(user).exists():
+                return reverse("accounts:business_user_list")
+        return super().get_default_redirect_url()
+
 
 class PasswordChangeView(auth_views.PasswordChangeView):
     template_name = "accounts/password_change.html"

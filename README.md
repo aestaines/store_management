@@ -345,7 +345,7 @@ A **Business Administrator** is appointed for a specific business. There is no B
 
 For an eligible active account, open **Business Users → Administrators**, choose the business, select **Add administrator**, then **Confirm appointment**. Use **Manage permissions** to select the permitted duties. Check branch assignments separately for operational work.
 
-The appointment screen cannot create a login. See [Business administrator setup and eligibility](docs/enh-322-administration-refinements.md#appointing-a-business-administrator-today) for current limitations and the proposed new-account workflow.
+For a new login, use **Invite new administrator**. The recipient verifies the invitation with a one-time email code and sets their own password. See [Business administrator setup and eligibility](docs/enh-322-administration-refinements.md#appointing-a-business-administrator-today) for local email testing and permission setup.
 
 ## 8. Project Structure
 

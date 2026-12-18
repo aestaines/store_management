@@ -581,9 +581,14 @@ def business_administrators(request, pk):
     entity = get_object_or_404(business_entities_for_user(request.user).select_related("primary_owner"), pk=pk)
     from django.db.models import Count
     memberships = entity.memberships.select_related("user").annotate(permission_count=Count("permission_grants")).order_by("role", "user__username")
+    from django.utils import timezone
+    can_manage = can_manage_business_administrators(request.user, entity)
+    invitations = entity.administratorinvitation_set.filter(
+        expires_at__gt=timezone.now()).order_by("email") if can_manage else ()
     return render(request, "stores/business_administrators.html", {
+        "invitations": invitations,
         "entity": entity, "memberships": memberships,
-        "can_manage": can_manage_business_administrators(request.user, entity),
+        "can_manage": can_manage,
     })
 
 @access_required()

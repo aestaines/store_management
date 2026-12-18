@@ -26,7 +26,7 @@ Use this appointment when the owner wants someone else to handle day-to-day admi
 3. Select **Confirm appointment**. Open **Manage permissions** beside the administrator and grant only the duties the owner approved. Appointment leaves global roles, ownership and branch assignments unchanged.
 4. Verify access with the delegate's own login before the owner steps away. Check an allowed task, a denied task and the business boundary. Review branch and POS access separately. Some modules still use legacy permission checks. A permission listed in the catalog does not guarantee that every related screen enforces it.
 
-**If the person has no account**, the current appointment form cannot create one. Creating a personnel record starts a pending account with login disabled. Assigning a branch alone does not activate it. Do not use an owner account, share credentials or elevate the person to platform superuser as a workaround.
+**If the person has no account**, use **Invite new administrator**. Pending personnel accounts must complete their own onboarding. Do not create another identity to bypass it.
 
 ## Platform and business responsibilities
 
@@ -40,14 +40,14 @@ Use this appointment when the owner wants someone else to handle day-to-day admi
 
 For example, an owner can delegate personnel management, returns approval and sales reporting while retaining pricing decisions. The delegate must be unable to change prices, appoint another administrator or open a different business without independent authorization.
 
-## Proposed new-account workflow
+## New administrator registration
 
-This is a delivery requirement. The current page offers existing-account selection only.
+1. Under **Business Users → Administrators**, choose the business, select **Invite new administrator**, verify the business name and send the invitation to the recipient's own email address. The primary owner or a platform superuser can issue or cancel an invitation.
+2. The recipient opens the acceptance page in a signed-out browser and enters the private code from the email. Review the business before choosing a username and password. The code expires after 24 hours and works once. Cancel an incorrect invitation before resending.
+3. **Create account and accept** creates the login and that business's administrator membership together. It grants no global role, employee status, branch assignment, POS access or delegated duties. For an existing email, use the existing account appointment workflow instead. Cancel any unused invitation.
+4. Use **Manage permissions** after acceptance. Verify delegated tasks while the owner is signed out. Remove the membership to end administrative access without affecting independent staff roles or other businesses.
 
-1. In **Business Users**, choose the business and select **Business Administrator** as the business responsibility. Offer **Select existing account** and **Invite new administrator**. Use the existing appointment service once eligibility is verified. Do not require a second appointment in another module. Show the business and primary owner throughout. Explain why a pending account cannot be appointed.
-2. Let the owner specify the person and delegated duties without choosing a global owner or manager role. Reuse an existing identity through verified acceptance without revealing accounts in other businesses. Keep the invitation pending with no access until acceptance.
-3. On acceptance, verify identity, invitation validity, business status and the appointing user's authority. Record the appointment and grants together. Do not create a branch assignment, employee record or POS access solely because someone is an administrator.
-4. Verify that an administrator can complete delegated tasks with the owner signed out. Test cancellation, expiration, repeated acceptance and revocation. Removing delegation must end that business's administrative access while preserving independent employment, branch assignments and other businesses' memberships.
+For local development the default console email backend prints the message in the Django server terminal. Treat codes as private. Configure email delivery and use the site's trusted HTTPS host before inviting real users. Apply migration `accounts.0013_administrator_invitation` before use.
 
 ## Shared user selection
 - Reusable searchable, keyboard-accessible, mobile-friendly selector with server-side pagination.

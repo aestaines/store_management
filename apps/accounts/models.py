@@ -231,3 +231,18 @@ class BusinessPermissionGrant(models.Model):
             raise ValidationError({"code": "Unknown or non-delegable business permission."})
         if self.membership_id and self.membership.role != BusinessEntityMembership.Role.ADMINISTRATOR:
             raise ValidationError({"membership": "Only delegated administrator memberships receive grants."})
+
+
+class AdministratorInvitation(models.Model):
+    """Pending invitations only. Consumed and cancelled invitations leave an audit record."""
+
+    business = models.ForeignKey("stores.BusinessEntity", on_delete=models.CASCADE)
+    invited_by = models.ForeignKey(User, on_delete=models.CASCADE)
+    email = models.EmailField()
+    code_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["business", "email"], name="unique_admin_invite_email"),
+        ]
