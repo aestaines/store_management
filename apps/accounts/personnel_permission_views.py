@@ -7,14 +7,15 @@ from apps.core.decorators import access_required
 from .business_access import can_manage_business_administrators
 from .personnel import personnel_for_user
 from .roles import MODULE_PERMISSIONS, ROLE_PERMISSIONS
-from .staff_permissions import ELIGIBLE_CODES, replace_staff_overrides
+from .staff_permissions import ELIGIBLE_CODES, replace_staff_overrides, editable_override_codes
 
 
 @access_required()
 @require_http_methods(["GET", "POST"])
 def manage(request, pk):
     member = get_object_or_404(personnel_for_user(request.user), pk=pk)
-    if not can_manage_business_administrators(request.user, member.business_entity):
+    editable = editable_override_codes(request.user, member.business_entity)
+    if not editable:
         raise PermissionDenied
     if member.lifecycle_status not in ("pending", "active"):
         raise PermissionDenied
@@ -30,10 +31,10 @@ def manage(request, pk):
         try:
             action = request.POST.get("action")
             if action == "reset":
-                desired = {}
+                desired = {code: decision for code, decision in current.items() if code not in editable}
             elif action == "save":
-                desired = {}
-                for code in ELIGIBLE_CODES:
+                desired = {code: decision for code, decision in current.items() if code not in editable}
+                for code in editable:
                     values = request.POST.getlist(code)
                     if len(values) != 1 or values[0] not in ("inherit", "allow", "deny"):
                         raise ValidationError("Choose one valid decision for every permission.")
@@ -50,7 +51,7 @@ def manage(request, pk):
             return redirect(destination)
     defaults = ROLE_PERMISSIONS.get(member.role, ())
     rows = [{"code": code, "label": label, "default": code in defaults,
-             "decision": current.get(code, "inherit")}
+             "decision": current.get(code, "inherit"), "editable": code in editable}
             for code, label in MODULE_PERMISSIONS if code in ELIGIBLE_CODES]
     categories = [
         ("Dashboard and reports", ("view_dashboard", "view_reports", "view_financial_reports")),
@@ -64,4 +65,4 @@ def manage(request, pk):
     if remaining:
         groups.append({"label": "Other permissions", "rows": remaining})
     return render(request, "accounts/personnel_permissions.html",
-                  {"member": member, "groups": groups, "destination": destination})
+                  {"member": member, "groups": groups, "destination": destination, "full_reset": editable == ELIGIBLE_CODES})

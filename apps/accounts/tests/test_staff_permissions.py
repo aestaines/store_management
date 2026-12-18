@@ -109,3 +109,19 @@ class StaffOverrideServiceTests(TestCase):
         self.assertFalse(self.member.permission_overrides.exists())
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(url).status_code, 404)
+
+
+    def test_delegated_grants_limit_changes(self):
+        from apps.accounts.business_permission_service import replace_business_permissions
+        admin = add_business_administrator(actor=self.owner, business_entity=self.entity, user=self.other)
+        replace_business_permissions(actor=self.owner, business_entity=self.entity,
+                                     membership_id=admin.pk, codes=["staff_access.manage", "inventory.view"])
+        self.replace({"use_pos": "deny"})
+        self.replace({"use_pos": "deny", "view_inventory": "allow"}, actor=self.other)
+        with self.assertRaises(PermissionDenied):
+            self.replace({}, actor=self.other)
+        with self.assertRaises(PermissionDenied):
+            self.replace({"use_pos": "deny", "view_sales": "allow"}, actor=self.other)
+        self.replace({"use_pos": "deny"}, actor=self.other)
+        self.assertEqual(dict(self.member.permission_overrides.values_list("code", "decision")),
+                         {"use_pos": "deny"})
