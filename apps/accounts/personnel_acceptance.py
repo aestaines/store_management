@@ -9,6 +9,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
 from apps.core.forms import BootstrapFormMixin
+from .personnel_throttle import reserve_attempt
 from .personnel_invitations import accept_personnel_invitation
 
 
@@ -27,6 +28,9 @@ def accept(request):
     if request.user.is_authenticated:
         return render(request, template, {"signed_in": True})
     form = AcceptanceForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and not reserve_attempt(request.META.get("REMOTE_ADDR", "")):
+        form.add_error(None, "Too many attempts. Try again in 15 minutes.")
+        return render(request, template, {"form": form}, status=429)
     if request.method == "POST" and form.is_valid():
         try:
             accept_personnel_invitation(**form.cleaned_data)

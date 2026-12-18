@@ -266,3 +266,10 @@ class PersonnelInvitation(models.Model):
     code_hash = models.CharField(max_length=64, unique=True, editable=False)
     expires_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PersonnelAcceptanceThrottle(models.Model):
+    """Database-backed attempt window shared across application workers."""
+    key = models.CharField(max_length=64, primary_key=True)
+    attempts = models.PositiveIntegerField(default=0)
+    expires_at = models.DateTimeField(db_index=True)
