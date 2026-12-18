@@ -9,6 +9,38 @@ Approved 2026-12-17. Implementation backlog; not a claim of completed tenant iso
 - Restrict global identity mutations and role editing to platform administration; migrate legacy callers and test authorization before activating personnel.
 - Secure pending-to-active and inactive-to-active workflows; never infer activation from historical inactive records.
 
+## Appointing a business administrator today
+
+Use this appointment when the owner wants someone else to handle day-to-day administration. A Store Manager runs assigned branches. A Business Administrator can oversee the business within delegated permissions. One person may hold both responsibilities independently.
+
+1. Sign in as the primary owner or a platform superuser. Open **Business Administrators**, choose the correct business and select **Add administrator**.
+2. Search for the existing account by username, name, email or employee ID. Owners can select active personnel of that business with active logins. The platform selector can also find other active, non-superuser accounts. Verify the identity and business before confirming. The primary owner and current active administrators are excluded.
+3. Select **Confirm appointment**. Open **Manage permissions** beside the administrator and grant only the duties the owner approved. Appointment leaves global roles, ownership and branch assignments unchanged.
+4. Verify access with the delegate's own login before the owner steps away. Check an allowed task, a denied task and the business boundary. Review branch and POS access separately. Some modules still use legacy permission checks. A permission listed in the catalog does not guarantee that every related screen enforces it.
+
+**If the person has no account**, the current appointment form cannot create one. Creating a personnel record starts a pending account with login disabled. Assigning a branch alone does not activate it. Do not use an owner account, share credentials or elevate the person to platform superuser as a workaround.
+
+## Platform and business responsibilities
+
+| Decision | Responsible person |
+|---|---|
+| Set up a client | The Super Administrator assigns the primary Store Owner and helps establish the initial Store Manager for the correct business and branches. |
+| Decide who can act for the owner | The primary owner appoints the delegate and sets permission limits. Platform intervention is reserved for authorized setup or recovery. |
+| Run daily operations while the owner is away | The Business Administrator manages people, transactions and exceptions within granted duties. Routine work should not require a platform ticket or a daily owner login. |
+| Run a branch | The Store Manager supervises assigned branches. This role alone confers no business-wide delegation. |
+| Handle platform issues | The Super Administrator handles global roles, account recovery and incidents requiring platform authority. Record the reason and affected business for exceptional intervention. |
+
+For example, an owner can delegate personnel management, returns approval and sales reporting while retaining pricing decisions. The delegate must be unable to change prices, appoint another administrator or open a different business without independent authorization.
+
+## Proposed new-account workflow
+
+This is a delivery requirement. The current page offers existing-account selection only.
+
+1. Offer **Select existing account** and **Invite new administrator** in the chosen business. Show the business and primary owner throughout. Explain why a pending account cannot be appointed.
+2. Let the owner specify the person and delegated duties without choosing a global owner or manager role. Reuse an existing identity through verified acceptance without revealing accounts in other businesses. Keep the invitation pending with no access until acceptance.
+3. On acceptance, verify identity, invitation validity, business status and the appointing user's authority. Record the appointment and grants together. Do not create a branch assignment, employee record or POS access solely because someone is an administrator.
+4. Verify that an administrator can complete delegated tasks with the owner signed out. Test cancellation, expiration, repeated acceptance and revocation. Removing delegation must end that business's administrative access while preserving independent employment, branch assignments and other businesses' memberships.
+
 ## Shared user selection
 - Reusable searchable, keyboard-accessible, mobile-friendly selector with server-side pagination.
 - Full Name - username, authorized personnel photo or default avatar; search name, username, employee ID and email.
