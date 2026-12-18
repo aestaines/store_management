@@ -239,9 +239,9 @@ The permit examples above describe common Philippine practice, not a complete le
 
 ### 14.1 Problem and objective
 
-The current access design is centered on a single `User.store` assignment and the shared `scoped_store_id()` / `scope_store()` helpers. The existing behavior must be reviewed carefully before implementation: users with `accounts.manage_settings` can bypass the current store filter, and users without an assigned store can also receive an unfiltered queryset. Neither condition is a safe substitute for explicit operational access.
+Legacy modules still use `User.store`, `scoped_store_id()` and `scope_store()`. Missing assignments and settings permissions can broaden legacy queries. Review each module before relying on tenant isolation.
 
-ENH-322 introduces deliberate store assignments while keeping POS duty location separate from broader operational access. The implementation must be based on the live models, forms, views, services and tests on GitHub master; this document records the approved target behavior, not a decision to force a particular database implementation before inspection.
+ENH-322 separates business administration from branch operations. The owner can delegate daily management to a Business Administrator while retaining ownership. A Store Manager remains branch-scoped. See [administrator setup and responsibilities](enh-322-administration-refinements.md#appointing-a-business-administrator-today) for the current appointment flow, reserved actions and planned invitation workflow. Apply the branch rules below to operational tasks, including POS duty.
 
 ### 14.2 Approved business rules
 
