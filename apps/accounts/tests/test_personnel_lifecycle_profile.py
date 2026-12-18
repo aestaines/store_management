@@ -75,4 +75,17 @@ class PersonnelLifecycleProfileTests(TestCase):
         self.client.post(update, {"action": "remove"})
         self.assertEqual(self.client.get(url).status_code, 404)
         self.client.force_login(self.other)
-        self.assertEqual(self.client.post(update, {"action": "remove"}).status_code, 403)
+        self.assertEqual(self.client.post(update, {"action": "remove"}).status_code, 302)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_non_personnel_photo(self):
+        self.client.force_login(self.owner)
+        stream = BytesIO()
+        Image.new("RGB", (32, 32)).save(stream, format="PNG")
+        update = reverse("accounts:profile_photo_update")
+        url = reverse("accounts:profile_photo")
+        self.client.post(update, {"action": "upload", "photo": SimpleUploadedFile("photo.png", stream.getvalue())})
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertContains(self.client.get(reverse("accounts:profile")), url)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)

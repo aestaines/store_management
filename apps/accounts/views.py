@@ -111,7 +111,7 @@ def profile(request):
         messages.success(request, "Your profile was updated.")
         return redirect("accounts:profile")
     history = LoginHistory.objects.filter(user=request.user, event=LoginHistory.Event.LOGIN)[:8]
-    return render(request, "accounts/profile.html", {"form": form, "history": history, "has_profile_photo": _own_personnel_photo(request.user).count() == 1, "can_edit_profile_photo": _own_photo_memberships(request.user).count() == 1})
+    return render(request, "accounts/profile.html", {"form": form, "history": history, "has_profile_photo": _profile_photo_queryset(request.user).exists(), "can_edit_profile_photo": _can_edit_profile_photo(request.user)})
 
 
 @access_required()
@@ -337,16 +337,30 @@ def _own_personnel_photo(user):
         membership__business_entity__is_active=True)
 
 
+def _can_edit_profile_photo(user):
+    from .models import BusinessEntityStaffMembership
+    return _own_photo_memberships(user).count() == 1 or not BusinessEntityStaffMembership.objects.filter(user=user).exists()
+
+
+def _profile_photo_queryset(user):
+    from .models import AccountProfilePhoto, BusinessEntityStaffMembership
+    if _own_photo_memberships(user).count() == 1:
+        return _own_personnel_photo(user)
+    if not BusinessEntityStaffMembership.objects.filter(user=user).exists():
+        return AccountProfilePhoto.objects.filter(user=user)
+    return AccountProfilePhoto.objects.none()
+
+
 @access_required()
 def profile_photo(request):
     from django.http import HttpResponse, HttpResponseNotAllowed
     if request.method not in ("GET", "HEAD"):
         return HttpResponseNotAllowed(["GET", "HEAD"])
-    photos = _own_personnel_photo(request.user)
-    if photos.count() != 1:
+    photo = _profile_photo_queryset(request.user).first()
+    if photo is None:
         from django.http import Http404
         raise Http404
-    response = HttpResponse(bytes(photos.get().content), content_type="image/jpeg")
+    response = HttpResponse(bytes(photo.content), content_type="image/jpeg")
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response

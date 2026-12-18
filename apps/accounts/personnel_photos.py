@@ -52,11 +52,32 @@ def update_own_photo(*, actor, upload=None, remove=False):
     from apps.stores.models import BusinessEntity
     candidates = BusinessEntityStaffMembership.objects.filter(
         user=actor, is_active=True, lifecycle_status="active", business_entity__is_active=True)
-    if candidates.count() != 1:
+    selected = list(candidates[:2])
+    if not selected and not BusinessEntityStaffMembership.objects.filter(user=actor).exists():
+        from .models import AccountProfilePhoto
+        target = User.objects.select_for_update().get(pk=actor.pk)
+        if not target.is_active or BusinessEntityStaffMembership.objects.filter(user=target).exists():
+            raise PermissionDenied
+        if bool(upload) == bool(remove):
+            raise ValidationError("Choose a photo or remove the existing photo.")
+        existing = AccountProfilePhoto.objects.filter(user=target)
+        had_photo = existing.exists()
+        if remove:
+            existing.delete()
+        else:
+            AccountProfilePhoto.objects.update_or_create(user=target, defaults={"content": normalize_photo(upload)})
+        record(Action.UPDATE, "accounts", user=target, instance=target,
+               old={"has_photo": had_photo}, new={"has_photo": not remove},
+               message="Account profile photo updated.")
+        return
+    if len(selected) != 1:
         raise PermissionDenied
-    candidate = candidates.get()
-    BusinessEntity.objects.select_for_update().get(pk=candidate.business_entity_id, is_active=True)
-    member = BusinessEntityStaffMembership.objects.select_for_update().get(pk=candidate.pk)
+    candidate = selected[0]
+    if not BusinessEntity.objects.select_for_update().filter(pk=candidate.business_entity_id, is_active=True).exists():
+        raise PermissionDenied
+    member = BusinessEntityStaffMembership.objects.select_for_update().filter(pk=candidate.pk).first()
+    if member is None:
+        raise PermissionDenied
     target = User.objects.select_for_update().get(pk=actor.pk)
     if not target.is_active or not member.is_active or member.lifecycle_status != "active" or member.user_id != target.pk:
         raise PermissionDenied
