@@ -20,7 +20,7 @@ class AppearanceTests(TestCase):
         other_session = Client()
         other_session.force_login(self.user)
         self.assertContains(other_session.get(self.url), 'data-display-mode="system"')
-        self.assertEqual(self.client.post(self.url, {"action": "toggle", "mode": "dark"}).json(), {"mode": "dark"})
+        self.assertEqual(self.client.post(self.url, {"action": "toggle", "mode": "dark"}).json(), {"mode": "dark", "palette": "emerald"})
         pref.refresh_from_db()
         self.assertEqual((pref.palette, pref.mode), ("emerald", "dark"))
         self.client.post(self.url, {"action": "reset"})
