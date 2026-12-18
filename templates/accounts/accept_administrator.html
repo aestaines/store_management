@@ -1,0 +1,23 @@
+{% extends "base_auth.html" %}
+{% block title %}Administrator invitation{% endblock %}
+{% block auth_title %}Administrator invitation{% endblock %}
+{% block content %}
+{% if signed_in %}
+<p>Open the invitation in a private window or sign out before creating a new login.</p>
+{% else %}
+{% if error %}<p role="alert" class="alert alert-warning">{{ error }}</p>{% endif %}
+<form method="post">
+  {% csrf_token %}
+  {% if form %}
+    <p>Create your login as a Business Administrator for <strong>{{ entity.registered_name }}</strong> ({{ entity.code }}).</p>
+    <input type="hidden" name="code" value="{{ code }}">
+    {{ form.as_p }}
+    <button class="btn btn-primary w-100" name="action" value="register">Create account and accept</button>
+  {% else %}
+    <label for="code" class="form-label">Invitation code</label>
+    <input id="code" class="form-control mb-3" name="code" autocomplete="one-time-code" required maxlength="64">
+    <button class="btn btn-primary w-100">Review invitation</button>
+  {% endif %}
+</form>
+{% endif %}
+{% endblock %}

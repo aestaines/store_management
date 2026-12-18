@@ -1,11 +1,15 @@
 from django.contrib.auth.views import LogoutView
 from django.urls import path
 
-from . import views, personnel_views, personnel_branch_views, business_user_views
+from . import administrator_invitations, views, personnel_views, personnel_branch_views, business_user_views
 
 app_name = "accounts"
 
 urlpatterns = [
+    path("business-users/<int:pk>/invite/", administrator_invitations.invite, name="invite_administrator"),
+    path("business-users/<int:pk>/invitations/<int:invite_pk>/cancel/",
+         administrator_invitations.cancel, name="cancel_administrator_invitation"),
+    path("accept-administrator/", administrator_invitations.accept, name="accept_administrator"),
     path("login/", views.LoginView.as_view(), name="login"),
     path("logout/", LogoutView.as_view(), name="logout"),
 
