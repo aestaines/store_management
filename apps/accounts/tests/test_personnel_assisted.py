@@ -41,3 +41,27 @@ class AssistedCredentialTests(TestCase):
         self.assertFalse(self.member.user.has_usable_password())
         with self.assertRaises(ValidationError):
             issue_temporary_credential(actor=self.owner, membership=self.member)
+
+
+    def test_completion_and_replay(self):
+        from apps.accounts.personnel_assisted import complete_assisted_setup
+        from apps.accounts.personnel_invitations import issue_personnel_invitation
+        assign_staff_branch(actor=self.owner, business_entity=self.entity,
+            user=self.member.user, store=self.branch)
+        secret = issue_temporary_credential(actor=self.owner, membership=self.member)
+        with self.assertRaises(ValidationError):
+            issue_personnel_invitation(actor=self.owner, membership=self.member)
+        with self.assertRaises(ValidationError):
+            complete_assisted_setup(membership=self.member, secret=secret,
+                password=secret, confirmation=secret)
+        user = complete_assisted_setup(membership=self.member, secret=secret,
+            password="Permanent-example!42", confirmation="Permanent-example!42")
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.check_password("Permanent-example!42"))
+        self.member.refresh_from_db()
+        self.assertTrue(self.member.restricted_login)
+        self.assertEqual(self.member.lifecycle_status, "active")
+        self.assertFalse(PersonnelTemporaryCredential.objects.exists())
+        with self.assertRaises(ValidationError):
+            complete_assisted_setup(membership=self.member, secret=secret,
+                password="Permanent-example!42", confirmation="Permanent-example!42")
