@@ -172,6 +172,8 @@ class BusinessEntityStaffMembership(models.Model):
     )
     employee_id = models.CharField(max_length=50, null=True, blank=True)
     role = models.CharField(max_length=40, choices=[["Store Manager","Store Manager"],["Cashier","Cashier"],["Inventory Staff","Inventory Staff"],["Purchasing Staff","Purchasing Staff"],["Accountant / Finance Staff","Accountant / Finance Staff"]])
+    invitation_last_sent_at = models.DateTimeField(null=True, blank=True, editable=False)
+    restricted_login = models.BooleanField(default=False, editable=False)
     lifecycle_status = models.CharField(max_length=10, choices=[("pending", "Pending"), ("active", "Active"), ("inactive", "Inactive")], default="active")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -246,3 +248,28 @@ class AdministratorInvitation(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["business", "email"], name="unique_admin_invite_email"),
         ]
+
+
+class PersonnelInvitation(models.Model):
+    """One outstanding invitation per pending personnel membership.
+
+    Store only a digest, never the plaintext invitation credential.
+    This record does not confer login or operational access.
+    """
+
+    membership = models.OneToOneField(
+        BusinessEntityStaffMembership, on_delete=models.CASCADE,
+        related_name="invitation",
+    )
+    invited_by = models.ForeignKey(User, on_delete=models.PROTECT)
+    email = models.EmailField()
+    code_hash = models.CharField(max_length=64, unique=True, editable=False)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PersonnelAcceptanceThrottle(models.Model):
+    """Database-backed attempt window shared across application workers."""
+    key = models.CharField(max_length=64, primary_key=True)
+    attempts = models.PositiveIntegerField(default=0)
+    expires_at = models.DateTimeField(db_index=True)

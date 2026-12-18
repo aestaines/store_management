@@ -1,0 +1,47 @@
+"""Temporary fail-closed boundary for newly activated personnel."""
+from django.core.exceptions import PermissionDenied
+from django.db.models import Q
+from .models import BusinessEntityStaffMembership, BusinessEntityMembership, UserStoreAssignment
+
+ALLOWED_VIEWS = frozenset({
+    "accounts:profile", "accounts:logout", "accounts:password_change",
+    "accounts:sessions", "accounts:session_revoke", "accounts:session_revoke_others",
+})
+
+
+def is_restricted_personnel(user):
+    return user.is_authenticated and BusinessEntityStaffMembership.objects.filter(
+        Q(restricted_login=True) | Q(lifecycle_status="pending"), user_id=user.pk,
+    ).exists()
+
+
+class RestrictedPersonnelMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        if not is_restricted_personnel(request.user):
+            return None
+        if request.resolver_match.view_name == "accounts:logout":
+            return None
+        memberships = BusinessEntityStaffMembership.objects.filter(user_id=request.user.pk)
+        if (not request.user.is_active or memberships.count() != 1
+                or not memberships.filter(restricted_login=True, is_active=True,
+                    lifecycle_status="active", business_entity__is_active=True).exists()):
+            raise PermissionDenied
+        member = memberships.get()
+        user = request.user
+        assignments = UserStoreAssignment.objects.filter(user=user, is_active=True)
+        eligible = assignments.filter(store__business_entity_id=member.business_entity_id, store__is_active=True)
+        if (user.is_staff or user.is_superuser or user.groups.exists()
+                or user.user_permissions.exists()
+                or BusinessEntityMembership.objects.filter(user=user).exists()
+                or not eligible.filter(store_id=user.store_id).exists()
+                or assignments.exclude(pk__in=eligible.values("pk")).exists()):
+            raise PermissionDenied
+        if request.resolver_match.view_name not in ALLOWED_VIEWS:
+            raise PermissionDenied
+        return None
