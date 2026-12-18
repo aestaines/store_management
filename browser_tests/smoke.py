@@ -173,3 +173,37 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
         membership.user.refresh_from_db()
         self.assertFalse(membership.user.is_active)
         self.assertFalse(membership.user.has_usable_password())
+
+    def test_appearance_preferences_in_browser(self):
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=os.environ.get("BROWSER_HEADED") != "1")
+            try:
+                with self.traced_page(browser, "appearance", 1440, 900) as page:
+                    page.goto(self.live_server_url + reverse("accounts:login"))
+                    page.get_by_label("Username").fill("browseradmin")
+                    page.get_by_label("Password", exact=True).fill("Browser-Test-Only!42")
+                    page.get_by_role("button", name="Log in").click()
+                    expect(page.get_by_role("heading", name="Dashboard")).to_be_visible()
+                    page.goto(self.live_server_url + reverse("accounts:appearance"))
+                    page.get_by_label("Color palette").select_option("emerald")
+                    page.get_by_label("Display mode").select_option("dark")
+                    expect(page.locator("html")).to_have_attribute("data-bs-theme", "dark")
+                    page.get_by_role("button", name="Save preferences").click()
+                    expect(page.locator("html")).to_have_attribute("data-palette", "emerald")
+                    expect(page.locator("html")).to_have_attribute("data-bs-theme", "dark")
+                    self.capture_ui(page, "appearance-dark", 1440)
+                    page.get_by_role("button", name="Switch to light mode").click()
+                    expect(page.locator("html")).to_have_attribute("data-bs-theme", "light")
+                    page.reload()
+                    expect(page.locator("html")).to_have_attribute("data-bs-theme", "light")
+                    expect(page.locator("html")).to_have_attribute("data-palette", "emerald")
+                    page.emulate_media(color_scheme="dark")
+                    page.get_by_label("Display mode").select_option("system")
+                    expect(page.locator("html")).to_have_attribute("data-bs-theme", "dark")
+                    page.emulate_media(color_scheme="light")
+                    expect(page.locator("html")).to_have_attribute("data-bs-theme", "light")
+                    page.get_by_role("button", name="Restore default").click()
+                    expect(page.locator("html")).to_have_attribute("data-palette", "signature")
+                    expect(page.locator("html")).to_have_attribute("data-bs-theme", "light")
+            finally:
+                browser.close()
