@@ -343,7 +343,7 @@ Only active platform superusers can edit global roles under **Roles & Permission
 
 A **Business Administrator** is appointed for a specific business. There is no Business Administrator option in the global role dropdown. Do not grant Super Administrator or Store Owner just to delegate work.
 
-For an eligible active account, open **Business Administrators**, choose the business, select **Add administrator**, then **Confirm appointment**. Use **Manage permissions** to select the permitted duties. Check branch assignments separately for operational work.
+For an eligible active account, open **Business Users → Administrators**, choose the business, select **Add administrator**, then **Confirm appointment**. Use **Manage permissions** to select the permitted duties. Check branch assignments separately for operational work.
 
 The appointment screen cannot create a login. See [Business administrator setup and eligibility](docs/enh-322-administration-refinements.md#appointing-a-business-administrator-today) for current limitations and the proposed new-account workflow.
 

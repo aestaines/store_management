@@ -1,0 +1,11 @@
+<nav aria-label="Business user views" class="nav nav-tabs mb-3 small">
+  <a class="nav-link px-2 px-sm-3{% if tab == 'directory' %} active{% endif %}"
+     {% if tab == 'directory' %}aria-current="page"{% endif %}
+     href="{% url 'accounts:business_user_list' %}{% if business %}?business={{ business }}{% endif %}">Directory</a>
+  <a class="nav-link px-2 px-sm-3{% if tab == 'administrators' %} active{% endif %}"
+     {% if tab == 'administrators' %}aria-current="page"{% endif %}
+     href="{% if business %}{% url 'stores:business_administrators' business %}{% else %}{% url 'stores:business_administrator_index' %}{% endif %}">Administrators</a>
+  <a class="nav-link px-2 px-sm-3{% if tab == 'personnel' %} active{% endif %}"
+     {% if tab == 'personnel' %}aria-current="page"{% endif %}
+     href="{% url 'accounts:personnel_list' %}{% if business %}?business={{ business }}{% endif %}">Personnel</a>
+</nav>

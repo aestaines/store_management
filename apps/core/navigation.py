@@ -77,12 +77,8 @@ NAVIGATION = [
          "perms": [P + "view_reports", P + "view_financial_reports"], "match": ["reports:"]},
     ]},
     {"section": "Administration", "items": [
-        {"label": "Business Administrators", "icon": "fa-user-shield", "url": "stores:business_administrator_index",
-         "perms": [], "business_admin": True, "match": ["stores:business_administrator"]},
-        {"label": "Personnel Management", "icon": "fa-id-card", "url": "accounts:personnel_list",
-         "perms": [], "business_admin": True, "match": ["accounts:personnel"]},
         {"label": "Business Users", "icon": "fa-users", "url": "accounts:business_user_list",
-         "perms": [], "business_admin": True, "match": ["accounts:business_user"]},
+         "perms": [], "business_admin": True, "match": ["accounts:business_user", "accounts:personnel", "stores:business_administrator"]},
         {"label": "Platform Users", "icon": "fa-users", "url": "accounts:user_list", "platform_only": True,
          "perms": [P + "view_users"], "match": ["accounts:user"]},
         {"label": "Platform Roles & permissions", "icon": "fa-user-shield", "url": "accounts:role_list", "platform_only": True,

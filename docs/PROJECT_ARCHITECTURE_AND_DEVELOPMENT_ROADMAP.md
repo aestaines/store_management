@@ -273,6 +273,8 @@ Names and exact interfaces (for example, `accessible_stores(user)`, `can_access_
 
 ### 14.4 Implementation sequence
 
+Consolidate the sidebar under **Business Users** with Directory, Administrators and Personnel views. Preserve existing detail URLs and permission checks. Next, integrate account selection and invitations into the business role workflow. Reuse the membership services and keep one primary owner per business. Multiple delegates can be appointed independently.
+
 1. **Repository inspection:** Review the current User and Store models, role/permission setup, account create/edit forms and views, current scope helpers, store/warehouse selectors, POS location resolution, terminal ownership/binding, and all consumers of `scope_store()`. Map the existing tests before changing behavior.
 2. **Assignment and primary-store data model:** Implement explicit user-to-store assignments and a primary-store invariant with a careful migration/backfill from existing `User.store` values. Preserve compatibility where needed during rollout; do not discard existing assignments.
 3. **Account administration UI:** Allow authorized administrators/managers to add or remove store assignments and designate one primary POS store where applicable. Prevent selecting an unassigned or inactive primary store. Audit changes.

@@ -2,7 +2,8 @@
 {% block title %}Business Users{% endblock %}
 {% block content %}
 <h3 class="page-title mb-3"><i class="fa-solid fa-users text-primary me-2"></i>Business Users</h3>
-<p class="text-muted">Business owner, administrator and staff identities and access status. Account activation and permission editing are not yet available here.</p>
+{% include "accounts/includes/business_user_tabs.html" with tab="directory" business=business only %}
+<p class="text-muted">Use Administrators to review delegated access and Personnel to manage staff and branch assignments.</p>
 <form method="get" class="row g-2 mb-3">
 <div class="col-md-5"><input class="form-control" name="q" value="{{ q }}" placeholder="Search full name, username, employee ID or email" aria-label="Search users"></div>
 <div class="col-md-4"><select class="form-select" name="business" aria-label="Business"><option value="">All authorized businesses</option>{% for e in entities %}<option value="{{ e.pk }}" {% if business == e.pk|stringformat:"s" %}selected{% endif %}>{{ e.registered_name }}</option>{% endfor %}</select></div>

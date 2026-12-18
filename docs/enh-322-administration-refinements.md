@@ -9,11 +9,19 @@ Approved 2026-12-17. Implementation backlog; not a claim of completed tenant iso
 - Restrict global identity mutations and role editing to platform administration; migrate legacy callers and test authorization before activating personnel.
 - Secure pending-to-active and inactive-to-active workflows; never infer activation from historical inactive records.
 
+## One Business Users workspace
+
+Use **Business Users** in the Administration menu. The **Directory** shows one row per person and business, including both staff and administrative responsibilities. Select a business and apply the filter to carry that business across tabs.
+
+- **Administrators** shows the primary owner and delegates. Multiple delegates can serve the same business. Only one person is the primary owner. Each delegate keeps separate grants per business.
+- **Personnel** manages staff profiles, employment status and branch assignments. Removing administrative authority does not end employment.
+- Platform Users and Platform Roles remain separate because they affect shared identities and system-wide permissions.
+
 ## Appointing a business administrator today
 
 Use this appointment when the owner wants someone else to handle day-to-day administration. A Store Manager runs assigned branches. A Business Administrator can oversee the business within delegated permissions. One person may hold both responsibilities independently.
 
-1. Sign in as the primary owner or a platform superuser. Open **Business Administrators**, choose the correct business and select **Add administrator**.
+1. Sign in as the primary owner or a platform superuser. Open **Business Users → Administrators**, choose the correct business and select **Add administrator**.
 2. Search for the existing account by username, name, email or employee ID. Owners can select active personnel of that business with active logins. The platform selector can also find other active, non-superuser accounts. Verify the identity and business before confirming. The primary owner and current active administrators are excluded.
 3. Select **Confirm appointment**. Open **Manage permissions** beside the administrator and grant only the duties the owner approved. Appointment leaves global roles, ownership and branch assignments unchanged.
 4. Verify access with the delegate's own login before the owner steps away. Check an allowed task, a denied task and the business boundary. Review branch and POS access separately. Some modules still use legacy permission checks. A permission listed in the catalog does not guarantee that every related screen enforces it.
@@ -36,7 +44,7 @@ For example, an owner can delegate personnel management, returns approval and sa
 
 This is a delivery requirement. The current page offers existing-account selection only.
 
-1. Offer **Select existing account** and **Invite new administrator** in the chosen business. Show the business and primary owner throughout. Explain why a pending account cannot be appointed.
+1. In **Business Users**, choose the business and select **Business Administrator** as the business responsibility. Offer **Select existing account** and **Invite new administrator**. Use the existing appointment service once eligibility is verified. Do not require a second appointment in another module. Show the business and primary owner throughout. Explain why a pending account cannot be appointed.
 2. Let the owner specify the person and delegated duties without choosing a global owner or manager role. Reuse an existing identity through verified acceptance without revealing accounts in other businesses. Keep the invitation pending with no access until acceptance.
 3. On acceptance, verify identity, invitation validity, business status and the appointing user's authority. Record the appointment and grants together. Do not create a branch assignment, employee record or POS access solely because someone is an administrator.
 4. Verify that an administrator can complete delegated tasks with the owner signed out. Test cancellation, expiration, repeated acceptance and revocation. Removing delegation must end that business's administrative access while preserving independent employment, branch assignments and other businesses' memberships.
