@@ -40,3 +40,40 @@ def accept(request):
             messages.success(request, "Account activated. Sign in to manage your personal account.")
             return redirect("accounts:login")
     return render(request, template, {"form": form}, status=400 if request.method == "POST" else 200)
+
+
+class AssistedForm(AcceptanceForm):
+    username = forms.CharField(max_length=150)
+    field_order = ["username", "code", "password", "confirmation"]
+
+
+@never_cache
+@sensitive_post_parameters("code", "password", "confirmation")
+@csrf_protect
+@require_http_methods(["GET", "POST"])
+def accept_assisted(request):
+    from .models import BusinessEntityStaffMembership
+    from .personnel_assisted import complete_assisted_setup
+    template = "accounts/accept_assisted.html"
+    if request.user.is_authenticated:
+        return render(request, template, {"signed_in": True})
+    form = AssistedForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and not reserve_attempt(request.META.get("REMOTE_ADDR", "")):
+        form.add_error(None, "Too many attempts. Try again in 15 minutes.")
+        return render(request, template, {"form": form}, status=429)
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        member = BusinessEntityStaffMembership.objects.filter(
+            user__username__iexact=data["username"], temporary_credential__isnull=False,
+        ).first()
+        try:
+            if member is None:
+                raise ValidationError("This temporary credential is invalid or expired.")
+            complete_assisted_setup(membership=member, secret=data["code"],
+                password=data["password"], confirmation=data["confirmation"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            messages.success(request, "Account activated. Sign in with your permanent password.")
+            return redirect("accounts:login")
+    return render(request, template, {"form": form}, status=400 if request.method == "POST" else 200)

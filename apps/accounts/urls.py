@@ -9,6 +9,7 @@ app_name = "accounts"
 
 urlpatterns = [
     path("personnel/<int:pk>/invitation/", personnel_invitation_views.manage, name="personnel_invitation"),
+    path("accept-assisted/", personnel_acceptance.accept_assisted, name="accept_assisted"),
     path("accept-personnel/", personnel_acceptance.accept, name="accept_personnel"),
     path("business-users/<int:pk>/invite/", administrator_invitations.invite, name="invite_administrator"),
     path("business-users/<int:pk>/invitations/<int:invite_pk>/cancel/",

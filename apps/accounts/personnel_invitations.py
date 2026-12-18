@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from apps.audit_logs import services as audit
 from apps.stores.models import BusinessEntity
-from .models import BusinessEntityStaffMembership, PersonnelInvitation, User
+from .models import BusinessEntityStaffMembership, PersonnelInvitation, PersonnelTemporaryCredential, User
 from .business_permission_service import has_business_permission
 from .staff_readiness import staff_activation_readiness
 
@@ -40,6 +40,8 @@ def issue_personnel_invitation(*, actor, membership, resend=False, acceptance_ur
     actor, member = _locked_membership(actor, membership)
     if not staff_activation_readiness(actor=actor, membership=member)["configuration_ready"]:
         raise ValidationError("Personnel configuration is not ready.")
+    if PersonnelTemporaryCredential.objects.filter(membership=member).exists():
+        raise ValidationError("Cancel the assisted credential before sending an email invitation.")
     existing = PersonnelInvitation.objects.filter(membership=member).first()
     now = timezone.now()
     if existing and existing.expires_at > now and not resend:
