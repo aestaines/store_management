@@ -27,21 +27,28 @@ class RestrictedPersonnelMiddleware:
             return None
         if request.resolver_match.view_name == "accounts:logout":
             return None
-        memberships = BusinessEntityStaffMembership.objects.filter(user_id=request.user.pk)
-        if (not request.user.is_active or memberships.count() != 1
-                or not memberships.filter(restricted_login=True, is_active=True,
-                    lifecycle_status="active", business_entity__is_active=True).exists()):
-            raise PermissionDenied
-        member = memberships.get()
-        user = request.user
-        assignments = UserStoreAssignment.objects.filter(user=user, is_active=True)
-        eligible = assignments.filter(store__business_entity_id=member.business_entity_id, store__is_active=True)
-        if (user.is_staff or user.is_superuser or user.groups.exists()
-                or user.user_permissions.exists()
-                or BusinessEntityMembership.objects.filter(user=user).exists()
-                or not eligible.filter(store_id=user.store_id).exists()
-                or assignments.exclude(pk__in=eligible.values("pk")).exists()):
-            raise PermissionDenied
+        validated_personnel_membership(request.user)
         if request.resolver_match.view_name not in ALLOWED_VIEWS:
             raise PermissionDenied
         return None
+
+
+def validated_personnel_membership(user):
+    """Fail closed unless the restricted identity and branch scope are consistent."""
+    if not getattr(user, 'is_authenticated', False):
+        raise PermissionDenied
+    memberships = BusinessEntityStaffMembership.objects.filter(user_id=user.pk)
+    if (not user.is_active or memberships.count() != 1
+            or not memberships.filter(restricted_login=True, is_active=True,
+                lifecycle_status="active", business_entity__is_active=True).exists()):
+        raise PermissionDenied
+    member = memberships.get()
+    assignments = UserStoreAssignment.objects.filter(user=user, is_active=True)
+    eligible = assignments.filter(store__business_entity_id=member.business_entity_id, store__is_active=True)
+    if (user.is_staff or user.is_superuser or user.groups.exists()
+            or user.user_permissions.exists()
+            or BusinessEntityMembership.objects.filter(user=user).exists()
+            or not eligible.filter(store_id=user.store_id).exists()
+            or assignments.exclude(pk__in=eligible.values("pk")).exists()):
+        raise PermissionDenied
+    return member
