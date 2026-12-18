@@ -2,8 +2,8 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from apps.accounts.models import BusinessEntityStaffMembership
-from apps.stores.models import BusinessEntity
+from apps.accounts.models import BusinessEntityStaffMembership, UserStoreAssignment
+from apps.stores.models import BusinessEntity, Store
 
 
 class RestrictedPersonnelTests(TestCase):
@@ -17,6 +17,10 @@ class RestrictedPersonnelTests(TestCase):
             role="Cashier", employee_id="E1", restricted_login=True,
             lifecycle_status="active", is_active=True,
         )
+        self.branch = Store.objects.create(name="Main", code="A1", business_entity=self.entity)
+        UserStoreAssignment.objects.create(user=self.user, store=self.branch)
+        self.user.store = self.branch
+        self.user.save(update_fields=["store"])
         self.client.force_login(self.user)
 
     def test_account_page_allowed_and_operations_denied(self):
@@ -32,4 +36,23 @@ class RestrictedPersonnelTests(TestCase):
     def test_inactive_membership_denies_account_page(self):
         self.member.is_active = False
         self.member.save(update_fields=["is_active"])
+        self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 403)
+
+
+    def test_removed_branch_denies_access_but_allows_logout(self):
+        UserStoreAssignment.objects.filter(user=self.user).update(is_active=False)
+        self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 403)
+        self.assertIn(self.client.post(reverse("accounts:logout")).status_code, (200, 302))
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_conflicting_global_role_denies_access(self):
+        from django.contrib.auth.models import Group
+        self.user.groups.add(Group.objects.create(name="Unexpected role"))
+        self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 403)
+
+    def test_accidentally_enabled_pending_account_is_denied(self):
+        self.member.lifecycle_status = "pending"
+        self.member.restricted_login = False
+        self.member.is_active = False
+        self.member.save(update_fields=["lifecycle_status", "restricted_login", "is_active"])
         self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 403)
