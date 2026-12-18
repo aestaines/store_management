@@ -7,13 +7,23 @@ The system covers the daily retail workflow end to end: purchasing from supplier
 
 ## Project documentation and roadmap
 
-- [Enhancement backlog](ENHANCEMENT_BACKLOG.md) — implementation roadmap and verification status.
-- [Project architecture and development roadmap](docs/PROJECT_ARCHITECTURE_AND_DEVELOPMENT_ROADMAP.md) — module map, architecture boundaries, risks, priorities and development sequence.
-- [POS workspace and user guide](docs/POS_WORKSPACE_AND_USER_GUIDE.md) — cashier workflow and POS verification.
-- [POS card terminal / ECR integration plan](docs/POS_CARD_TERMINAL_ECR_INTEGRATION.md) — planned provider-independent card-terminal integration, safety and recovery requirements, vendor discovery, estimates and acceptance criteria.
-- In-app Help & FAQ — searchable guidance for verified workflows, available to signed-in users.
-- [BIR POS invoicing compliance assessment](docs/BIR_POS_INVOICING_COMPLIANCE_ASSESSMENT.md) — preliminary Philippine invoicing research; not a compliance certification.
-- [ENH-283 invoice numbering and series design](docs/ENH-283_INVOICE_NUMBERING_AND_SERIES_DESIGN.md) — current code-review findings, invoice-series design principles, concurrency safeguards, implementation phases and acceptance criteria.
+Start with these two living documents:
+
+- [Project Guide](docs/PROJECT_ARCHITECTURE_AND_DEVELOPMENT_ROADMAP.md) — product goals, company charter, architecture and business rules.
+- [Product Master Roadmap](docs/PRODUCT_MASTER_ROADMAP.md) — current priorities, progress, acceptance gates and future plans.
+
+Supporting references:
+
+- [Enhancement backlog](ENHANCEMENT_BACKLOG.md) — detailed issue register.
+- [Personnel administration](docs/enh-322-administration-refinements.md) — detailed account design and setup.
+- [POS workspace and user guide](docs/POS_WORKSPACE_AND_USER_GUIDE.md).
+- [POS card terminal integration](docs/POS_CARD_TERMINAL_ECR_INTEGRATION.md).
+- [BIR compliance assessment](docs/BIR_POS_INVOICING_COMPLIANCE_ASSESSMENT.md) — not a compliance certification.
+- [Seller identity verification](docs/ENH-282_SELLER_IDENTITY_VERIFICATION.md) and [invoice series design](docs/ENH-283_INVOICE_NUMBERING_AND_SERIES_DESIGN.md).
+- [QA standard](docs/SOFTWARE_DEVELOPMENT_QA_STANDARD.md), [UI/UX standard](docs/UI_UX_QUALITY_STANDARD.md), [CI policy](docs/ci-testing-policy.md) and [local test watcher](docs/LOCAL_HEADED_TEST_WATCHER.md).
+- In-app Help & FAQ.
+
+The roadmap supersedes older sequencing and status descriptions. Keep future progress updates in the roadmap and detailed evidence in the issue register; avoid new standalone roadmap files.
 
 ---
 
