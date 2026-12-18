@@ -500,3 +500,37 @@ html[data-palette] .table thead th { color: var(--bs-secondary-color); }
 html[data-bs-theme="dark"][data-palette] .btn-light { --bs-btn-color: #f8fafc; --bs-btn-bg: #343a40; --bs-btn-border-color: #495057; --bs-btn-hover-color: #fff; --bs-btn-hover-bg: #495057; --bs-btn-hover-border-color: #6c757d; }
 html[data-bs-theme="dark"][data-palette] .bg-white { background-color: var(--bs-body-bg) !important; }
 html[data-bs-theme="dark"][data-palette] .bg-light { background-color: var(--bs-tertiary-bg) !important; }
+
+/* Neutral dark workspace, independent of the selected light palette. */
+html[data-palette][data-bs-theme="dark"] {
+  color-scheme: dark;
+  --brand: #2563eb; --brand-2: #1d4ed8; --app-sidebar: #242526;
+  --bs-body-bg: #242526; --bs-body-bg-rgb: 36,37,38;
+  --bs-body-color: #e4e6eb; --bs-body-color-rgb: 228,230,235;
+  --bs-tertiary-bg: #18191b; --bs-tertiary-bg-rgb: 24,25,27;
+  --bs-secondary-bg: #3a3b3c; --bs-secondary-bg-rgb: 58,59,60;
+  --bs-secondary-color: #b0b3b8; --bs-border-color: #454649;
+}
+html[data-palette][data-bs-theme="dark"] .sidebar .nav-link.active,
+html[data-palette][data-bs-theme="dark"] .sidebar .nav-link:hover {
+  background: #3a3b3c; color: #fff;
+}
+html[data-palette][data-bs-theme="dark"] .topbar-store-icon,
+html[data-palette][data-bs-theme="dark"] .topbar-user > button,
+html[data-palette][data-bs-theme="dark"] #results .list-group-item {
+  background: #303132; color: #e4e6eb; border-color: #454649;
+}
+html[data-palette][data-bs-theme="dark"] .topbar-store-context { border-color: #454649; }
+html[data-palette][data-bs-theme="dark"] .form-control,
+html[data-palette][data-bs-theme="dark"] .form-select,
+html[data-palette][data-bs-theme="dark"] .input-group-text {
+  background-color: #303132; color: #e4e6eb; border-color: #55575a;
+}
+html[data-palette][data-bs-theme="dark"] .form-control::placeholder { color: #b0b3b8; }
+html[data-palette][data-bs-theme="dark"] .card,
+html[data-palette][data-bs-theme="dark"] .modal-content,
+html[data-palette][data-bs-theme="dark"] .dropdown-menu {
+  background-color: #242526; color: #e4e6eb; border-color: #454649;
+}
+html[data-palette][data-bs-theme="dark"] .text-dark:not(.badge):not(.btn) { color: #e4e6eb !important; }
+html[data-palette][data-bs-theme="dark"] .badge.bg-light { background-color: #3a3b3c !important; color: #e4e6eb !important; }

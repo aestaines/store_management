@@ -1,11 +1,11 @@
 <!doctype html>
 {% load static %}
-<html lang="en" data-palette="{{ user.appearance.palette|default:'signature' }}" data-display-mode="{{ user.appearance.mode|default:'light' }}" data-bs-theme="light">
+<html lang="en" data-palette="{{ user.appearance.palette|default:'signature' }}" data-display-mode="{{ user.appearance.mode|default:'light' }}" data-bs-theme="{% if user.appearance.mode == 'dark' %}dark{% else %}light{% endif %}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Home{% endblock %} | {{ APP_NAME }}</title>
-  <script src="{% static 'js/appearance.js' %}"></script>
+  <script src="{% static 'js/appearance.js' %}?v=2"></script>
   {% include "partials/_assets_css.html" %}
 </head>
 <body>
