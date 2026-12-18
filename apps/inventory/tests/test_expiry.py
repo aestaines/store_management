@@ -2,13 +2,17 @@ import datetime as dt
 
 from django.urls import reverse
 
+from apps.accounts.business_access import create_business_entity
+from apps.accounts.store_access import assign_user_to_store
 from apps.core.factories import make_product, make_store, stock_in
 from apps.core.testing import RoleTestCase
 
 
 class ExpiryTrackingTests(RoleTestCase):
     def setUp(self):
-        self.store, self.warehouse = make_store(code="EXP")
+        entity = create_business_entity(owner=self.manager, code="EXP", registered_name="Expiry business")
+        self.store, self.warehouse = make_store(code="EXP", business_entity=entity)
+        assign_user_to_store(self.manager, self.store)
         self.product = make_product("Expiry Test Product", expiry=True)
         today = dt.date.today()
         for batch_number, days in (
@@ -123,3 +127,17 @@ class ExpiryTrackingTests(RoleTestCase):
             seven_response.context["page_obj"].paginator.count,
             1,
         )
+
+    def test_other_business_excluded_from_summary_and_exports(self):
+        other = create_business_entity(owner=self.owner, code="EXT", registered_name="Other business")
+        branch, wh = make_store("EXT", is_default=False, business_entity=other)
+        assign_user_to_store(self.manager, branch)
+        stock_in(self.product, wh, 4, batch_number="OUTSIDE", expiry=dt.date.today() + dt.timedelta(days=3))
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("inventory:expiry"))
+        self.assertNotContains(response, "OUTSIDE")
+        self.assertEqual({row[0]: row[1] for row in response.context["summary"]}["Batches with expiry dates"], 6)
+        url = reverse("inventory:expiry_export")
+        self.assertNotContains(self.client.get(url, {"format": "csv"}), "OUTSIDE")
+        for fmt in ("csv", "xlsx", "pdf"):
+            self.assertEqual(self.client.get(url, {"format": fmt, "warehouse": wh.pk}).status_code, 403)

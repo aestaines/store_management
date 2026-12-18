@@ -6,6 +6,8 @@ from django.db import connection, transaction
 from django.test import TransactionTestCase, TestCase, skipUnlessDBFeature
 from django.urls import reverse
 
+from apps.accounts.business_access import create_business_entity
+from apps.accounts.store_access import assign_user_to_store
 from apps.audit_logs.models import AuditLog
 from apps.core.factories import make_product, make_store, on_hand, stock_in
 from apps.core.testing import RoleTestCase
@@ -155,17 +157,13 @@ class StockViewTests(RoleTestCase):
             self.assertEqual(self.client.get(reverse("inventory:adjust")).status_code, status, user.username)
 
     def authorize_manager(self):
-        from apps.accounts.business_access import create_business_entity
-        from apps.accounts.store_access import assign_user_to_store
         entity = create_business_entity(owner=self.manager, code="MOV", registered_name="Movement test business")
         self.store.business_entity = entity
         self.store.save(update_fields=["business_entity"])
         assign_user_to_store(self.manager, self.store)
+        return entity
 
     def test_overview_isolates_quantities_and_cost(self):
-        from apps.accounts.business_access import create_business_entity
-        from apps.accounts.store_access import assign_user_to_store
-
         self.authorize_manager()
         other, foreign = make_store("OTH", is_default=False)
         other.business_entity = create_business_entity(
@@ -194,9 +192,6 @@ class StockViewTests(RoleTestCase):
         self.assertEqual(list(self.client.get(url).context["page_obj"]), [])
 
     def test_overview_hides_cost_from_staff_without_permission(self):
-        from apps.accounts.business_access import create_business_entity
-        from apps.accounts.store_access import assign_user_to_store
-
         self.authorize_manager()
         staff_store, staff_wh = make_store("STAFF", is_default=False, business_entity=create_business_entity(
             owner=self.inventory, code="STF", registered_name="Staff test"
@@ -208,7 +203,15 @@ class StockViewTests(RoleTestCase):
         self.client.force_login(self.manager)
         self.assertContains(self.client.get(reverse("inventory:overview")), "Value (cost)")
 
+    def authorize_inventory(self):
+        self.store.business_entity = create_business_entity(
+            owner=self.inventory, code="INV", registered_name="Inventory business"
+        )
+        self.store.save(update_fields=["business_entity"])
+        assign_user_to_store(self.inventory, self.store)
+
     def test_adjust_view_changes_stock(self):
+        self.authorize_inventory()
         self.client.force_login(self.inventory)
         resp = self.client.post(reverse("inventory:adjust"), {"store": self.store.pk, "warehouse": self.wh.pk, "variant": self.item.pk, "action": "damaged",
                                                               "quantity": "3", "note": "Dropped on floor"})
@@ -230,6 +233,7 @@ class StockViewTests(RoleTestCase):
 
     
     def test_transfer_and_count_views(self):
+        self.authorize_manager()
         back = Warehouse.objects.create(
             store=self.store,
             name="Back",
@@ -284,22 +288,69 @@ class StockViewTests(RoleTestCase):
         self.assertEqual(count.status, "applied")
 
 
-        def test_expiry_page_lists_expiring_batches(self):
-            milk = make_product("Milk", expiry=True)
-            stock_in(milk, self.wh, 3, batch_number="E1", expiry=TODAY + dt.timedelta(days=5))
-            stock_in(milk, self.wh, 3, batch_number="E2", expiry=TODAY + dt.timedelta(days=200))
-            self.client.force_login(self.manager)
-            resp = self.client.get(reverse("inventory:expiry"))
-            self.assertEqual([l.batch.batch_number for l in resp.context["page_obj"]], ["E1"])
+    def test_expiry_page_lists_expiring_batches(self):
+        self.authorize_manager()
+        milk = make_product("Milk", expiry=True)
+        stock_in(milk, self.wh, 3, batch_number="E1", expiry=TODAY + dt.timedelta(days=5))
+        stock_in(milk, self.wh, 3, batch_number="E2", expiry=TODAY + dt.timedelta(days=200))
+        self.client.force_login(self.manager)
+        resp = self.client.get(reverse("inventory:expiry"))
+        self.assertEqual([l.batch.batch_number for l in resp.context["page_obj"]], ["E1"])
 
-        def test_store_scoped_staff_only_see_their_store(self):
-            other_store, other_wh = make_store("OTH", is_default=False)
-            stock_in(self.item, other_wh, 9)
-            self.inventory.store = self.store
-            self.inventory.save()
-            self.client.force_login(self.inventory)
-            resp = self.client.get(reverse("inventory:movement_list"))
-            self.assertEqual({m.warehouse_id for m in resp.context["page_obj"]}, {self.wh.pk})
+    def test_store_scoped_staff_only_see_their_store(self):
+        other_store, other_wh = make_store("OTH", is_default=False)
+        stock_in(self.item, other_wh, 9)
+        self.authorize_inventory()
+        self.client.force_login(self.inventory)
+        resp = self.client.get(reverse("inventory:movement_list"))
+        self.assertEqual({m.warehouse_id for m in resp.context["page_obj"]}, {self.wh.pk})
+
+
+    def test_unassigned_branch_cannot_be_read_or_changed(self):
+        entity = self.authorize_manager()
+        branch, wh = make_store("OTH", is_default=False, business_entity=entity)
+        stock_in(self.item, wh, 5)
+        count = stock.create_count(warehouse=wh, user=None)
+        transfer = stock.transfer_stock(from_warehouse=self.wh, to_warehouse=wh,
+                                        lines=[(self.item, 1)], user=None)
+        self.client.force_login(self.manager)
+        for page in ("count_list", "transfer_list"):
+            self.assertEqual(list(self.client.get(reverse("inventory:" + page)).context["page_obj"]), [])
+        detail = reverse("inventory:count_detail", args=[count.pk])
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        self.assertEqual(self.client.post(detail, {"action": "cancel"}).status_code, 404)
+        count.refresh_from_db()
+        self.assertEqual(count.status, StockCount.Status.OPEN)
+        transfer_url = reverse("inventory:transfer_detail", args=[transfer.pk])
+        self.assertEqual(self.client.get(transfer_url).status_code, 404)
+        data = {"store": branch.pk, "warehouse": wh.pk}
+        self.assertEqual(self.client.post(reverse("inventory:count_create"), data).status_code, 200)
+        self.assertEqual(StockCount.objects.count(), 1)
+        response = self.client.post(reverse("inventory:adjust"), {
+            **data, "variant": self.item.pk, "action": "remove", "quantity": "1", "note": "Test",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(on_hand(self.item, wh), 6)
+        assign_user_to_store(self.manager, branch)
+        self.assertEqual(self.client.get(transfer_url).status_code, 200)
+        self.assertEqual(self.client.get(detail).status_code, 200)
+
+    def test_transfer_between_authorized_businesses_is_rejected(self):
+        self.authorize_manager()
+        other = create_business_entity(owner=self.manager, code="OTH", registered_name="Other business")
+        branch, wh = make_store("OTH", is_default=False, business_entity=other)
+        assign_user_to_store(self.manager, branch)
+        self.client.force_login(self.manager)
+        response = self.client.post(reverse("inventory:transfer_create"), {
+            "from_store": self.store.pk, "from_warehouse": self.wh.pk,
+            "to_store": branch.pk, "to_warehouse": wh.pk,
+            "variant": [self.item.pk], "quantity": ["1"],
+        })
+        self.assertIn("to_store", response.context["form"].errors)
+        with self.assertRaises(StockError):
+            stock.transfer_stock(from_warehouse=self.wh, to_warehouse=wh,
+                                 lines=[(self.item, 1)], user=self.manager)
+        self.assertEqual(on_hand(self.item, self.wh), 10)
 
 
 class ConcurrencyTests(TransactionTestCase):

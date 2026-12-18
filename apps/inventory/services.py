@@ -188,6 +188,8 @@ def adjust_stock(*, warehouse, variant, quantity, reason, user, batch_number="",
 # ------------------------------------------------------------------ transfers
 def transfer_stock(*, from_warehouse, to_warehouse, lines, user, note="", request=None):
     """Move stock between two locations. `lines` is a list of (variant, base_quantity)."""
+    if from_warehouse.store.business_entity_id != to_warehouse.store.business_entity_id:
+        raise StockError("Transfers must stay within one business.")
     if from_warehouse.pk == to_warehouse.pk:
         raise StockError("Choose two different locations.")
     if not lines:
