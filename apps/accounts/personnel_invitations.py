@@ -44,7 +44,7 @@ def issue_personnel_invitation(*, actor, membership, resend=False, acceptance_ur
     now = timezone.now()
     if existing and existing.expires_at > now and not resend:
         raise ValidationError("An invitation is already pending.")
-    if existing and existing.created_at > now - timedelta(minutes=1):
+    if member.invitation_last_sent_at and member.invitation_last_sent_at > now - timedelta(minutes=1):
         raise ValidationError("Wait one minute before sending another invitation.")
     code = secrets.token_urlsafe(32)
     if existing:
@@ -60,6 +60,8 @@ def issue_personnel_invitation(*, actor, membership, resend=False, acceptance_ur
                      "It expires in 24 hours. Do not share it.",
                      None, [invitation.email]):
         raise SMTPException("Invitation email delivery failed.")
+    member.invitation_last_sent_at = now
+    member.save(update_fields=["invitation_last_sent_at"])
     _log(actor, member, "Personnel invitation renewed." if existing else "Personnel invitation issued.")
     return invitation
 

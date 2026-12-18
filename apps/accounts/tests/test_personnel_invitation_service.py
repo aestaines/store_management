@@ -48,6 +48,7 @@ class PersonnelInvitationServiceTests(TestCase):
         with self.assertRaises(ValidationError):
             self.issue(resend=True)
         PersonnelInvitation.objects.filter(pk=first.pk).update(created_at=timezone.now()-timedelta(minutes=2))
+        type(self.member).objects.filter(pk=self.member.pk).update(invitation_last_sent_at=timezone.now()-timedelta(minutes=2))
         second = self.issue(resend=True)
         self.assertNotEqual(first.code_hash, second.code_hash)
         self.assertEqual(PersonnelInvitation.objects.count(), 1)
@@ -183,3 +184,13 @@ class PersonnelInvitationServiceTests(TestCase):
         self.assertTrue(personnel_for_user(self.owner, status="expired").filter(pk=self.member.pk).exists())
         self.assertRedirects(self.client.post(url, {"action": "cancel"}), url)
         self.assertFalse(PersonnelInvitation.objects.exists())
+
+
+    def test_cancel_does_not_reset_send_cooldown(self):
+        self.ready()
+        self.issue()
+        cancel_personnel_invitation(actor=self.owner, membership=self.member)
+        with self.assertRaises(ValidationError):
+            self.issue()
+        self.assertFalse(PersonnelInvitation.objects.exists())
+        self.assertEqual(len(mail.outbox), 1)
