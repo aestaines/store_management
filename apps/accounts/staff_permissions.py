@@ -8,6 +8,7 @@ from django.db import transaction
 from apps.audit_logs.services import Action, record
 from apps.stores.models import BusinessEntity
 from .business_access import can_manage_business_administrators
+from .business_permission_service import has_business_permission
 from .models import (PersonnelPermissionOverride, BusinessEntityStaffMembership,
                      BusinessEntityMembership, User)
 
@@ -20,6 +21,27 @@ ELIGIBLE_CODES = frozenset({
     "manage_customers", "view_sales", "manage_sales_returns", "manage_expenses",
     "view_reports", "view_financial_reports", "verify_payment_proofs",
 })
+
+
+# Conservative exact capability mappings; unmapped codes remain owner-only.
+DELEGATED_OVERRIDE_CAPABILITIES = {
+    "view_inventory": "inventory.view",
+    "manage_suppliers": "suppliers.manage",
+    "view_sales": "sales.view",
+    "manage_sales_returns": "sales.approve_returns",
+    "manage_expenses": "expenses.manage",
+    "verify_payment_proofs": "payments.verify",
+    "view_reports": "reports.view",
+}
+
+
+def editable_override_codes(actor, entity):
+    if can_manage_business_administrators(actor, entity):
+        return ELIGIBLE_CODES
+    if not has_business_permission(actor, entity, "staff_access.manage"):
+        return frozenset()
+    return frozenset(code for code, capability in DELEGATED_OVERRIDE_CAPABILITIES.items()
+                     if has_business_permission(actor, entity, capability))
 
 
 def configured_permissions(membership):
@@ -39,13 +61,16 @@ def configured_permissions(membership):
 
 @transaction.atomic
 def replace_staff_overrides(*, actor, business_entity, membership_id, overrides):
-    """Owner/platform-only configuration until delegated grant limits are defined."""
+    """Replace configuration within the actor’s explicit business grant limits."""
     entity = BusinessEntity.objects.select_for_update().filter(
         pk=getattr(business_entity, "pk", business_entity), is_active=True,
     ).first()
     actor = User.objects.select_for_update().filter(pk=actor.pk, is_active=True).first()
-    if entity is None or actor is None or not can_manage_business_administrators(actor, entity):
-        raise PermissionDenied("Only the owner or platform may configure personnel permissions.")
+    if entity is None or actor is None:
+        raise PermissionDenied("Invalid business or actor.")
+    editable = editable_override_codes(actor, entity)
+    if not editable:
+        raise PermissionDenied("No personnel permission management authority.")
     member = BusinessEntityStaffMembership.objects.select_for_update().filter(
         pk=membership_id, business_entity=entity,
     ).first()
@@ -66,6 +91,10 @@ def replace_staff_overrides(*, actor, business_entity, membership_id, overrides)
     ):
         raise ValidationError("Invalid personnel permission override.")
     previous = dict(member.permission_overrides.values_list("code", "decision"))
+    changed = {code for code in previous.keys() | overrides.keys()
+               if previous.get(code) != overrides.get(code)}
+    if not changed <= editable:
+        raise PermissionDenied("An override exceeds your delegated authority.")
     if previous != overrides:
         member.permission_overrides.all().delete()
         PersonnelPermissionOverride.objects.bulk_create([
