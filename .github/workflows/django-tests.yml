@@ -4,7 +4,10 @@ on:
   push:
     branches:
       - master
+  schedule:
+    - cron: "0 18 * * *" # 02:00 Asia/Manila
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches:
       - master
   workflow_dispatch:
@@ -13,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: django-tests-${{ github.ref }}
+  group: django-tests-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -21,7 +24,9 @@ jobs:
     name: Detect changed files
     runs-on: ubuntu-latest
     outputs:
-      run_django_tests: ${{ steps.filter.outputs.run_django_tests }}
+      tier: ${{ steps.filter.outputs.tier }}
+      targets: ${{ steps.filter.outputs.targets }}
+      smoke: ${{ steps.filter.outputs.smoke }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -33,59 +38,64 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-
-          # Manual runs and new-branch pushes run the full checks safely.
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            echo "run_django_tests=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          tier=full
+          targets=apps
+          smoke=browser_tests.smoke
+          if [[ "$EVENT_NAME" == pull_request && -n "$BASE" ]]; then
+            git diff --no-renames --name-only -z "$BASE" HEAD > "$RUNNER_TEMP/changes"
+            docs=true
+            fast=true
+            personnel=false
+            modules=()
+            while IFS= read -r -d '' file; do
+              case "$file" in
+                *.md|docs/*) continue ;;
+              esac
+              docs=false
+              case "$file" in
+                *auth*|*permission*|*tenant*|*migration*|*settings*|*security*) fast=false ;;
+                *personnel*.html|*personnel*.js) personnel=true ;;
+                static/*.css|static/*.js|templates/*.html|apps/*/templates/*.html|apps/*/static/*.css|apps/*/static/*.js) ;;
+                apps/*/tests/test_*.py)
+                  if [[ "$file" =~ ^apps/(inventory|catalog|sales|purchases|expenses|reports)/tests/test_[a-zA-Z0-9_]+\.py$ ]]; then
+                    modules+=("apps.${BASH_REMATCH[1]}")
+                  else
+                    fast=false
+                  fi ;;
+                *) fast=false ;;
+              esac
+            done < "$RUNNER_TEMP/changes"
+            if [[ -s "$RUNNER_TEMP/changes" && "$docs" == true ]]; then
+              tier=docs
+            elif [[ "$docs" == false && "$DRAFT" == true && "$fast" == true ]]; then
+              tier=ui
+              smoke=browser_tests.smoke.BrowserSmokeTests.test_login_and_platform_navigation_desktop_and_mobile
+              if [[ "$personnel" == true ]]; then
+                smoke=browser_tests.smoke.BrowserSmokeTests.test_pending_personnel_branch_workflow
+              fi
+              if (( ${#modules[@]} )); then
+                tier=module
+                targets=$(printf '%s\n' "${modules[@]}" | sort -u | paste -sd ' ')
+              fi
+            fi
           fi
-
-          if [[ "$EVENT_NAME" == "pull_request" ]]; then
-            BASE_SHA="$PR_BASE_SHA"
-          else
-            BASE_SHA="$BEFORE_SHA"
+          echo "tier=$tier" >> "$GITHUB_OUTPUT"
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+          echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
+          echo "### Selected checks — $tier" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$tier" != docs ]]; then
+            echo "Chromium — $smoke" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$tier" != ui ]]; then echo "MySQL — $targets" >> "$GITHUB_STEP_SUMMARY"; fi
           fi
-
-          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
-            echo "No usable base commit; running Django checks."
-            echo "run_django_tests=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          CHANGED_FILES="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
-
-          if [[ -z "$CHANGED_FILES" ]]; then
-            echo "No changed files detected; running Django checks safely."
-            echo "run_django_tests=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          RUN_TESTS=false
-          while IFS= read -r file; do
-            [[ -z "$file" ]] && continue
-
-            case "$file" in
-              *.md|docs/*)
-                echo "Documentation-only path: $file"
-                ;;
-              *)
-                echo "Application or configuration path: $file"
-                RUN_TESTS=true
-                ;;
-            esac
-          done <<< "$CHANGED_FILES"
-
-          echo "run_django_tests=$RUN_TESTS" >> "$GITHUB_OUTPUT"
 
   test:
     name: Django Tests (MySQL 8)
     needs: detect-changes
-    if: needs.detect-changes.outputs.run_django_tests == 'true'
+    if: needs.detect-changes.outputs.tier == 'full' || needs.detect-changes.outputs.tier == 'module'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -142,10 +152,13 @@ jobs:
         run: python manage.py makemigrations --check --dry-run
 
       - name: Run automated tests
+        env:
+          TARGETS: ${{ needs.detect-changes.outputs.targets }}
         shell: bash
         run: |
           set -o pipefail
-          python manage.py test apps --verbosity 2 2>&1 | tee django-test-results.log
+          read -ra labels <<< "$TARGETS"
+          python manage.py test "${labels[@]}" --verbosity 2 2>&1 | tee django-test-results.log
 
       - name: Upload Django test log
         if: always()
@@ -159,7 +172,7 @@ jobs:
   browser:
     name: Browser smoke tests (Chromium)
     needs: detect-changes
-    if: needs.detect-changes.outputs.run_django_tests == 'true'
+    if: needs.detect-changes.outputs.tier != 'docs'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -183,7 +196,9 @@ jobs:
           python -m pip install -r requirements.txt -r requirements-browser.txt
           python -m playwright install --with-deps chromium
       - name: Run browser smoke tests
-        run: python manage.py test browser_tests.smoke --verbosity 2
+        env:
+          SMOKE: ${{ needs.detect-changes.outputs.smoke }}
+        run: python manage.py test "$SMOKE" --verbosity 2
       - name: Upload browser UI review evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -194,7 +209,7 @@ jobs:
           retention-days: 7
 
   quality-gate:
-    name: Quality gate
+    name: ${{ (needs.detect-changes.outputs.tier == 'ui' || needs.detect-changes.outputs.tier == 'module') && 'Draft feedback' || 'Quality gate' }}
     needs: [detect-changes, test, browser]
     if: always()
     runs-on: ubuntu-latest
@@ -202,19 +217,15 @@ jobs:
       - name: Require all applicable checks
         env:
           DETECT: ${{ needs.detect-changes.result }}
-          REQUIRED: ${{ needs.detect-changes.outputs.run_django_tests }}
+          TIER: ${{ needs.detect-changes.outputs.tier }}
           DJANGO: ${{ needs.test.result }}
           BROWSER: ${{ needs.browser.result }}
         run: |
           set -eu
           test "$DETECT" = success
-          if [ "$REQUIRED" = true ]; then
-            test "$DJANGO" = success
-            test "$BROWSER" = success
-          elif [ "$REQUIRED" = false ]; then
-            test "$DJANGO" = skipped
-            test "$BROWSER" = skipped
-          else
-            exit 1
-          fi
-
+          case "$TIER" in
+            docs) test "$DJANGO" = skipped && test "$BROWSER" = skipped ;;
+            ui) test "$DJANGO" = skipped && test "$BROWSER" = success ;;
+            module|full) test "$DJANGO" = success && test "$BROWSER" = success ;;
+            *) exit 1 ;;
+          esac
