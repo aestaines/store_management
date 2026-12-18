@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Appearance{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Appearance</h1>
+<p class="text-muted">Personalize your workspace. These settings apply only to your account.</p>
+<div class="card"><div class="card-body">
+<form method="post">{% csrf_token %}
+<div class="mb-3"><label for="appearancePalette" class="form-label">Color palette</label>
+<select name="palette" id="appearancePalette" class="form-select">{% for value,label in palettes %}<option value="{{ value }}" {% if preference.palette == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div class="mb-3"><label for="appearanceMode" class="form-label">Display mode</label>
+<select name="mode" id="appearanceMode" class="form-select">{% for value,label in modes %}<option value="{{ value }}" {% if preference.mode == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<button class="btn btn-primary" name="action" value="save">Save preferences</button>
+<button class="btn btn-outline-secondary" name="action" value="reset">Restore default</button>
+</form></div></div>
+{% endblock %}

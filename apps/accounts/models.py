@@ -314,3 +314,25 @@ class PersonnelPermissionOverride(models.Model):
             models.CheckConstraint(condition=models.Q(decision__in=["allow", "deny"]), name="staff_override_valid_decision"),
         ]
         ordering = ["membership_id", "code"]
+
+
+from django.conf import settings
+
+
+class AccountAppearance(models.Model):
+    class Palette(models.TextChoices):
+        SIGNATURE = "signature", "AESBizNiz Signature"
+        MODERN = "modern", "Modern Light"
+        EMERALD = "emerald", "Emerald Green"
+        PURPLE = "purple", "Royal Purple"
+        SLATE = "slate", "Slate Gray"
+
+    class Mode(models.TextChoices):
+        LIGHT = "light", "Light"
+        DARK = "dark", "Dark"
+        SYSTEM = "system", "System"
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                                related_name="appearance")
+    palette = models.CharField(max_length=16, choices=Palette.choices, default=Palette.SIGNATURE)
+    mode = models.CharField(max_length=8, choices=Mode.choices, default=Mode.LIGHT)

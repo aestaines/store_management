@@ -32,6 +32,7 @@
       <div class="text-muted small">Business roles</div>
       <div class="mb-3">{% include "accounts/includes/business_roles.html" with assignments=my_business_roles only %}</div>
       <div class="text-muted small">Store</div><div class="fw-semibold mb-3">{{ user.store|default:"Not assigned" }}</div>
+      <a class="btn btn-outline-primary btn-sm" href="{% url 'accounts:appearance' %}"><i class="fa-solid fa-palette me-1"></i>Appearance</a>
       <a class="btn btn-outline-primary btn-sm" href="{% url 'accounts:password_change' %}"><i class="fa-solid fa-key me-1"></i>Change password</a>
       <a class="btn btn-outline-secondary btn-sm" href="{% url 'accounts:sessions' %}"><i class="fa-solid fa-laptop me-1"></i>My sessions</a>
     </div></div>

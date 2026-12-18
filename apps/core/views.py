@@ -16,6 +16,11 @@ def help_center(request):
             {"question": "Where should I start when setting up a store?", "answer": "Ask your Store Owner or administrator to confirm the business and store details, configure warehouses and POS terminals, set up staff access, and review product and tax settings before processing live sales."},
             {"question": "Why do I see different menu items from another user?", "answer": "Menu items are shown according to your assigned role and permissions. Contact your Store Owner or administrator if you need access to a task that is part of your job."},
         ]},
+        {"id": "appearance", "title": "Personal appearance", "description": "Customize your own workspace.", "faqs": [
+            {"question": "How do I change my theme?", "answer": "Open My profile, then Appearance. Choose a color palette and Light, Dark or System mode. Preview the changes and select Save preferences. Your choices are saved to your account and do not change other users' settings."},
+            {"question": "How do I quickly switch between light and dark mode?", "answer": "Use the sun or moon button near your username. It saves your display mode without reloading the page. To follow your device again, choose System in Appearance and save."},
+            {"question": "How do I restore the original theme?", "answer": "Open Appearance and select Restore default to return to AESBizNiz Signature in Light mode."},
+        ]},
         {"id": "store-settings", "title": "Store settings and VAT", "description": "Understand how store tax and payment settings affect daily operations.", "faqs": [
             {"question": "What happens when Product prices include VAT is enabled?", "answer": "When enabled, the selling price of a VATable product is treated as already including VAT. The POS extracts the VAT portion from that price; it does not add VAT on top. For example, a VAT-inclusive price of ₱112 at 12% contains ₱100 VATable sales and ₱12 VAT."},
             {"question": "What happens when Product prices include VAT is disabled?", "answer": "When disabled, the selling price of a VATable product is treated as before VAT. The applicable VAT is added during checkout. For example, ₱112 plus 12% VAT results in ₱125.44."},

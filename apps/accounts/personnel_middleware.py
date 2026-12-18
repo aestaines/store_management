@@ -4,7 +4,7 @@ from django.db.models import Q
 from .models import BusinessEntityStaffMembership, BusinessEntityMembership, UserStoreAssignment
 
 ALLOWED_VIEWS = frozenset({
-    "accounts:profile", "accounts:profile_photo", "accounts:profile_photo_update", "accounts:logout", "accounts:password_change",
+    "accounts:profile", "accounts:appearance", "accounts:profile_photo", "accounts:profile_photo_update", "accounts:logout", "accounts:password_change",
     "accounts:sessions", "accounts:session_revoke", "accounts:session_revoke_others",
 })
 

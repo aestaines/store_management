@@ -1,9 +1,11 @@
 <!doctype html>
-<html lang="en">
+{% load static %}
+<html lang="en" data-palette="{{ user.appearance.palette|default:'signature' }}" data-display-mode="{{ user.appearance.mode|default:'light' }}" data-bs-theme="{% if user.appearance.mode == 'dark' %}dark{% else %}light{% endif %}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Home{% endblock %} | {{ APP_NAME }}</title>
+  <script src="{% static 'js/appearance.js' %}?v=3"></script>
   {% include "partials/_assets_css.html" %}
 </head>
 <body>
@@ -39,6 +41,10 @@
       </span>
     </div>
     {% block topbar_extra %}{% endblock %}
+    <form id="appearanceToggle" action="{% url 'accounts:appearance' %}" method="post" data-no-loading>{% csrf_token %}
+      <button type="button" class="btn btn-light btn-sm" aria-label="Switch display mode" title="Switch display mode"><i class="fa-solid fa-moon" aria-hidden="true"></i></button>
+      <span class="visually-hidden" role="status"></span>
+    </form>
     <div class="dropdown">
       <button class="btn btn-light d-flex align-items-center gap-2" data-bs-toggle="dropdown" type="button" aria-expanded="false">
         {% load account_photos %}{% has_account_photo user as navbar_has_photo %}{% if navbar_has_photo %}<img src="{% url 'accounts:profile_photo' %}" width="32" height="32" class="rounded-circle object-fit-cover" alt="">{% else %}<i class="fa-solid fa-circle-user fa-lg text-secondary"></i>{% endif %}
@@ -59,6 +65,7 @@
       </button>
       <ul class="dropdown-menu dropdown-menu-end shadow-sm">
         <li><a class="dropdown-item" href="{% url 'accounts:profile' %}"><i class="fa-solid fa-user fa-fw me-2"></i>My profile</a></li>
+        <li><a class="dropdown-item" href="{% url 'accounts:appearance' %}"><i class="fa-solid fa-palette fa-fw me-2"></i>Appearance</a></li>
         <li><a class="dropdown-item" href="{% url 'accounts:password_change' %}"><i class="fa-solid fa-key fa-fw me-2"></i>Change password</a></li>
         <li><a class="dropdown-item" href="{% url 'accounts:sessions' %}"><i class="fa-solid fa-laptop fa-fw me-2"></i>My sessions</a></li>
         <li><hr class="dropdown-divider"></li>
