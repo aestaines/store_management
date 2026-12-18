@@ -85,7 +85,28 @@ class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
     form_class = StyledSetPasswordForm
     success_url = reverse_lazy("accounts:password_reset_complete")
 
+    def get_user(self, uidb64):
+        user = super().get_user(uidb64)
+        if user is None or not user.is_active or not user.has_usable_password():
+            return None
+        return user
+
     def form_valid(self, form):
+        from django.db import transaction
+        from django.contrib.auth.tokens import default_token_generator
+        from django.contrib.auth.views import INTERNAL_RESET_SESSION_TOKEN
+        from .models import User
+        with transaction.atomic():
+            locked = User.objects.select_for_update().filter(pk=form.user.pk).first()
+            token = self.request.session.get(INTERNAL_RESET_SESSION_TOKEN)
+            if (locked is None or not locked.is_active or not locked.has_usable_password()
+                    or not default_token_generator.check_token(locked, token)):
+                self.validlink = False
+                return self.render_to_response(self.get_context_data())
+            form.user = locked
+            return self._complete_reset(form)
+
+    def _complete_reset(self, form):
         response = super().form_valid(form)
         terminate_sessions(form.user)
         audit.record(Action.PASSWORD_CHANGE, "accounts", request=self.request, user=form.user,
@@ -111,7 +132,7 @@ def profile(request):
         messages.success(request, "Your profile was updated.")
         return redirect("accounts:profile")
     history = LoginHistory.objects.filter(user=request.user, event=LoginHistory.Event.LOGIN)[:8]
-    return render(request, "accounts/profile.html", {"form": form, "history": history})
+    return render(request, "accounts/profile.html", {"form": form, "history": history, "has_profile_photo": _profile_photo_queryset(request.user).exists(), "can_edit_profile_photo": _can_edit_profile_photo(request.user)})
 
 
 @access_required()
@@ -323,3 +344,59 @@ def login_history(request):
         "page_obj": page_obj, "querystring": querystring, "events": LoginHistory.Event.choices,
         "q": q, "event": event, "start": request.GET.get("from", ""), "end": request.GET.get("to", ""),
     })
+
+
+def _own_photo_memberships(user):
+    from .models import BusinessEntityStaffMembership
+    return BusinessEntityStaffMembership.objects.filter(user=user, is_active=True, lifecycle_status="active", business_entity__is_active=True)
+
+
+def _own_personnel_photo(user):
+    from .models import PersonnelPhoto
+    return PersonnelPhoto.objects.filter(membership__user=user,
+        membership__is_active=True, membership__lifecycle_status="active",
+        membership__business_entity__is_active=True)
+
+
+def _can_edit_profile_photo(user):
+    from .models import BusinessEntityStaffMembership
+    return _own_photo_memberships(user).count() == 1 or not BusinessEntityStaffMembership.objects.filter(user=user).exists()
+
+
+def _profile_photo_queryset(user):
+    from .models import AccountProfilePhoto, BusinessEntityStaffMembership
+    if _own_photo_memberships(user).count() == 1:
+        return _own_personnel_photo(user)
+    if not BusinessEntityStaffMembership.objects.filter(user=user).exists():
+        return AccountProfilePhoto.objects.filter(user=user)
+    return AccountProfilePhoto.objects.none()
+
+
+@access_required()
+def profile_photo(request):
+    from django.http import HttpResponse, HttpResponseNotAllowed
+    if request.method not in ("GET", "HEAD"):
+        return HttpResponseNotAllowed(["GET", "HEAD"])
+    photo = _profile_photo_queryset(request.user).first()
+    if photo is None:
+        from django.http import Http404
+        raise Http404
+    response = HttpResponse(bytes(photo.content), content_type="image/jpeg")
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@access_required()
+@require_POST
+def profile_photo_update(request):
+    from .personnel_photos import update_own_photo
+    from django.core.exceptions import ValidationError
+    try:
+        update_own_photo(actor=request.user, upload=request.FILES.get("photo"),
+                         remove=request.POST.get("action") == "remove")
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
+    else:
+        messages.success(request, "Your profile photo was updated.")
+    return redirect("accounts:profile")

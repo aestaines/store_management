@@ -108,3 +108,8 @@ For each enhancement: requirements and acceptance criteria, process flow, archit
 ## Company identity
 
 The CEO has selected **AESBizNiz Technologies** as the working company name. See [Company and Product Charter](PROJECT_ARCHITECTURE_AND_DEVELOPMENT_ROADMAP.md#company-and-product-charter) for governance, branding, funding and additional candidate modules. Legal registration and trademark clearance remain pending.
+
+## Approved account refinements — 2026-12-18
+
+- Standardize Business Users directory, administrator index and membership list, and personnel pagination: 10/25/50/100, record counts, numbered navigation, retain filters within each listing.
+- Personnel permission overrides: one identity and assigned role, per-business membership Allow/Deny/Inherit, explicit denial, scoped branch and active-account checks, audit, reset to role defaults. Owner/platform authority; delegated administrators only with explicitly bounded grant authority. No self-elevation or administrative ownership grants. Review overrides on role changes and reactivation. Preserve history. Implement resolver and endpoint authorization tests before operational access; existing restricted-personnel middleware remains in force until tenant isolation is verified.

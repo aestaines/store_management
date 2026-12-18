@@ -285,3 +285,10 @@ class PersonnelTemporaryCredential(models.Model):
     password_hash = models.CharField(max_length=128, editable=False)
     expires_at = models.DateTimeField(db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class AccountProfilePhoto(models.Model):
+    """Private account portrait for identities without a personnel membership."""
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="account_profile_photo")
+    content = models.BinaryField(editable=False)
+    updated_at = models.DateTimeField(auto_now=True)

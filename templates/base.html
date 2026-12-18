@@ -41,7 +41,7 @@
     {% block topbar_extra %}{% endblock %}
     <div class="dropdown">
       <button class="btn btn-light d-flex align-items-center gap-2" data-bs-toggle="dropdown" type="button" aria-expanded="false">
-        <i class="fa-solid fa-circle-user fa-lg text-secondary"></i>
+        {% load account_photos %}{% has_account_photo user as navbar_has_photo %}{% if navbar_has_photo %}<img src="{% url 'accounts:profile_photo' %}" width="32" height="32" class="rounded-circle object-fit-cover" alt="">{% else %}<i class="fa-solid fa-circle-user fa-lg text-secondary"></i>{% endif %}
         <span class="text-start lh-sm d-none d-sm-block">
           <span class="d-block fw-semibold small">{{ user.display_name }}</span>
           <span class="d-block text-muted" style="font-size:.72rem">

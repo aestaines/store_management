@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Personnel account status{% endblock %}
+{% block content %}
+<h3 class="page-title mb-3">Personnel account status</h3>
+<div class="card"><div class="card-body">
+<h5>{{ member.user.display_name }}</h5>
+<p>{{ member.business_entity.registered_name }} · {{ member.get_lifecycle_status_display }}</p>
+<form method="post">{% csrf_token %}
+{% if member.is_active %}
+<p>Deactivation disables login, revokes branch assignments and signs out tracked sessions. The employee must complete secure onboarding again before returning.</p>
+<button class="btn btn-danger" name="action" value="deactivate">Confirm deactivation</button>
+{% else %}
+<p>Return this employee to Pending. Review role and branch assignments and issue a new activation credential before enabling login.</p>
+<button class="btn btn-primary" name="action" value="reopen">Reopen as pending</button>
+{% endif %}
+<a class="btn btn-outline-secondary" href="{% url 'accounts:personnel_list' %}">Cancel</a>
+</form></div></div>
+{% endblock %}
