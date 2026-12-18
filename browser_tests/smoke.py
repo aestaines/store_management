@@ -1,5 +1,6 @@
 """Isolated browser smoke checks; never use real customer data."""
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 from django.contrib.auth import get_user_model
@@ -18,6 +19,26 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             password="Browser-Test-Only!42",
         )
 
+    @contextmanager
+    def traced_page(self, browser, name, width, height, state=None):
+        context = browser.new_context(viewport={"width": width, "height": height}, storage_state=state)
+        errors = []
+        try:
+            context.tracing.start(screenshots=True, snapshots=True)
+            page = context.new_page()
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            yield page
+            self.assertFalse(errors, f"JavaScript errors on {name} at {width}px: {errors}")
+        except Exception:
+            folder = Path("browser-test-artifacts")
+            folder.mkdir(exist_ok=True)
+            context.tracing.stop(path=str(folder / f"{name}-{width}.zip"))
+            raise
+        else:
+            context.tracing.stop()
+        finally:
+            context.close()
+
     def test_login_and_platform_navigation_desktop_and_mobile(self):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
@@ -27,9 +48,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             try:
                 for width, height in [(1440, 900), (768, 1024), (390, 844)]:
                     with self.subTest(width=width):
-                        context = browser.new_context(viewport={"width": width, "height": height})
-                        page = context.new_page()
-                        try:
+                        with self.traced_page(browser, "smoke", width, height) as page:
                             page.goto(self.live_server_url + reverse("accounts:login"), wait_until="domcontentloaded")
                             self.capture_ui(page, "login", width)
                             page.get_by_label("Username").fill("browseradmin")
@@ -40,13 +59,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             page.goto(self.live_server_url + reverse("accounts:user_list"), wait_until="domcontentloaded")
                             expect(page.get_by_text("browseradmin", exact=True).first).to_be_attached()
                             self.capture_ui(page, "platform-users", width)
-                        except Exception:
-                            folder = Path("browser-test-artifacts")
-                            folder.mkdir(exist_ok=True)
-                            page.screenshot(path=str(folder / f"smoke-{width}.png"), full_page=True, timeout=5000)
-                            raise
-                        finally:
-                            context.close()
+
             finally:
                 browser.close()
 
@@ -69,6 +82,15 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
         })""")
         metrics["horizontalOverflow"] = max(0, metrics["documentWidth"] - metrics["viewport"])
         (folder / f"{name}-{width}.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            overflow = metrics["horizontalOverflow"]
+            broken = len(metrics["brokenImages"])
+            labels = len(metrics["unlabeledInputs"])
+            status = "Review" if overflow or broken or labels else "OK"
+            with open(summary, "a", encoding="utf-8") as report:
+                print(f"- **{status}** {name} ({width}px) — overflow {overflow}px, "
+                      f"{broken} broken images, {labels} unlabeled controls", file=report)
         print(f"UI review {name} ({width}px): {json.dumps(metrics)}")
 
     def test_pending_personnel_branch_workflow(self):
@@ -89,16 +111,17 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 slow_mo=int(os.environ.get("BROWSER_SLOW_MS", "0")),
             )
             try:
+                state = None
                 for width, height in [(1440, 900), (768, 1024), (390, 844)]:
                     with self.subTest(width=width):
-                        context = browser.new_context(viewport={"width": width, "height": height})
-                        page = context.new_page()
-                        try:
-                            page.goto(self.live_server_url + reverse("accounts:login"))
-                            page.get_by_label("Username").fill("browseradmin")
-                            page.get_by_label("Password", exact=True).fill("Browser-Test-Only!42")
-                            page.get_by_role("button", name="Log in").click()
-                            expect(page.get_by_role("heading", name="Dashboard")).to_be_visible()
+                        with self.traced_page(browser, "personnel", width, height, state) as page:
+                            if state is None:
+                                page.goto(self.live_server_url + reverse("accounts:login"))
+                                page.get_by_label("Username").fill("browseradmin")
+                                page.get_by_label("Password", exact=True).fill("Browser-Test-Only!42")
+                                page.get_by_role("button", name="Log in").click()
+                                expect(page.get_by_role("heading", name="Dashboard")).to_be_visible()
+                                state = page.context.storage_state()
                             page.goto(self.live_server_url + reverse("accounts:personnel_branches", args=[membership.pk]))
                             expect(page.get_by_text("Configuration incomplete.", exact=False)).to_be_visible()
                             self.capture_ui(page, "personnel-branches-pending", width)
@@ -116,13 +139,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             dialog.get_by_role("button", name="Remove assignment").click()
                             expect(page.get_by_text("Configuration incomplete.", exact=False)).to_be_visible()
                             expect(page.get_by_text("Disabled login and unusable password", exact=False)).to_be_visible()
-                        except Exception:
-                            folder = Path("browser-test-artifacts")
-                            folder.mkdir(exist_ok=True)
-                            page.screenshot(path=str(folder / f"personnel-failure-{width}.png"), full_page=True, timeout=5000)
-                            raise
-                        finally:
-                            context.close()
+
             finally:
                 browser.close()
         # Verify persisted credentials after Playwright has stopped its event loop.
