@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-<body style="margin:0;background:#f1f5f9;font-family:Arial,sans-serif;color:#14283f">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="16"><tr><td align="center">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="24" style="max-width:600px;background:#ffffff;border-radius:12px">
-<tr><td style="background:#14283f;color:#ffffff;font-size:20px;font-weight:bold">AESBizNiz Technologies<br><span style="font-size:12px;font-weight:normal">Empowering Business Through Technology</span></td></tr>
-<tr><td><h1 style="font-size:24px;margin-top:0">{{ heading }}</h1>
-<div style="font-size:16px;line-height:1.6;overflow-wrap:anywhere">{{ message|linebreaksbr }}</div>
-{% if action_url %}<p style="margin:28px 0"><a href="{{ action_url }}" style="display:inline-block;background:#2563eb;color:#ffffff;padding:14px 24px;text-decoration:none;border-radius:6px;font-weight:bold">{{ action_label }}</a></p>
-<p style="font-size:13px;overflow-wrap:anywhere">If the button does not work, open this address: <a href="{{ action_url }}">{{ action_url }}</a></p>{% endif %}
-</td></tr><tr><td style="background:#e2e8f0;font-size:12px;line-height:1.6">AESBizNiz Technologies &middot; Automated account notification.<br>Keep private account information confidential.</td></tr>
+<body style="margin:0;background:#31465f;font-family:Arial,sans-serif;color:#ffffff">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="12" bgcolor="#31465f"><tr><td align="center">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#10172e" style="max-width:600px;background:#10172e;border-radius:12px">
+<tr><td align="center" bgcolor="#14283f" style="padding:30px 24px;color:#ffffff;font-size:23px;font-weight:bold;background-color:#14283f;background-image:linear-gradient(135deg,#14283f,#10172e)">AESBizNiz Technologies<br><span style="font-size:12px;font-weight:normal;color:#cbd5e1">Empowering Business Through Technology</span></td></tr>
+<tr><td align="center" style="padding:32px 24px;color:#ffffff"><p style="font-size:12px;letter-spacing:2px;color:#93c5fd;margin:0 0 16px">ACCOUNT NOTIFICATION</p><h1 style="font-size:32px;line-height:1.2;margin:0 0 24px;color:#ffffff">{{ heading }}</h1>
+<div style="font-size:16px;line-height:1.7;color:#e4e6eb;overflow-wrap:anywhere;word-break:break-word">{{ message|linebreaksbr }}</div>
+{% if action_url %}<table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:30px auto"><tr><td bgcolor="#2563eb" align="center" style="border-radius:28px"><a href="{{ action_url }}" style="display:inline-block;background:#2563eb;color:#ffffff;padding:16px 28px;text-decoration:none;border-radius:28px;font-weight:bold">{{ action_label }}</a></td></tr></table>
+<p style="font-size:13px;line-height:1.6;color:#cbd5e1;overflow-wrap:anywhere;word-break:break-all">If the button does not work, open this address:<br><a style="color:#93c5fd" href="{{ action_url }}">{{ action_url }}</a></p>{% endif %}
+</td></tr><tr><td align="center" bgcolor="#0b1120" style="padding:24px;color:#cbd5e1;font-size:12px;line-height:1.6"><strong style="color:#ffffff">AESBizNiz Technologies</strong><br>Automated account notification.<br>Keep private account information confidential.</td></tr>
 </table></td></tr></table></body></html>

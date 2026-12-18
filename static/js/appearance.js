@@ -6,8 +6,10 @@
         root.dataset.bsTheme = mode === "dark" || (mode === "system" && system.matches) ? "dark" : "light";
     }
     apply();
-    system.addEventListener("change", apply);
+    const listenSystem = (fn) => system.addEventListener ? system.addEventListener("change", fn) : system.addListener(fn);
+    listenSystem(apply);
     document.addEventListener("DOMContentLoaded", () => {
+        let syncToggle = () => {};
         const form = document.getElementById("appearanceToggle");
         if (form) {
             const button = form.querySelector("button");
@@ -20,14 +22,16 @@
                 button.setAttribute("aria-label", button.title);
             };
             sync();
-            system.addEventListener("change", sync);
+            syncToggle = sync;
+            listenSystem(sync);
             button.addEventListener("click", async () => {
                 button.disabled = true;
                 try {
                     const data = new FormData(form);
+                    const csrf = form.querySelector("[name=csrfmiddlewaretoken]").value;
                     data.set("action", "toggle");
                     data.set("mode", root.dataset.bsTheme === "dark" ? "light" : "dark");
-                    const response = await fetch(form.action, {method: "POST", body: data, credentials: "same-origin"});
+                    const response = await fetch(form.action, {method: "POST", body: data, credentials: "same-origin", headers: {"X-CSRFToken": csrf, "Accept": "application/json"}});
                     if (!response.ok) throw new Error("Save failed");
                     const result = await response.json();
                     root.dataset.displayMode = result.mode;
@@ -35,6 +39,9 @@
                     sync();
                     const modeSelect = document.getElementById("appearanceMode");
                     if (modeSelect) modeSelect.value = result.mode;
+                    root.dataset.palette = result.palette; 
+                    const paletteSelect = document.getElementById("appearancePalette");
+                    if (paletteSelect) paletteSelect.value = result.palette;
                     status.textContent = "Display mode saved.";
                 } catch {
                     status.textContent = "Unable to save display mode.";
@@ -51,6 +58,7 @@
                 root.dataset.palette = palette.value;
                 root.dataset.displayMode = mode.value;
                 apply();
+                syncToggle();
             };
             palette.addEventListener("change", preview);
             mode.addEventListener("change", preview);

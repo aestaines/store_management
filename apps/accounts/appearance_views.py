@@ -15,8 +15,8 @@ def appearance(request):
             mode = request.POST.get("mode")
             if mode not in (AccountAppearance.Mode.LIGHT, AccountAppearance.Mode.DARK):
                 return JsonResponse({"error": "Invalid mode"}, status=400)
-            AccountAppearance.objects.update_or_create(user=request.user, defaults={"mode": mode})
-            return JsonResponse({"mode": mode})
+            saved, _ = AccountAppearance.objects.update_or_create(user=request.user, defaults={"mode": mode})
+            return JsonResponse({"mode": mode, "palette": saved.palette})
         palette = request.POST.get("palette")
         mode = request.POST.get("mode")
         if request.POST.get("action") == "reset":

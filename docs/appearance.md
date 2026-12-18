@@ -11,3 +11,7 @@ Open My profile → Appearance. Choose a palette and Light, Dark or System displ
 - Verify receipt print/PDF and branded email remain independent of appearance.
 
 Shared layout styling is not a guarantee of complete module-specific contrast. Record remaining visual defects before production acceptance.
+
+## Corporate identity
+
+AESBizNiz Signature uses midnight navy #10172e, deep navy #14283f, blue #2563eb and cloud white #f1f5f9. Light palettes coordinate workspace, table headers, card headers, navigation, controls and focus states. Dark mode is neutral independent of palette. Decorative patterns are limited to welcome/authentication surfaces. The quick toggle saves the explicit mode and restores the saved palette if an unsaved preview was active.

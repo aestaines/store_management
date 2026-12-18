@@ -10,3 +10,5 @@ AESBizNiz Technologies uses a reusable HTML layout and a plain-text alternative.
 - Verify failed SMTP delivery retains existing error handling.
 
 Ownership transfer and other future notifications should reuse the layout when their workflows are implemented. Email rendering is independent of personal appearance preferences.
+
+The corporate template uses a centered midnight-navy layout, prominent white headline, blue rounded action button and visible fallback URL. Essential content is HTML text, with solid background fallbacks for clients that do not render gradients. Actual desktop and mobile email-client review is required after visual changes.

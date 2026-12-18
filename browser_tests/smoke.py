@@ -185,6 +185,9 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     page.get_by_role("button", name="Log in").click()
                     expect(page.get_by_role("heading", name="Dashboard")).to_be_visible()
                     page.goto(self.live_server_url + reverse("accounts:appearance"))
+                    for palette, background in (("signature", "rgb(241, 245, 249)"), ("modern", "rgb(248, 250, 252)"), ("emerald", "rgb(240, 253, 244)"), ("purple", "rgb(250, 245, 255)"), ("slate", "rgb(226, 232, 240)")):
+                        page.get_by_label("Color palette").select_option(palette)
+                        expect(page.locator("body")).to_have_css("background-color", background)
                     page.get_by_label("Color palette").select_option("emerald")
                     page.get_by_label("Display mode").select_option("dark")
                     expect(page.locator("html")).to_have_attribute("data-bs-theme", "dark")
