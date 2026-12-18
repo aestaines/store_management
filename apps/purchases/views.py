@@ -10,7 +10,7 @@ from django.views.decorators.http import require_POST
 from apps.catalog.models import ProductVariant
 from apps.core.crud import render_list
 from apps.core.decorators import access_any, access_required
-from apps.core.scope import scope_store
+from apps.accounts.tenant_access import tenant_warehouses
 from apps.core.tables import Column, choice_filter
 from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines
 from apps.suppliers.models import Supplier
@@ -25,7 +25,7 @@ SEE = (MANAGE, RECEIVE)
 
 
 def _orders(user):
-    return scope_store(PurchaseOrder.objects.select_related("supplier", "warehouse"), user, "warehouse__store")
+    return PurchaseOrder.objects.select_related("supplier", "warehouse").filter(warehouse__in=tenant_warehouses(user))
 
 
 def _lines_json(items):
@@ -209,8 +209,7 @@ def order_receive(request, pk):
 
 @access_required(RECEIVE)
 def receipt_list(request):
-    qs = scope_store(GoodsReceipt.objects.select_related("purchase_order", "purchase_order__supplier", "warehouse", "received_by"),
-                     request.user, "warehouse__store")
+    qs = GoodsReceipt.objects.select_related("purchase_order", "purchase_order__supplier", "warehouse", "received_by").filter(warehouse__in=tenant_warehouses(request.user))
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(Q(number__icontains=q) | Q(purchase_order__number__icontains=q) | Q(purchase_order__supplier__name__icontains=q))
@@ -226,8 +225,8 @@ def receipt_list(request):
 
 @access_required(RECEIVE)
 def receipt_detail(request, pk):
-    receipt = get_object_or_404(scope_store(GoodsReceipt.objects.select_related(
-        "purchase_order", "purchase_order__supplier", "warehouse", "received_by"), request.user, "warehouse__store"), pk=pk)
+    receipt = get_object_or_404(GoodsReceipt.objects.select_related(
+        "purchase_order", "purchase_order__supplier", "warehouse", "received_by").filter(warehouse__in=tenant_warehouses(request.user)), pk=pk)
     return render(request, "purchases/receipt_detail.html", {
         "receipt": receipt, "items": receipt.items.select_related("po_item", "po_item__variant", "po_item__variant__product", "po_item__unit")})
 
@@ -267,7 +266,7 @@ def payment_create(request):
 # ================================================================== purchase returns
 @access_required(MANAGE)
 def return_list(request):
-    qs = scope_store(PurchaseReturn.objects.select_related("supplier", "warehouse", "created_by"), request.user, "warehouse__store")
+    qs = PurchaseReturn.objects.select_related("supplier", "warehouse", "created_by").filter(warehouse__in=tenant_warehouses(request.user))
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(Q(number__icontains=q) | Q(supplier__name__icontains=q) | Q(reason__icontains=q))
@@ -303,7 +302,6 @@ def return_create(request):
 
 @access_required(MANAGE)
 def return_detail(request, pk):
-    ret = get_object_or_404(scope_store(PurchaseReturn.objects.select_related("supplier", "warehouse", "created_by"),
-                                        request.user, "warehouse__store"), pk=pk)
+    ret = get_object_or_404(PurchaseReturn.objects.select_related("supplier", "warehouse", "created_by").filter(warehouse__in=tenant_warehouses(request.user)), pk=pk)
     return render(request, "purchases/return_detail.html", {
         "ret": ret, "items": ret.items.select_related("variant", "variant__product", "unit")})
