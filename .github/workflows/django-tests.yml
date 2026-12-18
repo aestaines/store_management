@@ -40,12 +40,22 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
           tier=full
           targets=apps
           smoke=browser_tests.smoke
-          if [[ "$EVENT_NAME" == pull_request && -n "$BASE" ]]; then
+          if [[ "$EVENT_NAME" == push && -n "$BEFORE" ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            git diff --no-renames --name-only -z "$BEFORE" HEAD > "$RUNNER_TEMP/changes"
+            if [[ -s "$RUNNER_TEMP/changes" ]]; then
+              docs=true
+              while IFS= read -r -d '' file; do
+                case "$file" in *.md|docs/*) ;; *) docs=false ;; esac
+              done < "$RUNNER_TEMP/changes"
+              if [[ "$docs" == true ]]; then tier=docs; fi
+            fi
+          elif [[ "$EVENT_NAME" == pull_request && -n "$BASE" ]]; then
             git diff --no-renames --name-only -z "$BASE" HEAD > "$RUNNER_TEMP/changes"
             docs=true
             fast=true
@@ -60,6 +70,7 @@ jobs:
                 *auth*|*permission*|*tenant*|*migration*|*settings*|*security*) fast=false ;;
                 *personnel*.html|*personnel*.js) personnel=true ;;
                 static/*.css|static/*.js|templates/*.html|apps/*/templates/*.html|apps/*/static/*.css|apps/*/static/*.js) ;;
+                apps/accounts/tests/test_*.py) modules+=("apps.accounts") ;;
                 apps/*/tests/test_*.py)
                   if [[ "$file" =~ ^apps/(inventory|catalog|sales|purchases|expenses|reports)/tests/test_[a-zA-Z0-9_]+\.py$ ]]; then
                     modules+=("apps.${BASH_REMATCH[1]}")
