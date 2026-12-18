@@ -246,3 +246,21 @@ class AdministratorInvitation(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["business", "email"], name="unique_admin_invite_email"),
         ]
+
+
+class PersonnelInvitation(models.Model):
+    """One outstanding invitation per pending personnel membership.
+
+    Store only a digest, never the plaintext invitation credential.
+    This record does not confer login or operational access.
+    """
+
+    membership = models.OneToOneField(
+        BusinessEntityStaffMembership, on_delete=models.CASCADE,
+        related_name="invitation",
+    )
+    invited_by = models.ForeignKey(User, on_delete=models.PROTECT)
+    email = models.EmailField()
+    code_hash = models.CharField(max_length=64, unique=True, editable=False)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
