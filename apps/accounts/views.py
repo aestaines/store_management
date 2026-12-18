@@ -33,6 +33,10 @@ class LoginView(auth_views.LoginView):
 
     def get_default_redirect_url(self):
         user = self.request.user
+        if user.is_authenticated:
+            from .personnel_middleware import is_restricted_personnel
+            if is_restricted_personnel(user):
+                return reverse("accounts:profile")
         if user.is_authenticated and not user.has_perm("accounts.view_dashboard"):
             from .business_access import business_entities_for_user
             if business_entities_for_user(user).exists():
