@@ -154,7 +154,55 @@ class StockViewTests(RoleTestCase):
             self.client.force_login(user)
             self.assertEqual(self.client.get(reverse("inventory:adjust")).status_code, status, user.username)
 
+    def authorize_manager(self):
+        from apps.accounts.business_access import create_business_entity
+        from apps.accounts.store_access import assign_user_to_store
+        entity = create_business_entity(owner=self.manager, code="MOV", registered_name="Movement test business")
+        self.store.business_entity = entity
+        self.store.save(update_fields=["business_entity"])
+        assign_user_to_store(self.manager, self.store)
+
+    def test_overview_isolates_quantities_and_cost(self):
+        from apps.accounts.business_access import create_business_entity
+        from apps.accounts.store_access import assign_user_to_store
+
+        self.authorize_manager()
+        other, foreign = make_store("OTH", is_default=False)
+        other.business_entity = create_business_entity(
+            owner=self.owner, code="OTH", registered_name="Other business"
+        )
+        other.save(update_fields=["business_entity"])
+        assign_user_to_store(self.manager, other)
+        stock_in(self.item, foreign, 7)
+        back = Warehouse.objects.create(store=self.store, name="Back", code="BACK")
+        stock_in(self.item, back, 2)
+        self.client.force_login(self.manager)
+        url = reverse("inventory:overview")
+        for filters, expected in (({}, 12), ({"store": self.store.pk}, 12),
+                                  ({"warehouse": back.pk}, 2)):
+            with self.subTest(filters=filters):
+                response = self.client.get(url, filters)
+                row, = response.context["page_obj"]
+                self.assertEqual(row.qty, expected)
+                self.assertEqual(row.value, expected * self.item.cost_price)
+                self.assertTrue(response.context["summary"][0][1].endswith(f"{row.value:,.2f}"))
+        for filters in ({"store": other.pk}, {"warehouse": foreign.pk},
+                        {"store": self.store.pk, "warehouse": foreign.pk},
+                        {"store": "invalid"}, {"warehouse": "9" * 100}):
+            self.assertEqual(self.client.get(url, filters).status_code, 403)
+        self.client.force_login(self.inventory)
+        self.assertEqual(list(self.client.get(url).context["page_obj"]), [])
+
     def test_overview_hides_cost_from_staff_without_permission(self):
+        from apps.accounts.business_access import create_business_entity
+        from apps.accounts.store_access import assign_user_to_store
+
+        self.authorize_manager()
+        staff_store, staff_wh = make_store("STAFF", is_default=False, business_entity=create_business_entity(
+            owner=self.inventory, code="STF", registered_name="Staff test"
+        ))
+        assign_user_to_store(self.inventory, staff_store)
+        stock_in(self.item, staff_wh, 1)
         self.client.force_login(self.inventory)
         self.assertNotContains(self.client.get(reverse("inventory:overview")), "Value (cost)")
         self.client.force_login(self.manager)
@@ -172,12 +220,7 @@ class StockViewTests(RoleTestCase):
         self.assertEqual(on_hand(self.item), Decimal("7"))
 
     def test_movement_list_filters(self):
-        from apps.accounts.business_access import create_business_entity
-        from apps.accounts.store_access import assign_user_to_store
-        entity = create_business_entity(owner=self.manager, code="MOV", registered_name="Movement test business")
-        self.store.business_entity = entity
-        self.store.save(update_fields=["business_entity"])
-        assign_user_to_store(self.manager, self.store)
+        self.authorize_manager()
         stock.adjust_stock(warehouse=self.wh, variant=self.item, quantity=2, reason=Type.DAMAGED, user=None, note="n")
         self.client.force_login(self.manager)
         resp = self.client.get(reverse("inventory:movement_list"), {"type": "damaged"})

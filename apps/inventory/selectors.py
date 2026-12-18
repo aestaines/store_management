@@ -21,9 +21,10 @@ def product_stock_total():
     return Coalesce(Subquery(sub, output_field=QTY), ZERO, output_field=QTY)
 
 
-def variant_stock_total(warehouse_id=None, store_id=None):
+def variant_stock_total(warehouse_id=None, store_id=None, *, warehouses=None):
     levels = StockLevel.objects.filter(variant=OuterRef("pk"))
-    
+    if warehouses is not None:
+        levels = levels.filter(warehouse__in=warehouses)
     if warehouse_id:
         levels = levels.filter(warehouse_id=warehouse_id)
     elif store_id: #Added
@@ -62,8 +63,10 @@ def stock_status_counts():
     }
 
 
-def inventory_valuation(store_id=None, warehouse_id=None):
+def inventory_valuation(store_id=None, warehouse_id=None, *, warehouses=None):
     levels = StockLevel.objects.filter(quantity__gt=0)
+    if warehouses is not None:
+        levels = levels.filter(warehouse__in=warehouses)
     if warehouse_id:
         levels = levels.filter(warehouse_id=warehouse_id)
     elif store_id:

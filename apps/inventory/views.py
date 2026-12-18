@@ -2,12 +2,14 @@ import datetime as dt
 from decimal import Decimal
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db.models import Case, Count, DecimalField, ExpressionWrapper, F, Q, Value, When, CharField
 from django.shortcuts import get_object_or_404, redirect, render
 from django.http import HttpResponse
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
+from apps.accounts.tenant_access import tenant_stores, tenant_warehouses
 from apps.catalog.models import Category, ProductBarcode, ProductVariant
 from apps.core.crud import render_list
 from apps.core.decorators import access_required
@@ -16,7 +18,6 @@ from apps.core.tables import Column, choice_filter
 from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines, paginate
 from apps.core.exporting import export_response
 from apps.stores.models import Warehouse, Store
-from apps.stores.selectors import get_active_store
 
 from . import services
 from .forms import AdjustForm, CountForm, TransferForm
@@ -31,48 +32,39 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 VIEW, MANAGE = "accounts.view_inventory", "accounts.manage_inventory"
 
 
+def _inventory_filters(request):
+    def selected(key, choices):
+        value = request.GET.get(key) or None
+        if value and (len(value) > 19 or not value.isascii() or not value.isdecimal()
+                      or not choices.filter(pk=value).exists()):
+            raise PermissionDenied(f"Invalid or unauthorized {key}.")
+        return value
+
+    stores = tenant_stores(request.user)
+    store_id = selected("store", stores)
+    warehouses = tenant_warehouses(request.user, store=store_id)
+    return stores, store_id, warehouses, selected("warehouse", warehouses)
+
+
 # ================================================================== overview
 @access_required(VIEW)
 def overview(request):
-    
-    allowed_stores = Store.objects.filter(is_active=True)
-    user_store_id = scoped_store_id(request.user)
-    
-    if user_store_id:
-        allowed_stores = allowed_stores.filter(pk=user_store_id)
-        
-    store_id = request.GET.get("store") or None
-    
-    if store_id and not allowed_stores.filter(pk=store_id).exists():
-       store_id = None
-    
-    allowed = allowed_warehouses(request.user)
-    
-    if store_id:
-        allowed = allowed.filter(store_id=store_id)
-    else:
-        allowed = allowed.none()
-    
-    wh_id = request.GET.get("warehouse") or None
-    
-    if wh_id and not allowed.filter(pk=wh_id).exists():
-        wh_id = None
-        
-    effective_store_id = store_id or scoped_store_id(request.user)
-
+    allowed_stores, store_id, allowed, wh_id = _inventory_filters(request)
+    scope = allowed.filter(pk=wh_id) if wh_id else allowed
 
     qs = (ProductVariant.objects.filter(
             is_active=True, 
             product__is_active=True
         )
           .select_related("product", "product__category", "product__base_unit")
-          .annotate(qty=variant_stock_total(wh_id, store_id=effective_store_id))
+          .annotate(qty=variant_stock_total(warehouses=scope))
           .annotate(state=Case(When(qty__lte=0, then=Value("Out of stock")),
                                When(qty__lte=F("product__reorder_level"), then=Value("Low")),
                                default=Value("OK"), output_field=CharField()),
                     value=ExpressionWrapper(F("qty") * F("cost_price"), output_field=DecimalField(max_digits=26, decimal_places=7))))
-    
-    
+    if not scope.exists():
+        qs = qs.none()
+
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(Q(product__name__icontains=q) | Q(sku__icontains=q)
@@ -96,13 +88,9 @@ def overview(request):
     summary = []
     if request.user.has_perm("accounts.view_cost_price"):
         columns.insert(5, Column("Value (cost)", "value", "money", "end"))
-        # store = get_active_store(request.user)
-        store = (
-            Store.objects.filter(pk=store_id).first()
-            if store_id else get_active_store(request.user)
-        )
+        store = allowed_stores.filter(pk=store_id).first() if store_id else None
         symbol = store.currency_symbol if store else "₱"
-        total = inventory_valuation(store_id=effective_store_id, warehouse_id=wh_id)
+        total = inventory_valuation(warehouses=scope)
         summary.append(("Stock value at cost", f"{symbol}{total:,.2f}"))
     
     filters = [
@@ -173,17 +161,7 @@ def overview(request):
 # ================================================================== movements
 @access_required(VIEW)
 def movement_list(request):
-    from apps.accounts.tenant_access import tenant_stores, tenant_warehouses
-    from django.core.exceptions import PermissionDenied
-
-    stores = tenant_stores(request.user)
-    store_id = request.GET.get("store") or None
-    if store_id and (not store_id.isdecimal() or not stores.filter(pk=store_id).exists()):
-        raise PermissionDenied("Store is outside the authorized scope.")
-    warehouses = tenant_warehouses(request.user, store=store_id)
-    warehouse_id = request.GET.get("warehouse") or None
-    if warehouse_id and (not warehouse_id.isdecimal() or not warehouses.filter(pk=warehouse_id).exists()):
-        raise PermissionDenied("Warehouse is outside the authorized scope.")
+    stores, store_id, warehouses, warehouse_id = _inventory_filters(request)
 
     qs = StockMovement.objects.select_related(
         "warehouse",
