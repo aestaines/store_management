@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
+from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
 from .models import AccountAppearance
 
@@ -10,6 +11,12 @@ from .models import AccountAppearance
 def appearance(request):
     preference = AccountAppearance.objects.filter(user=request.user).first()
     if request.method == "POST":
+        if request.POST.get("action") == "toggle":
+            mode = request.POST.get("mode")
+            if mode not in (AccountAppearance.Mode.LIGHT, AccountAppearance.Mode.DARK):
+                return JsonResponse({"error": "Invalid mode"}, status=400)
+            AccountAppearance.objects.update_or_create(user=request.user, defaults={"mode": mode})
+            return JsonResponse({"mode": mode})
         palette = request.POST.get("palette")
         mode = request.POST.get("mode")
         if request.POST.get("action") == "reset":

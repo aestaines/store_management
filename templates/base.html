@@ -41,6 +41,10 @@
       </span>
     </div>
     {% block topbar_extra %}{% endblock %}
+    <form id="appearanceToggle" action="{% url 'accounts:appearance' %}" method="post" data-no-loading>{% csrf_token %}
+      <button type="button" class="btn btn-light btn-sm" aria-label="Switch display mode" title="Switch display mode"><i class="fa-solid fa-moon" aria-hidden="true"></i></button>
+      <span class="visually-hidden" role="status"></span>
+    </form>
     <div class="dropdown">
       <button class="btn btn-light d-flex align-items-center gap-2" data-bs-toggle="dropdown" type="button" aria-expanded="false">
         {% load account_photos %}{% has_account_photo user as navbar_has_photo %}{% if navbar_has_photo %}<img src="{% url 'accounts:profile_photo' %}" width="32" height="32" class="rounded-circle object-fit-cover" alt="">{% else %}<i class="fa-solid fa-circle-user fa-lg text-secondary"></i>{% endif %}
