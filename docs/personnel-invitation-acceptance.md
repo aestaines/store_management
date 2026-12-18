@@ -21,3 +21,7 @@ After the approved PR is merged, pull master, back up the database, run migratio
 ## Known limitations
 
 The acceptance limiter uses connection IP and fixed windows. Trusted proxy configuration, expired throttle row cleanup and broader email abuse prevention need production review. Email delivery is external and cannot be rolled back by the database. Existing legacy active personnel are not automatically restricted. This checklist is not a production security certification.
+
+## Manual acceptance record — 2026-12-18
+
+Project owner reported all 11 checklist items passed: personnel listing, pending personnel, role and branch, invitation, email verification, Invited status, password setup, personnel login, access restriction, Active status and invitation security. Master CI run 50262169900 passed. Separate manual expiry, cooldown and throttle checks were not reported. Controlled testing only.
