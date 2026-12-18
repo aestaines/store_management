@@ -68,3 +68,12 @@ def complete_assisted_setup(*, membership, secret, password, confirmation):
     PersonnelInvitation.objects.filter(membership=member).delete()
     _log(actor, member, "Assisted password setup completed; restricted login enabled.")
     return user
+
+
+@transaction.atomic
+def cancel_temporary_credential(*, actor, membership):
+    actor, member = _locked_membership(actor, membership)
+    deleted, _ = PersonnelTemporaryCredential.objects.filter(membership=member).delete()
+    if deleted:
+        _log(actor, member, "Temporary personnel credential cancelled.")
+    return bool(deleted)

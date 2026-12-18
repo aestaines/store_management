@@ -11,10 +11,12 @@
 <ul>{% for label, passed in readiness.checks %}<li>{{ label }} — {% if passed %}Ready{% else %}Required{% endif %}</li>{% endfor %}</ul>
 <form method="post">
 {% csrf_token %}
-{% if readiness.configuration_ready %}
+{% if readiness.configuration_ready and not credential %}
 {% if invitation %}<button class="btn btn-primary" name="action" value="resend">Resend invitation</button>
 {% else %}<button class="btn btn-primary" name="action" value="send">Send invitation</button>{% endif %}
+<button class="btn btn-outline-primary" name="action" value="assisted_issue">Generate temporary credential</button>
 {% endif %}
+{% if credential %}<p>Assisted credential expires: {{ credential.expires_at }}</p><button class="btn btn-outline-danger" name="action" value="assisted_cancel">Cancel temporary credential</button>{% endif %}
 {% if invitation %}<button class="btn btn-outline-danger" name="action" value="cancel">Cancel invitation</button>{% endif %}
 <a class="btn btn-outline-secondary" href="{% url 'accounts:personnel_list' %}">Back</a>
 </form></div></div>

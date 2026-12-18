@@ -65,3 +65,20 @@ class AssistedCredentialTests(TestCase):
         with self.assertRaises(ValidationError):
             complete_assisted_setup(membership=self.member, secret=secret,
                 password="Permanent-example!42", confirmation="Permanent-example!42")
+
+
+    def test_cancel_reissue_and_public_setup(self):
+        from django.urls import reverse
+        from apps.accounts.personnel_assisted import cancel_temporary_credential
+        assign_staff_branch(actor=self.owner, business_entity=self.entity,
+            user=self.member.user, store=self.branch)
+        old = issue_temporary_credential(actor=self.owner, membership=self.member)
+        self.assertTrue(cancel_temporary_credential(actor=self.owner, membership=self.member))
+        secret = issue_temporary_credential(actor=self.owner, membership=self.member)
+        url = reverse("accounts:accept_assisted")
+        data = {"username": self.member.user.username, "code": old,
+                "password": "Permanent-example!42", "confirmation": "Permanent-example!42"}
+        self.assertEqual(self.client.post(url, data).status_code, 400)
+        data["code"] = secret
+        self.assertRedirects(self.client.post(url, data), reverse("accounts:login"))
+        self.assertNotIn("_auth_user_id", self.client.session)
