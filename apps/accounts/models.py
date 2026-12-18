@@ -292,3 +292,25 @@ class AccountProfilePhoto(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="account_profile_photo")
     content = models.BinaryField(editable=False)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class PersonnelPermissionOverride(models.Model):
+    """Explicit personnel override; absence means inherit. Not a global grant."""
+    class Decision(models.TextChoices):
+        ALLOW = "allow", "Allow"
+        DENY = "deny", "Deny"
+
+    membership = models.ForeignKey(
+        BusinessEntityStaffMembership, on_delete=models.CASCADE,
+        related_name="permission_overrides",
+    )
+    code = models.CharField(max_length=80)
+    decision = models.CharField(max_length=5, choices=Decision.choices)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["membership", "code"], name="uniq_staff_permission_override"),
+            models.CheckConstraint(condition=models.Q(decision__in=["allow", "deny"]), name="staff_override_valid_decision"),
+        ]
+        ordering = ["membership_id", "code"]
