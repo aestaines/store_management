@@ -5,9 +5,12 @@ from . import administrator_invitations, views, personnel_views, personnel_branc
 
 from . import personnel_acceptance, personnel_invitation_views, personnel_lifecycle_views
 
+from . import personnel_permission_views
+
 app_name = "accounts"
 
 urlpatterns = [
+    path("personnel/<int:pk>/permissions/", personnel_permission_views.manage, name="personnel_permissions"),
     path("personnel/<int:pk>/lifecycle/", personnel_lifecycle_views.manage, name="personnel_lifecycle"),
     path("personnel/<int:pk>/invitation/", personnel_invitation_views.manage, name="personnel_invitation"),
     path("accept-assisted/", personnel_acceptance.accept_assisted, name="accept_assisted"),

@@ -122,3 +122,15 @@ class PersonnelLifecycleProfileTests(TestCase):
         self.assertRedirects(response, listing + "?" + query)
         self.member.refresh_from_db()
         self.assertEqual(self.member.lifecycle_status, "inactive")
+
+
+    def test_reopening_resets_saved_overrides(self):
+        from apps.accounts.staff_permissions import replace_staff_overrides
+        replace_staff_overrides(actor=self.owner, business_entity=self.entity,
+                                membership_id=self.member.pk, overrides={"view_sales": "deny"})
+        deactivate_personnel(actor=self.owner, membership=self.member)
+        self.assertTrue(self.member.permission_overrides.exists())
+        reopen_personnel(actor=self.owner, membership=self.member)
+        self.assertFalse(self.member.permission_overrides.exists())
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.lifecycle_status, "pending")

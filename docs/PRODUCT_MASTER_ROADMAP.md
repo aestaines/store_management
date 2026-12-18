@@ -116,3 +116,33 @@ The CEO has selected **AESBizNiz Technologies** as the working company name. See
 
 ### Status action UX convention (Dec 18, 2026)
 Simple status changes should use confirmation modals on the originating listing, with CSRF-protected POST, server-side authorization, clear consequences, and preservation of search, filters and page size/page on return. Complex workflows retain dedicated screens. Apply incrementally; existing screens are not all converted yet.
+
+
+## Approved account experience enhancements (2026-12-18)
+
+These are approved implementation backlog items, not completed features. Complete personnel permission overrides first, then branded email and appearance preferences before consolidated account acceptance.
+
+### Branded transactional email
+
+- AESBizNiz Technologies / AESBizNiz ERP official identity, consistent professional header, footer, typography and responsive email-compatible inline CSS.
+- Reusable Django HTML templates with plain-text alternatives via multipart email; clear subjects, personalized recipient and business context, clickable action buttons and fallback URLs.
+- Apply to existing personnel and administrator invitations, password reset and other existing transactional emails; reuse for future notifications.
+- Preserve existing secure invitation code, expiry, single-use and authorization checks. Never include permanent passwords. Validate trusted public URL configuration before production.
+- Future tenant logos and branding are configurable without losing platform identity. Test HTML/plain-text parity, escaping, links, expiry messaging and mobile/email-client compatibility.
+
+### Personal appearance and dark mode
+
+- Default AESBizNiz Signature light theme. Candidate palettes: Modern Light, Professional Dark, Emerald Green, Royal Purple and Slate Gray.
+- Separate palette from Light, Dark and System (device preference) display modes; quick sun/moon toggle in navigation and profile appearance settings with preview and reset.
+- Persist preferences per account across browsers/devices. Personal appearance must not modify business settings or other users' preferences.
+- Centralized CSS custom properties and Bootstrap color modes; cover navigation, dashboards, forms, tables, modals, dropdowns, charts, notifications and POS.
+- Maintain semantic status colors, accessible contrast and keyboard focus. Personal themes do not alter official invoices, receipts, regulatory documents or branded emails.
+- Optional compact spacing and collapsed sidebar preferences; future tenant branding is separate.
+- Validate default and saved preferences, cross-device persistence, system mode, responsive layouts, contrast and all supported modules. Update FAQ and user documentation.
+
+
+### Personnel permission configuration acceptance (PR 73)
+
+Configuration only: no operational access is granted by this editor. Owner/platform may configure eligible operational codes for pending or active single-business personnel. Administrative and regulatory codes are excluded. Role changes require resetting overrides first. Reopening personnel with saved overrides requires owner/platform authority and resets overrides with an audit record. Delegated administrators may edit only explicitly mapped codes when granted both staff_access.manage and the matching business capability. Unmapped codes and role changes remain owner/platform-only. Operational authorization remains outstanding.
+
+Manual acceptance after CI: open the shield action, review grouped role defaults, save Allow/Deny/Inherit, revisit to verify saved configuration, confirm reset, verify filters are preserved, verify role change is blocked until reset, verify cross-business access is rejected, deactivate and reopen with saved overrides and check audit history. Restricted personnel must remain unable to access operational modules.
