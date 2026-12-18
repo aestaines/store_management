@@ -108,3 +108,17 @@ class PersonnelLifecycleProfileTests(TestCase):
         self.user.refresh_from_db()
         self.assertFalse(self.user.is_active)
         self.assertFalse(self.user.has_usable_password())
+
+
+    def test_status_modal_preserves_listing_query(self):
+        self.client.force_login(self.owner)
+        listing = reverse("accounts:personnel_list")
+        url = reverse("accounts:personnel_lifecycle", args=[self.member.pk])
+        query = "q=worker&status=active&per_page=25&page=1"
+        response = self.client.get(listing + "?" + query)
+        self.assertContains(response, 'data-bs-target="#status-%s"' % self.member.pk)
+        self.assertContains(response, 'name="action" value="deactivate"')
+        response = self.client.post(url + "?" + query, {"action": "deactivate"})
+        self.assertRedirects(response, listing + "?" + query)
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.lifecycle_status, "inactive")

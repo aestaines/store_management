@@ -30,3 +30,5 @@ After merge, back up the local database, pull master, run migrate and check, and
 - Verify cross-business access remains denied and newly activated personnel still cannot access operational modules.
 
 Account portraits without personnel memberships are stored separately; multiple active personnel memberships do not expose an ambiguous portrait. Migration accounts.0019 is required. This is controlled local acceptance, not production approval. Password reset request throttling, comprehensive concurrency testing, permission overrides and operational tenant enforcement remain outstanding.
+
+Manual acceptance on Dec 18, 2026: Chief Alex reported 28/28 passed across profile, pagination, lifecycle and recovery. Requested refinement: use confirmation modals for simple status changes and retain applied filters and pagination. Production approval remains separate.

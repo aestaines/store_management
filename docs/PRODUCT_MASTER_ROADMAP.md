@@ -113,3 +113,6 @@ The CEO has selected **AESBizNiz Technologies** as the working company name. See
 
 - Standardize Business Users directory, administrator index and membership list, and personnel pagination: 10/25/50/100, record counts, numbered navigation, retain filters within each listing.
 - Personnel permission overrides: one identity and assigned role, per-business membership Allow/Deny/Inherit, explicit denial, scoped branch and active-account checks, audit, reset to role defaults. Owner/platform authority; delegated administrators only with explicitly bounded grant authority. No self-elevation or administrative ownership grants. Review overrides on role changes and reactivation. Preserve history. Implement resolver and endpoint authorization tests before operational access; existing restricted-personnel middleware remains in force until tenant isolation is verified.
+
+### Status action UX convention (Dec 18, 2026)
+Simple status changes should use confirmation modals on the originating listing, with CSRF-protected POST, server-side authorization, clear consequences, and preservation of search, filters and page size/page on return. Complex workflows retain dedicated screens. Apply incrementally; existing screens are not all converted yet.
