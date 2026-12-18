@@ -52,5 +52,16 @@ def manage(request, pk):
     rows = [{"code": code, "label": label, "default": code in defaults,
              "decision": current.get(code, "inherit")}
             for code, label in MODULE_PERMISSIONS if code in ELIGIBLE_CODES]
+    categories = [
+        ("Dashboard and reports", ("view_dashboard", "view_reports", "view_financial_reports")),
+        ("Sales and customers", ("use_pos", "apply_discounts", "manage_customers", "view_sales", "manage_sales_returns", "verify_payment_proofs")),
+        ("Catalog and inventory", ("view_products", "manage_products", "view_cost_price", "view_inventory", "manage_inventory")),
+        ("Purchasing and expenses", ("receive_stock", "manage_suppliers", "manage_purchases", "approve_purchases", "manage_expenses")),
+    ]
+    groups = [{"label": label, "rows": [row for row in rows if row["code"] in codes]}
+              for label, codes in categories]
+    remaining = [row for row in rows if not any(row["code"] in codes for _, codes in categories)]
+    if remaining:
+        groups.append({"label": "Other permissions", "rows": remaining})
     return render(request, "accounts/personnel_permissions.html",
-                  {"member": member, "rows": rows, "destination": destination})
+                  {"member": member, "groups": groups, "destination": destination})

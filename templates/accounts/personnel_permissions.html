@@ -10,13 +10,13 @@
 <form method="post">
 {% csrf_token %}
 <div class="card"><div class="table-responsive"><table class="table align-middle mb-0">
-<thead><tr><th>Permission</th><th>Role default</th><th>Individual override</th></tr></thead>
-<tbody>{% for row in rows %}<tr><td>{{ row.label }}</td><td>{% if row.default %}<span class="badge text-bg-success">Allowed</span>{% else %}<span class="badge text-bg-secondary">Not allowed</span>{% endif %}</td><td>
+<thead><tr><th>Permission</th><th>Role default</th><th>Individual override</th><th>Saved configuration</th></tr></thead>
+<tbody>{% for group in groups %}<tr class="table-light"><th colspan="4" scope="rowgroup">{{ group.label }}</th></tr>{% for row in group.rows %}<tr><td>{{ row.label }}</td><td>{% if row.default %}<span class="badge text-bg-success">Allowed</span>{% else %}<span class="badge text-bg-secondary">Not allowed</span>{% endif %}</td><td>
 <select class="form-select form-select-sm" name="{{ row.code }}" aria-label="{{ row.label }}">
 <option value="inherit" {% if row.decision == "inherit" %}selected{% endif %}>Inherit</option>
 <option value="allow" {% if row.decision == "allow" %}selected{% endif %}>Allow</option>
 <option value="deny" {% if row.decision == "deny" %}selected{% endif %}>Deny</option>
-</select></td></tr>{% endfor %}</tbody></table></div></div>
+</select></td><td>{% if row.decision == "allow" or row.decision == "inherit" and row.default %}<span class="badge text-bg-success">Allowed</span>{% else %}<span class="badge text-bg-secondary">Not allowed</span>{% endif %}</td></tr>{% endfor %}{% endfor %}</tbody></table></div></div>
 <div class="d-flex flex-wrap gap-2 mt-3"><a class="btn btn-outline-secondary" href="{{ destination }}">Back</a><button class="btn btn-primary" name="action" value="save">Save permissions</button><button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#resetPermissions">Reset to role defaults</button></div>
 <div class="modal fade" id="resetPermissions" tabindex="-1" aria-labelledby="resetPermissionsTitle" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="resetPermissionsTitle">Reset permissions</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">Remove all individual overrides for {{ member.user.display_name }} and restore role defaults?</div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" name="action" value="reset">Confirm reset</button></div></div></div></div>
 </form>
