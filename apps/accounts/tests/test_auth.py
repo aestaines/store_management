@@ -143,6 +143,11 @@ class PasswordResetTests(RoleTestCase):
 
         import re
         path = re.search(r"https?://[^/\s]+(/accounts/reset/\S+)", mail.outbox[0].body).group(1)
+        html, mimetype = mail.outbox[0].alternatives[0]
+        self.assertEqual(mimetype, "text/html")
+        self.assertIn("AESBizNiz Technologies", html)
+        self.assertIn("Reset My Password", html)
+        self.assertIn(path, html)
         resp = self.client.get(path, follow=True)
         final_url = resp.redirect_chain[-1][0]
         resp = self.client.post(final_url, {"new_password1": "Br4nd-New-Passw0rd", "new_password2": "Br4nd-New-Passw0rd"})
