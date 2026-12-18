@@ -1,4 +1,4 @@
-"""Issue and cancel personnel invitations without enabling login."""
+"""Internal personnel invitation and restricted activation services."""
 from datetime import timedelta
 import hashlib
 import secrets
@@ -36,7 +36,7 @@ def _log(actor, member, message):
 
 @transaction.atomic
 def issue_personnel_invitation(*, actor, membership, resend=False):
-    """Send a private code; acceptance is intentionally not implemented yet."""
+    """Send a private code; public acceptance is not exposed yet."""
     actor, member = _locked_membership(actor, membership)
     if not staff_activation_readiness(actor=actor, membership=member)["configuration_ready"]:
         raise ValidationError("Personnel configuration is not ready.")
@@ -99,14 +99,8 @@ def validate_personnel_invitation(*, code):
     return invitation
 
 
-@transaction.atomic
-def validate_personnel_password_setup(*, code, password, confirmation):
-    """Validate acceptance inputs under locks without persisting a password.
-
-    Keep this internal until the restricted-login boundary is implemented.
-    Final acceptance must repeat validation and consume the code in the
-    same transaction as activation.
-    """
+def _locked_password_setup(*, code, password, confirmation):
+    """Validate under locks held by the caller until transaction completion."""
     invitation = validate_personnel_invitation(code=code)
     try:
         actor, member = _locked_membership(invitation.invited_by, invitation.membership)
@@ -126,3 +120,34 @@ def validate_personnel_password_setup(*, code, password, confirmation):
     if password != confirmation:
         raise ValidationError("Passwords do not match.")
     validate_password(password, user=member.user)
+
+
+    return actor, member, locked
+
+
+@transaction.atomic
+def validate_personnel_password_setup(*, code, password, confirmation):
+    """Validate without persisting a password or consuming the invitation."""
+    _locked_password_setup(code=code, password=password, confirmation=confirmation)
+
+
+@transaction.atomic
+def accept_personnel_invitation(*, code, password, confirmation):
+    """Consume a single-use invitation and activate only restricted login.
+
+    Internal service only; no public endpoint or automatic session creation.
+    """
+    actor, member, invitation = _locked_password_setup(
+        code=code, password=password, confirmation=confirmation,
+    )
+    user = member.user
+    member.restricted_login = True
+    member.lifecycle_status = "active"
+    member.is_active = True
+    member.save(update_fields=["restricted_login", "lifecycle_status", "is_active", "updated_at"])
+    user.set_password(password)
+    user.is_active = True
+    user.save(update_fields=["password", "is_active"])
+    invitation.delete()
+    _log(actor, member, "Personnel invitation accepted; restricted login enabled.")
+    return user

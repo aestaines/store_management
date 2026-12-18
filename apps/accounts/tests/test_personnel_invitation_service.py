@@ -103,3 +103,42 @@ class PersonnelInvitationServiceTests(TestCase):
         cancel_personnel_invitation(actor=self.owner, membership=self.member)
         with self.assertRaises(ValidationError):
             validate_personnel_password_setup(code="setup-code", password="Strong-example!42", confirmation="Strong-example!42")
+
+
+    def test_acceptance_activates_restricted_login_and_consumes_code(self):
+        from apps.accounts.personnel_invitations import accept_personnel_invitation
+        from django.urls import reverse
+        self.ready()
+        with patch("apps.accounts.personnel_invitations.secrets.token_urlsafe", return_value="accept-code"):
+            self.issue()
+        password = "Strong-example!42"
+        user = accept_personnel_invitation(code="accept-code", password=password, confirmation=password)
+        self.member.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.check_password(password))
+        self.assertTrue(self.member.restricted_login)
+        self.assertTrue(self.member.is_active)
+        self.assertEqual(self.member.lifecycle_status, "active")
+        self.assertFalse(user.groups.exists())
+        self.assertFalse(PersonnelInvitation.objects.exists())
+        with self.assertRaises(ValidationError):
+            accept_personnel_invitation(code="accept-code", password=password, confirmation=password)
+        self.assertTrue(self.client.login(username=user.username, password=password))
+        self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("sales:pos")).status_code, 403)
+
+    def test_activation_rolls_back_on_audit_failure(self):
+        from apps.accounts.personnel_invitations import accept_personnel_invitation
+        self.ready()
+        with patch("apps.accounts.personnel_invitations.secrets.token_urlsafe", return_value="rollback-code"):
+            invitation = self.issue()
+        with patch("apps.accounts.personnel_invitations._log", side_effect=RuntimeError("audit failed")):
+            with self.assertRaises(RuntimeError):
+                accept_personnel_invitation(code="rollback-code", password="Strong-example!42", confirmation="Strong-example!42")
+        self.member.refresh_from_db()
+        self.member.user.refresh_from_db()
+        self.assertFalse(self.member.user.is_active)
+        self.assertFalse(self.member.user.has_usable_password())
+        self.assertFalse(self.member.restricted_login)
+        self.assertEqual(self.member.lifecycle_status, "pending")
+        self.assertTrue(PersonnelInvitation.objects.filter(pk=invitation.pk).exists())
