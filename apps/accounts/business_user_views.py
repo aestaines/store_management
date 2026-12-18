@@ -4,7 +4,7 @@ from django.db.models import Q, F, Value, CharField, OuterRef, Subquery, Exists,
 from django.shortcuts import render
 from django.views.decorators.http import require_GET
 from apps.core.decorators import access_required
-from apps.core.utils import paginate
+from apps.core.utils import listing_pagination
 from .business_access import business_entities_for_user
 from .models import BusinessEntityStaffMembership, BusinessEntityMembership, PersonnelPhoto
 
@@ -41,7 +41,8 @@ def business_user_list(request):
         "staff_role", "staff_active", "staff_status", "employee_id")
     qs = staff.order_by().values(*fields).union(admins.order_by().values(*fields), all=True).order_by(
         "user__first_name", "user__last_name", "user__username", "business_entity_id", "user_id")
-    page_obj, querystring = paginate(request, qs, per_page=20)
+    pagination = listing_pagination(request, qs)
+    page_obj = pagination['page_obj']
     rows = list(page_obj.object_list)
     photos = {(business_id, user_id): membership_id for business_id, user_id, membership_id in PersonnelPhoto.objects.filter(
         membership__business_entity__in=entities, membership__user_id__in=[row["user_id"] for row in rows]
@@ -50,6 +51,6 @@ def business_user_list(request):
         row["photo_membership_id"] = photos.get((row["business_entity_id"], row["user_id"]))
     page_obj.object_list = rows
     return render(request, "accounts/business_user_list.html", {
-        "page_obj": page_obj, "querystring": querystring, "q": q, "business": business,
+        **pagination, "q": q, "business": business,
         "entities": business_entities_for_user(request.user),
     })

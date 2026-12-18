@@ -585,9 +585,12 @@ def business_administrators(request, pk):
     can_manage = can_manage_business_administrators(request.user, entity)
     invitations = entity.administratorinvitation_set.filter(
         expires_at__gt=timezone.now()).order_by("email") if can_manage else ()
+    from apps.core.utils import listing_pagination
+    pagination = listing_pagination(request, memberships)
     return render(request, "stores/business_administrators.html", {
+        **pagination,
         "invitations": invitations,
-        "entity": entity, "memberships": memberships,
+        "entity": entity, "memberships": pagination["page_obj"],
         "can_manage": can_manage,
     })
 
@@ -599,7 +602,9 @@ def business_administrator_index(request):
     entities = business_entities_for_user(request.user).select_related("primary_owner").order_by("registered_name", "pk")
     if not request.user.is_active or (not request.user.is_superuser and not entities.exists()):
         raise PermissionDenied
-    return render(request, "stores/business_administrator_index.html", {"entities": entities})
+    from apps.core.utils import listing_pagination
+    pagination = listing_pagination(request, entities)
+    return render(request, "stores/business_administrator_index.html", {**pagination, "entities": pagination["page_obj"]})
 
 @access_required()
 def business_administrator_add(request, pk):

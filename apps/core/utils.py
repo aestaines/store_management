@@ -78,3 +78,14 @@ def decimal_or_error(value, label, *, minimum=None, error=ValueError):
     if minimum is not None and number < minimum:
         raise error(f"{label} must be at least {minimum}.")
     return number
+
+
+def listing_pagination(request, queryset):
+    """Bounded page sizes and shared listing template context."""
+    options = (10, 25, 50, 100)
+    raw = request.GET.get("per_page", "10")
+    size = int(raw) if raw in tuple(map(str, options)) else 10
+    page_obj, querystring = paginate(request, queryset, per_page=size)
+    return {"page_obj": page_obj, "querystring": querystring,
+            "per_page": size, "per_page_options": options,
+            "page_range": list(page_obj.paginator.get_elided_page_range(page_obj.number))}

@@ -6,7 +6,7 @@ from .models import PersonnelPhoto, PersonnelInvitation
 from django.utils import timezone
 from .personnel_photos import update_photo
 from apps.core.decorators import access_required
-from apps.core.utils import paginate
+from apps.core.utils import listing_pagination
 from .business_access import business_entities_for_user
 from .models import BusinessEntityStaffMembership
 from .personnel import personnel_for_user
@@ -30,7 +30,8 @@ def personnel_list(request):
     qs = qs.annotate(has_photo=Exists(PersonnelPhoto.objects.filter(membership_id=OuterRef("pk"))))
     qs = qs.annotate(invited=Exists(PersonnelInvitation.objects.filter(membership_id=OuterRef("pk"), expires_at__gt=timezone.now())),
                      invitation_expired=Exists(PersonnelInvitation.objects.filter(membership_id=OuterRef("pk"), expires_at__lte=timezone.now())))
-    page_obj, querystring = paginate(request, qs, per_page=20)
+    pagination = listing_pagination(request, qs)
+    page_obj = pagination['page_obj']
     rows = list(page_obj.object_list)
     permissions = {}
     for membership in rows:
@@ -46,7 +47,7 @@ def personnel_list(request):
         manageable = manageable.filter(pk=entity)
     return render(request, "accounts/personnel_list.html", {
         "can_add_personnel": manageable.exists(),
-        "page_obj": page_obj, "querystring": querystring, "entities": entities,
+        **pagination, "entities": entities,
         "business": entity, "q": q, "role": role, "status": status,
         "roles": BusinessEntityStaffMembership._meta.get_field("role").choices,
     })
