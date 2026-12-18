@@ -1,5 +1,13 @@
 """Upload and confirm a short-lived, server-side personnel preview."""
 import csv
+import hashlib
+from datetime import timedelta
+from django.db import transaction
+from django.utils import timezone
+from django.shortcuts import get_object_or_404
+from openpyxl import Workbook
+from .models import PersonnelImportHistory
+from .staff_access import _authorized_entity
 import secrets
 import time
 
@@ -39,7 +47,7 @@ def manage(request):
                 results = preview_personnel(actor=request.user, business_entity=entity, rows=rows)
                 token = secrets.token_urlsafe(24)
                 request.session[SESSION_KEY] = {"actor": request.user.pk, "entity": entity.pk,
-                    "rows": rows, "token": token, "expires": time.time() + 900}
+                    "rows": rows, "filename": request.FILES["file"].name[:255], "token": token, "expires": time.time() + 900}
                 context.update(results=results, token=token, entity=entity, preview=True)
             elif action == "confirm":
                 pending = request.session.get(SESSION_KEY)
@@ -49,11 +57,20 @@ def manage(request):
                 if entity is None:
                     raise PermissionDenied
                 request.session.pop(SESSION_KEY, None)
-                results = import_personnel(actor=request.user, business_entity=entity, rows=pending["rows"])
-                context.update(results=results, entity=entity, completed=True)
-                request.session["personnel_import_rejections"] = {"actor": request.user.pk,
-                    "entity": entity.pk, "expires": time.time() + 900,
-                    "results": [result for result in results if not result["valid"]]}
+                with transaction.atomic():
+                    _authorized_entity(request.user, entity)
+                    _authorized_entity(request.user, entity, "staff_access.manage")
+                    digest = hashlib.sha256(pending["token"].encode()).hexdigest()
+                    if PersonnelImportHistory.objects.filter(confirmation_digest=digest).exists():
+                        raise ValidationError("This preview has already been imported.")
+                    results = import_personnel(actor=request.user, business_entity=entity, rows=pending["rows"])
+                    rejected_rows = [result for result in results if not result["valid"]]
+                    receipt = PersonnelImportHistory.objects.create(
+                        actor=request.user, business_entity=entity, filename=pending["filename"],
+                        created_count=len(results) - len(rejected_rows), rejected_count=len(rejected_rows),
+                        rejected_rows=rejected_rows, correction_expires_at=timezone.now() + timedelta(days=7),
+                        confirmation_digest=digest)
+                context.update(results=results, entity=entity, completed=True, receipt=receipt)
             else:
                 raise ValidationError("Unknown import action.")
         except ValidationError as exc:
@@ -77,20 +94,44 @@ def template(request):
     return response
 
 
+def _history_scope(actor):
+    ids = [e.pk for e in personnel_manageable_entities(actor)
+           if has_business_permission(actor, e, "staff_access.manage")]
+    if not ids:
+        raise PermissionDenied
+    return PersonnelImportHistory.objects.filter(business_entity_id__in=ids)
+
+
 @login_required
 @require_http_methods(["GET"])
-def rejected(request):
-    data = request.session.get("personnel_import_rejections")
-    if not data or data["actor"] != request.user.pk or data["expires"] < time.time():
-        raise PermissionDenied
-    if not any(e.pk == data["entity"] and has_business_permission(request.user, e, "staff_access.manage") for e in personnel_manageable_entities(request.user)):
-        raise PermissionDenied
-    response = HttpResponse(content_type="text/csv")
-    response["Content-Disposition"] = 'attachment; filename="personnel-rejected.csv"'
+def history(request):
+    from django.core.paginator import Paginator
+    records = _history_scope(request.user).select_related("actor", "business_entity").defer("rejected_rows")
+    response = render(request, "accounts/personnel_import_history.html",
+                      {"page_obj": Paginator(records, 25).get_page(request.GET.get("page")), "now": timezone.now()})
     response["Cache-Control"] = "private, no-store"
-    writer = csv.writer(response)
-    writer.writerow((*COLUMNS, "original_row", "error_notes", "admin_notes"))
-    for result in data["results"]:
+    return response
+
+
+@login_required
+@require_http_methods(["GET"])
+def rejected(request, pk):
+    data = get_object_or_404(_history_scope(request.user), pk=pk, correction_expires_at__gt=timezone.now())
+    headers = (*COLUMNS, "original_row", "error_code", "error_notes", "suggested_action", "admin_notes")
+    rows = [headers]
+    for result in data.rejected_rows:
         row = result["row"]
-        writer.writerow([safe_export_cell(row[k]) for k in COLUMNS] + [row["original_row"], safe_export_cell("; ".join(result["errors"])), ""])
+        rows.append([safe_export_cell(row[k]) for k in COLUMNS] + [row["original_row"], "VALIDATION", safe_export_cell("; ".join(result["errors"])), "Correct the reported values and upload again.", ""])
+    if request.GET.get("format") == "xlsx":
+        book = Workbook()
+        for row in rows:
+            book.active.append(row)
+        response = HttpResponse(content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        response["Content-Disposition"] = 'attachment; filename="personnel-rejected.xlsx"'
+        book.save(response)
+    else:
+        response = HttpResponse(content_type="text/csv")
+        response["Content-Disposition"] = 'attachment; filename="personnel-rejected.csv"'
+        csv.writer(response).writerows(rows)
+    response["Cache-Control"] = "private, no-store"
     return response
