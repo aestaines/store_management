@@ -89,3 +89,22 @@ class PersonnelLifecycleProfileTests(TestCase):
         self.assertContains(self.client.get(reverse("accounts:profile")), url)
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(url).status_code, 404)
+
+
+    def test_old_password_reset_link_invalid_after_deactivation(self):
+        from django.contrib.auth.tokens import default_token_generator
+        from django.utils.encoding import force_bytes
+        from django.utils.http import urlsafe_base64_encode
+        token = default_token_generator.make_token(self.user)
+        uid = urlsafe_base64_encode(force_bytes(self.user.pk))
+        url = reverse("accounts:password_reset_confirm", args=[uid, token])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 302)
+        confirm = response["Location"]
+        deactivate_personnel(actor=self.owner, membership=self.member)
+        response = self.client.post(confirm, {"new_password1": "Different-example!42",
+                                             "new_password2": "Different-example!42"})
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+        self.assertFalse(self.user.has_usable_password())

@@ -85,7 +85,28 @@ class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
     form_class = StyledSetPasswordForm
     success_url = reverse_lazy("accounts:password_reset_complete")
 
+    def get_user(self, uidb64):
+        user = super().get_user(uidb64)
+        if user is None or not user.is_active or not user.has_usable_password():
+            return None
+        return user
+
     def form_valid(self, form):
+        from django.db import transaction
+        from django.contrib.auth.tokens import default_token_generator
+        from django.contrib.auth.views import INTERNAL_RESET_SESSION_TOKEN
+        from .models import User
+        with transaction.atomic():
+            locked = User.objects.select_for_update().filter(pk=form.user.pk).first()
+            token = self.request.session.get(INTERNAL_RESET_SESSION_TOKEN)
+            if (locked is None or not locked.is_active or not locked.has_usable_password()
+                    or not default_token_generator.check_token(locked, token)):
+                self.validlink = False
+                return self.render_to_response(self.get_context_data())
+            form.user = locked
+            return self._complete_reset(form)
+
+    def _complete_reset(self, form):
         response = super().form_valid(form)
         terminate_sessions(form.user)
         audit.record(Action.PASSWORD_CHANGE, "accounts", request=self.request, user=form.user,
