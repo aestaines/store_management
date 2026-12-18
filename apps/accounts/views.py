@@ -111,7 +111,7 @@ def profile(request):
         messages.success(request, "Your profile was updated.")
         return redirect("accounts:profile")
     history = LoginHistory.objects.filter(user=request.user, event=LoginHistory.Event.LOGIN)[:8]
-    return render(request, "accounts/profile.html", {"form": form, "history": history, "has_profile_photo": _own_personnel_photo(request.user).count() == 1})
+    return render(request, "accounts/profile.html", {"form": form, "history": history, "has_profile_photo": _own_personnel_photo(request.user).count() == 1, "can_edit_profile_photo": _own_photo_memberships(request.user).count() == 1})
 
 
 @access_required()
@@ -325,6 +325,11 @@ def login_history(request):
     })
 
 
+def _own_photo_memberships(user):
+    from .models import BusinessEntityStaffMembership
+    return BusinessEntityStaffMembership.objects.filter(user=user, is_active=True, lifecycle_status="active", business_entity__is_active=True)
+
+
 def _own_personnel_photo(user):
     from .models import PersonnelPhoto
     return PersonnelPhoto.objects.filter(membership__user=user,
@@ -345,3 +350,18 @@ def profile_photo(request):
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+@access_required()
+@require_POST
+def profile_photo_update(request):
+    from .personnel_photos import update_own_photo
+    from django.core.exceptions import ValidationError
+    try:
+        update_own_photo(actor=request.user, upload=request.FILES.get("photo"),
+                         remove=request.POST.get("action") == "remove")
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
+    else:
+        messages.success(request, "Your profile photo was updated.")
+    return redirect("accounts:profile")

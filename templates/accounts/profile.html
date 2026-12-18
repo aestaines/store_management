@@ -9,6 +9,16 @@
       {% else %}<div class="rounded-circle bg-light border d-flex align-items-center justify-content-center" style="width:88px;height:88px"><i class="fa-solid fa-user fa-2x text-secondary"></i></div>{% endif %}
       <div><div class="fw-semibold">{{ user.display_name }}</div><div class="text-muted small">@{{ user.username }}</div></div>
     </div>
+    {% if can_edit_profile_photo %}
+    <form method="post" enctype="multipart/form-data" action="{% url 'accounts:profile_photo_update' %}" class="mb-4">
+      {% csrf_token %}
+      <label for="profile-photo" class="form-label">Profile photo</label>
+      <input id="profile-photo" type="file" name="photo" accept="image/jpeg,image/png,image/webp" class="form-control mb-2">
+      <div class="form-text mb-2">JPEG, PNG or WebP, maximum 2 MB.</div>
+      <button class="btn btn-outline-primary btn-sm" name="action" value="upload">Upload photo</button>
+      {% if has_profile_photo %}<button class="btn btn-outline-danger btn-sm" name="action" value="remove">Remove photo</button>{% endif %}
+    </form>
+    {% endif %}
     <form method="post" novalidate>{% csrf_token %}
       <div class="mb-3"><label class="form-label fw-semibold">Username</label><input class="form-control" value="{{ user.username }}" disabled></div>
       {% include "partials/_form_fields.html" %}

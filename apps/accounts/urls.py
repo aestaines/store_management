@@ -18,6 +18,7 @@ urlpatterns = [
     path("login/", views.LoginView.as_view(), name="login"),
     path("logout/", LogoutView.as_view(), name="logout"),
 
+    path("profile/photo/update/", views.profile_photo_update, name="profile_photo_update"),
     path("profile/photo/", views.profile_photo, name="profile_photo"),
     path("profile/", views.profile, name="profile"),
     path("password/change/", views.PasswordChangeView.as_view(), name="password_change"),

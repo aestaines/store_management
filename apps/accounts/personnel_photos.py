@@ -43,3 +43,31 @@ def update_photo(*, actor, membership, content=None, remove=False):
     record(Action.UPDATE, "accounts", user=actor, instance=membership,
            old={"has_photo": had_photo}, new={"has_photo": not remove},
            message="Personnel photo removed." if remove else "Personnel photo uploaded or replaced.")
+
+
+@transaction.atomic
+def update_own_photo(*, actor, upload=None, remove=False):
+    from django.core.exceptions import PermissionDenied
+    from .models import User
+    from apps.stores.models import BusinessEntity
+    candidates = BusinessEntityStaffMembership.objects.filter(
+        user=actor, is_active=True, lifecycle_status="active", business_entity__is_active=True)
+    if candidates.count() != 1:
+        raise PermissionDenied
+    candidate = candidates.get()
+    BusinessEntity.objects.select_for_update().get(pk=candidate.business_entity_id, is_active=True)
+    member = BusinessEntityStaffMembership.objects.select_for_update().get(pk=candidate.pk)
+    target = User.objects.select_for_update().get(pk=actor.pk)
+    if not target.is_active or not member.is_active or member.lifecycle_status != "active" or member.user_id != target.pk:
+        raise PermissionDenied
+    if bool(upload) == bool(remove):
+        raise ValidationError("Choose a photo or remove the existing photo.")
+    existing = PersonnelPhoto.objects.filter(membership=member)
+    had_photo = existing.exists()
+    if remove:
+        existing.delete()
+    else:
+        PersonnelPhoto.objects.update_or_create(membership=member, defaults={"content": normalize_photo(upload)})
+    record(Action.UPDATE, "accounts", user=target, instance=member,
+           old={"has_photo": had_photo}, new={"has_photo": not remove},
+           message="Personal profile photo removed." if remove else "Personal profile photo updated.")
