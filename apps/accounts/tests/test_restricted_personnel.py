@@ -56,3 +56,11 @@ class RestrictedPersonnelTests(TestCase):
         self.member.is_active = False
         self.member.save(update_fields=["lifecycle_status", "restricted_login", "is_active"])
         self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 403)
+
+
+    def test_login_ignores_operational_next_for_restricted_user(self):
+        self.client.logout()
+        response = self.client.post(reverse("accounts:login") + "?next=/sales/", {
+            "username": self.user.username, "password": "Strong-example!42", "next": "/sales/",
+        })
+        self.assertRedirects(response, reverse("accounts:profile"))

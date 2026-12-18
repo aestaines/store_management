@@ -31,6 +31,12 @@ class LoginView(auth_views.LoginView):
     authentication_form = LoginForm
     redirect_authenticated_user = True
 
+    def get_success_url(self):
+        from .personnel_middleware import is_restricted_personnel
+        if is_restricted_personnel(self.request.user):
+            return reverse("accounts:profile")
+        return super().get_success_url()
+
     def get_default_redirect_url(self):
         user = self.request.user
         if user.is_authenticated:
