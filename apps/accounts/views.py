@@ -111,7 +111,7 @@ def profile(request):
         messages.success(request, "Your profile was updated.")
         return redirect("accounts:profile")
     history = LoginHistory.objects.filter(user=request.user, event=LoginHistory.Event.LOGIN)[:8]
-    return render(request, "accounts/profile.html", {"form": form, "history": history})
+    return render(request, "accounts/profile.html", {"form": form, "history": history, "has_profile_photo": _own_personnel_photo(request.user).count() == 1})
 
 
 @access_required()
@@ -323,3 +323,25 @@ def login_history(request):
         "page_obj": page_obj, "querystring": querystring, "events": LoginHistory.Event.choices,
         "q": q, "event": event, "start": request.GET.get("from", ""), "end": request.GET.get("to", ""),
     })
+
+
+def _own_personnel_photo(user):
+    from .models import PersonnelPhoto
+    return PersonnelPhoto.objects.filter(membership__user=user,
+        membership__is_active=True, membership__lifecycle_status="active",
+        membership__business_entity__is_active=True)
+
+
+@access_required()
+def profile_photo(request):
+    from django.http import HttpResponse, HttpResponseNotAllowed
+    if request.method not in ("GET", "HEAD"):
+        return HttpResponseNotAllowed(["GET", "HEAD"])
+    photos = _own_personnel_photo(request.user)
+    if photos.count() != 1:
+        from django.http import Http404
+        raise Http404
+    response = HttpResponse(bytes(photos.get().content), content_type="image/jpeg")
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
