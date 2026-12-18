@@ -125,3 +125,16 @@ class StaffOverrideServiceTests(TestCase):
         self.replace({"use_pos": "deny"}, actor=self.other)
         self.assertEqual(dict(self.member.permission_overrides.values_list("code", "decision")),
                          {"use_pos": "deny"})
+
+
+    def test_delegated_role_change_cannot_bypass_grants(self):
+        from apps.accounts.business_permission_service import replace_business_permissions
+        from apps.accounts.staff_access import change_staff_role
+        admin = add_business_administrator(actor=self.owner, business_entity=self.entity, user=self.other)
+        replace_business_permissions(actor=self.owner, business_entity=self.entity,
+                                     membership_id=admin.pk, codes=["staff_access.manage", "inventory.view"])
+        with self.assertRaises(PermissionDenied):
+            change_staff_role(actor=self.other, business_entity=self.entity,
+                              user=self.member.user, role="Store Manager")
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.role, "Cashier")
