@@ -8,7 +8,7 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth.forms import UserCreationForm
 from django.core.exceptions import PermissionDenied
-from django.core.mail import send_mail
+from .branded_email import send_branded_email as send_mail
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -83,7 +83,7 @@ def invite(request, pk):
                         f"Open {url} and enter this private code within 24 hours:\n{code}\n"
                         "If you already have a login, contact the owner to use the existing account process. "
                         "If you did not expect this invitation, ignore it.",
-                        None, [email],
+                        email, action_url=url, action_label="Accept Invitation",
                     )
                     if not sent:
                         raise SMTPException()

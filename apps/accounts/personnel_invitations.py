@@ -6,7 +6,7 @@ from smtplib import SMTPException
 
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.core.mail import send_mail
+from .branded_email import send_branded_email as send_mail
 from django.db import transaction
 from django.utils import timezone
 
@@ -60,7 +60,7 @@ def issue_personnel_invitation(*, actor, membership, resend=False, acceptance_ur
                      (f"Open {acceptance_url} to accept your invitation.\n" if acceptance_url else "") +
                      f"Your private personnel invitation code is: {code}\n"
                      "It expires in 24 hours. Do not share it.",
-                     None, [invitation.email]):
+                     invitation.email, action_url=acceptance_url, action_label="Activate My Account"):
         raise SMTPException("Invitation email delivery failed.")
     member.invitation_last_sent_at = now
     member.save(update_fields=["invitation_last_sent_at"])
