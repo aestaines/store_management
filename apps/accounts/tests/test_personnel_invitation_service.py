@@ -142,3 +142,22 @@ class PersonnelInvitationServiceTests(TestCase):
         self.assertFalse(self.member.restricted_login)
         self.assertEqual(self.member.lifecycle_status, "pending")
         self.assertTrue(PersonnelInvitation.objects.filter(pk=invitation.pk).exists())
+
+
+    def test_acceptance_page_and_csrf(self):
+        from django.test import Client
+        from django.urls import reverse
+        self.ready()
+        with patch("apps.accounts.personnel_invitations.secrets.token_urlsafe", return_value="page-code"):
+            self.issue()
+        url = reverse("accounts:accept_personnel")
+        data = {"code": "page-code", "password": "Strong-example!42", "confirmation": "Strong-example!42"}
+        client = Client(enforce_csrf_checks=True)
+        response = client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(client.post(url, data).status_code, 403)
+        data["csrfmiddlewaretoken"] = client.cookies["csrftoken"].value
+        self.assertRedirects(client.post(url, data), reverse("accounts:login"))
+        self.assertNotIn("_auth_user_id", client.session)
+        self.assertEqual(client.post(url, data).status_code, 400)
