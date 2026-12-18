@@ -2,7 +2,8 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import render
 from django.db import transaction
 from django.db.models import Exists, OuterRef
-from .models import PersonnelPhoto
+from .models import PersonnelPhoto, PersonnelInvitation
+from django.utils import timezone
 from .personnel_photos import update_photo
 from apps.core.decorators import access_required
 from apps.core.utils import paginate
@@ -27,6 +28,8 @@ def personnel_list(request):
     qs = personnel_for_user(request.user, business_entity_id=int(entity) if entity else None,
                             search=q, role=role, status=status)
     qs = qs.annotate(has_photo=Exists(PersonnelPhoto.objects.filter(membership_id=OuterRef("pk"))))
+    qs = qs.annotate(invited=Exists(PersonnelInvitation.objects.filter(membership_id=OuterRef("pk"), expires_at__gt=timezone.now())),
+                     invitation_expired=Exists(PersonnelInvitation.objects.filter(membership_id=OuterRef("pk"), expires_at__lte=timezone.now())))
     page_obj, querystring = paginate(request, qs, per_page=20)
     rows = list(page_obj.object_list)
     permissions = {}

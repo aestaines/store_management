@@ -161,3 +161,25 @@ class PersonnelInvitationServiceTests(TestCase):
         self.assertRedirects(client.post(url, data), reverse("accounts:login"))
         self.assertNotIn("_auth_user_id", client.session)
         self.assertEqual(client.post(url, data).status_code, 400)
+
+
+    def test_management_view_scope_and_status_filters(self):
+        from django.urls import reverse
+        from apps.accounts.personnel import personnel_for_user
+        self.ready()
+        url = reverse("accounts:personnel_invitation", args=[self.member.pk])
+        self.client.force_login(self.outsider)
+        self.assertIn(self.client.post(url, {"action": "send"}).status_code, (403, 404))
+        self.assertFalse(PersonnelInvitation.objects.exists())
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertTrue(personnel_for_user(self.owner, status="pending").filter(pk=self.member.pk).exists())
+        self.assertRedirects(self.client.post(url, {"action": "send"}), url)
+        invitation = PersonnelInvitation.objects.get(membership=self.member)
+        self.assertIn(reverse("accounts:accept_personnel"), mail.outbox[-1].body)
+        self.assertTrue(personnel_for_user(self.owner, status="invited").filter(pk=self.member.pk).exists())
+        self.assertFalse(personnel_for_user(self.owner, status="pending").filter(pk=self.member.pk).exists())
+        PersonnelInvitation.objects.filter(pk=invitation.pk).update(expires_at=timezone.now()-timedelta(seconds=1))
+        self.assertTrue(personnel_for_user(self.owner, status="expired").filter(pk=self.member.pk).exists())
+        self.assertRedirects(self.client.post(url, {"action": "cancel"}), url)
+        self.assertFalse(PersonnelInvitation.objects.exists())
