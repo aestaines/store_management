@@ -273,3 +273,15 @@ class PersonnelAcceptanceThrottle(models.Model):
     key = models.CharField(max_length=64, primary_key=True)
     attempts = models.PositiveIntegerField(default=0)
     expires_at = models.DateTimeField(db_index=True)
+
+
+class PersonnelTemporaryCredential(models.Model):
+    """Pending assisted setup; does not enable authentication."""
+    membership = models.OneToOneField(
+        BusinessEntityStaffMembership, on_delete=models.CASCADE,
+        related_name="temporary_credential",
+    )
+    issued_by = models.ForeignKey(User, on_delete=models.PROTECT)
+    password_hash = models.CharField(max_length=128, editable=False)
+    expires_at = models.DateTimeField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
