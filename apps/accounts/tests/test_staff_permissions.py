@@ -104,7 +104,9 @@ class StaffOverrideServiceTests(TestCase):
         self.assertContains(self.client.get(url + query), "Saved configuration")
         self.assertEqual(self.client.get(url + query).status_code, 200)
         self.replace({"view_sales": "deny"})
-        response = self.client.post(url + query, {"action": "reset"})
+        from apps.accounts.staff_permissions import configuration_version
+        version = configuration_version(self.member.role, {"view_sales": "deny"})
+        response = self.client.post(url + query, {"action": "reset", "version": version})
         self.assertRedirects(response, reverse("accounts:personnel_list") + query)
         self.assertFalse(self.member.permission_overrides.exists())
         self.client.force_login(self.other)
@@ -138,3 +140,14 @@ class StaffOverrideServiceTests(TestCase):
                               user=self.member.user, role="Store Manager")
         self.member.refresh_from_db()
         self.assertEqual(self.member.role, "Cashier")
+
+
+    def test_stale_configuration_cannot_overwrite_newer_changes(self):
+        from apps.accounts.staff_permissions import configuration_version
+        version = configuration_version(self.member.role, {})
+        self.replace({"view_sales": "deny"})
+        with self.assertRaises(ValidationError):
+            replace_staff_overrides(actor=self.owner, business_entity=self.entity,
+                membership_id=self.member.pk, overrides={}, expected_version=version)
+        self.assertEqual(dict(self.member.permission_overrides.values_list("code", "decision")),
+                         {"view_sales": "deny"})

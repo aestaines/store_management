@@ -7,7 +7,7 @@ from apps.core.decorators import access_required
 from .business_access import can_manage_business_administrators
 from .personnel import personnel_for_user
 from .roles import MODULE_PERMISSIONS, ROLE_PERMISSIONS
-from .staff_permissions import ELIGIBLE_CODES, replace_staff_overrides, editable_override_codes
+from .staff_permissions import ELIGIBLE_CODES, replace_staff_overrides, editable_override_codes, configuration_version
 
 
 @access_required()
@@ -43,7 +43,8 @@ def manage(request, pk):
             else:
                 raise ValidationError("Invalid action.")
             replace_staff_overrides(actor=request.user, business_entity=member.business_entity,
-                                    membership_id=member.pk, overrides=desired)
+                                    membership_id=member.pk, overrides=desired,
+                                    expected_version=request.POST.get('version', ''))
         except ValidationError as exc:
             messages.error(request, " ".join(exc.messages))
         else:
@@ -65,4 +66,4 @@ def manage(request, pk):
     if remaining:
         groups.append({"label": "Other permissions", "rows": remaining})
     return render(request, "accounts/personnel_permissions.html",
-                  {"member": member, "groups": groups, "destination": destination, "full_reset": editable == ELIGIBLE_CODES})
+                  {"member": member, "groups": groups, "destination": destination, "full_reset": editable == ELIGIBLE_CODES, "version": configuration_version(member.role, current)})

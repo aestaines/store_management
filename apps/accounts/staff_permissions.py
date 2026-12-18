@@ -3,6 +3,8 @@
 Do not use this resolver to bypass tenant, branch, account or middleware checks.
 """
 from .roles import ROLE_PERMISSIONS, MANAGER, CASHIER, INVENTORY, PURCHASING, ACCOUNTANT
+import hashlib
+import json
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from apps.audit_logs.services import Action, record
@@ -59,8 +61,12 @@ def configured_permissions(membership):
     return frozenset(result)
 
 
+def configuration_version(role, overrides):
+    return hashlib.sha256(json.dumps([role, overrides], sort_keys=True).encode()).hexdigest()
+
+
 @transaction.atomic
-def replace_staff_overrides(*, actor, business_entity, membership_id, overrides):
+def replace_staff_overrides(*, actor, business_entity, membership_id, overrides, expected_version=None):
     """Replace configuration within the actor’s explicit business grant limits."""
     entity = BusinessEntity.objects.select_for_update().filter(
         pk=getattr(business_entity, "pk", business_entity), is_active=True,
@@ -91,6 +97,8 @@ def replace_staff_overrides(*, actor, business_entity, membership_id, overrides)
     ):
         raise ValidationError("Invalid personnel permission override.")
     previous = dict(member.permission_overrides.values_list("code", "decision"))
+    if expected_version is not None and expected_version != configuration_version(member.role, previous):
+        raise ValidationError("Permissions or role changed. Reload and review before saving.")
     changed = {code for code in previous.keys() | overrides.keys()
                if previous.get(code) != overrides.get(code)}
     if not changed <= editable:

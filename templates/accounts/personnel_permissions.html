@@ -9,6 +9,7 @@
 </div></div>
 <form method="post">
 {% csrf_token %}
+<input type="hidden" name="version" value="{{ version }}">
 <div class="card"><div class="table-responsive"><table class="table align-middle mb-0">
 <thead><tr><th>Permission</th><th>Role default</th><th>Individual override</th><th>Saved configuration</th></tr></thead>
 <tbody>{% for group in groups %}<tr class="table-light"><th colspan="4" scope="rowgroup">{{ group.label }}</th></tr>{% for row in group.rows %}<tr><td>{{ row.label }}</td><td>{% if row.default %}<span class="badge text-bg-success">Allowed</span>{% else %}<span class="badge text-bg-secondary">Not allowed</span>{% endif %}</td><td>
