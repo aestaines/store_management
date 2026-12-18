@@ -329,17 +329,23 @@ Reports support filtering and data export according to the capabilities of each 
 
 | Role | Main access |
 |---|---|
-| Super Administrator | Full system access |
-| Store Owner | Full access, including users, roles, settings and audit logs |
+| Super Administrator | Platform setup, owner assignment, initial manager setup and exceptional support across businesses |
+| Store Owner | Business oversight for the designated owner. The account role alone does not establish ownership. |
 | Store Manager | Catalog, inventory, purchasing, approvals, customers, sales, returns, expenses and operational reports |
 | Cashier | POS, customers and own sales; no cost prices or financial reports |
 | Inventory Staff | Products, stock and receiving; cannot see cost prices |
 | Purchasing Staff | Suppliers, purchase orders, receiving and cost prices |
 | Accountant / Finance | Sales, expenses and financial reports |
 
-Owners can customize role permissions under **Roles & Permissions**.
+Only active platform superusers can edit global roles under **Roles & Permissions**.
 
-Users assigned to a store are restricted to the records allowed by their store scope.
+### Who runs the business when the owner is away?
+
+A **Business Administrator** is appointed for a specific business. There is no Business Administrator option in the global role dropdown. Do not grant Super Administrator or Store Owner just to delegate work.
+
+For an eligible active account, open **Business Users → Administrators**, choose the business, select **Add administrator**, then **Confirm appointment**. Use **Manage permissions** to select the permitted duties. Check branch assignments separately for operational work.
+
+The appointment screen cannot create a login. See [Business administrator setup and eligibility](docs/enh-322-administration-refinements.md#appointing-a-business-administrator-today) for current limitations and the proposed new-account workflow.
 
 ## 8. Project Structure
 
