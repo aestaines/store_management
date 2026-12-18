@@ -62,3 +62,23 @@ class PersonnelInvitationServiceTests(TestCase):
             with self.assertRaises(OSError):
                 self.issue()
         self.assertFalse(PersonnelInvitation.objects.exists())
+
+
+    def test_validation_expiry_and_revocation(self):
+        from apps.accounts.personnel_invitations import validate_personnel_invitation
+        self.ready()
+        with patch("apps.accounts.personnel_invitations.secrets.token_urlsafe", return_value="private-test-code"):
+            invitation = self.issue()
+        self.assertEqual(validate_personnel_invitation(code="private-test-code").pk, invitation.pk)
+        with self.assertRaises(ValidationError):
+            validate_personnel_invitation(code="wrong")
+        PersonnelInvitation.objects.filter(pk=invitation.pk).update(expires_at=timezone.now())
+        with self.assertRaises(ValidationError):
+            validate_personnel_invitation(code="private-test-code")
+        PersonnelInvitation.objects.filter(pk=invitation.pk).update(expires_at=timezone.now()+timedelta(hours=1))
+        self.owner.is_active = False
+        self.owner.save(update_fields=["is_active"])
+        with self.assertRaises(ValidationError):
+            validate_personnel_invitation(code="private-test-code")
+        self.member.user.refresh_from_db()
+        self.assertFalse(self.member.user.is_active)

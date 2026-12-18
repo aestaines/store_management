@@ -70,3 +70,29 @@ def cancel_personnel_invitation(*, actor, membership):
     if deleted:
         _log(actor, member, "Personnel invitation cancelled.")
     return bool(deleted)
+
+
+def validate_personnel_invitation(*, code):
+    """Read-only validation; never grants a session or consumes a credential.
+
+    Acceptance must repeat these checks under locks before changing account state.
+    """
+    invalid = "This code is invalid, expired or no longer available."
+    if not isinstance(code, str) or not 1 <= len(code) <= 128:
+        raise ValidationError(invalid)
+    digest = hashlib.sha256(code.strip().encode()).hexdigest()
+    invitation = PersonnelInvitation.objects.select_related(
+        "membership__user", "invited_by",
+    ).filter(code_hash=digest, expires_at__gt=timezone.now()).first()
+    if invitation is None:
+        raise ValidationError(invalid)
+    member = invitation.membership
+    if not invitation.invited_by.is_active or invitation.email != member.user.email:
+        raise ValidationError(invalid)
+    try:
+        ready = staff_activation_readiness(actor=invitation.invited_by, membership=member)
+    except PermissionDenied:
+        raise ValidationError(invalid) from None
+    if not ready["configuration_ready"]:
+        raise ValidationError(invalid)
+    return invitation
