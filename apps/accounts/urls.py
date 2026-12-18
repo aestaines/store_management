@@ -3,11 +3,12 @@ from django.urls import path
 
 from . import administrator_invitations, views, personnel_views, personnel_branch_views, business_user_views
 
-from . import personnel_acceptance, personnel_invitation_views
+from . import personnel_acceptance, personnel_invitation_views, personnel_lifecycle_views
 
 app_name = "accounts"
 
 urlpatterns = [
+    path("personnel/<int:pk>/lifecycle/", personnel_lifecycle_views.manage, name="personnel_lifecycle"),
     path("personnel/<int:pk>/invitation/", personnel_invitation_views.manage, name="personnel_invitation"),
     path("accept-assisted/", personnel_acceptance.accept_assisted, name="accept_assisted"),
     path("accept-personnel/", personnel_acceptance.accept, name="accept_personnel"),
