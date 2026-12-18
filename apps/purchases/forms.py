@@ -4,7 +4,7 @@ from decimal import Decimal
 from django import forms
 
 from apps.core.forms import BootstrapFormMixin
-from apps.inventory.selectors import allowed_warehouses
+from apps.accounts.tenant_access import tenant_warehouses
 from apps.stores.models import Warehouse
 from apps.suppliers.models import Supplier
 
@@ -24,7 +24,7 @@ class OrderForm(BootstrapFormMixin, forms.Form):
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["warehouse"].queryset = allowed_warehouses(user)
+        self.fields["warehouse"].queryset = tenant_warehouses(user)
         # editing: keep a supplier that was deactivated since the draft was made
         if self.initial.get("supplier"):
             self.fields["supplier"].queryset = Supplier.objects.filter(is_active=True) | Supplier.objects.filter(pk=self.initial["supplier"])
@@ -51,4 +51,4 @@ class ReturnForm(BootstrapFormMixin, forms.Form):
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["warehouse"].queryset = allowed_warehouses(user)
+        self.fields["warehouse"].queryset = tenant_warehouses(user)
