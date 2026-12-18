@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 from apps.core.decorators import access_required
 from .personnel import personnel_for_user
@@ -17,6 +18,13 @@ def manage(request, pk):
     if not member.restricted_login or member.lifecycle_status not in ("active", "inactive"):
         raise PermissionDenied
     if request.method == "POST":
+        query = request.GET.copy()
+        for key in list(query):
+            if key not in ("q", "business", "role", "status", "page", "per_page"):
+                del query[key]
+        destination = reverse("accounts:personnel_list")
+        if query:
+            destination += "?" + query.urlencode()
         action = request.POST.get("action")
         try:
             if action == "deactivate":
@@ -29,6 +37,5 @@ def manage(request, pk):
                 raise ValidationError("Invalid lifecycle action.")
         except ValidationError as exc:
             messages.error(request, " ".join(exc.messages))
-            return redirect("accounts:personnel_lifecycle", pk=pk)
-        return redirect("accounts:personnel_list")
+        return redirect(destination)
     return render(request, "accounts/personnel_lifecycle.html", {"member": member})
