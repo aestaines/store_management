@@ -6,6 +6,7 @@ from apps.audit_logs.services import Action, record
 from apps.stores.models import BusinessEntity
 from .employee_ids import validate_new_employee_id
 from .business_permission_service import has_business_permission
+from .business_access import can_manage_business_administrators
 from .models import BusinessEntityStaffMembership, User, UserStoreAssignment
 
 
@@ -66,6 +67,8 @@ def change_staff_role(*, actor, business_entity, user, role):
             raise ValidationError("Inconsistent pending staff status.")
     old = membership.role
     if old != role:
+        if not can_manage_business_administrators(actor, entity):
+            raise PermissionDenied("Only the owner or platform may change personnel roles.")
         if membership.permission_overrides.exists():
             raise ValidationError("Reset individual permissions before changing the staff role.")
         membership.role = role

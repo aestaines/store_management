@@ -7,7 +7,7 @@ from django.utils import timezone
 from .personnel_photos import update_photo
 from apps.core.decorators import access_required
 from apps.core.utils import listing_pagination
-from .business_access import business_entities_for_user
+from .business_access import business_entities_for_user, can_manage_business_administrators
 from .staff_permissions import editable_override_codes
 from .models import BusinessEntityStaffMembership
 from .personnel import personnel_for_user
@@ -106,7 +106,7 @@ def personnel_edit(request, pk):
     form = PersonnelEditForm(request.POST if request.method == "POST" else None,
                              files=request.FILES if request.method == "POST" else None,
                              initial={"employee_id": membership.employee_id, "role": membership.role})
-    can_change_role = has_business_permission(request.user, membership.business_entity, "staff_access.manage") and membership.lifecycle_status != "inactive"
+    can_change_role = can_manage_business_administrators(request.user, membership.business_entity) and membership.lifecycle_status != "inactive"
     if request.method == "POST" and form.is_valid():
         if form.cleaned_data.get("role") and form.cleaned_data["role"] != membership.role and not can_change_role:
             raise PermissionDenied
