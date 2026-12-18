@@ -7,10 +7,9 @@ from apps.catalog.widgets import VariantPickerWidget
 from apps.core.forms import BootstrapFormMixin
 from apps.stores.models import Warehouse, Store
 
-from apps.core.scope import scoped_store_id
+from apps.accounts.tenant_access import tenant_stores, tenant_warehouses
 
 from .models import StockMovement
-from .selectors import allowed_warehouses
 
 
 
@@ -92,26 +91,8 @@ class AdjustForm(BootstrapFormMixin, forms.Form):
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
 
-        stores = Store.objects.filter(is_active=True)
-        warehouses = allowed_warehouses(user)
-
-        user_store_id = scoped_store_id(user)
-
-        if user_store_id:
-            stores = stores.filter(pk=user_store_id)
-
-        self.fields["store"].queryset = stores
-
-        data = self.data if self.is_bound else self.initial
-        store_id = data.get("store")
-
-        if self.is_bound:
-            self.fields["warehouse"].queryset = (
-                warehouses.filter(store_id=store_id)
-                if store_id else warehouses.none()
-            )
-        else:
-            self.fields["warehouse"].queryset = warehouses
+        self.fields["store"].queryset = tenant_stores(user)
+        self.fields["warehouse"].queryset = tenant_warehouses(user)
 
     def clean(self):
         data = super().clean()
@@ -166,26 +147,6 @@ class AdjustForm(BootstrapFormMixin, forms.Form):
 
 
 
-# class TransferForm(BootstrapFormMixin, forms.Form):
-    
-#     from_warehouse = forms.ModelChoiceField(queryset=Warehouse.objects.none(), label="From")
-#     to_warehouse = forms.ModelChoiceField(queryset=Warehouse.objects.none(), label="To")
-#     note = forms.CharField(max_length=255, required=False)
-
-#     def __init__(self, *args, user, **kwargs):
-#         super().__init__(*args, **kwargs)
-#         qs = allowed_warehouses(user)
-#         self.fields["from_warehouse"].queryset = qs
-#         self.fields["to_warehouse"].queryset = qs
-
-#     def clean(self):
-#         data = super().clean()
-#         if data.get("from_warehouse") and data.get("from_warehouse") == data.get("to_warehouse"):
-#             self.add_error("to_warehouse", "Choose a different location from the source.")
-#         return data
-
-
-
 class TransferForm(BootstrapFormMixin, forms.Form):
 
     from_store = forms.ModelChoiceField(
@@ -219,38 +180,11 @@ class TransferForm(BootstrapFormMixin, forms.Form):
         super().__init__(*args, **kwargs)
 
         # Authorized stores and warehouses
-        stores = Store.objects.filter(is_active=True)
-        warehouses = allowed_warehouses(user)
-
-        # Restrict users assigned to a particular store
-        user_store_id = scoped_store_id(user)
-
-        if user_store_id:
-            stores = stores.filter(pk=user_store_id)
-
-        self.fields["from_store"].queryset = stores
-        self.fields["to_store"].queryset = stores
-
-        # Get selected stores
-        data = self.data if self.is_bound else self.initial
-
-        from_store_id = data.get("from_store")
-        to_store_id = data.get("to_store")
-
-        # Warehouse dropdowns
-        if self.is_bound:
-            self.fields["from_warehouse"].queryset = (
-                warehouses.filter(store_id=from_store_id)
-                if from_store_id else warehouses.none()
-            )
-
-            self.fields["to_warehouse"].queryset = (
-                warehouses.filter(store_id=to_store_id)
-                if to_store_id else warehouses.none()
-            )
-        else:
-            self.fields["from_warehouse"].queryset = warehouses
-            self.fields["to_warehouse"].queryset = warehouses
+        stores = tenant_stores(user)
+        warehouses = tenant_warehouses(user)
+        for prefix in ("from", "to"):
+            self.fields[f"{prefix}_store"].queryset = stores
+            self.fields[f"{prefix}_warehouse"].queryset = warehouses
 
     def clean(self):
         cleaned_data = super().clean()
@@ -260,6 +194,9 @@ class TransferForm(BootstrapFormMixin, forms.Form):
 
         from_warehouse = cleaned_data.get("from_warehouse")
         to_warehouse = cleaned_data.get("to_warehouse")
+
+        if from_store and to_store and from_store.business_entity_id != to_store.business_entity_id:
+            self.add_error("to_store", "Transfers must stay within one business.")
 
         if from_store and from_warehouse:
             if from_warehouse.store_id != from_store.pk:
@@ -283,17 +220,6 @@ class TransferForm(BootstrapFormMixin, forms.Form):
                 )
 
         return cleaned_data
-
-
-# class CountForm(BootstrapFormMixin, forms.Form):
-#     warehouse = forms.ModelChoiceField(queryset=Warehouse.objects.none())
-#     category = forms.ModelChoiceField(queryset=Category.objects.all(), required=False,
-#                                       help_text="Optional: count only one category.")
-#     note = forms.CharField(max_length=255, required=False)
-
-#     def __init__(self, *args, user, **kwargs):
-#         super().__init__(*args, **kwargs)
-#         self.fields["warehouse"].queryset = allowed_warehouses(user)
 
 
 class CountForm(BootstrapFormMixin, forms.Form):
@@ -323,26 +249,8 @@ class CountForm(BootstrapFormMixin, forms.Form):
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
 
-        stores = Store.objects.filter(is_active=True)
-        warehouses = allowed_warehouses(user)
-
-        user_store_id = scoped_store_id(user)
-
-        if user_store_id:
-            stores = stores.filter(pk=user_store_id)
-
-        self.fields["store"].queryset = stores
-
-        data = self.data if self.is_bound else self.initial
-        store_id = data.get("store")
-
-        if self.is_bound:
-            self.fields["warehouse"].queryset = (
-                warehouses.filter(store_id=store_id)
-                if store_id else warehouses.none()
-            )
-        else:
-            self.fields["warehouse"].queryset = warehouses
+        self.fields["store"].queryset = tenant_stores(user)
+        self.fields["warehouse"].queryset = tenant_warehouses(user)
 
     def clean(self):
         cleaned_data = super().clean()

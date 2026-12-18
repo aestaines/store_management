@@ -2,26 +2,25 @@ import datetime as dt
 from decimal import Decimal
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db.models import Case, Count, DecimalField, ExpressionWrapper, F, Q, Value, When, CharField
 from django.shortcuts import get_object_or_404, redirect, render
 from django.http import HttpResponse
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
+from apps.accounts.tenant_access import tenant_stores, tenant_warehouses
 from apps.catalog.models import Category, ProductBarcode, ProductVariant
 from apps.core.crud import render_list
 from apps.core.decorators import access_required
-from apps.core.scope import scope_store, scoped_store_id
 from apps.core.tables import Column, choice_filter
 from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines, paginate
 from apps.core.exporting import export_response
-from apps.stores.models import Warehouse, Store
-from apps.stores.selectors import get_active_store
 
 from . import services
 from .forms import AdjustForm, CountForm, TransferForm
 from .models import StockCount, StockCountItem, StockMovement, StockTransfer
-from .selectors import (allowed_warehouses, expiring_levels, inventory_valuation, variant_stock_total)
+from .selectors import (expiring_levels, inventory_valuation, variant_stock_total)
 from .services import StockError
 
 from reportlab.lib import colors
@@ -31,48 +30,40 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 VIEW, MANAGE = "accounts.view_inventory", "accounts.manage_inventory"
 
 
+def _selected(request, key, choices):
+    value = request.GET.get(key) or None
+    if value and (len(value) > 19 or not value.isascii() or not value.isdecimal()
+                  or not choices.filter(pk=value).exists()):
+        raise PermissionDenied(f"Invalid or unauthorized {key}.")
+    return value
+
+
+def _inventory_filters(request):
+    stores = tenant_stores(request.user)
+    store_id = _selected(request, "store", stores)
+    warehouses = tenant_warehouses(request.user, store=store_id)
+    return stores, store_id, warehouses, _selected(request, "warehouse", warehouses)
+
+
 # ================================================================== overview
 @access_required(VIEW)
 def overview(request):
-    
-    allowed_stores = Store.objects.filter(is_active=True)
-    user_store_id = scoped_store_id(request.user)
-    
-    if user_store_id:
-        allowed_stores = allowed_stores.filter(pk=user_store_id)
-        
-    store_id = request.GET.get("store") or None
-    
-    if store_id and not allowed_stores.filter(pk=store_id).exists():
-       store_id = None
-    
-    allowed = allowed_warehouses(request.user)
-    
-    if store_id:
-        allowed = allowed.filter(store_id=store_id)
-    else:
-        allowed = allowed.none()
-    
-    wh_id = request.GET.get("warehouse") or None
-    
-    if wh_id and not allowed.filter(pk=wh_id).exists():
-        wh_id = None
-        
-    effective_store_id = store_id or scoped_store_id(request.user)
-
+    allowed_stores, store_id, allowed, wh_id = _inventory_filters(request)
+    scope = allowed.filter(pk=wh_id) if wh_id else allowed
 
     qs = (ProductVariant.objects.filter(
             is_active=True, 
             product__is_active=True
         )
           .select_related("product", "product__category", "product__base_unit")
-          .annotate(qty=variant_stock_total(wh_id, store_id=effective_store_id))
+          .annotate(qty=variant_stock_total(warehouses=scope))
           .annotate(state=Case(When(qty__lte=0, then=Value("Out of stock")),
                                When(qty__lte=F("product__reorder_level"), then=Value("Low")),
                                default=Value("OK"), output_field=CharField()),
                     value=ExpressionWrapper(F("qty") * F("cost_price"), output_field=DecimalField(max_digits=26, decimal_places=7))))
-    
-    
+    if not scope.exists():
+        qs = qs.none()
+
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(Q(product__name__icontains=q) | Q(sku__icontains=q)
@@ -96,13 +87,9 @@ def overview(request):
     summary = []
     if request.user.has_perm("accounts.view_cost_price"):
         columns.insert(5, Column("Value (cost)", "value", "money", "end"))
-        # store = get_active_store(request.user)
-        store = (
-            Store.objects.filter(pk=store_id).first()
-            if store_id else get_active_store(request.user)
-        )
+        store = allowed_stores.filter(pk=store_id).first() if store_id else None
         symbol = store.currency_symbol if store else "₱"
-        total = inventory_valuation(store_id=effective_store_id, warehouse_id=wh_id)
+        total = inventory_valuation(warehouses=scope)
         summary.append(("Stock value at cost", f"{symbol}{total:,.2f}"))
     
     filters = [
@@ -173,30 +160,8 @@ def overview(request):
 # ================================================================== movements
 @access_required(VIEW)
 def movement_list(request):
-    stores = Store.objects.filter(is_active=True)
+    stores, store_id, warehouses, warehouse_id = _inventory_filters(request)
 
-    user_store_id = scoped_store_id(request.user)
-    if user_store_id:
-        stores = stores.filter(pk=user_store_id)
-        
-    store_id = request.GET.get("store") or None
-    if store_id and not stores.filter(pk=store_id).exists():
-        store_id = None
-    
-    warehouses = allowed_warehouses(request.user)
-    
-    if store_id:
-        warehouses = warehouses.filter(store_id=store_id)
-    elif user_store_id:
-        warehouses = warehouses.filter(store_id=user_store_id)
-    else:
-        warehouses = warehouses.none()
-    
-    warehouse_id = request.GET.get("warehouse") or None
-    
-    if warehouse_id and not warehouses.filter(pk=warehouse_id).exists():
-        warehouse_id = None
-        
     qs = StockMovement.objects.select_related(
         "warehouse",
         "warehouse__store",
@@ -205,7 +170,7 @@ def movement_list(request):
         "variant__product__base_unit",
         "created_by",
     )
-    qs = scope_store(qs, request.user, "warehouse__store")
+    qs = qs.filter(warehouse__store__in=stores)
     # qs = scope_store(StockMovement.objects.select_related(
     #     "warehouse", "variant", "variant__product", "variant__product__base_unit", "created_by"), request.user, "warehouse__store")
     
@@ -306,68 +271,25 @@ def adjust(request):
 
 
 # ================================================================== transfers
-# @access_required(MANAGE)
-# def transfer_list(request):
-#     qs = StockTransfer.objects.select_related("from_warehouse", "to_warehouse", "created_by").annotate(line_count=Count("items"))
-#     qs = scope_store(qs, request.user, "from_warehouse__store")
-#     q = request.GET.get("q", "").strip()
-#     if q:
-#         qs = qs.filter(Q(number__icontains=q) | Q(note__icontains=q))
-#     return render_list(
-#         request, qs, title="Stock transfers", icon="fa-truck-ramp-box", search_placeholder="Search transfer number",
-#         create_url=reverse("inventory:transfer_create"), create_label="New transfer",
-#         columns=[Column("Number", "number", "link", link="inventory:transfer_detail"), Column("Date", "created_at", "datetime"),
-#                  Column("From", "from_warehouse.name"), Column("To", "to_warehouse.name"),
-#                  Column("Lines", "line_count", align="end"), Column("By", "created_by.username"), Column("Status", "status", "status")],
-#         actions=[{"label": "View", "url": "inventory:transfer_detail", "icon": "fa-eye"}],
-#         empty_text="No transfers yet.",
-#     )
+def _visible_transfers(user):
+    warehouses = tenant_warehouses(user)
+    return StockTransfer.objects.filter(
+        from_warehouse__in=warehouses,
+        to_warehouse__in=warehouses,
+        from_warehouse__store__business_entity_id=F("to_warehouse__store__business_entity_id"),
+    ).select_related("from_warehouse__store", "to_warehouse__store", "created_by")
 
 
 @access_required(MANAGE)
 def transfer_list(request):
-
-    qs = (
-        StockTransfer.objects
-        .select_related(
-            "from_warehouse",
-            "from_warehouse__store",
-            "to_warehouse",
-            "to_warehouse__store",
-            "created_by"
-        )
-        .annotate(line_count=Count("items"))
-    )
-
-    qs = scope_store(
-        qs,
-        request.user,
-        "from_warehouse__store"
-    )
-
-    stores = Store.objects.filter(is_active=True)
-
-    user_store_id = scoped_store_id(request.user)
-
-    if user_store_id:
-        stores = stores.filter(pk=user_store_id)
-
-    from_store_id = request.GET.get("from_store") or None
-    to_store_id = request.GET.get("to_store") or None
-
-    if from_store_id and stores.filter(pk=from_store_id).exists():
-        qs = qs.filter(
-            from_warehouse__store_id=from_store_id
-        )
-    else:
-        from_store_id = None
-
-    if to_store_id and stores.filter(pk=to_store_id).exists():
-        qs = qs.filter(
-            to_warehouse__store_id=to_store_id
-        )
-    else:
-        to_store_id = None
+    stores = tenant_stores(request.user)
+    from_store_id = _selected(request, "from_store", stores)
+    to_store_id = _selected(request, "to_store", stores)
+    qs = _visible_transfers(request.user).annotate(line_count=Count("items"))
+    if from_store_id:
+        qs = qs.filter(from_warehouse__store_id=from_store_id)
+    if to_store_id:
+        qs = qs.filter(to_warehouse__store_id=to_store_id)
 
     q = request.GET.get("q", "").strip()
 
@@ -459,62 +381,15 @@ def transfer_create(request):
 
 @access_required(MANAGE)
 def transfer_detail(request, pk):
-    transfer = get_object_or_404(scope_store(StockTransfer.objects.select_related("from_warehouse", "to_warehouse", "created_by"),
-                                             request.user, "from_warehouse__store"), pk=pk)
+    transfer = get_object_or_404(_visible_transfers(request.user), pk=pk)
     items = transfer.items.select_related("variant", "variant__product", "variant__product__base_unit", "batch")
     return render(request, "inventory/transfer_detail.html", {"transfer": transfer, "items": items})
 
 
 # ================================================================== physical counts
-# @access_required(MANAGE)
-# def count_list(request):
-#     qs = scope_store(StockCount.objects.select_related("warehouse", "created_by").annotate(line_count=Count("items")),
-#                      request.user, "warehouse__store")
-#     return render_list(
-#         request, qs, title="Stock counts", icon="fa-clipboard-check", searchable=False,
-#         create_url=reverse("inventory:count_create"), create_label="Start a count",
-#         columns=[Column("Number", "number", "link", link="inventory:count_detail"), Column("Location", "warehouse.name"),
-#                  Column("Started", "created_at", "datetime"), Column("Lines", "line_count", align="end"),
-#                  Column("By", "created_by.username"), Column("Status", "status", "status")],
-#         actions=[{"label": "Open", "url": "inventory:count_detail", "icon": "fa-eye"}],
-#         empty_text="No stock counts yet.",
-#     )
-
-
 @access_required(MANAGE)
 def count_list(request):
-
-    # 1. Authorized stores
-    stores = Store.objects.filter(is_active=True)
-
-    user_store_id = scoped_store_id(request.user)
-
-    if user_store_id:
-        stores = stores.filter(pk=user_store_id)
-
-    # 2. Selected store
-    store_id = request.GET.get("store") or None
-
-    if store_id and not stores.filter(pk=store_id).exists():
-        store_id = None
-
-    # 3. Authorized warehouses
-    warehouses = allowed_warehouses(request.user)
-
-    if store_id:
-        warehouses = warehouses.filter(store_id=store_id)
-    elif user_store_id:
-        warehouses = warehouses.filter(store_id=user_store_id)
-    else:
-        warehouses = warehouses.none()
-
-    # 4. Selected warehouse
-    warehouse_id = request.GET.get("warehouse") or None
-
-    if warehouse_id and not warehouses.filter(pk=warehouse_id).exists():
-        warehouse_id = None
-
-    # 5. Stock count records
+    stores, store_id, warehouses, warehouse_id = _inventory_filters(request)
     qs = StockCount.objects.select_related(
         "warehouse",
         "warehouse__store",
@@ -523,11 +398,7 @@ def count_list(request):
         line_count=Count("items")
     )
 
-    qs = scope_store(qs, request.user, "warehouse__store")
-
-    if store_id:
-        qs = qs.filter(warehouse__store_id=store_id)
-
+    qs = qs.filter(warehouse__in=warehouses)
     if warehouse_id:
         qs = qs.filter(warehouse_id=warehouse_id)
 
@@ -598,8 +469,10 @@ def count_create(request):
 
 @access_required(MANAGE)
 def count_detail(request, pk):
-    count = get_object_or_404(scope_store(StockCount.objects.select_related("warehouse", "created_by"),
-                                          request.user, "warehouse__store"), pk=pk)
+    count = get_object_or_404(
+        StockCount.objects.select_related("warehouse", "created_by"),
+        warehouse__in=tenant_warehouses(request.user), pk=pk,
+    )
     items = list(count.items.select_related("variant", "variant__product", "variant__product__base_unit", "batch"))
     if request.method == "POST":
         action = request.POST.get("action")
@@ -660,23 +533,7 @@ def _expiry_report_data(request):
     """Build the scoped, filtered expiry rows shared by the page and exports."""
     today = dt.date.today()
 
-    stores = Store.objects.filter(is_active=True)
-    user_store_id = scoped_store_id(request.user)
-    if user_store_id:
-        stores = stores.filter(pk=user_store_id)
-
-    store_id = request.GET.get("store") or None
-    if store_id and not stores.filter(pk=store_id).exists():
-        store_id = None
-
-    warehouses = allowed_warehouses(request.user)
-    if store_id:
-        warehouses = warehouses.filter(store_id=store_id)
-
-    warehouse_id = request.GET.get("warehouse") or None
-    if warehouse_id and not warehouses.filter(pk=warehouse_id).exists():
-        warehouse_id = None
-
+    stores, store_id, warehouses, warehouse_id = _inventory_filters(request)
     status = request.GET.get("status", "30")
     if status not in {"expired", "7", "30", "60", "90", "all"}:
         status = "30"
@@ -685,10 +542,10 @@ def _expiry_report_data(request):
     # The same base set drives the summary cards, page, and exports.
     levels = expiring_levels(
         days=36500,
-        store_id=store_id or user_store_id,
+        store_id=store_id,
         warehouse_id=warehouse_id,
         include_expired=True,
-    )
+    ).filter(warehouse__in=warehouses)
 
     rows = []
     for level in levels:
