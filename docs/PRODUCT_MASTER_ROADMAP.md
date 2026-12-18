@@ -139,3 +139,10 @@ These are approved implementation backlog items, not completed features. Complet
 - Maintain semantic status colors, accessible contrast and keyboard focus. Personal themes do not alter official invoices, receipts, regulatory documents or branded emails.
 - Optional compact spacing and collapsed sidebar preferences; future tenant branding is separate.
 - Validate default and saved preferences, cross-device persistence, system mode, responsive layouts, contrast and all supported modules. Update FAQ and user documentation.
+
+
+### Personnel permission configuration acceptance (PR 73)
+
+Configuration only: no operational access is granted by this editor. Owner/platform may configure eligible operational codes for pending or active single-business personnel. Administrative and regulatory codes are excluded. Role changes require resetting overrides first. Reopening personnel with saved overrides requires owner/platform authority and resets overrides with an audit record. Delegated administrator grant limits and operational authorization remain outstanding.
+
+Manual acceptance after CI: open the shield action, review grouped role defaults, save Allow/Deny/Inherit, revisit to verify saved configuration, confirm reset, verify filters are preserved, verify role change is blocked until reset, verify cross-business access is rejected, deactivate and reopen with saved overrides and check audit history. Restricted personnel must remain unable to access operational modules.

@@ -66,6 +66,8 @@ def change_staff_role(*, actor, business_entity, user, role):
             raise ValidationError("Inconsistent pending staff status.")
     old = membership.role
     if old != role:
+        if membership.permission_overrides.exists():
+            raise ValidationError("Reset individual permissions before changing the staff role.")
         membership.role = role
         membership.save(update_fields=["role", "updated_at"])
         record(Action.UPDATE, "accounts", user=actor, instance=membership,

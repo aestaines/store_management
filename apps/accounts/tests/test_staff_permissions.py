@@ -80,3 +80,32 @@ class StaffOverrideServiceTests(TestCase):
                 self.replace({"view_inventory": "allow"})
         self.assertEqual(dict(self.member.permission_overrides.values_list("code", "decision")),
                          {"view_sales": "deny"})
+
+
+    def test_role_change_requires_reset(self):
+        from apps.accounts.staff_access import change_staff_role
+        self.replace({"view_sales": "deny"})
+        with self.assertRaises(ValidationError):
+            change_staff_role(actor=self.owner, business_entity=self.entity,
+                              user=self.member.user, role="Store Manager")
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.role, "Cashier")
+        self.replace({})
+        change_staff_role(actor=self.owner, business_entity=self.entity,
+                          user=self.member.user, role="Store Manager")
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.role, "Store Manager")
+
+    def test_editor_scope_and_filter_retention(self):
+        from django.urls import reverse
+        url = reverse("accounts:personnel_permissions", args=[self.member.pk])
+        query = "?q=worker&status=pending&per_page=25"
+        self.client.force_login(self.owner)
+        self.assertContains(self.client.get(url + query), "Saved configuration")
+        self.assertEqual(self.client.get(url + query).status_code, 200)
+        self.replace({"view_sales": "deny"})
+        response = self.client.post(url + query, {"action": "reset"})
+        self.assertRedirects(response, reverse("accounts:personnel_list") + query)
+        self.assertFalse(self.member.permission_overrides.exists())
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
