@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 
-from .models import BusinessEntityMembership, LoginHistory, User, UserSession
+from .models import BusinessEntityMembership, BusinessEntityStaffMembership, LoginHistory, User, UserSession
 
 
 class StaffUserCreationForm(UserCreationForm):
@@ -23,6 +23,23 @@ class UserAdmin(DjangoUserAdmin):
     fieldsets = DjangoUserAdmin.fieldsets + (("Store profile", {"fields": ("phone", "store")}),)
     add_fieldsets = DjangoUserAdmin.add_fieldsets + ((None, {"fields": ("email", "phone", "store")}),)
     list_display = ("username", "email", "first_name", "last_name", "is_active", "is_superuser")
+
+
+    def has_change_permission(self, request, obj=None):
+        if obj is not None and BusinessEntityStaffMembership.objects.filter(user_id=obj.pk).exists():
+            return False
+        return super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and BusinessEntityStaffMembership.objects.filter(user_id=obj.pk).exists():
+            return False
+        return super().has_delete_permission(request, obj)
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        # Avoid bulk deletion bypassing individual personnel lifecycle checks.
+        actions.pop("delete_selected", None)
+        return actions
 
 
 @admin.register(LoginHistory)

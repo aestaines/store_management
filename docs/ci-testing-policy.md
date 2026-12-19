@@ -22,3 +22,15 @@ Baseline: PR #68 run 50227687144 took 3m 33s overall; MySQL job 2m 54s, test exe
 - Update relevant Jira records, documentation and FAQ at the checkpoint. Proceed to the next batch after acceptance and final quality gate.
 
 This policy describes the delivery process; it does not itself change workflow triggers or certify production readiness.
+
+## Enterprise Foundation test lifecycle (19 December 2026)
+
+Distinguish obsolete assertions from temporarily unrelated regression tests. Retire or rewrite an assertion only when its underlying behavior has actually been superseded and replacement coverage exists; document the requirement, replacement and affected tests. Do not skip failing tests simply to pass CI. Fixed-role seeding and global-role compatibility tests remain applicable until operational cutover. Restricted personnel, tenant isolation and account lifecycle tests remain mandatory. Navigation assertions will be revised at EF-G with equivalent access coverage.
+
+For local EF-B iteration use `python manage.py test apps.organization apps.accounts apps.core --verbosity 1` plus `python manage.py check` and `python manage.py makemigrations --check --dry-run`. Operational suites may be omitted from these targeted local runs, not deleted. The existing CI workflow intentionally retains full MySQL and browser checks for application logic, settings, migrations and security changes, including draft PR 79. A future dependency-aware draft tier requires measured validation and a separate workflow review; full final PR, nightly and master regression gates remain unchanged. No tests have been identified for immediate deletion in the inspected role, restricted personnel and navigation files.
+
+### Conservative draft selection pilot
+
+Organization test-only changes are now eligible for the existing draft module tier, with organization, accounts, core and stores tests together and the existing browser smoke check. Security-sensitive paths still force full CI. Any organization application code, migration, settings or workflow change forces full CI; mixed or unknown paths fail closed. This deliberately narrow pilot does not yet accelerate EF-B PR 79, whose cumulative diff includes schema and settings changes. Measure a qualifying test-only draft before expanding selection. Final non-draft, master, nightly and manual checks remain full for application changes.
+
+Approved test maintenance: use method-level unittest.skip with explicit ENH-322 phase and reason only when a requirement has actually been superseded and its replacement is pending. Track and remove the skip at the replacement checkpoint; retain unaffected assertions in the same file. No existing test is skipped by EF-B. Never defer a genuine security or integrity regression.

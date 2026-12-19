@@ -403,3 +403,29 @@ Consolidate the sidebar under **Business Users** with Directory, Administrators 
 - Existing single-store workflows and unrelated module permissions continue to work.
 
 ENH-322 is a cross-cutting access-control change. Implement it incrementally and test each layer before broadening it to the next module. Do not combine it with unrelated UI redesigns or refactorings.
+
+## Approved employment and authorization distinction (19 December 2026)
+One official current position per business employment context by default; multiple authorized functional roles, controlled activation and temporary delegation are separate from employment appointments. Preserve position history. Genuine concurrent employment is a future explicit exception requiring distinct employment contexts. EF-E/F must validate role activation, tenant/branch scope, entitlements and separation of duties across switches; changing roles cannot bypass transaction-level conflicts. Apply cardinality review before each model implementation.
+
+
+## Approved enterprise foundation alignment (19 December 2026)
+
+This section supersedes earlier fixed-role and mandatory organization assumptions. Retain identity, business ownership, personnel lifecycle, branch assignments and organization history. Platform governance is separate from tenant governance; routine platform administration must not confer tenant operational access. One login may hold different governance relationships in different businesses. Owners and administrators may receive explicit operational roles without duplicate personnel records.
+
+Job positions describe employment, not permissions. Register personnel independently of operational access. Position recommendations require explicit authorized role assignment; changing a position must not silently change access. Functional roles are business-owned, multiple and scoped per assignment. Evaluate permission and resource scope together, never as independent unions. Developer-owned stable module/action definitions describe implemented capabilities, including workflow, reporting, import/export and sensitive actions. Business administrators may customize copies of default role templates within delegation limits; new actions are denied by default and template updates must not overwrite tenant customizations.
+
+Distinguish installed/released modules, subscription entitlement, business enablement, dependencies, action-specific readiness and authorization. Setup access must remain possible before operational readiness. Owner-only businesses need not create personnel, positions or organization units unless a specific operation requires them. Preserve records on disablement; expiry/read-only/export policy remains to be decided. Central authorization must enforce active identity, business context, entitlement, readiness, action, scope and business rules on server-side entry points, including APIs and imports/exports. Navigation is not authorization.
+
+### Delivery sequence
+- EF-A.1: audit legacy roles, grants, overrides, registration/import and operational consumers; document migration mapping and UI inventory.
+- EF-B (PR 79): authorized business search, position-centric personnel assignment, reusable bulk import for unit types, units, positions and assignments. Validate tenant boundaries, duplicate/no-op handling, explicit replacement, history and hierarchy cycles. Retain individual personnel workflows.
+- EF-C: module/plugin and action registry, dependencies and setup definitions.
+- EF-D: entitlements, enablement, readiness.
+- EF-E: governance classifications, functional roles/templates, recommendations and assignment UI.
+- EF-F: centralized scoped authorization and delegation.
+- EF-G: workspaces, dynamic navigation, My Modules and progressive onboarding.
+- EF-H: legacy migration and fresh/populated business security acceptance.
+- EF-I: operational module integration.
+- EF-J: Time and Attendance reference plugin.
+
+Keep legacy enforcement until controlled migration with equivalent or intentionally revised access verified. Never combine legacy and new grants as an unrestricted union. Do not delete role fields or data prematurely. Local MariaDB migration compatibility and full regression plus product-owner acceptance remain required for PR 79. UI standards are in [UI/UX quality standard](UI_UX_QUALITY_STANDARD.md). This is approved target design, not a claim of implementation.

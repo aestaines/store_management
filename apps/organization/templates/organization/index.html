@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Organization Management{% endblock %}
+{% block content %}
+<div class="mb-3">
+  <h1 class="h3 page-title mb-1">Organization Management</h1>
+  <p class="text-muted mb-0">Select the business whose organization you want to manage.</p>
+</div>
+<div class="card"><div class="card-body">
+  <form method="get" class="d-flex flex-wrap gap-2 mb-3" role="search">
+    <input type="hidden" name="per_page" value="{{ per_page }}">
+    <div class="flex-grow-1">
+      <label for="organizationBusinessSearch" class="visually-hidden">Search businesses</label>
+      <input type="search" id="organizationBusinessSearch" name="q" value="{{ q }}" class="form-control" placeholder="Business name or code" maxlength="150">
+    </div>
+    <button class="btn btn-outline-primary" type="submit">Search</button>
+    {% if q %}<a class="btn btn-outline-secondary" href="{% url 'organization:index' %}?per_page={{ per_page }}">Clear</a>{% endif %}
+  </form>
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead><tr><th scope="col">Registered business</th><th scope="col">Code</th><th scope="col" class="text-end">Actions</th></tr></thead>
+      <tbody>
+      {% for business in page_obj %}
+      <tr><td>{{ business.registered_name }}</td><td>{{ business.code }}</td>
+        <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'organization:overview' business.pk %}" aria-label="Manage organization for {{ business.registered_name }}">Manage</a></td></tr>
+      {% empty %}
+      <tr><td colspan="3">{% include "partials/_empty.html" with text="No matching businesses found." %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "partials/_pagination.html" %}
+</div></div>
+{% endblock %}

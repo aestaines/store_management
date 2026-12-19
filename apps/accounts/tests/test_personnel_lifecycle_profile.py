@@ -134,3 +134,55 @@ class PersonnelLifecycleProfileTests(TestCase):
         self.assertFalse(self.member.permission_overrides.exists())
         self.member.refresh_from_db()
         self.assertEqual(self.member.lifecycle_status, "pending")
+
+
+    def test_secure_lifecycle_preserves_organization_history(self):
+        from apps.organization.services import create_position, assign_position, set_supervisor
+        from apps.organization.models import PersonnelPositionAssignment, ReportingRelationship
+        def staff(suffix):
+            return provision_staff_account(actor=self.owner, business_entity=self.entity,
+                username="org"+suffix, email="org"+suffix+"@example.test", role="Cashier", employee_id="ORG-"+suffix)
+        supervisor, subordinate = staff("1"), staff("2")
+        position = create_position(actor=self.owner,business_entity=self.entity,code="clerk",title="Clerk")
+        appointment = assign_position(actor=self.owner,business_entity=self.entity,membership_id=self.member.pk,position_id=position.pk)
+        outgoing = set_supervisor(actor=self.owner,business_entity=self.entity,membership_id=self.member.pk,supervisor_id=supervisor.pk)
+        incoming = set_supervisor(actor=self.owner,business_entity=self.entity,membership_id=subordinate.pk,supervisor_id=self.member.pk)
+        retained = set_supervisor(actor=self.owner,business_entity=self.entity,membership_id=subordinate.pk,supervisor_id=supervisor.pk,is_primary=False)
+        with self.assertRaises(PermissionDenied):
+            deactivate_personnel(actor=self.other,membership=self.member)
+        for link in (appointment,outgoing,incoming):
+            link.refresh_from_db()
+            self.assertIsNone(link.ended_at)
+        deactivate_personnel(actor=self.owner,membership=self.member)
+        for link in (appointment,outgoing,incoming):
+            link.refresh_from_db()
+            self.assertIsNotNone(link.ended_at)
+        retained.refresh_from_db()
+        self.assertIsNone(retained.ended_at)
+        self.assertFalse(retained.is_primary)
+        reopen_personnel(actor=self.owner,membership=self.member)
+        self.activate()
+        self.assertFalse(PersonnelPositionAssignment.objects.filter(membership=self.member,ended_at__isnull=True).exists())
+        self.assertFalse(ReportingRelationship.objects.filter(membership=self.member,ended_at__isnull=True).exists())
+        self.assertFalse(ReportingRelationship.objects.filter(supervisor=self.member,ended_at__isnull=True).exists())
+        self.assertEqual(PersonnelPositionAssignment.objects.filter(membership=self.member).count(),1)
+        new = assign_position(actor=self.owner,business_entity=self.entity,membership_id=self.member.pk,position_id=position.pk)
+        self.assertNotEqual(new.pk,appointment.pk)
+
+
+    def test_platform_generic_user_mutations_block_personnel(self):
+        platform = get_user_model().objects.create_superuser(username="platformguard",email="platformguard@example.test",password="Platform-example!42")
+        self.client.force_login(platform)
+        for name in ("accounts:user_edit","accounts:user_toggle"):
+            url = reverse(name,args=[self.user.pk])
+            self.assertEqual(self.client.post(url,{"is_active":False}).status_code,403)
+        self.assertEqual(self.client.get(reverse("accounts:user_edit",args=[self.user.pk])).status_code,403)
+        change = reverse("admin:accounts_user_change",args=[self.user.pk])
+        self.assertEqual(self.client.post(change,{"is_active":False}).status_code,403)
+        self.assertEqual(self.client.post(reverse("admin:accounts_user_delete",args=[self.user.pk]),{"post":"yes"}).status_code,403)
+        self.assertEqual(self.client.post(reverse("admin:auth_user_password_change",args=[self.user.pk]),{"password1":"Other-example!42","password2":"Other-example!42"}).status_code,403)
+        self.user.refresh_from_db()
+        self.member.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.assertEqual(self.member.lifecycle_status,"active")
+        self.assertTrue(self.user.check_password("Permanent-example!42"))

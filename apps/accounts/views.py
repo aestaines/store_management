@@ -171,7 +171,10 @@ def revoke_other_sessions(request):
 
 # --------------------------------------------------------------- user management
 def _guard_target(request, target):
-    """Only super administrators may manage other super administrators."""
+    """Keep personnel changes in the controlled employment lifecycle."""
+    from .models import BusinessEntityStaffMembership
+    if BusinessEntityStaffMembership.objects.filter(user_id=target.pk).exists():
+        raise PermissionDenied("Manage personnel through Personnel Management.")
     if not request.user.is_superuser and (
         target.is_superuser or target.groups.filter(name=roles.OWNER).exists()
     ):

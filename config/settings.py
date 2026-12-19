@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     # project apps
     "apps.core",
     "apps.accounts",
+    "apps.organization",
     "apps.stores",
     "apps.audit_logs",
     "apps.catalog",

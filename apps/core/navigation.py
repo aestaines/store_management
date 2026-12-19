@@ -77,6 +77,8 @@ NAVIGATION = [
          "perms": [P + "view_reports", P + "view_financial_reports"], "match": ["reports:"]},
     ]},
     {"section": "Administration", "items": [
+        {"label": "Organization Management", "icon": "fa-sitemap", "url": "organization:index",
+         "perms": [], "organization_admin": True, "match": ["organization:"]},
         {"label": "Business Users", "icon": "fa-users", "url": "accounts:business_user_list",
          "perms": [], "business_admin": True, "match": ["accounts:business_user", "accounts:personnel", "stores:business_administrator"]},
         {"label": "Platform Users", "icon": "fa-users", "url": "accounts:user_list", "platform_only": True,
@@ -96,6 +98,9 @@ NAVIGATION = [
 def _allowed(user, item):
     if item.get("platform_only") and not (user.is_active and user.is_superuser):
         return False
+    if item.get("organization_admin"):
+        from apps.organization.views import authorized_businesses
+        return bool(authorized_businesses(user))
     if item.get("business_admin"):
         from apps.accounts.business_access import business_entities_for_user
         return user.is_active and (user.is_superuser or business_entities_for_user(user).exists())
