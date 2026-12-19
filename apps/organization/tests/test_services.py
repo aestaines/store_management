@@ -4,7 +4,7 @@ from django.test import TestCase
 from apps.accounts.business_access import create_business_entity
 from apps.accounts.staff_onboarding import provision_staff_account
 from apps.accounts.staff_permissions import configured_permissions
-from apps.organization.services import save_unit, create_position, assign_position, set_supervisor, create_unit_type, end_assignment, designate_primary
+from apps.organization.services import save_unit, create_position, assign_position, set_supervisor, create_unit_type, end_assignment, designate_primary, replace_position
 
 
 class OrganizationTests(TestCase):
@@ -112,3 +112,30 @@ class OrganizationTests(TestCase):
         self.assertTrue(b.is_primary)
         self.assertIsNone(a.ended_at)
         self.assertIsNone(b.ended_at)
+
+
+    def test_formal_position_replacement_is_atomic(self):
+        member = provision_staff_account(actor=self.owner, business_entity=self.a, username="promotion",
+            email="promotion@example.com", role="Cashier", employee_id="EMP-PROMOTION")
+        first = create_position(actor=self.owner, business_entity=self.a, code="junior", title="Junior")
+        second = create_position(actor=self.owner, business_entity=self.a, code="senior", title="Senior")
+        foreign = create_position(actor=self.other, business_entity=self.b, code="foreign", title="Foreign")
+        original = assign_position(actor=self.owner, business_entity=self.a, membership_id=member.pk, position_id=first.pk)
+        before = configured_permissions(member)
+        def replace(position, expected=original.pk):
+            return replace_position(actor=self.owner, business_entity=self.a, membership_id=member.pk,
+                expected_assignment_id=expected, position_id=position.pk)
+        with self.assertRaises(ValidationError):
+            replace(foreign)
+        original.refresh_from_db()
+        self.assertIsNone(original.ended_at)
+        with self.assertRaises(ValidationError):
+            replace(first)
+        replacement = replace(second)
+        original.refresh_from_db()
+        self.assertIsNotNone(original.ended_at)
+        self.assertEqual(replacement.position, second)
+        self.assertIsNone(replacement.ended_at)
+        with self.assertRaises(ValidationError):
+            replace(first)
+        self.assertEqual(configured_permissions(member), before)

@@ -145,3 +145,23 @@ def designate_primary(*, actor, business_entity, assignment_id, kind):
         record(Action.UPDATE, "organization", user=actor, instance=target,
                old={"is_primary": False}, new={"is_primary": True, "business_entity_id": entity.pk})
     return target
+
+
+@transaction.atomic
+def replace_position(*, actor, business_entity, membership_id, expected_assignment_id, position_id, unit_id=None):
+    """Formal promotion or transfer; preserve the previous appointment."""
+    entity = _entity(actor, business_entity)
+    member = BusinessEntityStaffMembership.objects.select_for_update().filter(
+        pk=membership_id, business_entity=entity, lifecycle_status__in=["pending", "active"]).first()
+    if member is None:
+        raise ValidationError("Choose eligible personnel in this business.")
+    current = list(PersonnelPositionAssignment.objects.select_for_update().filter(
+        membership=member, ended_at__isnull=True)[:2])
+    if len(current) != 1 or current[0].pk != expected_assignment_id:
+        raise ValidationError("Current position has changed or requires reconciliation. Refresh and try again.")
+    previous = current[0]
+    if previous.position_id == position_id and previous.unit_id == unit_id:
+        raise ValidationError("Choose a different position or organizational unit.")
+    end_assignment(actor=actor, business_entity=entity, assignment_id=previous.pk, kind="position")
+    return assign_position(actor=actor, business_entity=entity, membership_id=member.pk,
+                           position_id=position_id, unit_id=unit_id)
