@@ -4,7 +4,7 @@ from django.test import TestCase
 from apps.accounts.business_access import create_business_entity
 from apps.accounts.staff_onboarding import provision_staff_account
 from apps.accounts.staff_permissions import configured_permissions
-from apps.organization.services import save_unit, create_position, assign_position, set_supervisor, create_unit_type, end_assignment
+from apps.organization.services import save_unit, create_position, assign_position, set_supervisor, create_unit_type, end_assignment, designate_primary
 
 
 class OrganizationTests(TestCase):
@@ -98,3 +98,21 @@ class OrganizationTests(TestCase):
         self.assertIsNotNone(primary.ended_at)
         self.assertIsNone(secondary.ended_at)
         self.assertNotEqual(assign(first).pk, primary.pk)
+
+
+    def test_primary_switch_preserves_current_assignments(self):
+        member = provision_staff_account(actor=self.owner, business_entity=self.a, username="switch",
+            email="switch@example.com", role="Cashier", employee_id="EMP-SWITCH")
+        first = create_position(actor=self.owner, business_entity=self.a, code="one", title="One")
+        second = create_position(actor=self.owner, business_entity=self.a, code="two", title="Two")
+        a = assign_position(actor=self.owner, business_entity=self.a, membership_id=member.pk, position_id=first.pk)
+        b = assign_position(actor=self.owner, business_entity=self.a, membership_id=member.pk, position_id=second.pk, is_primary=False)
+        with self.assertRaises(PermissionDenied):
+            designate_primary(actor=self.other, business_entity=self.a, assignment_id=b.pk, kind="position")
+        designate_primary(actor=self.owner, business_entity=self.a, assignment_id=b.pk, kind="position")
+        a.refresh_from_db()
+        b.refresh_from_db()
+        self.assertFalse(a.is_primary)
+        self.assertTrue(b.is_primary)
+        self.assertIsNone(a.ended_at)
+        self.assertIsNone(b.ended_at)

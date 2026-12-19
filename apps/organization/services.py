@@ -117,3 +117,31 @@ def end_assignment(*, actor, business_entity, assignment_id, kind):
     record(Action.UPDATE, "organization", user=actor, instance=assignment,
            old={"ended_at": None}, new={"ended_at": assignment.ended_at.isoformat(), "business_entity_id": entity.pk})
     return assignment
+
+
+@transaction.atomic
+def designate_primary(*, actor, business_entity, assignment_id, kind):
+    """Switch primary designation atomically without ending either assignment."""
+    entity = _entity(actor, business_entity)
+    model = {"position": PersonnelPositionAssignment, "reporting": ReportingRelationship}.get(kind)
+    if model is None:
+        raise ValidationError("Unknown assignment kind.")
+    target = model.objects.select_for_update().filter(
+        pk=assignment_id, membership__business_entity=entity,
+        membership__lifecycle_status__in=["pending", "active"], ended_at__isnull=True).first()
+    if target is None:
+        raise ValidationError("Choose a current assignment for eligible personnel.")
+    target.full_clean()
+    previous = model.objects.select_for_update().filter(
+        membership_id=target.membership_id, ended_at__isnull=True, is_primary=True).exclude(pk=target.pk)
+    for assignment in previous:
+        assignment.is_primary = False
+        assignment.save(update_fields=["is_primary", "updated_at"])
+        record(Action.UPDATE, "organization", user=actor, instance=assignment,
+               old={"is_primary": True}, new={"is_primary": False, "business_entity_id": entity.pk})
+    if not target.is_primary:
+        target.is_primary = True
+        target.save(update_fields=["is_primary", "updated_at"])
+        record(Action.UPDATE, "organization", user=actor, instance=target,
+               old={"is_primary": False}, new={"is_primary": True, "business_entity_id": entity.pk})
+    return target
