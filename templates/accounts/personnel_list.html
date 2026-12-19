@@ -3,7 +3,15 @@
 {% block content %}
 <h3 class="page-title mb-3"><i class="fa-solid fa-users text-primary me-2"></i>Personnel</h3>
 {% include "accounts/includes/business_user_tabs.html" with tab="personnel" business=business only %}
-{% if can_add_personnel %}<div class="mb-3"><a class="btn btn-primary" href="{% url 'accounts:personnel_create' %}">Add personnel</a> <a class="btn btn-outline-primary" href="{% url 'accounts:personnel_import' %}">Import personnel</a> <a class="btn btn-outline-primary" href="{% url 'accounts:personnel_bulk_invitations' %}">Bulk invitations</a></div>{% endif %}
+{% if can_add_personnel %}
+<div class="mb-3 d-flex flex-wrap gap-2">
+  <a class="btn btn-primary" href="{% url 'accounts:personnel_create' %}{% if business %}?business={{ business }}{% endif %}">Add personnel</a>
+  {% if can_bulk %}
+  <a class="btn btn-outline-primary" href="{% url 'accounts:personnel_import' %}{% if business %}?business={{ business }}{% endif %}">Import personnel</a>
+  <a class="btn btn-outline-primary" href="{% url 'accounts:personnel_bulk_invitations' %}{% if business %}?business={{ business }}{% endif %}">Bulk invitations</a>
+  {% endif %}
+</div>
+{% endif %}
 <p class="text-muted">Business-specific staff memberships. New accounts remain pending until secure onboarding is completed.</p>
 <form method="get" class="row g-2 mb-3">
 <input type="hidden" name="per_page" value="{{ per_page }}">

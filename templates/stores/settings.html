@@ -15,14 +15,17 @@
 <div class="card mb-4">
   <div class="card-header d-flex justify-content-between align-items-center">
     <span><i class="fa-solid fa-building me-1"></i>Registered business entities</span>
-    <a class="btn btn-sm btn-primary" href="{% url 'stores:business_entity_create' %}?return_tab=business"><i class="fa-solid fa-plus me-1"></i>Add business entity</a>
+    {% if request.user.is_superuser %}<a class="btn btn-sm btn-primary" href="{% url 'stores:business_entity_create' %}?return_tab=business"><i class="fa-solid fa-plus me-1"></i>Add business entity</a>{% endif %}
   </div>
   <div class="table-responsive"><table class="table mb-0 align-middle">
     <thead><tr><th>Registered name</th><th>Business name</th><th>TIN</th><th>Tax type</th><th>Locations</th>{% if request.user.is_superuser %}<th>Primary owner</th>{% endif %}<th>Registration verification</th><th>Status</th><th></th></tr></thead>
     <tbody>
     {% for entity in business_entities %}
       <tr>
-        <td class="fw-semibold">{{ entity.registered_name }}<div class="small text-muted">{{ entity.code }}</div></td>
+        <td class="fw-semibold">{{ entity.registered_name }}<div class="small text-muted">{{ entity.code }}</div>
+          {% if entity.is_active and entity.primary_owner_id %}
+          <a class="btn btn-sm btn-outline-primary mt-1" href="{% url 'accounts:personnel_list' %}?business={{ entity.pk }}">Personnel</a>
+          {% endif %}</td>
         <td>{{ entity.business_name|default:"—" }}</td>
         <td>{{ entity.tin|default:"—" }}</td>
         <td>{{ entity.get_tax_registration_status_display }}</td>

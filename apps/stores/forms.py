@@ -295,6 +295,16 @@ class RegulatoryApprovalForm(BootstrapFormMixin, forms.ModelForm):
             entities = BusinessEntity.objects.all()
             allowed_terminals = POSTerminal.objects.all()
 
+        from .setup_scope import regulatory_entities
+        permitted = regulatory_entities(user)
+        entities = entities.filter(pk__in=permitted)
+        stores = stores.filter(business_entity__in=permitted)
+        allowed_terminals = allowed_terminals.filter(store__in=stores)
+        if self.instance.pk and not user.is_superuser and self.instance.business_entity.primary_owner_id:
+            entities = entities.filter(pk=self.instance.business_entity_id)
+            stores = stores.filter(business_entity__in=entities)
+            allowed_terminals = allowed_terminals.filter(store__in=stores)
+
         # Keep the terminal choices tied to the selected branch. On edit, use
         # the saved branch; on POST, use the submitted branch. This prevents
         # terminals from other stores appearing in the approval form and also

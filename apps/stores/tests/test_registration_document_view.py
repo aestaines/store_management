@@ -137,7 +137,7 @@ class RegistrationDocumentViewTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
 
-    def test_owner_can_view_document_for_another_branch(self):
+    def test_legacy_owner_group_cannot_view_another_branch_without_membership(self):
         owner_group = Group.objects.create(name=roles.OWNER)
         owner_group.permissions.add(Permission.objects.get(codename="manage_settings"))
         user = self.make_user("store-owner", store=self.store_two, group=owner_group)
@@ -148,4 +148,4 @@ class RegistrationDocumentViewTests(TestCase):
                 reverse("stores:registration_document_view", args=[self.branch_document.pk])
             )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 404)

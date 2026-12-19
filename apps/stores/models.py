@@ -250,7 +250,7 @@ class Store(TimeStampedModel):
             kwargs["update_fields"] = set(kwargs["update_fields"]) | {"head_office_entity"}
         with transaction.atomic():
             if self.is_default:
-                Store.objects.exclude(pk=self.pk).filter(is_default=True).update(is_default=False)
+                Store.objects.filter(business_entity_id=self.business_entity_id, is_default=True).exclude(pk=self.pk).update(is_default=False)
             super().save(*args, **kwargs)
 
 
