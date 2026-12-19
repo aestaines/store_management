@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Roles &amp; capabilities{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'core/roles.css' %}">
+<section class="role-desk">
+  <a href="{% url 'organization:overview' entity.pk %}?tab=positions" class="small text-decoration-none"><i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>{{ entity.registered_name }} · Job positions</a>
+  <h1 class="h3 mt-3 mb-2">Roles &amp; capabilities</h1>
+  <p class="text-body-secondary mb-4"><span class="rd-tag">Preview</span> Saved changes do not affect live access. Job positions only suggest roles.</p>
+  <div class="rd-layout">
+    <nav class="card rd-nav" aria-label="Role and position editor">
+      <div class="p-3">
+        <a class="btn btn-brand w-100" href="{% url 'core:roles' entity.pk %}">+ New role</a>
+      </div>
+      <h2 class="rd-caption">Business roles · {{ roles|length }}</h2>
+      <div class="rd-list">
+        {% for item in roles %}
+        <a {% if item.pk == role.pk %}aria-current="page"{% endif %} href="{% url 'core:role_edit' entity.pk item.pk %}">
+          <span>{{ item.name }}</span><small>{{ item.actions|length }} action{{ item.actions|length|pluralize }}</small>
+        </a>
+        {% empty %}<p class="px-3 small text-body-secondary">Create your first role to start a recommendation.</p>{% endfor %}
+      </div>
+      <h2 class="rd-caption border-top pt-3">Job positions</h2>
+      <div class="rd-list">
+        {% for job in positions %}
+        <a {% if job.pk == position.pk %}aria-current="page"{% endif %} href="{% url 'core:role_recommend' entity.pk job.pk %}">
+          <span>{{ job.title }}</span><small>{{ job.code }}</small>
+        </a>
+        {% empty %}<a href="{% url 'organization:metadata_create' entity.pk 'positions' %}">Add a job position</a>{% endfor %}
+      </div>
+    </nav>
+    <div class="card rd-editor">
+      <div class="card-header p-3 p-lg-4">
+        <h2 class="h5 mb-1">{% if position %}Recommend roles for {{ position.title }}{% elif role %}Edit {{ role.name }}{% else %}Create a business role{% endif %}</h2>
+        <div class="small">{% if position %}Select the roles an owner should review for this position.{% elif role %}This preview is used in {{ affected }} active branch assignment{{ affected|pluralize }}.{% else %}Start from a template or choose individual actions below.{% endif %}</div>
+      </div>
+      <form method="post" class="p-3 p-lg-4" {% if position %}data-confirm="Replace the recommendations for this position?"{% elif affected %}data-confirm="Update this shared role for {{ affected }} active assignment{{ affected|pluralize }}?"{% endif %}>
+        {% csrf_token %}
+        <input type="hidden" name="revision" value="{{ revision }}">
+        {% if error %}<div role="alert" class="alert alert-danger">{{ error }} {% if stale %}<a href="{{ request.path }}" class="alert-link">Reload</a>{% endif %}</div>{% endif %}
+        {% if position %}
+          <fieldset><legend class="h6">Suggested roles</legend>
+          {% for item in roles %}
+          <label class="rd-choice rd-role">
+            <input type="checkbox" class="form-check-input" name="roles" value="{{ item.pk }}" {% if item.pk in picked %}checked{% endif %} {% if not item.eligible and item.pk not in picked %}disabled{% endif %}>
+            <span>{{ item.name }}<small class="d-block text-body-secondary">{{ item.actions|length }} actions · {{ item.uses }} assignments{% if not item.eligible %} · Unavailable. Remove before saving.{% endif %}</small></span>
+          </label>
+          {% empty %}<p>No roles yet. <a href="{% url 'core:roles' entity.pk %}">Create a role</a> first.</p>{% endfor %}
+          </fieldset>
+          {% if roles %}<p class="small text-body-secondary mt-3">Clear all selections to remove recommendations. Existing assignments stay unchanged.</p>{% endif %}
+        {% else %}
+          {% if not role and templates %}
+          <div class="d-flex flex-wrap gap-2 mb-4" aria-label="Starter templates" role="group">
+            {% for code,label in templates %}<a class="btn btn-sm btn-outline-primary{% if initial == code %} active{% endif %}" href="?template={{ code }}" {% if initial == code %}aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+          </div>
+          {% endif %}
+          {% if not available %}<p class="alert alert-info">No reviewed actions are available. Ask the platform administrator to check the registry and this business’s subscription.</p>{% endif %}
+          {% if blocked %}<p class="alert alert-warning">This role contains unavailable actions. Editing is paused until the subscription and registry are reviewed.</p>{% endif %}
+          <label class="form-label fw-semibold" for="role-name">Role name</label>
+          <input class="form-control mb-4" name="name" id="role-name" maxlength="100" value="{{ name }}" placeholder="e.g. Counter assistant" required>
+          <h3 class="h6">Capability matrix</h3>
+          <p class="small text-body-secondary">Choose at least one action. Unavailable actions are marked below.</p>
+          <div class="rd-grid">
+          {% for group,icon,items in matrix %}
+            <fieldset class="rd-row">
+              <legend><i class="fa-solid fa-{{ icon }}" aria-hidden="true"></i>{{ group }}</legend>
+              <div class="rd-actions">
+              {% for code,label in items %}
+                <label class="rd-choice">
+                  <input type="checkbox" class="form-check-input" name="actions" value="{{ code }}" {% if code in selected %}checked{% endif %} {% if code not in available %}disabled{% endif %}>
+                  <span>{{ label }}{% if code not in available %}<small class="d-block">Unavailable</small>{% endif %}</span>
+                </label>
+              {% endfor %}
+              </div>
+            </fieldset>
+          {% endfor %}
+          </div>
+        {% endif %}
+        <div class="d-flex flex-wrap justify-content-end gap-2 mt-4">
+          <a class="btn btn-outline-secondary" href="{% url 'organization:overview' entity.pk %}?tab=positions">Back to positions</a>
+          <button class="btn btn-brand" type="submit" {% if stale or blocked or position and not roles or not position and not available %}disabled{% endif %}>{% if position %}Save recommendations{% elif role %}Save changes{% else %}Create role{% endif %}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}
