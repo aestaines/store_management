@@ -57,10 +57,10 @@ def assign_position(*, actor, business_entity, membership_id, position_id, unit_
     if position is None or (unit_id is not None and unit is None):
         raise ValidationError("Choose an active position and unit in this business.")
     current = PersonnelPositionAssignment.objects.filter(membership=member, ended_at__isnull=True)
-    if current.filter(position=position, unit=unit).exists():
-        raise ValidationError("This position assignment already exists.")
-    if is_primary and current.filter(is_primary=True).exists():
-        raise ValidationError("End the current primary assignment first.")
+    if not is_primary:
+        raise ValidationError("Additional responsibilities must be assigned as roles, not positions.")
+    if current.exists():
+        raise ValidationError("End the current official position before assigning another.")
     assignment = PersonnelPositionAssignment(membership=member, position=position, unit=unit, is_primary=is_primary)
     assignment.full_clean()
     assignment.save()
@@ -121,11 +121,11 @@ def end_assignment(*, actor, business_entity, assignment_id, kind):
 
 @transaction.atomic
 def designate_primary(*, actor, business_entity, assignment_id, kind):
-    """Switch primary designation atomically without ending either assignment."""
+    """Switch primary supervisor without ending either reporting relationship."""
     entity = _entity(actor, business_entity)
-    model = {"position": PersonnelPositionAssignment, "reporting": ReportingRelationship}.get(kind)
-    if model is None:
-        raise ValidationError("Unknown assignment kind.")
+    if kind != "reporting":
+        raise ValidationError("Official positions must be changed through a formal appointment.")
+    model = ReportingRelationship
     target = model.objects.select_for_update().filter(
         pk=assignment_id, membership__business_entity=entity,
         membership__lifecycle_status__in=["pending", "active"], ended_at__isnull=True).first()

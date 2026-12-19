@@ -79,7 +79,7 @@ class OrganizationTests(TestCase):
         self.assertEqual(self.unit(unit_type_id=custom.pk).unit_type, custom)
 
 
-    def test_multiple_positions_and_history(self):
+    def test_one_official_position_and_history(self):
         member = provision_staff_account(actor=self.owner, business_entity=self.a, username="multi",
             email="multi@example.com", role="Cashier", employee_id="EMP-MULTI")
         first = create_position(actor=self.owner, business_entity=self.a, code="first", title="First")
@@ -88,28 +88,24 @@ class OrganizationTests(TestCase):
             return assign_position(actor=self.owner, business_entity=self.a, membership_id=member.pk,
                 position_id=position.pk, is_primary=primary)
         primary = assign(first)
-        with self.assertRaises(ValidationError):
-            assign(second)
-        secondary = assign(second, False)
-        with self.assertRaises(ValidationError):
-            assign(second, False)
+        for flag in (True, False):
+            with self.assertRaises(ValidationError):
+                assign(second, flag)
         end_assignment(actor=self.owner, business_entity=self.a, assignment_id=primary.pk, kind="position")
         primary.refresh_from_db()
         self.assertIsNotNone(primary.ended_at)
-        self.assertIsNone(secondary.ended_at)
-        self.assertNotEqual(assign(first).pk, primary.pk)
+        self.assertNotEqual(assign(second).pk, primary.pk)
 
-
-    def test_primary_switch_preserves_current_assignments(self):
-        member = provision_staff_account(actor=self.owner, business_entity=self.a, username="switch",
-            email="switch@example.com", role="Cashier", employee_id="EMP-SWITCH")
-        first = create_position(actor=self.owner, business_entity=self.a, code="one", title="One")
-        second = create_position(actor=self.owner, business_entity=self.a, code="two", title="Two")
-        a = assign_position(actor=self.owner, business_entity=self.a, membership_id=member.pk, position_id=first.pk)
-        b = assign_position(actor=self.owner, business_entity=self.a, membership_id=member.pk, position_id=second.pk, is_primary=False)
+    def test_primary_supervisor_switch_preserves_relationships(self):
+        def staff(suffix):
+            return provision_staff_account(actor=self.owner, business_entity=self.a, username="switch"+suffix,
+                email="switch"+suffix+"@example.com", role="Cashier", employee_id="EMP-SWITCH-"+suffix)
+        member, first, second = staff("1"), staff("2"), staff("3")
+        a = set_supervisor(actor=self.owner, business_entity=self.a, membership_id=member.pk, supervisor_id=first.pk)
+        b = set_supervisor(actor=self.owner, business_entity=self.a, membership_id=member.pk, supervisor_id=second.pk, is_primary=False)
         with self.assertRaises(PermissionDenied):
-            designate_primary(actor=self.other, business_entity=self.a, assignment_id=b.pk, kind="position")
-        designate_primary(actor=self.owner, business_entity=self.a, assignment_id=b.pk, kind="position")
+            designate_primary(actor=self.other, business_entity=self.a, assignment_id=b.pk, kind="reporting")
+        designate_primary(actor=self.owner, business_entity=self.a, assignment_id=b.pk, kind="reporting")
         a.refresh_from_db()
         b.refresh_from_db()
         self.assertFalse(a.is_primary)

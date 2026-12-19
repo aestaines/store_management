@@ -403,3 +403,6 @@ Consolidate the sidebar under **Business Users** with Directory, Administrators 
 - Existing single-store workflows and unrelated module permissions continue to work.
 
 ENH-322 is a cross-cutting access-control change. Implement it incrementally and test each layer before broadening it to the next module. Do not combine it with unrelated UI redesigns or refactorings.
+
+## Approved employment and authorization distinction (19 December 2026)
+One official current position per business employment context by default; multiple authorized functional roles, controlled activation and temporary delegation are separate from employment appointments. Preserve position history. Genuine concurrent employment is a future explicit exception requiring distinct employment contexts. EF-E/F must validate role activation, tenant/branch scope, entitlements and separation of duties across switches; changing roles cannot bypass transaction-level conflicts. Apply cardinality review before each model implementation.
