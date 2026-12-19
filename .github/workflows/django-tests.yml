@@ -71,6 +71,7 @@ jobs:
                 *personnel*.html|*personnel*.js) personnel=true ;;
                 static/*.css|static/*.js|templates/*.html|apps/*/templates/*.html|apps/*/static/*.css|apps/*/static/*.js) ;;
                 apps/accounts/tests/test_*.py) modules+=("apps.accounts") ;;
+                apps/organization/tests/test_*.py) modules+=("apps.organization" "apps.accounts" "apps.core" "apps.stores") ;;
                 apps/*/tests/test_*.py)
                   if [[ "$file" =~ ^apps/(inventory|catalog|sales|purchases|expenses|reports)/tests/test_[a-zA-Z0-9_]+\.py$ ]]; then
                     modules+=("apps.${BASH_REMATCH[1]}")
