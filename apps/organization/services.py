@@ -240,3 +240,25 @@ def close_personnel_organization_links(*, actor, membership):
             record(Action.UPDATE, "organization", user=actor, instance=link,
                    old={"ended_at": None}, new={"ended_at": now.isoformat(), "business_entity_id": entity_id},
                    message="Assignment ended by personnel deactivation.")
+
+
+@transaction.atomic
+def edit_metadata(*, actor, business_entity, kind, object_id, name, code=None):
+    entity = _entity(actor, business_entity)
+    model = {"types": OrganizationUnitType, "positions": JobPosition}.get(kind)
+    if model is None:
+        raise ValidationError("Unknown metadata kind.")
+    target = model.objects.select_for_update().filter(pk=object_id, business_entity=entity).first()
+    if target is None:
+        raise ValidationError("Choose a record in this business.")
+    field = "name" if kind == "types" else "title"
+    old = {field: getattr(target, field)}
+    setattr(target, field, name.strip())
+    if kind == "positions":
+        old["code"] = target.code
+        target.code = code
+    target.full_clean()
+    target.save()
+    new = {key: getattr(target, key) for key in old}
+    record(Action.UPDATE, "organization", user=actor, instance=target, old=old, new=new)
+    return target

@@ -1,7 +1,11 @@
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
-from django.shortcuts import render, get_object_or_404
-from django.views.decorators.http import require_GET
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.shortcuts import render, get_object_or_404, redirect
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
+from django import forms
+from django.contrib import messages
+from django.urls import reverse
+from . import services
 from django.core.paginator import Paginator
 from apps.accounts.business_access import business_entities_for_user
 from apps.accounts.business_permission_service import has_business_permission
@@ -42,3 +46,77 @@ def overview(request, business_id):
         rows = rows.select_related("parent", "unit_type")
     page = Paginator(rows.order_by(field, "pk"), 25).get_page(request.GET.get("page"))
     return render(request, "organization/overview.html", {"entity": entity, "tab": tab, "page_obj": page, "q": query})
+
+
+def _scope(request, business_id):
+    entity = next((item for item in authorized_businesses(request.user) if item.pk == business_id), None)
+    if entity is None:
+        raise PermissionDenied
+    return entity
+
+
+def _return(entity, tab):
+    return redirect(reverse("organization:overview", args=[entity.pk]) + "?tab=" + tab)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def metadata_form(request, business_id, tab, object_id=None):
+    entity = _scope(request, business_id)
+    model = {"units": OrganizationUnit, "types": OrganizationUnitType, "positions": JobPosition}.get(tab)
+    if model is None:
+        raise PermissionDenied
+    item = get_object_or_404(model, pk=object_id, business_entity=entity) if object_id is not None else None
+    fields = {"name": forms.CharField(max_length=60 if tab == "types" else 150)}
+    if tab != "types":
+        fields["code"] = forms.SlugField(max_length=50)
+    if tab == "units":
+        fields["unit_type"] = forms.ModelChoiceField(queryset=OrganizationUnitType.objects.filter(business_entity=entity, is_active=True))
+        fields["parent"] = forms.ModelChoiceField(queryset=OrganizationUnit.objects.filter(business_entity=entity, is_active=True).exclude(pk=object_id), required=False)
+    initial = {}
+    if item:
+        initial = {"name": item.title if tab == "positions" else item.name}
+        if tab != "types":
+            initial["code"] = item.code
+        if tab == "units":
+            initial.update(unit_type=item.unit_type_id, parent=item.parent_id)
+    form = type("MetadataForm", (forms.Form,), fields)(request.POST if request.method == "POST" else None, initial=initial)
+    for field in form.fields.values():
+        field.widget.attrs["class"] = "form-select" if isinstance(field, forms.ModelChoiceField) else "form-control"
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        args = dict(actor=request.user, business_entity=entity)
+        try:
+            if tab == "units":
+                services.save_unit(**args, code=data["code"], name=data["name"], unit_type_id=data["unit_type"].pk,
+                                   parent_id=data["parent"].pk if data["parent"] else None, unit_id=object_id)
+            elif item:
+                services.edit_metadata(**args, kind=tab, object_id=object_id, name=data["name"], code=data.get("code"))
+            elif tab == "types":
+                services.create_unit_type(**args, name=data["name"])
+            else:
+                services.create_position(**args, code=data["code"], title=data["name"])
+        except ValidationError as exc:
+            form.add_error(None, ValidationError(exc.messages))
+        else:
+            messages.success(request, "Organization record saved.")
+            return _return(entity, tab)
+    return render(request, "organization/form.html", {"entity": entity, "tab": tab, "form": form, "item": item})
+
+
+@login_required
+@require_POST
+def metadata_status(request, business_id, tab, object_id):
+    entity = _scope(request, business_id)
+    kind = {"units": "unit", "types": "unit_type", "positions": "position"}.get(tab)
+    status = request.POST.get("status")
+    if kind is None or status not in ("active", "inactive"):
+        raise PermissionDenied
+    try:
+        services.set_organization_status(actor=request.user, business_entity=entity, kind=kind,
+                                         object_id=object_id, is_active=status == "active")
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
+    else:
+        messages.success(request, "Organization status updated.")
+    return _return(entity, tab)
