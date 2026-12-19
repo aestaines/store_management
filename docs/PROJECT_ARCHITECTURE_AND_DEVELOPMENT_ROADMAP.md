@@ -429,3 +429,6 @@ Distinguish installed/released modules, subscription entitlement, business enabl
 - EF-J: Time and Attendance reference plugin.
 
 Keep legacy enforcement until controlled migration with equivalent or intentionally revised access verified. Never combine legacy and new grants as an unrestricted union. Do not delete role fields or data prematurely. Local MariaDB migration compatibility and full regression plus product-owner acceptance remain required for PR 79. UI standards are in [UI/UX quality standard](UI_UX_QUALITY_STANDARD.md). This is approved target design, not a claim of implementation.
+
+## ENH-322 shared navigation presentation
+The layout now groups the existing authorized links, separates platform tools, and provides search, compact and mobile navigation. This implements the presentation portion of EF-G early. Menu order and destinations remain code-controlled. No new access is granted. EF-C registry synchronization, EF-D entitlements, EF-E roles and EF-F authorization remain prerequisites for publishing configurable workspaces and menu order. Validate with platform, owner and restricted personnel accounts before release.

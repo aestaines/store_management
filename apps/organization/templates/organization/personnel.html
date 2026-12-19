@@ -1,11 +1,58 @@
 {% extends "base.html" %}
+{% block title %}Personnel Assignments{% endblock %}
 {% block content %}
-<a href="{% url 'organization:overview' entity.pk %}">Organization Management</a>
-<h1 class="h3 my-3">Personnel Assignments</h1>
-<p>{{ entity.registered_name }}</p>
-<form method="get" class="d-flex gap-2 mb-3"><input type="hidden" name="per_page" value="{{ per_page }}"><input class="form-control" name="q" value="{{ q }}" aria-label="Search personnel" placeholder="Search name or employee ID"><button class="btn btn-outline-primary">Search</button></form>
-<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Employee ID</th><th>Personnel</th><th>Status</th><th>Actions</th></tr></thead><tbody>
-{% for member in page_obj %}<tr><td>{{ member.employee_id }}</td><td>{% if member.has_photo %}<img src="{% url 'accounts:personnel_photo' member.pk %}" width="36" height="36" class="rounded-circle object-fit-cover me-2" alt="">{% else %}<i class="fa-solid fa-user-circle text-secondary me-2"></i>{% endif %}{{ member.user.display_name }}<div class="small text-muted">@{{ member.user.username }}</div></td><td>{% if member.lifecycle_status == "active" %}<span class="badge text-bg-success">Active</span>{% elif member.lifecycle_status == "pending" %}<span class="badge text-bg-warning">Pending</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td><td><a href="{% url 'organization:appointment' entity.pk member.pk %}">Appointments</a></td></tr>{% empty %}<tr><td colspan="4">No personnel found.</td></tr>{% endfor %}
-</tbody></table></div>
+<a class="small text-decoration-none" href="{% url 'organization:overview' entity.pk %}">
+  <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i> Organization Management
+</a>
+<header class="my-3">
+  <h1 class="h3 page-title mb-1">Personnel Assignments</h1>
+  <div class="text-body-secondary">{{ entity.registered_name }}</div>
+</header>
+<section class="card workspace-panel mb-3" aria-label="Personnel directory">
+  <form method="get" role="search" class="d-flex flex-wrap align-items-center gap-2 p-3">
+    <input type="hidden" name="per_page" value="{{ per_page }}">
+    <div class="d-flex gap-2 flex-grow-1" style="max-width:34rem">
+      <input type="search" class="form-control" name="q" value="{{ q }}" aria-label="Search personnel" placeholder="Name or employee ID">
+      <button class="btn btn-primary" type="submit">Search</button>
+    </div>
+    {% if q %}<a href="?per_page={{ per_page }}" class="btn btn-link">Clear</a>{% endif %}
+    <span class="ms-auto small text-body-secondary">{{ page_obj.paginator.count }} result{{ page_obj.paginator.count|pluralize }}</span>
+  </form>
+  <div class="table-responsive">
+    <table class="table align-middle table-hover">
+      <thead><tr><th class="ps-3">Personnel</th><th class="d-none d-md-table-cell">Employee ID</th><th>Status</th><th class="text-end pe-3">Actions</th></tr></thead>
+      <tbody>
+      {% for member in page_obj %}
+        <tr>
+          <td class="ps-3">
+            <div class="d-flex align-items-center gap-2">
+              {% if member.has_photo %}
+                <img src="{% url 'accounts:personnel_photo' member.pk %}" width="36" height="36" loading="lazy" class="rounded-circle object-fit-cover" alt="">
+              {% else %}
+                <span class="person-icon rounded-circle fw-semibold" aria-hidden="true">{{ member.user.display_name|first|upper }}</span>
+              {% endif %}
+              <div class="text-break">
+                <div class="fw-semibold">{{ member.user.display_name }}</div>
+                <small class="text-body-secondary">@{{ member.user.username }}</small>
+                <small class="d-block d-md-none">{{ member.employee_id|default:"—" }}</small>
+              </div>
+            </div>
+          </td>
+          <td class="d-none d-md-table-cell">{{ member.employee_id|default:"—" }}</td>
+          <td>{% if member.lifecycle_status == "active" %}<span class="badge text-bg-success">Active</span>{% elif member.lifecycle_status == "pending" %}<span class="badge text-bg-warning">Pending</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
+          <td class="text-end pe-3">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'organization:appointment' entity.pk member.pk %}"
+               aria-label="Appointments for {{ member.user.display_name }}" title="Appointments">
+              <i class="fa-solid fa-id-badge" aria-hidden="true"></i><span class="d-none d-md-inline ms-1">Appointments</span>
+            </a>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="4" class="text-center text-body-secondary py-5">No personnel found.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% include "partials/_pagination.html" %}
 {% endblock %}

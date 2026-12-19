@@ -188,6 +188,12 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     for palette, background in (("signature", "rgb(241, 245, 249)"), ("modern", "rgb(248, 250, 252)"), ("emerald", "rgb(240, 253, 244)"), ("purple", "rgb(250, 245, 255)"), ("slate", "rgb(226, 232, 240)")):
                         page.get_by_label("Color palette").select_option(palette)
                         expect(page.locator("body")).to_have_css("background-color", background)
+                        menu_colors = {
+                            "signature": "rgb(239, 246, 255)", "modern": "rgb(240, 249, 255)",
+                            "emerald": "rgb(236, 253, 245)", "purple": "rgb(245, 243, 255)",
+                            "slate": "rgb(248, 250, 252)",
+                        }
+                        expect(page.locator("#sidebar")).to_have_css("background-color", menu_colors[palette])
                     page.get_by_label("Color palette").select_option("emerald")
                     page.get_by_label("Display mode").select_option("dark")
                     expect(page.locator("html")).to_have_attribute("data-bs-theme", "dark")
@@ -201,7 +207,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     expect(page.locator("html")).to_have_attribute("data-bs-theme", "light")
                     page.reload()
                     expect(page.locator("html")).to_have_attribute("data-bs-theme", "light")
-                    expect(page.locator(".sidebar")).to_have_css("background-color", "rgb(6, 78, 59)")
+                    expect(page.locator(".sidebar")).to_have_css("background-color", "rgb(236, 253, 245)")
                     expect(page.locator("html")).to_have_attribute("data-palette", "emerald")
                     page.emulate_media(color_scheme="dark")
                     page.get_by_label("Display mode").select_option("system")
@@ -240,6 +246,50 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     page.get_by_label("Password", exact=True).fill("Browser-Test-Only!42")
                     page.get_by_role("button", name="Log in").click()
                     expect(page.get_by_role("heading", name="Dashboard")).to_be_visible()
+                    directory = reverse("organization:personnel", args=[entity.pk])
+                    page.goto(self.live_server_url + directory, wait_until="domcontentloaded")
+                    menu = page.locator("#sidebar")
+                    active = menu.locator('[aria-current="page"]')
+                    expect(active).to_have_text("Organization Management")
+                    expect(menu.locator("details[open] summary")).to_have_text("Administration")
+                    expect(menu.locator("a", has_text="POS Terminal")).to_have_css(
+                        "background-color", "rgba(0, 0, 0, 0)")
+                    for width in (390, 768, 1440):
+                        page.set_viewport_size({"width": width, "height": 900})
+                        expect(menu).to_have_css("background-color", "rgb(239, 246, 255)")
+                        expect(active).to_have_css("background-color", "rgb(219, 234, 254)")
+                        expect(page.locator("thead th").first).to_have_css("background-color", "rgb(219, 234, 254)")
+                        if width < 992:
+                            page.locator("#sidebarToggle").click()
+                        expect(menu).to_be_in_viewport(ratio=0.99)
+                        page.evaluate("""async () => {
+                            await document.fonts.ready;
+                            await Promise.all(document.getAnimations()
+                                .filter(a => a instanceof CSSTransition)
+                                .map(a => a.finished.catch(() => {})));
+                        }""")
+                        self.assertTrue(menu.evaluate("el => el.scrollWidth <= el.clientWidth"))
+                        self.capture_ui(page, "workspace-menu", width)
+                        search = menu.locator("#menuSearch")
+                        search.fill("payment proofs")
+                        expect(menu.locator("a.nav-link:visible")).to_have_count(1)
+                        search.fill("unmatched query")
+                        expect(menu.locator("#menuEmpty")).to_be_visible()
+                        search.press("Escape")
+                        expect(active).to_be_visible()
+                        if width < 992:
+                            search.press("Escape")
+                            expect(menu).not_to_be_in_viewport()
+                            self.capture_ui(page, "personnel-directory", width)
+                    page.locator("#sidebarToggle").click()
+                    expect(menu).to_have_css("width", "74px")
+                    menu.locator('[data-group="sales"] summary').click()
+                    expect(menu).to_have_css("width", "260px")
+                    page.wait_for_function("localStorage.getItem('menuGroups:' + document.querySelector('#sidebar nav').dataset.user)?.includes('sales')")
+                    page.reload(wait_until="domcontentloaded")
+                    expect(menu.locator('[data-group="sales"]')).to_have_attribute("open", "")
+                    menu.locator('[data-group="sales"] summary').click()
+                    page.set_viewport_size({"width": 390, "height": 844})
                     page.goto(self.live_server_url + reverse("organization:bulk_position",
                               args=[entity.pk, position.pk]), wait_until="domcontentloaded")
                     page.get_by_role("checkbox", name="PK000").check()

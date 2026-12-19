@@ -1,84 +1,99 @@
-
 (function () {
   const body = document.body;
-
-  // ---- sidebar: collapse on desktop, slide-in on mobile
+  const sidebar = document.getElementById('sidebar');
   const toggle = document.getElementById('sidebarToggle');
-  const overlay = document.getElementById('sidebarOverlay');
   const desktop = window.matchMedia('(min-width: 992px)');
 
-  if (toggle) {
+  if (sidebar && toggle) {
+    const search = sidebar.querySelector('#menuSearch');
+    const groups = Array.from(sidebar.querySelectorAll('details'));
+    const key = 'menuGroups:' + sidebar.querySelector('nav').dataset.user;
+    const expanded = new Set();
     try {
-      if (localStorage.getItem('sidebarCollapsed') === '1' && desktop.matches) {
-        body.classList.add('sidebar-collapsed');
-      }
-    } catch (e) {}
-
-    toggle.addEventListener('click', function () {
-      if (desktop.matches) {
-        body.classList.toggle('sidebar-collapsed');
-        try {
-          localStorage.setItem(
-            'sidebarCollapsed',
-            body.classList.contains('sidebar-collapsed') ? '1' : '0'
-          );
-        } catch (e) {}
-      } else {
-        body.classList.toggle('sidebar-open');
-      }
-    });
-
-    if (overlay) {
-      overlay.addEventListener('click', function () {
-        body.classList.remove('sidebar-open');
+      if (localStorage.getItem('sidebarCollapsed') === '1') body.classList.add('sidebar-collapsed');
+      const saved = JSON.parse(localStorage.getItem(key) || '[]');
+      if (Array.isArray(saved)) saved.forEach(id => expanded.add(id));
+    } catch {}
+    for (const group of groups) {
+      if (group.open) expanded.add(group.dataset.group);
+      group.open = expanded.has(group.dataset.group);
+      group.querySelector('summary').addEventListener('click', event => {
+        if (desktop.matches && body.classList.contains('sidebar-collapsed')) {
+          event.preventDefault();
+          setCompact(false);
+          group.open = true;
+        }
+      });
+      group.addEventListener('toggle', () => {
+        if (search.value.trim()) return;
+        if (group.open) expanded.add(group.dataset.group);
+        else expanded.delete(group.dataset.group);
+        try { localStorage.setItem(key, JSON.stringify([...expanded])); } catch {}
       });
     }
-  }
 
-  // ---- preserve sidebar scroll position during navigation
-  const sidebar = document.getElementById('sidebar');
-  const sidebarScrollKey = 'sidebarScrollTop';
-  const navigationKey = 'sidebarNavigation';
-
-  if (sidebar) {
-    try {
-      const savedPosition = sessionStorage.getItem(sidebarScrollKey);
-      const navigatedFromSidebar = sessionStorage.getItem(navigationKey);
-
-      if (savedPosition !== null && navigatedFromSidebar === '1') {
-        requestAnimationFrame(function () {
-          sidebar.scrollTop = parseInt(savedPosition, 10) || 0;
-          window.scrollTo(0, 0);
-        });
+    function syncMenu() {
+      const mobileOpen = body.classList.contains('sidebar-open');
+      sidebar.inert = !desktop.matches && !mobileOpen;
+      document.getElementById('main').inert = !desktop.matches && mobileOpen;
+      toggle.setAttribute('aria-expanded', desktop.matches ? !body.classList.contains('sidebar-collapsed') : mobileOpen);
+    }
+    function setCompact(compact) {
+      if (compact && search.value) {
+        search.value = '';
+        filterMenu();
       }
-
-      sessionStorage.removeItem(sidebarScrollKey);
-      sessionStorage.removeItem(navigationKey);
-    } catch (e) {}
-
-    // Save sidebar position before navigating to any internal page
-    document.addEventListener('click', function (e) {
-      const link = e.target.closest('a[href]');
-
-      if (!link) return;
-      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-      if (link.target === '_blank' || link.hasAttribute('download')) return;
-
-      try {
-        const target = new URL(link.href, window.location.href);
-
-        if (target.origin !== window.location.origin) return;
-
-        // Ignore links that only navigate to an anchor on the same page
-        if (
-          target.pathname === window.location.pathname &&
-          target.search === window.location.search &&
-          target.hash
-        ) return;
-
-        sessionStorage.setItem(sidebarScrollKey, sidebar.scrollTop);
-        sessionStorage.setItem(navigationKey, '1');
-      } catch (e) {}
+      body.classList.toggle('sidebar-collapsed', compact);
+      try { localStorage.setItem('sidebarCollapsed', compact ? '1' : '0'); } catch {}
+      syncMenu();
+    }
+    function closeMenu() {
+      body.classList.remove('sidebar-open');
+      syncMenu();
+      toggle.focus();
+    }
+    function filterMenu() {
+      const term = search.value.trim().toLowerCase();
+      let count = 0;
+      for (const link of sidebar.querySelectorAll('.nav-link')) {
+        const label = link.closest('details')?.querySelector('summary').textContent || '';
+        link.hidden = !(label + ' ' + link.textContent).toLowerCase().includes(term);
+        if (!link.hidden) count++;
+      }
+      for (const group of groups) {
+        group.hidden = !group.querySelector('.nav-link:not([hidden])');
+        group.open = term ? !group.hidden : expanded.has(group.dataset.group);
+      }
+      document.getElementById('menuEmpty').hidden = count !== 0;
+      sidebar.scrollTop = 0;
+    }
+    search.addEventListener('input', filterMenu);
+    toggle.addEventListener('click', () => {
+      if (desktop.matches) return setCompact(!body.classList.contains('sidebar-collapsed'));
+      body.classList.add('sidebar-open');
+      syncMenu();
+      document.getElementById('sidebarClose').focus();
+    });
+    document.getElementById('sidebarOverlay').addEventListener('click', closeMenu);
+    document.getElementById('sidebarClose').addEventListener('click', closeMenu);
+    sidebar.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      if (search.value) {
+        event.preventDefault();
+        search.value = '';
+        filterMenu();
+        search.focus();
+      } else if (!desktop.matches) closeMenu();
+    });
+    desktop.addEventListener('change', () => {
+      body.classList.remove('sidebar-open');
+      syncMenu();
+    });
+    syncMenu();
+    const current = sidebar.querySelector('[aria-current="page"]');
+    if (current) requestAnimationFrame(() => {
+      const target = current.offsetHeight ? current : current.closest('details')?.querySelector('summary');
+      target?.scrollIntoView({block: 'nearest'});
     });
   }
 
