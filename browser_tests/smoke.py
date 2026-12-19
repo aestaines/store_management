@@ -281,6 +281,11 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             search.press("Escape")
                             expect(menu).not_to_be_in_viewport()
                             self.capture_ui(page, "personnel-directory", width)
+                            self.assertTrue(page.locator(".workspace-panel .table-responsive").evaluate(
+                                "el => el.scrollWidth <= el.clientWidth"))
+                            if width == 390:
+                                action = page.get_by_role("link", name="Appointments for Ana Cruz")
+                                self.assertGreaterEqual(action.bounding_box()["width"], 44)
                     page.locator("#sidebarToggle").click()
                     expect(menu).to_have_css("width", "74px")
                     menu.locator('[data-group="sales"] summary').click()

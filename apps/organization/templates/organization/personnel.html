@@ -19,11 +19,11 @@
     <span class="ms-auto small text-body-secondary">{{ page_obj.paginator.count }} result{{ page_obj.paginator.count|pluralize }}</span>
   </form>
   <div class="table-responsive">
-    <table class="table align-middle table-hover">
-      <thead><tr><th class="ps-3">Personnel</th><th class="d-none d-md-table-cell">Employee ID</th><th>Status</th><th class="text-end pe-3">Actions</th></tr></thead>
+    <table class="table align-middle table-hover personnel-directory">
+      <thead><tr><th class="ps-3">Personnel</th><th class="d-none d-md-table-cell">Employee ID</th><th class="d-none d-sm-table-cell">Status</th><th class="text-end pe-3">Actions</th></tr></thead>
       <tbody>
       {% for member in page_obj %}
-        <tr>
+        <tr class="personnel-row">
           <td class="ps-3">
             <div class="d-flex align-items-center gap-2">
               {% if member.has_photo %}
@@ -39,8 +39,8 @@
             </div>
           </td>
           <td class="d-none d-md-table-cell">{{ member.employee_id|default:"—" }}</td>
-          <td>{% if member.lifecycle_status == "active" %}<span class="badge text-bg-success">Active</span>{% elif member.lifecycle_status == "pending" %}<span class="badge text-bg-warning">Pending</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
-          <td class="text-end pe-3">
+          <td class="personnel-status">{% if member.lifecycle_status == "active" %}<span class="badge text-bg-success">Active</span>{% elif member.lifecycle_status == "pending" %}<span class="badge text-bg-warning">Pending</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
+          <td class="text-end pe-3 personnel-actions">
             <a class="btn btn-sm btn-outline-primary" href="{% url 'organization:appointment' entity.pk member.pk %}"
                aria-label="Appointments for {{ member.user.display_name }}" title="Appointments">
               <i class="fa-solid fa-id-badge" aria-hidden="true"></i><span class="d-none d-md-inline ms-1">Appointments</span>

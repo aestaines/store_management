@@ -13,7 +13,7 @@
 <div class="sidebar-overlay" id="sidebarOverlay"></div>
 
 <aside class="sidebar" id="sidebar">
-  <a class="brand" href="{% url 'dashboard:index' %}">
+  <a class="brand" aria-label="{{ active_store.name|default:APP_NAME }}" href="{% url 'dashboard:index' %}">
     <span class="brand-icon"><i class="fa-solid fa-store"></i></span>
     <span class="brand-text">{{ active_store.name|default:APP_NAME }}</span>
   </a>
