@@ -3,9 +3,9 @@
 <a href="{% url 'organization:overview' entity.pk %}">Organization Management</a>
 <h1 class="h3 my-3">Personnel Assignments</h1>
 <p>{{ entity.registered_name }}</p>
-<form method="get" class="d-flex gap-2 mb-3"><input class="form-control" name="q" value="{{ q }}" aria-label="Search personnel" placeholder="Search name or employee ID"><button class="btn btn-outline-primary">Search</button></form>
+<form method="get" class="d-flex gap-2 mb-3"><input type="hidden" name="per_page" value="{{ per_page }}"><input class="form-control" name="q" value="{{ q }}" aria-label="Search personnel" placeholder="Search name or employee ID"><button class="btn btn-outline-primary">Search</button></form>
 <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Employee ID</th><th>Personnel</th><th>Status</th><th>Actions</th></tr></thead><tbody>
-{% for member in page_obj %}<tr><td>{{ member.employee_id }}</td><td>{{ member.user.get_full_name|default:member.user.username }}</td><td>{{ member.get_lifecycle_status_display }}</td><td><a href="{% url 'organization:appointment' entity.pk member.pk %}">Appointments</a></td></tr>{% empty %}<tr><td colspan="4">No personnel found.</td></tr>{% endfor %}
+{% for member in page_obj %}<tr><td>{{ member.employee_id }}</td><td><i class="fa-solid fa-user-circle text-secondary me-2"></i>{{ member.user.display_name }}<div class="small text-muted">@{{ member.user.username }}</div></td><td>{% if member.lifecycle_status == "active" %}<span class="badge text-bg-success">Active</span>{% elif member.lifecycle_status == "pending" %}<span class="badge text-bg-warning">Pending</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td><td><a href="{% url 'organization:appointment' entity.pk member.pk %}">Appointments</a></td></tr>{% empty %}<tr><td colspan="4">No personnel found.</td></tr>{% endfor %}
 </tbody></table></div>
-<nav class="d-flex gap-3">{% if page_obj.has_previous %}<a href="?q={{ q|urlencode }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?q={{ q|urlencode }}&amp;page={{ page_obj.next_page_number }}">Next</a>{% endif %}</nav>
+{% include "partials/_pagination.html" %}
 {% endblock %}

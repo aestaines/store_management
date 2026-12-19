@@ -11,6 +11,7 @@
 <a class="btn btn-primary mb-3" href="{% url 'organization:metadata_create' entity.pk tab %}">Add record</a>
 <form method="get" class="d-flex gap-2 mb-3">
 <input type="hidden" name="tab" value="{{ tab }}">
+<input type="hidden" name="per_page" value="{{ per_page }}">
 <input class="form-control" name="q" value="{{ q }}" placeholder="Search" aria-label="Search organization records">
 <button class="btn btn-outline-primary">Search</button>
 </form>
@@ -24,9 +25,5 @@
 <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#status-{{ item.pk }}">{% if item.is_active %}Deactivate{% else %}Reactivate{% endif %}</button>
 <div class="modal fade" id="status-{{ item.pk }}" tabindex="-1" aria-label="Confirm status change"><div class="modal-dialog"><div class="modal-content"><form method="post" action="{% url 'organization:metadata_status' entity.pk tab item.pk %}">{% csrf_token %}<div class="modal-header"><h2 class="modal-title h5">Confirm status change</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">Change this record's status? Historical records will be retained.</div><div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" name="status" value="{% if item.is_active %}inactive{% else %}active{% endif %}">Confirm</button></div></form></div></div></div></td></tr>
 {% empty %}<tr><td colspan="5" class="text-muted">No records found.</td></tr>{% endfor %}</tbody></table></div>
-<nav class="d-flex gap-3 align-items-center" aria-label="Pagination">
-{% if page_obj.has_previous %}<a href="?tab={{ tab }}&amp;q={{ q|urlencode }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
-<span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-{% if page_obj.has_next %}<a href="?tab={{ tab }}&amp;q={{ q|urlencode }}&amp;page={{ page_obj.next_page_number }}">Next</a>{% endif %}
-</nav>
+{% include "partials/_pagination.html" %}
 {% endblock %}

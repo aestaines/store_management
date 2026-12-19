@@ -6,7 +6,7 @@ from django import forms
 from django.contrib import messages
 from django.urls import reverse
 from . import services
-from django.core.paginator import Paginator
+from apps.core.utils import listing_pagination
 from apps.accounts.business_access import business_entities_for_user
 from apps.accounts.business_permission_service import has_business_permission
 from .models import OrganizationUnitType, OrganizationUnit, JobPosition
@@ -44,8 +44,8 @@ def overview(request, business_id):
         rows = rows.filter(**{field+"__icontains": query})
     if tab == "units":
         rows = rows.select_related("parent", "unit_type")
-    page = Paginator(rows.order_by(field, "pk"), 25).get_page(request.GET.get("page"))
-    return render(request, "organization/overview.html", {"entity": entity, "tab": tab, "page_obj": page, "q": query})
+    pagination = listing_pagination(request, rows.order_by(field, "pk"))
+    return render(request, "organization/overview.html", {"entity": entity, "tab": tab, **pagination, "q": query})
 
 
 def _scope(request, business_id):
@@ -133,8 +133,8 @@ def personnel(request, business_id):
     if q:
         rows = rows.filter(Q(employee_id__icontains=q) | Q(user__username__icontains=q) |
                            Q(user__first_name__icontains=q) | Q(user__last_name__icontains=q))
-    page = Paginator(rows.order_by("user__last_name", "user__first_name", "pk"), 25).get_page(request.GET.get("page"))
-    return render(request, "organization/personnel.html", {"entity": entity, "page_obj": page, "q": q})
+    pagination = listing_pagination(request, rows.order_by("user__last_name", "user__first_name", "pk"))
+    return render(request, "organization/personnel.html", {"entity": entity, **pagination, "q": q})
 
 
 @login_required

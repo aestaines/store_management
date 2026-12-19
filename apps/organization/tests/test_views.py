@@ -66,3 +66,17 @@ class OrganizationViewsTests(TestCase):
         self.assertEqual(self.client.post(url, {"action":"end","link_id":link.pk}).status_code,302)
         link.refresh_from_db()
         self.assertIsNotNone(link.ended_at)
+
+
+    def test_organization_pagination_preserves_filters(self):
+        User = get_user_model()
+        owner = User.objects.create_user(username="pageowner", email="pageowner@example.com")
+        entity = create_business_entity(owner=owner, code="PA", registered_name="Pagination A")
+        self.client.force_login(owner)
+        url = reverse("organization:overview", args=[entity.pk])
+        for size in (10,25,50,100):
+            response = self.client.get(url, {"tab":"positions","q":"engineer","per_page":size})
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.context["per_page"],size)
+            self.assertIn("tab=positions",response.context["querystring"])
+            self.assertIn("q=engineer",response.context["querystring"])
