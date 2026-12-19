@@ -39,6 +39,8 @@ class OrganizationUnit(TimeStampedModel):
             parent = OrganizationUnit.objects.filter(pk=parent_id).first()
             if parent is None or parent.business_entity_id != self.business_entity_id:
                 raise ValidationError({"parent": "Choose a parent in the same business."})
+            if self.is_active and not parent.is_active:
+                raise ValidationError({"parent": "Active units require all ancestor units to be active."})
             parent_id = parent.parent_id
 
     def __str__(self):

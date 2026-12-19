@@ -255,3 +255,33 @@ class OrganizationTests(TestCase):
             with self.assertRaises(IntegrityError), transaction.atomic():
                 ReportingRelationship.objects.create(membership=member,supervisor=supervisor,is_primary=primary)
         set_supervisor(actor=self.owner,business_entity=self.a,membership_id=member.pk,supervisor_id=second.pk,is_primary=False)
+
+
+    def test_active_unit_requires_active_ancestors(self):
+        root = self.unit()
+        child = self.unit(code="child", parent_id=root.pk)
+        def status(unit, active):
+            return set_organization_status(actor=self.owner, business_entity=self.a,
+                kind="unit", object_id=unit.pk, is_active=active)
+        status(child, False)
+        status(root, False)
+        with self.assertRaises(ValidationError):
+            self.unit(code="new", parent_id=root.pk)
+        independent = self.unit(code="independent")
+        with self.assertRaises(ValidationError):
+            self.unit(code="independent", unit_id=independent.pk, parent_id=root.pk)
+        independent.refresh_from_db()
+        self.assertIsNone(independent.parent_id)
+        with self.assertRaises(ValidationError):
+            status(child, True)
+        child.refresh_from_db()
+        self.assertFalse(child.is_active)
+        self.assertEqual(child.parent_id, root.pk)
+        # Simulate legacy inconsistent metadata to exercise ancestor validation.
+        type(child).objects.filter(pk=child.pk).update(is_active=True)
+        with self.assertRaises(ValidationError):
+            self.unit(code="grandchild", parent_id=child.pk)
+        type(child).objects.filter(pk=child.pk).update(is_active=False)
+        status(root, True)
+        status(child, True)
+        self.assertEqual(self.unit(code="grandchild", parent_id=child.pk).parent_id, child.pk)
