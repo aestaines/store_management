@@ -3,6 +3,7 @@
 <a href="{% url 'organization:personnel' entity.pk %}">Personnel Assignments</a>
 <h1 class="h3 my-3">{{ member.user.get_full_name|default:member.user.username }}</h1>
 <p>{{ member.employee_id }} · {{ entity.registered_name }}</p>
+<a class="btn btn-outline-primary mb-3" href="{% url 'organization:reporting' entity.pk member.pk %}">Reporting relationships</a>
 <h2 class="h5">Official position history</h2>
 <div class="table-responsive"><table class="table"><thead><tr><th>Position</th><th>Unit</th><th>From</th><th>Until</th><th>Status</th></tr></thead><tbody>
 {% for link in history %}<tr><td>{{ link.position.title }}</td><td>{{ link.unit.name|default:"—" }}</td><td>{{ link.created_at|date:"M d, Y H:i" }}</td><td>{{ link.ended_at|date:"M d, Y H:i"|default:"Present" }}</td><td>{% if link.ended_at %}<span class="badge text-bg-secondary">Ended</span>{% else %}<span class="badge text-bg-success">Current</span>{% endif %}</td></tr>{% empty %}<tr><td colspan="5">No appointments yet.</td></tr>{% endfor %}

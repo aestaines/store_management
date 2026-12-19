@@ -42,3 +42,27 @@ class OrganizationViewsTests(TestCase):
         item.refresh_from_db()
         self.assertFalse(item.is_active)
         self.assertEqual(self.client.post(reverse("organization:metadata_create", args=[b.pk,"positions"]),{"name":"Forbidden","code":"bad"}).status_code,403)
+
+
+    def test_reporting_view_scopes_actions_to_personnel(self):
+        from apps.accounts.staff_onboarding import provision_staff_account
+        from apps.organization.models import ReportingRelationship
+        User = get_user_model()
+        owner = User.objects.create_user(username="reportowner", email="reportowner@example.com")
+        entity = create_business_entity(owner=owner, code="RA", registered_name="Reporting A")
+        def staff(suffix):
+            return provision_staff_account(actor=owner, business_entity=entity, username="report"+suffix,
+                email="report"+suffix+"@example.com", role="Cashier", employee_id="EMP-R-"+suffix)
+        member, supervisor, other = staff("1"), staff("2"), staff("3")
+        self.client.force_login(owner)
+        url = reverse("organization:reporting", args=[entity.pk, member.pk])
+        self.assertEqual(self.client.post(url, {"action":"add","supervisor":supervisor.pk,"is_primary":"on"}).status_code,302)
+        link = ReportingRelationship.objects.get(membership=member)
+        self.assertContains(self.client.get(url), "Current")
+        other_url = reverse("organization:reporting", args=[entity.pk, other.pk])
+        self.assertEqual(self.client.post(other_url, {"action":"end","link_id":link.pk}).status_code,404)
+        link.refresh_from_db()
+        self.assertIsNone(link.ended_at)
+        self.assertEqual(self.client.post(url, {"action":"end","link_id":link.pk}).status_code,302)
+        link.refresh_from_db()
+        self.assertIsNotNone(link.ended_at)

@@ -169,3 +169,44 @@ def appointment(request, business_id, membership_id):
                 messages.success(request, "Official position saved.")
                 return redirect("organization:appointment", business_id=entity.pk, membership_id=member.pk)
     return render(request, "organization/appointment.html", {"entity":entity,"member":member,"history":history,"form":form,"eligible":eligible,"current":current})
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def reporting(request, business_id, membership_id):
+    from apps.accounts.models import BusinessEntityStaffMembership
+    entity = _scope(request, business_id)
+    member = get_object_or_404(BusinessEntityStaffMembership.objects.select_related("user"), pk=membership_id, business_entity=entity)
+    history = services.assignment_history(actor=request.user, business_entity=entity, membership_id=member.pk, kind="reporting").select_related("supervisor__user")
+    eligible = member.lifecycle_status in ("pending", "active")
+    class SupervisorChoice(forms.ModelChoiceField):
+        def label_from_instance(self, obj):
+            return f"{obj.user.get_full_name() or obj.user.username} — {obj.employee_id}"
+    class SupervisorForm(forms.Form):
+        supervisor = SupervisorChoice(queryset=BusinessEntityStaffMembership.objects.filter(
+            business_entity=entity, lifecycle_status__in=["pending", "active"]).exclude(pk=member.pk).select_related("user"),
+            widget=forms.Select(attrs={"class":"form-select"}))
+        is_primary = forms.BooleanField(required=False, label="Primary supervisor")
+    form = SupervisorForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST":
+        if not eligible:
+            raise PermissionDenied
+        action = request.POST.get("action")
+        try:
+            if action == "add":
+                if not form.is_valid():
+                    return render(request, "organization/reporting.html", {"entity":entity,"member":member,"history":history,"form":form,"eligible":eligible})
+                services.set_supervisor(actor=request.user, business_entity=entity, membership_id=member.pk,
+                    supervisor_id=form.cleaned_data["supervisor"].pk, is_primary=form.cleaned_data["is_primary"])
+            elif action in ("end", "primary"):
+                link = get_object_or_404(history.filter(ended_at__isnull=True), pk=request.POST.get("link_id") if (request.POST.get("link_id") or "").isascii() and (request.POST.get("link_id") or "").isdigit() and len(request.POST.get("link_id")) <= 18 else None)
+                operation = services.end_assignment if action == "end" else services.designate_primary
+                operation(actor=request.user, business_entity=entity, assignment_id=link.pk, kind="reporting")
+            else:
+                raise PermissionDenied
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+        else:
+            messages.success(request, "Reporting relationship updated.")
+        return redirect("organization:reporting", business_id=entity.pk, membership_id=member.pk)
+    return render(request, "organization/reporting.html", {"entity":entity,"member":member,"history":history,"form":form,"eligible":eligible})

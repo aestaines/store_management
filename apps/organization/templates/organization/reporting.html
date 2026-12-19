@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<a href="{% url 'organization:appointment' entity.pk member.pk %}">Back to personnel appointments</a>
+<h1 class="h3 my-3">Reporting relationships</h1>
+<p>{{ member.user.get_full_name|default:member.user.username }} · {{ member.employee_id }}</p>
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Supervisor</th><th>Designation</th><th>From</th><th>Until</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+{% for link in history %}<tr><td>{{ link.supervisor.user.get_full_name|default:link.supervisor.user.username }}</td><td>{% if link.is_primary %}Primary{% else %}Secondary{% endif %}</td><td>{{ link.created_at|date:"M d, Y H:i" }}</td><td>{{ link.ended_at|date:"M d, Y H:i"|default:"Present" }}</td><td>{% if link.ended_at %}<span class="badge text-bg-secondary">Ended</span>{% else %}<span class="badge text-bg-success">Current</span>{% endif %}</td><td>
+{% if eligible and not link.ended_at %}
+<button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#report-{{ link.pk }}">Manage</button>
+<div class="modal fade" id="report-{{ link.pk }}" tabindex="-1" aria-label="Manage reporting relationship"><div class="modal-dialog"><div class="modal-content"><form method="post">{% csrf_token %}<input type="hidden" name="link_id" value="{{ link.pk }}"><div class="modal-header"><h2 class="h5 modal-title">Manage reporting relationship</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">Changing the primary supervisor preserves other reporting links. Ending this relationship retains history.</div><div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>{% if not link.is_primary %}<button class="btn btn-primary" name="action" value="primary">Make primary</button>{% endif %}<button class="btn btn-outline-danger" name="action" value="end">End relationship</button></div></form></div></div></div>
+{% endif %}</td></tr>{% empty %}<tr><td colspan="6">No reporting relationships.</td></tr>{% endfor %}</tbody></table></div>
+{% if eligible %}<form method="post" class="card card-body">{% csrf_token %}<h2 class="h5">Add supervisor</h2>{{ form.non_field_errors }}{% for field in form %}<div class="mb-3">{{ field.label_tag }} {{ field }} {{ field.errors }}</div>{% endfor %}<div><button class="btn btn-primary" name="action" value="add">Add supervisor</button></div></form>{% endif %}
+{% endblock %}
