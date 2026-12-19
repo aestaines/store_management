@@ -336,3 +336,19 @@ class AccountAppearance(models.Model):
                                 related_name="appearance")
     palette = models.CharField(max_length=16, choices=Palette.choices, default=Palette.SIGNATURE)
     mode = models.CharField(max_length=8, choices=Mode.choices, default=Mode.LIGHT)
+
+
+class PersonnelImportHistory(models.Model):
+    """Private business-scoped import receipt; correction data has bounded retention."""
+    business_entity = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
+    actor = models.ForeignKey(User, on_delete=models.PROTECT)
+    filename = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_count = models.PositiveIntegerField(default=0)
+    rejected_count = models.PositiveIntegerField(default=0)
+    rejected_rows = models.JSONField(default=list)
+    correction_expires_at = models.DateTimeField(db_index=True)
+    confirmation_digest = models.CharField(max_length=64, unique=True, editable=False)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]

@@ -3,7 +3,7 @@
 {% block content %}
 <h3 class="page-title mb-3"><i class="fa-solid fa-users text-primary me-2"></i>Personnel</h3>
 {% include "accounts/includes/business_user_tabs.html" with tab="personnel" business=business only %}
-{% if can_add_personnel %}<div class="mb-3"><a class="btn btn-primary" href="{% url 'accounts:personnel_create' %}">Add personnel</a></div>{% endif %}
+{% if can_add_personnel %}<div class="mb-3"><a class="btn btn-primary" href="{% url 'accounts:personnel_create' %}">Add personnel</a> <a class="btn btn-outline-primary" href="{% url 'accounts:personnel_import' %}">Import personnel</a> <a class="btn btn-outline-primary" href="{% url 'accounts:personnel_bulk_invitations' %}">Bulk invitations</a></div>{% endif %}
 <p class="text-muted">Business-specific staff memberships. New accounts remain pending until secure onboarding is completed.</p>
 <form method="get" class="row g-2 mb-3">
 <input type="hidden" name="per_page" value="{{ per_page }}">
