@@ -264,3 +264,68 @@ def position_personnel(request, business_id, position_id):
     return render(request, "organization/position_personnel.html", {
         "entity": entity, "position": position, "q": q, **pagination,
     })
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "POST"])
+def bulk_position(request, business_id, position_id):
+    from django.core import signing
+    from apps.accounts.models import BusinessEntityStaffMembership
+    entity = _scope(request, business_id)
+    position = get_object_or_404(JobPosition, pk=position_id, business_entity=entity, is_active=True)
+    members = BusinessEntityStaffMembership.objects.filter(
+        business_entity=entity, lifecycle_status__in=["pending", "active"]
+    ).select_related("user").order_by("user__last_name", "user__first_name", "pk")
+    units = OrganizationUnit.objects.filter(business_entity=entity, is_active=True).order_by("name", "pk")
+    class MemberChoice(forms.ModelMultipleChoiceField):
+        def label_from_instance(self, member):
+            return f"{member.user.get_full_name() or member.user.username} — {member.employee_id} (@{member.user.username})"
+    class BatchForm(forms.Form):
+        unit = forms.ModelChoiceField(queryset=units, required=False)
+        personnel = MemberChoice(queryset=members, widget=forms.CheckboxSelectMultiple)
+    salt = "organization.bulk-position.v1"
+    form = BatchForm(request.POST if request.method == "POST" and "review" in request.POST else None)
+    context = {"entity": entity, "position": position, "form": form}
+    if request.method == "POST":
+        if "confirm" in request.POST:
+            try:
+                data = signing.loads(request.POST.get("token", ""), salt=salt, max_age=900)
+                if (data["actor"], data["business"], data["position"]) != (request.user.pk, entity.pk, position.pk):
+                    raise ValidationError("Invalid assignment review.")
+                counts = services.bulk_assign_position(actor=request.user, business_entity=entity,
+                    position_id=position.pk, unit_id=data["unit"],
+                    expected_assignments={int(k): value for k, value in data["expected"].items()},
+                    confirm_replacements=True)
+                messages.success(request, f"Assigned: {counts['assigned']}; replaced: {counts['replaced']}; unchanged: {counts['unchanged']}.")
+                return redirect("organization:position_personnel", entity.pk, position.pk)
+            except (signing.BadSignature, ValidationError):
+                form.add_error(None, "Review expired or appointments changed. Select personnel and review again.")
+        elif "review" in request.POST and form.is_valid():
+            selected = list(form.cleaned_data["personnel"][:101])
+            if not 1 <= len(selected) <= 100:
+                form.add_error("personnel", "Select between 1 and 100 personnel.")
+            else:
+                unit = form.cleaned_data["unit"]
+                unit_id = unit.pk if unit else None
+                current = {}
+                for appointment in PersonnelPositionAssignment.objects.filter(
+                    membership__in=selected, ended_at__isnull=True
+                ).select_related("position", "unit"):
+                    if appointment.membership_id in current:
+                        form.add_error(None, "Current appointments require reconciliation.")
+                        break
+                    current[appointment.membership_id] = appointment
+                if not form.errors:
+                    rows = []
+                    expected = {}
+                    for member in selected:
+                        old = current.get(member.pk)
+                        expected[member.pk] = old.pk if old else None
+                        action = ("New appointment" if not old else "Replace position" if old.position_id != position.pk
+                                  else "Transfer unit" if old.unit_id != unit_id else "Unchanged")
+                        rows.append({"member": member, "old": old, "action": action})
+                    context.update(rows=rows, unit=unit, token=signing.dumps({
+                        "actor": request.user.pk, "business": entity.pk, "position": position.pk,
+                        "unit": unit_id, "expected": expected}, salt=salt))
+    return render(request, "organization/bulk_position.html", context)
