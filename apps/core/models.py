@@ -57,3 +57,28 @@ class BusinessSubscription(models.Model):
                 name="core_valid_subscription_dates",
             ),
         ]
+
+
+class BusinessRole(TimeStampedModel):
+    business = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
+    name = models.CharField(max_length=100)
+    actions = models.JSONField(default=list)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=["business", "name"], name="core_role_name_per_business"),
+        ]
+
+
+class BranchRoleAssignment(TimeStampedModel):
+    role = models.ForeignKey(BusinessRole, on_delete=models.PROTECT)
+    member = models.ForeignKey("accounts.BusinessEntityStaffMembership", on_delete=models.PROTECT)
+    branch = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=["member", "branch", "role"], name="core_member_branch_role"),
+        ]
