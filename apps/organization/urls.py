@@ -3,6 +3,7 @@ from . import views
 
 app_name = "organization"
 urlpatterns = [
+    path("<int:business_id>/personnel/<int:membership_id>/supervisor-options/", views.supervisor_options, name="supervisor_options"),
     path("<int:business_id>/personnel/<int:membership_id>/reporting/", views.reporting, name="reporting"),
     path("<int:business_id>/personnel/", views.personnel, name="personnel"),
     path("<int:business_id>/personnel/<int:membership_id>/", views.appointment, name="appointment"),

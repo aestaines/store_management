@@ -4,6 +4,11 @@ from django.shortcuts import render, get_object_or_404, redirect
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from django import forms
 from django.contrib import messages
+from django.db.models import Exists, OuterRef, Q
+from django.http import JsonResponse
+from django.views.decorators.cache import never_cache
+from django.core.paginator import Paginator
+from apps.accounts.models import PersonnelPhoto
 from django.urls import reverse
 from . import services
 from apps.core.utils import listing_pagination
@@ -129,7 +134,7 @@ def personnel(request, business_id):
     from django.db.models import Q
     entity = _scope(request, business_id)
     q = request.GET.get("q", "").strip()[:150]
-    rows = BusinessEntityStaffMembership.objects.filter(business_entity=entity).select_related("user")
+    rows = BusinessEntityStaffMembership.objects.filter(business_entity=entity).select_related("user").annotate(has_photo=Exists(PersonnelPhoto.objects.filter(membership_id=OuterRef("pk"))))
     if q:
         rows = rows.filter(Q(employee_id__icontains=q) | Q(user__username__icontains=q) |
                            Q(user__first_name__icontains=q) | Q(user__last_name__icontains=q))
@@ -210,3 +215,22 @@ def reporting(request, business_id, membership_id):
             messages.success(request, "Reporting relationship updated.")
         return redirect("organization:reporting", business_id=entity.pk, membership_id=member.pk)
     return render(request, "organization/reporting.html", {"entity":entity,"member":member,"history":history,"form":form,"eligible":eligible})
+
+
+@login_required
+@require_GET
+@never_cache
+def supervisor_options(request, business_id, membership_id):
+    from apps.accounts.models import BusinessEntityStaffMembership
+    entity = _scope(request, business_id)
+    member = get_object_or_404(BusinessEntityStaffMembership, pk=membership_id, business_entity=entity)
+    rows = BusinessEntityStaffMembership.objects.filter(business_entity=entity,
+        lifecycle_status__in=["pending", "active"]).exclude(pk=member.pk).select_related("user")
+    for term in request.GET.get("q", "")[:200].split()[:8]:
+        rows = rows.filter(Q(user__first_name__icontains=term) | Q(user__last_name__icontains=term) |
+                           Q(user__username__icontains=term) | Q(employee_id__icontains=term) | Q(user__email__icontains=term))
+    rows = rows.annotate(has_photo=Exists(PersonnelPhoto.objects.filter(membership_id=OuterRef("pk"))))
+    page = Paginator(rows.order_by("user__first_name","user__last_name","pk"),20).get_page(request.GET.get("page"))
+    return JsonResponse({"results":[{"id":m.pk,"label":f"{m.user.get_full_name()} - {m.user.username}" if m.user.get_full_name() else m.user.username,
+        "employee_id":m.employee_id,"photo_url":reverse("accounts:personnel_photo",args=[m.pk]) if m.has_photo else ""} for m in page],
+        "page":page.number,"has_more":page.has_next()})
