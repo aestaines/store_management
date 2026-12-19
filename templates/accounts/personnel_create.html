@@ -2,14 +2,14 @@
 {% block title %}Add personnel{% endblock %}
 {% block content %}
 <h3 class="page-title mb-3">Add personnel</h3>
-<div class="alert alert-info">This creates a pending account. Sign-in and operational access are not enabled until secure onboarding is completed.</div>
+<div class="alert alert-info">Create a pending account, assign a primary branch, then send an invitation. Sign-in stays disabled until activation.</div>
 <form method="post" enctype="multipart/form-data" class="card card-body">{% csrf_token %}
 {{ form.non_field_errors }}
 <p class="small text-muted mb-3">Fields marked with <span class="text-danger" aria-hidden="true">*</span> are required.</p>
 <div class="row g-3">
 {% for field in form %}<div class="col-md-6"><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>{{ field }}{% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}</div>{% endfor %}
 </div>
-<div class="d-flex gap-2 mt-3"><button class="btn btn-primary" type="submit">Create pending account</button><a class="btn btn-outline-secondary" href="{% url 'accounts:personnel_list' %}">Cancel</a></div>
+<div class="d-flex gap-2 mt-3"><button class="btn btn-primary" type="submit">Create pending account</button><a class="btn btn-outline-secondary" href="{{ back }}">Cancel</a></div>
 </form>
 <script>
 document.addEventListener("DOMContentLoaded", function () {

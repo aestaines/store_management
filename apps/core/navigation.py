@@ -96,6 +96,9 @@ NAVIGATION = [
 
 
 def _allowed(user, item):
+    if item.get("url") == "stores:settings" and not user.has_perm(P + "manage_settings"):
+        from apps.stores.setup_scope import owned_businesses
+        return user.is_authenticated and owned_businesses(user).exists()
     if item.get("platform_only") and not (user.is_active and user.is_superuser):
         return False
     if item.get("organization_admin"):

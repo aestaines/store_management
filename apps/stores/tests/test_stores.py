@@ -170,7 +170,7 @@ STORE_DATA = {"name": "Corner Store", "code": "corner", "address": "1 Main St", 
 
 class SettingsViewTests(RoleTestCase):
     def test_business_entity_form_explains_and_requires_tax_registration_type(self):
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         response = self.client.get(reverse("stores:business_entity_create"))
         self.assertContains(response, "BIR tax registration type")
         self.assertContains(response, "VAT registered")
@@ -178,7 +178,7 @@ class SettingsViewTests(RoleTestCase):
         self.assertContains(response, "Select VAT / Non-VAT registration")
 
     def test_business_entity_form_rejects_unspecified_tax_registration_type(self):
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         response = self.client.post(reverse("stores:business_entity_create"), {
             "code": "abc", "registered_name": "ABC Retail Corporation",
             "business_name": "ABC Retail", "tin": "12345678900000",
@@ -192,14 +192,14 @@ class SettingsViewTests(RoleTestCase):
 
     def test_store_form_explains_branch_verification_evidence(self):
         store = Store.objects.create(name="Main", code="FORM-MAIN")
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         response = self.client.get(reverse("stores:store_edit", args=[store.pk]))
         self.assertContains(response, "Supporting branch registration document reference")
         self.assertContains(response, "Required before branch verification")
         self.assertContains(response, "Registered branch city / municipality")
 
-    def test_owner_creates_business_entity_and_it_is_audited(self):
-        self.client.force_login(self.owner)
+    def test_platform_creates_business_entity_and_it_is_audited(self):
+        self.client.force_login(self.superuser)
         response = self.client.post(reverse("stores:business_entity_create"), {
             "code": "abc", "registered_name": "ABC Retail Corporation",
             "business_name": "ABC Retail", "tin": "12345678900000",
@@ -213,7 +213,7 @@ class SettingsViewTests(RoleTestCase):
 
     def test_store_can_be_assigned_to_business_entity_as_head_office(self):
         entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         data = dict(STORE_DATA, business_entity=entity.pk, branch_code="00000", is_head_office="on",
                     province="Metro Manila", postal_code="1600")
         response = self.client.post(reverse("stores:store_create"), data)
@@ -224,22 +224,22 @@ class SettingsViewTests(RoleTestCase):
         self.assertEqual(store.branch_code, "00000")
 
     def test_head_office_requires_business_entity(self):
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         data = dict(STORE_DATA, is_head_office="on")
         response = self.client.post(reverse("stores:store_create"), data)
         self.assertEqual(response.status_code, 200)
         self.assertFalse(Store.objects.exists())
 
     def test_store_receipt_policy_requires_text_when_enabled(self):
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         data = dict(STORE_DATA, receipt_policy_enabled="on", receipt_policy_text="   ")
         response = self.client.post(reverse("stores:store_create"), data)
         self.assertEqual(response.status_code, 200)
         self.assertFalse(Store.objects.exists())
         self.assertContains(response, "Enter the exchange / return policy")
 
-    def test_owner_creates_store_and_it_is_audited(self):
-        self.client.force_login(self.owner)
+    def test_platform_creates_store_and_it_is_audited(self):
+        self.client.force_login(self.superuser)
         resp = self.client.post(reverse("stores:store_create"), STORE_DATA)
         self.assertRedirects(resp, reverse("stores:settings") + "?tab=branches")
         store = Store.objects.get(name="Corner Store")
@@ -248,7 +248,7 @@ class SettingsViewTests(RoleTestCase):
 
     def test_edit_store_logs_only_changed_fields(self):
         store = Store.objects.create(name="Main", code="MAIN", phone="111", is_default=True)
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         data = dict(STORE_DATA, name="Main", code="MAIN", phone="222")
         self.client.post(reverse("stores:store_edit", args=[store.pk]), data)
         store.refresh_from_db()
@@ -260,7 +260,7 @@ class SettingsViewTests(RoleTestCase):
 
     def test_warehouse_create_edit_and_toggle(self):
         store = Store.objects.create(name="Main", code="MAIN", is_default=True)
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         data = {"store": store.pk, "name": "Back Room", "code": "back-1", "kind": "backroom", "is_active": "on"}
         self.client.post(reverse("stores:warehouse_create"), data)
         wh = Warehouse.objects.get(name="Back Room")
@@ -272,14 +272,14 @@ class SettingsViewTests(RoleTestCase):
     def test_default_warehouse_cannot_be_deactivated(self):
         store = Store.objects.create(name="Main", code="MAIN")
         wh = Warehouse.objects.create(store=store, name="Floor", code="F", is_default=True)
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         self.client.post(reverse("stores:warehouse_toggle", args=[wh.pk]))
         wh.refresh_from_db()
         self.assertTrue(wh.is_active)
 
     def test_duplicate_store_code_rejected(self):
         Store.objects.create(name="Main", code="CORNER")
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         resp = self.client.post(reverse("stores:store_create"), STORE_DATA)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(Store.objects.count(), 1)
@@ -290,18 +290,18 @@ class SettingsViewTests(RoleTestCase):
             self.assertEqual(self.client.post(reverse("stores:store_create"), STORE_DATA).status_code, 403)
         self.assertEqual(Store.objects.count(), 0)
 
-    def test_owner_can_verify_business_entity_and_action_is_audited(self):
+    def test_platform_can_verify_business_entity_and_action_is_audited(self):
         entity = BusinessEntity.objects.create(
             code="ABC", registered_name="ABC Retail Corporation", tin="12345678900000",
             tax_registration_status="vat", registered_address="1 Main St",
             registration_document_reference="COR-2026-001",
         )
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         response = self.client.post(reverse("stores:business_entity_verify", args=[entity.pk]))
         self.assertRedirects(response, reverse("stores:settings") + "?tab=business")
         entity.refresh_from_db()
         self.assertEqual(entity.registration_verification_status, "verified")
-        self.assertEqual(entity.registration_verified_by, self.owner)
+        self.assertEqual(entity.registration_verified_by, self.superuser)
         self.assertIsNotNone(entity.registration_verified_at)
         self.assertTrue(AuditLog.objects.filter(
             module="stores", record_id=str(entity.pk), message="Business entity registration identity verified"
@@ -309,7 +309,7 @@ class SettingsViewTests(RoleTestCase):
 
     def test_entity_verification_requires_identity_and_evidence_reference(self):
         entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         self.client.post(reverse("stores:business_entity_verify", args=[entity.pk]))
         entity.refresh_from_db()
         self.assertEqual(entity.registration_verification_status, "unverified")
@@ -317,7 +317,7 @@ class SettingsViewTests(RoleTestCase):
     def test_branch_verification_reports_each_missing_requirement(self):
         entity = BusinessEntity.objects.create(code="ABC", registered_name="ABC Retail")
         store = Store.objects.create(name="Main", code="MAIN", business_entity=entity)
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         response = self.client.post(reverse("stores:store_verify", args=[store.pk]), follow=True)
         self.assertContains(response, "Business Entity marked as Verified")
         self.assertContains(response, "registered branch address")
@@ -329,7 +329,7 @@ class SettingsViewTests(RoleTestCase):
 
     def test_store_form_has_all_branch_verification_fields(self):
         store = Store.objects.create(name="Main", code="FORM-BRANCH")
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         response = self.client.get(reverse("stores:store_edit", args=[store.pk]))
         for label in (
             "Registered branch address",
@@ -340,7 +340,7 @@ class SettingsViewTests(RoleTestCase):
         ):
             self.assertContains(response, label)
 
-    def test_owner_can_verify_branch_and_identity_edit_invalidates_it(self):
+    def test_platform_can_verify_branch_and_identity_edit_invalidates_it(self):
         entity = BusinessEntity.objects.create(
             code="ABC", registered_name="ABC Retail",
             registration_verification_status="verified",
@@ -350,7 +350,7 @@ class SettingsViewTests(RoleTestCase):
             city="Pasig", province="Metro Manila",
             registration_document_reference="BRANCH-REG-001",
         )
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         self.client.post(reverse("stores:store_verify", args=[store.pk]))
         store.refresh_from_db()
         self.assertEqual(store.registration_verification_status, "verified")
@@ -429,9 +429,9 @@ class POSTerminalModelTests(TestCase):
 
 
 class POSTerminalSettingsViewTests(RoleTestCase):
-    def test_owner_creates_terminal_and_it_is_audited(self):
+    def test_platform_creates_terminal_and_it_is_audited(self):
         store = Store.objects.create(name="Main", code="MAIN")
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         response = self.client.post(reverse("stores:pos_terminal_create"), {
             "store": store.pk, "code": "pos01", "name": "Front Counter",
             "machine_identification_number": "MIN-123",
@@ -450,7 +450,7 @@ class POSTerminalSettingsViewTests(RoleTestCase):
     def test_terminal_edit_is_audited(self):
         store = Store.objects.create(name="Main", code="MAIN")
         terminal = POSTerminal.objects.create(store=store, code="POS01", name="Front")
-        self.client.force_login(self.owner)
+        self.client.force_login(self.superuser)
         response = self.client.post(reverse("stores:pos_terminal_edit", args=[terminal.pk]), {
             "store": store.pk, "code": "POS01", "name": "Front Counter",
             "machine_identification_number": "", "machine_serial_number": "",

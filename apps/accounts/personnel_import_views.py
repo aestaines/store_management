@@ -18,7 +18,7 @@ from django.shortcuts import render
 from django.views.decorators.http import require_http_methods
 
 from .business_permission_service import has_business_permission
-from .personnel_forms import personnel_manageable_entities
+from .personnel_forms import onboarding_entities, personnel_manageable_entities
 from .personnel_import import COLUMNS, parse_upload, safe_export_cell
 from .personnel_import_service import preview_personnel, import_personnel
 
@@ -28,11 +28,8 @@ SESSION_KEY = "personnel_import_preview"
 @login_required
 @require_http_methods(["GET", "POST"])
 def manage(request):
-    entities = [entity for entity in personnel_manageable_entities(request.user)
-                if has_business_permission(request.user, entity, "staff_access.manage")]
-    if not entities:
-        raise PermissionDenied
-    context = {"entities": entities}
+    entities = onboarding_entities(request.user, request.GET.get("business", ""))
+    context = {"entities": entities, "entity": entities[0] if len(entities) == 1 else None}
     if request.method == "POST":
         try:
             action = request.POST.get("action")

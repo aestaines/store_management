@@ -6,6 +6,7 @@ from django.utils import timezone
 from apps.audit_logs import services as audit
 
 from .models import BusinessEntity, RegulatoryApproval
+from .setup_scope import regulatory_entities
 
 Action = audit.Action
 AUDIT_FIELDS = (
@@ -31,6 +32,11 @@ def _require(user, codename):
         raise PermissionDenied
 
 
+def _check_business(user, approval):
+    if not regulatory_entities(user).filter(pk=approval.business_entity_id).exists():
+        raise PermissionDenied
+
+
 def _audit(instance, user, request, old, message):
     new = audit.snapshot(instance, AUDIT_FIELDS)
     before, after = audit.changed_fields(old, new)
@@ -47,6 +53,7 @@ def create_regulatory_approval(*, user, data, request=None):
     if unknown:
         raise ValidationError(f"Unsupported approval fields: {', '.join(sorted(unknown))}.")
     approval = RegulatoryApproval(**data)
+    _check_business(user, approval)
     approval.full_clean()
     approval.save()
     _audit(approval, user, request, {}, "Regulatory approval created")
@@ -67,6 +74,7 @@ def update_regulatory_approval(*, approval_id, user, changes, request=None):
         ).order_by("pk")
     )
     approval = RegulatoryApproval.objects.select_for_update().get(pk=approval_id)
+    _check_business(user, approval)
     old = audit.snapshot(approval, AUDIT_FIELDS)
     supplied = set(changes)
     if supplied - EDITABLE_FIELDS:
@@ -75,6 +83,8 @@ def update_regulatory_approval(*, approval_id, user, changes, request=None):
                            if key in REVERIFICATION_FIELDS)
     for key, value in changes.items():
         setattr(approval, key, value)
+    if not user.is_superuser and current.business_entity_id != approval.business_entity_id:
+        raise PermissionDenied
     if identity_changed:
         approval.status = RegulatoryApproval.Status.PENDING
         approval.is_active = False
@@ -108,6 +118,7 @@ def verify_regulatory_approval(*, approval_id, user, notes="", request=None):
     current = RegulatoryApproval.objects.only("pk", "business_entity_id").get(pk=approval_id)
     BusinessEntity.objects.select_for_update().get(pk=current.business_entity_id)
     approval = RegulatoryApproval.objects.select_for_update().get(pk=approval_id)
+    _check_business(user, approval)
     old = audit.snapshot(approval, AUDIT_FIELDS)
     if approval.status not in {RegulatoryApproval.Status.DRAFT, RegulatoryApproval.Status.PENDING}:
         raise ValidationError("Only draft or pending approvals can be verified. Rejected or revoked records require a new approval.")
@@ -130,6 +141,7 @@ def reject_regulatory_approval(*, approval_id, user, notes, request=None):
     current = RegulatoryApproval.objects.only("pk", "business_entity_id").get(pk=approval_id)
     BusinessEntity.objects.select_for_update().get(pk=current.business_entity_id)
     approval = RegulatoryApproval.objects.select_for_update().get(pk=approval_id)
+    _check_business(user, approval)
     old = audit.snapshot(approval, AUDIT_FIELDS)
     if approval.status not in {RegulatoryApproval.Status.DRAFT, RegulatoryApproval.Status.PENDING}:
         raise ValidationError("Only draft or pending approvals can be rejected. Use revocation for a verified approval.")
@@ -162,6 +174,7 @@ def revoke_regulatory_approval(*, approval_id, user, notes, request=None):
         ).order_by("pk")
     )
     approval = RegulatoryApproval.objects.select_for_update().get(pk=approval_id)
+    _check_business(user, approval)
     old = audit.snapshot(approval, AUDIT_FIELDS)
     if approval.status != RegulatoryApproval.Status.VERIFIED:
         raise ValidationError("Only a verified approval can be revoked.")
@@ -204,6 +217,7 @@ def set_regulatory_approval_active(*, approval_id, user, active, request=None):
             ).order_by("pk")
         )
     approval = RegulatoryApproval.objects.select_for_update().get(pk=approval_id)
+    _check_business(user, approval)
     old = audit.snapshot(approval, AUDIT_FIELDS)
     if active:
         if approval.status != RegulatoryApproval.Status.VERIFIED:

@@ -1,11 +1,9 @@
-"""Strict operational scope for the future tenant authorization cutover.
-
-Not a replacement for module permissions. Legacy callers are unchanged.
-"""
+"""Require business membership and branch access independently of action permissions."""
 from django.db.models import Q
 from apps.stores.models import Warehouse
 
-from apps.accounts.models import BusinessEntityMembership, BusinessEntityStaffMembership
+from apps.accounts.models import BusinessEntityStaffMembership
+from apps.accounts.business_access import business_entities_for_user
 from apps.accounts.store_access import accessible_stores, primary_store
 
 
@@ -16,9 +14,7 @@ def tenant_stores(user):
         return stores.none()
     if user.is_superuser:
         return stores
-    administrators = BusinessEntityMembership.objects.filter(
-        user_id=user.pk, is_active=True,
-    ).values("business_entity_id")
+    administrators = business_entities_for_user(user).values("pk")
     staff = BusinessEntityStaffMembership.objects.filter(
         user_id=user.pk, is_active=True, lifecycle_status="active",
     ).values("business_entity_id")

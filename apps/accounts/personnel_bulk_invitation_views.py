@@ -8,8 +8,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
-from .business_permission_service import has_business_permission
-from .personnel_forms import personnel_manageable_entities
+from .personnel_forms import onboarding_entities
 from .models import BusinessEntityStaffMembership
 from .personnel_invitations import issue_personnel_invitation
 
@@ -20,13 +19,10 @@ MAX_SELECTION = 25
 @login_required
 @require_http_methods(["GET", "POST"])
 def manage(request):
-    entities = [e for e in personnel_manageable_entities(request.user)
-                if has_business_permission(request.user, e, "staff_access.manage")]
-    if not entities:
-        raise PermissionDenied
+    entities = onboarding_entities(request.user, request.GET.get("business", ""))
     entity_id = request.POST.get("business") if request.method == "POST" else request.GET.get("business")
     entity = next((e for e in entities if str(e.pk) == entity_id), None)
-    if entity_id and entity is None:
+    if (entity_id or request.method == "POST") and entity is None:
         raise PermissionDenied
     context = {"entities": entities, "entity": entity, "limit": MAX_SELECTION}
     if entity is None:

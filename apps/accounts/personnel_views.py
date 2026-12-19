@@ -1,5 +1,7 @@
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import render
+from django.urls import reverse
+from .staff_branch_access import assign_staff_branch
 from django.db import transaction
 from django.db.models import Exists, OuterRef
 from .models import PersonnelPhoto, PersonnelInvitation
@@ -49,6 +51,7 @@ def personnel_list(request):
         manageable = manageable.filter(pk=entity)
     return render(request, "accounts/personnel_list.html", {
         "can_add_personnel": manageable.exists(),
+        "can_bulk": any(has_business_permission(request.user, e, "staff_access.manage") for e in manageable),
         **pagination, "entities": entities,
         "business": entity, "q": q, "role": role, "status": status,
         "roles": BusinessEntityStaffMembership._meta.get_field("role").choices,
@@ -68,22 +71,30 @@ def personnel_create(request):
         raise PermissionDenied
     if not personnel_manageable_entities(request.user).exists():
         raise PermissionDenied
+    selected = request.GET.get("business", "")
+    back = reverse("accounts:personnel_list")
     form = PersonnelProvisionForm(request.POST if request.method == "POST" else None,
-                                  files=request.FILES if request.method == "POST" else None, actor=request.user)
+                                  files=request.FILES if request.method == "POST" else None, actor=request.user, selected=selected)
+    if selected:
+        back += f"?business={int(selected)}"
     if request.method == "POST" and form.is_valid():
         try:
             with transaction.atomic():
                 data = dict(form.cleaned_data)
                 photo = data.pop("photo", None)
+                branch = data.pop("primary_branch", None)
                 membership = provision_staff_account(actor=request.user, **data)
+                if branch:
+                    assign_staff_branch(actor=request.user, business_entity=membership.business_entity,
+                                        user=membership.user, store=branch, make_primary=True)
                 if photo is not None:
                     update_photo(actor=request.user, membership=membership, content=photo)
         except ValidationError as exc:
             form.add_error(None, ValidationError(exc.messages))
         else:
             messages.success(request, "Pending personnel account created. Sign-in is not enabled.")
-            return redirect("accounts:personnel_list")
-    return render(request, "accounts/personnel_create.html", {"form": form})
+            return redirect(back)
+    return render(request, "accounts/personnel_create.html", {"form": form, "back": back})
 
 
 @access_required()
