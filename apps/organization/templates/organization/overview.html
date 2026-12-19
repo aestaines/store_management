@@ -16,14 +16,15 @@
 <button class="btn btn-outline-primary">Search</button>
 </form>
 <div class="table-responsive"><table class="table align-middle">
-<thead><tr><th>Name</th>{% if tab != 'types' %}<th>Code</th>{% endif %}{% if tab == 'units' %}<th>Type</th><th>Parent</th>{% endif %}<th>Status</th><th>Actions</th></tr></thead>
+<thead><tr><th>Name</th>{% if tab != 'types' %}<th>Code</th>{% endif %}{% if tab == 'units' %}<th>Type</th><th>Parent</th>{% endif %}{% if tab == 'positions' %}<th>Personnel</th>{% endif %}<th>Status</th><th>Actions</th></tr></thead>
 <tbody>{% for item in page_obj %}
 <tr><td>{% if tab == 'positions' %}{{ item.title }}{% else %}{{ item.name }}{% endif %}</td>
 {% if tab != 'types' %}<td>{{ item.code }}</td>{% endif %}
 {% if tab == 'units' %}<td>{{ item.unit_type.name }}</td><td>{{ item.parent.name|default:"—" }}</td>{% endif %}
+{% if tab == 'positions' %}<td><a href="{% url 'organization:position_personnel' entity.pk item.pk %}" aria-label="View personnel for {{ item.title }}">{{ item.personnel_count }} · View</a></td>{% endif %}
 <td>{% if item.is_active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td><td><a class="btn btn-sm btn-outline-primary" aria-label="Edit record" href="{% url 'organization:metadata_edit' entity.pk tab item.pk %}"><i class="fa-solid fa-pen"></i></a>
 <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#status-{{ item.pk }}">{% if item.is_active %}Deactivate{% else %}Reactivate{% endif %}</button>
 <div class="modal fade" id="status-{{ item.pk }}" tabindex="-1" aria-label="Confirm status change"><div class="modal-dialog"><div class="modal-content"><form method="post" action="{% url 'organization:metadata_status' entity.pk tab item.pk %}">{% csrf_token %}<div class="modal-header"><h2 class="modal-title h5">Confirm status change</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">Change this record's status? Historical records will be retained.</div><div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" name="status" value="{% if item.is_active %}inactive{% else %}active{% endif %}">Confirm</button></div></form></div></div></div></td></tr>
-{% empty %}<tr><td colspan="5" class="text-muted">No records found.</td></tr>{% endfor %}</tbody></table></div>
+{% empty %}<tr><td colspan="{% if tab == 'units' %}6{% elif tab == 'positions' %}5{% else %}3{% endif %}" class="text-muted">No records found.</td></tr>{% endfor %}</tbody></table></div>
 {% include "partials/_pagination.html" %}
 {% endblock %}

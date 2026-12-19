@@ -130,3 +130,27 @@ class OrganizationViewsTests(TestCase):
         response = self.client.get(url, {"q": "IXF"})
         self.assertEqual(response.context["page_obj"].paginator.count, 0)
         self.assertContains(response, "No matching businesses found.")
+
+
+    def test_position_personnel_current_and_tenant_scope(self):
+        from apps.accounts.staff_onboarding import provision_staff_account
+        from apps.organization.services import assign_position
+        User = get_user_model()
+        owner = User.objects.create_user(username="posowner", email="posowner@example.com")
+        other = User.objects.create_user(username="posother", email="posother@example.com")
+        a = create_business_entity(owner=owner, code="PPA", registered_name="Position A")
+        b = create_business_entity(owner=other, code="PPB", registered_name="Position B")
+        position = create_position(actor=owner, business_entity=a, code="eng", title="Engineer")
+        foreign = create_position(actor=other, business_entity=b, code="eng", title="Engineer")
+        member = provision_staff_account(actor=owner, business_entity=a, username="posmember",
+            email="posmember@example.com", role="Cashier", employee_id="PP001")
+        assign_position(actor=owner, business_entity=a, membership_id=member.pk, position_id=position.pk)
+        self.client.force_login(owner)
+        url = reverse("organization:position_personnel", args=[a.pk, position.pk])
+        self.assertContains(self.client.get(url), "PP001")
+        self.assertEqual(self.client.get(url, {"q": "missing"}).context["page_obj"].paginator.count, 0)
+        overview = self.client.get(reverse("organization:overview", args=[a.pk]), {"tab": "positions"})
+        self.assertEqual(overview.context["page_obj"][0].personnel_count, 1)
+        self.assertEqual(self.client.get(reverse("organization:position_personnel", args=[a.pk, foreign.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("organization:position_personnel", args=[b.pk, foreign.pk])).status_code, 403)
+        self.assertEqual(self.client.post(url).status_code, 405)

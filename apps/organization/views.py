@@ -4,7 +4,7 @@ from django.shortcuts import render, get_object_or_404, redirect
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from django import forms
 from django.contrib import messages
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Count, Exists, OuterRef, Q
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.core.paginator import Paginator
@@ -14,7 +14,7 @@ from . import services
 from apps.core.utils import listing_pagination
 from apps.accounts.business_access import business_entities_for_user
 from apps.accounts.business_permission_service import has_business_permission
-from .models import OrganizationUnitType, OrganizationUnit, JobPosition
+from .models import OrganizationUnitType, OrganizationUnit, JobPosition, PersonnelPositionAssignment
 
 
 def authorized_businesses(user):
@@ -56,6 +56,8 @@ def overview(request, business_id):
         rows = rows.filter(**{field+"__icontains": query})
     if tab == "units":
         rows = rows.select_related("parent", "unit_type")
+    if tab == "positions":
+        rows = rows.annotate(personnel_count=Count("personnelpositionassignment", filter=Q(personnelpositionassignment__ended_at__isnull=True, personnelpositionassignment__membership__business_entity=entity)))
     pagination = listing_pagination(request, rows.order_by(field, "pk"))
     return render(request, "organization/overview.html", {"entity": entity, "tab": tab, **pagination, "q": query})
 
@@ -241,3 +243,24 @@ def supervisor_options(request, business_id, membership_id):
     return JsonResponse({"results":[{"id":m.pk,"label":f"{m.user.get_full_name()} - {m.user.username}" if m.user.get_full_name() else m.user.username,
         "employee_id":m.employee_id,"photo_url":reverse("accounts:personnel_photo",args=[m.pk]) if m.has_photo else ""} for m in page],
         "page":page.number,"has_more":page.has_next()})
+
+
+
+@login_required
+@require_GET
+def position_personnel(request, business_id, position_id):
+    entity = _scope(request, business_id)
+    position = get_object_or_404(JobPosition, pk=position_id, business_entity=entity)
+    q = request.GET.get("q", "").strip()[:150]
+    rows = PersonnelPositionAssignment.objects.filter(
+        position=position, membership__business_entity=entity, ended_at__isnull=True,
+    ).select_related("membership__user", "unit")
+    if q:
+        rows = rows.filter(Q(membership__employee_id__icontains=q) |
+                           Q(membership__user__username__icontains=q) |
+                           Q(membership__user__first_name__icontains=q) |
+                           Q(membership__user__last_name__icontains=q))
+    pagination = listing_pagination(request, rows.order_by("membership__user__last_name", "membership__user__first_name", "pk"))
+    return render(request, "organization/position_personnel.html", {
+        "entity": entity, "position": position, "q": q, **pagination,
+    })
