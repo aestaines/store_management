@@ -168,3 +168,21 @@ class PersonnelLifecycleProfileTests(TestCase):
         self.assertEqual(PersonnelPositionAssignment.objects.filter(membership=self.member).count(),1)
         new = assign_position(actor=self.owner,business_entity=self.entity,membership_id=self.member.pk,position_id=position.pk)
         self.assertNotEqual(new.pk,appointment.pk)
+
+
+    def test_platform_generic_user_mutations_block_personnel(self):
+        platform = get_user_model().objects.create_superuser(username="platformguard",email="platformguard@example.test",password="Platform-example!42")
+        self.client.force_login(platform)
+        for name in ("accounts:user_edit","accounts:user_toggle"):
+            url = reverse(name,args=[self.user.pk])
+            self.assertEqual(self.client.post(url,{"is_active":False}).status_code,403)
+        self.assertEqual(self.client.get(reverse("accounts:user_edit",args=[self.user.pk])).status_code,403)
+        change = reverse("admin:accounts_user_change",args=[self.user.pk])
+        self.assertEqual(self.client.post(change,{"is_active":False}).status_code,403)
+        self.assertEqual(self.client.post(reverse("admin:accounts_user_delete",args=[self.user.pk]),{"post":"yes"}).status_code,403)
+        self.assertEqual(self.client.post(reverse("admin:auth_user_password_change",args=[self.user.pk]),{"password1":"Other-example!42","password2":"Other-example!42"}).status_code,403)
+        self.user.refresh_from_db()
+        self.member.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.assertEqual(self.member.lifecycle_status,"active")
+        self.assertTrue(self.user.check_password("Permanent-example!42"))

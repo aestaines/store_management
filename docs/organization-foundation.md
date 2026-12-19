@@ -34,3 +34,6 @@ Migration 0005 adds persisted generated keys and unique constraints for one curr
 
 ## Secure lifecycle acceptance coverage
 Integration regression exercises real assisted activation, unauthorized deactivation rejection, authorized deactivation, incoming/outgoing reporting closure, unaffected secondary links, reopening, reactivation and a new appointment without restoring old links. Help & FAQ now describes organization setup, position versus permissions, cardinality, promotion, deactivation and dependency rules. Latest CI and local MariaDB acceptance remain required.
+
+## Platform administration boundary
+Approved governance: routine platform administration provisions businesses, manages plugins and entitlements, and does not automatically grant tenant operational or confidential data access. Generic platform user editing and status toggles must not modify personnel identities; Django admin personnel records are read-only, with direct deletion and bulk user deletion disabled. Employment lifecycle remains separate from future platform login suspension. Full platform privilege separation is an EF-E/EF-F requirement, not guaranteed by these interface guards; privileged infrastructure access remains a separate emergency maintenance concern.
