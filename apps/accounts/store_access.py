@@ -163,6 +163,8 @@ def deactivate_store_assignment(user, store):
     if assignment is None:
         raise ValidationError("No active assignment exists for the selected store.")
 
+    from apps.core.functional_roles import revoke_departing_roles
+    revoke_departing_roles(user_id=locked_user.pk, branch_id=assignment.store_id)
     assignment.is_active = False
     assignment.save(update_fields=["is_active", "updated_at"])
 
