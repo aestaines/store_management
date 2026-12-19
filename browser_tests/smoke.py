@@ -224,9 +224,12 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
         entity = create_business_entity(owner=owner, code="BUL", registered_name="Sample Retail")
         args = dict(actor=owner, business_entity=entity)
         position = create_position(**args, code="desk", title="Desk assistant")
-        for i in range(2):
-            provision_staff_account(**args, username=f"picker{i}", email=f"picker{i}@example.com",
-                                    employee_id=f"PK00{i}", role="Cashier")
+        names = [("Ana", "Cruz"), ("Marco", "Reyes"), ("Bea", "Garcia"),
+                 ("Daniel", "Santos"), ("Lea", "Torres"), ("Rico", "Vega")]
+        for i, (first, last) in enumerate(names):
+            provision_staff_account(**args, username=f"{first.lower()}.{last.lower()}",
+                                    email=f"picker{i}@example.com", first_name=first,
+                                    last_name=last, employee_id=f"PK00{i}", role="Cashier")
 
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=os.environ.get("BROWSER_HEADED") != "1")
@@ -246,13 +249,22 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     page.get_by_role("checkbox", name="PK001").check()
                     expect(page.locator("#batchCount")).to_contain_text("2 selected")
                     expect(page.locator("#batchSelected .ap-avatar")).to_have_count(2)
-                    page.get_by_role("button", name="@picker0").click()
+                    page.get_by_role("button", name="@ana.cruz").click()
                     expect(page.locator("#batchCount")).to_have_text("1 selected")
                     page.locator("#batchSearch").fill("")
                     page.get_by_role("checkbox", name="PK000").check()
                     expect(page.locator("#batchCount")).to_have_text("2 selected")
                     for width in (1440, 390):
                         page.set_viewport_size({"width": width, "height": 844})
+                        page.evaluate("""async () => {
+                            await document.fonts.ready;
+                            document.querySelector('.main').getBoundingClientRect();
+                            await Promise.all(document.getAnimations()
+                                .filter(a => a instanceof CSSTransition)
+                                .map(a => a.finished.catch(() => {})));
+                        }""")
+                        if width == 390:
+                            self.assertGreaterEqual(page.locator(".ap-grid").bounding_box()["width"], 340)
                         self.capture_ui(page, "bulk-picker", width)
                         self.assertTrue(page.evaluate(
                             "document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"

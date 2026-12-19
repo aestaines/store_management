@@ -50,6 +50,7 @@
 .assignment label.ap-row { cursor: pointer; }
 .assignment label.ap-row:hover { background: var(--bs-tertiary-bg); }
 .assignment label.ap-row:has(:checked) { background: var(--tint); box-shadow: inset 3px 0 var(--brand); }
+.assignment label.ap-row:has(:checked) .ap-avatar { background: var(--brand); color: white; }
 .assignment label.ap-row:has(:focus-visible) { outline: 2px solid var(--brand); outline-offset: -3px; }
 .assignment .ap-row input { flex: none; margin: 0; width: 1.15rem; height: 1.15rem; }
 .assignment .ap-person { flex: 1; min-width: 0; }
