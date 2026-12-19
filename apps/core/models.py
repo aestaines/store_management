@@ -22,3 +22,38 @@ class RegisteredModule(models.Model):
 
     class Meta:
         default_permissions = ()
+
+
+class SubscriptionPlan(models.Model):
+    """One revision. Publish a new revision to change the module set."""
+
+    code = models.SlugField(max_length=50)
+    version = models.PositiveIntegerField()
+    modules = models.ManyToManyField(RegisteredModule, related_name="plans")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=["code", "version"], name="core_unique_plan_revision"),
+            models.CheckConstraint(condition=models.Q(version__gte=1), name="core_plan_version_positive"),
+        ]
+
+
+class BusinessSubscription(models.Model):
+    business = models.OneToOneField("stores.BusinessEntity", on_delete=models.PROTECT)
+    plan = models.ForeignKey(SubscriptionPlan, on_delete=models.PROTECT)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    suspended_modules = models.ManyToManyField(RegisteredModule, blank=True, related_name="+")
+    compatibility = models.BooleanField(default=False)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(ends_at__isnull=True) | models.Q(ends_at__gt=models.F("starts_at")),
+                name="core_valid_subscription_dates",
+            ),
+        ]
