@@ -65,7 +65,10 @@ class PersonnelPositionAssignment(TimeStampedModel):
 
     is_primary = models.BooleanField(default=True)
     ended_at = models.DateTimeField(null=True, blank=True)
+    current_member_key = models.GeneratedField(expression=models.Case(models.When(ended_at__isnull=True, then=models.F("membership_id")), default=models.Value(None)), output_field=models.BigIntegerField(), db_persist=True)
 
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["current_member_key"], name="org_one_current_position")]
 
     def clean(self):
         super().clean()
@@ -84,6 +87,11 @@ class ReportingRelationship(TimeStampedModel):
 
     is_primary = models.BooleanField(default=True)
     ended_at = models.DateTimeField(null=True, blank=True)
+    current_supervisor_key = models.GeneratedField(expression=models.Case(models.When(ended_at__isnull=True, then=models.F("supervisor_id")), default=models.Value(None)), output_field=models.BigIntegerField(), db_persist=True)
+    primary_member_key = models.GeneratedField(expression=models.Case(models.When(ended_at__isnull=True, is_primary=True, then=models.F("membership_id")), default=models.Value(None)), output_field=models.BigIntegerField(), db_persist=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["membership", "current_supervisor_key"], name="org_unique_current_supervisor"), models.UniqueConstraint(fields=["primary_member_key"], name="org_one_primary_supervisor")]
 
     def clean(self):
         super().clean()

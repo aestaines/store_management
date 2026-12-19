@@ -235,3 +235,23 @@ class OrganizationTests(TestCase):
         member.refresh_from_db()
         self.assertIsNotNone(appointment.ended_at)
         self.assertEqual(member.lifecycle_status, "inactive")
+
+
+    def test_database_rejects_duplicate_current_links(self):
+        from django.db import IntegrityError, transaction
+        from apps.organization.models import PersonnelPositionAssignment, ReportingRelationship
+        def staff(suffix):
+            return provision_staff_account(actor=self.owner,business_entity=self.a,username="db"+suffix,
+                email="db"+suffix+"@example.com",role="Cashier",employee_id="EMP-DB-"+suffix)
+        member, first, second = staff("1"), staff("2"), staff("3")
+        position = create_position(actor=self.owner,business_entity=self.a,code="db",title="DB")
+        appointment = assign_position(actor=self.owner,business_entity=self.a,membership_id=member.pk,position_id=position.pk)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            PersonnelPositionAssignment.objects.create(membership=member,position=position)
+        end_assignment(actor=self.owner,business_entity=self.a,assignment_id=appointment.pk,kind="position")
+        assign_position(actor=self.owner,business_entity=self.a,membership_id=member.pk,position_id=position.pk)
+        set_supervisor(actor=self.owner,business_entity=self.a,membership_id=member.pk,supervisor_id=first.pk)
+        for supervisor, primary in ((first,False),(second,True)):
+            with self.assertRaises(IntegrityError), transaction.atomic():
+                ReportingRelationship.objects.create(membership=member,supervisor=supervisor,is_primary=primary)
+        set_supervisor(actor=self.owner,business_entity=self.a,membership_id=member.pk,supervisor_id=second.pk,is_primary=False)
