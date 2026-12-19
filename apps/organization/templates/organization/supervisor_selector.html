@@ -1,4 +1,4 @@
-<div class="border rounded p-2" data-user-selector data-field="{{ field_name|default:'user' }}" data-url="{% url 'organization:supervisor_options' entity.pk member.pk %}">
+<div class="border rounded p-2" hidden data-user-selector data-field="{{ field_name|default:'user' }}" data-url="{% url 'organization:supervisor_options' entity.pk member.pk %}">
 <div class="d-flex align-items-center gap-2 mb-2">
 <span data-selected class="flex-grow-1">{% if selected_user %}{% if selected_user.get_full_name %}{{ selected_user.get_full_name }} - {% endif %}{{ selected_user.username }}{% else %}No user selected{% endif %}</span>
 <button type="button" class="btn btn-sm btn-outline-secondary" data-clear>Clear</button>
@@ -14,6 +14,13 @@
   const root = document.currentScript.previousElementSibling;
   const field = root.closest("form").elements.namedItem(root.dataset.field);
   const search = root.querySelector("input[type=search]");
+  if (!field || field.tagName !== "SELECT") return;
+  root.hidden = false;
+  field.hidden = true;
+  field.required = false;
+  if (field.value) root.querySelector("[data-selected]").textContent = field.selectedOptions[0].textContent;
+  const label = root.closest(".mb-3").querySelector("label");
+  if (label) label.htmlFor = search.id;
   const results = root.querySelector("[data-results]");
   const status = root.querySelector("[data-status]");
   const more = root.querySelector("[data-more]");

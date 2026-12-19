@@ -80,3 +80,30 @@ class OrganizationViewsTests(TestCase):
             self.assertEqual(response.context["per_page"],size)
             self.assertIn("tab=positions",response.context["querystring"])
             self.assertIn("q=engineer",response.context["querystring"])
+
+
+    def test_supervisor_search_and_appointment_scope(self):
+        from apps.accounts.staff_onboarding import provision_staff_account
+        from apps.organization.models import PersonnelPositionAssignment
+        User = get_user_model()
+        owner = User.objects.create_user(username="searchowner", email="searchowner@example.com")
+        other = User.objects.create_user(username="searchother", email="searchother@example.com")
+        a = create_business_entity(owner=owner, code="SA", registered_name="Search A")
+        b = create_business_entity(owner=other, code="SB", registered_name="Search B")
+        def staff(actor, entity, suffix):
+            return provision_staff_account(actor=actor, business_entity=entity, username="search"+suffix,
+                email="search"+suffix+"@example.com", role="Cashier", employee_id="EMP-S-"+suffix)
+        member, supervisor, foreign = staff(owner,a,"1"), staff(owner,a,"2"), staff(other,b,"3")
+        self.client.force_login(owner)
+        url = reverse("organization:supervisor_options", args=[a.pk,member.pk])
+        self.assertEqual([x["id"] for x in self.client.get(url).json()["results"]], [supervisor.pk])
+        self.assertEqual(self.client.get(url, {"q":"EMP-S-3"}).json()["results"], [])
+        self.assertEqual(self.client.get(reverse("organization:supervisor_options", args=[b.pk,foreign.pk])).status_code,403)
+        self.assertEqual(self.client.post(url).status_code,405)
+        local = create_position(actor=owner,business_entity=a,code="local",title="Local")
+        external = create_position(actor=other,business_entity=b,code="external",title="External")
+        appointment = reverse("organization:appointment",args=[a.pk,member.pk])
+        self.assertEqual(self.client.post(appointment,{"position":external.pk}).status_code,200)
+        self.assertFalse(PersonnelPositionAssignment.objects.filter(membership=member).exists())
+        self.assertEqual(self.client.post(appointment,{"position":local.pk}).status_code,302)
+        self.assertEqual(PersonnelPositionAssignment.objects.get(membership=member).position_id,local.pk)
