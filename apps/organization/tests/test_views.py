@@ -107,3 +107,26 @@ class OrganizationViewsTests(TestCase):
         self.assertFalse(PersonnelPositionAssignment.objects.filter(membership=member).exists())
         self.assertEqual(self.client.post(appointment,{"position":local.pk}).status_code,302)
         self.assertEqual(PersonnelPositionAssignment.objects.get(membership=member).position_id,local.pk)
+
+
+    def test_business_index_search_and_pagination_are_authorized(self):
+        User = get_user_model()
+        owner = User.objects.create_user(username="indexowner", email="indexowner@example.com")
+        other = User.objects.create_user(username="indexother", email="indexother@example.com")
+        for i in range(11):
+            create_business_entity(owner=owner, code=f"IX{i:02}", registered_name=f"Index Local {i:02}")
+        create_business_entity(owner=other, code="IXF", registered_name="Index Foreign")
+        self.client.force_login(owner)
+        url = reverse("organization:index")
+        response = self.client.get(url, {"q": "index", "per_page": 10})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["page_obj"].paginator.count, 11)
+        self.assertEqual(len(response.context["page_obj"]), 10)
+        self.assertNotContains(response, "Index Foreign")
+        self.assertIn("q=index", response.context["querystring"])
+        response = self.client.get(url, {"q": "ix10"})
+        self.assertEqual(response.context["page_obj"].paginator.count, 1)
+        self.assertContains(response, "Index Local 10")
+        response = self.client.get(url, {"q": "IXF"})
+        self.assertEqual(response.context["page_obj"].paginator.count, 0)
+        self.assertContains(response, "No matching businesses found.")

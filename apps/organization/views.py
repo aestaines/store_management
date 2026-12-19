@@ -28,7 +28,14 @@ def index(request):
     businesses = authorized_businesses(request.user)
     if not businesses:
         raise PermissionDenied
-    return render(request, "organization/index.html", {"businesses": businesses})
+    q = request.GET.get("q", "").strip()[:150]
+    if q:
+        businesses = [entity for entity in businesses
+                      if q.casefold() in entity.registered_name.casefold()
+                      or q.casefold() in entity.code.casefold()]
+    return render(request, "organization/index.html", {
+        **listing_pagination(request, businesses), "q": q,
+    })
 
 
 @login_required
