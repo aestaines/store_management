@@ -2,6 +2,8 @@
 
 Canonical delivery priorities and progress. Updated 19 December 2026. The current sequence below supersedes earlier sequencing; detailed historical plans are retained for context, not as current status evidence.
 
+[ERP foundation review and database rehearsal](ERP_FOUNDATION_REVIEW.md) documents the EF-A.1 baseline and unresolved tenant boundaries.
+
 ## Current delivery sequence
 Approved direction: 2026-12-18. This is a requirements and sequencing document, not a claim of implementation. It supersedes conflicting delivery sequencing in earlier ENH-322 plans.
 

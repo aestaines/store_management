@@ -2,12 +2,12 @@
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Exists, F, Q, QuerySet
 
 from apps.audit_logs.services import Action, record
 from apps.stores.models import BusinessEntity
 
-from .models import BusinessEntityMembership
+from .models import BusinessEntityMembership, User
 
 
 def business_entities_for_user(user) -> QuerySet:
@@ -16,28 +16,25 @@ def business_entities_for_user(user) -> QuerySet:
     if not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
         return entities.none()
     if getattr(user, "is_superuser", False):
-        return entities
-    membership_ids = BusinessEntityMembership.objects.filter(
-        user_id=user.pk,
-        is_active=True,
+        return entities.filter(Exists(User.objects.filter(pk=user.pk, is_active=True, is_superuser=True)))
+    memberships = _administrative_memberships(user)
+    return entities.filter(pk__in=memberships.values("business_entity_id"))
+
+
+def _administrative_memberships(user):
+    """An owner row is valid only while the business still names that owner."""
+    roles = BusinessEntityMembership.Role
+    return BusinessEntityMembership.objects.filter(
+        Q(role=roles.ADMINISTRATOR)
+        | Q(role=roles.OWNER, business_entity__primary_owner_id=F("user_id")),
+        user_id=user.pk, user__is_active=True, is_active=True,
         business_entity__is_active=True,
-    ).values("business_entity_id")
-    return entities.filter(pk__in=membership_ids)
+    )
 
 
 def can_administer_business_entity(user, business_entity) -> bool:
-    """Check tenant-level administration independently of branch assignments."""
-    entity_id = getattr(business_entity, "pk", business_entity)
-    if not entity_id or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
-        return False
-    if getattr(user, "is_superuser", False):
-        return BusinessEntity.objects.filter(pk=entity_id, is_active=True).exists()
-    return BusinessEntityMembership.objects.filter(
-        user_id=user.pk,
-        business_entity_id=entity_id,
-        is_active=True,
-        business_entity__is_active=True,
-    ).exists()
+    """Check tenant administration independently of branch assignments."""
+    return business_administration_role(user, business_entity) is not None
 
 
 def business_administration_role(user, business_entity):
@@ -45,20 +42,13 @@ def business_administration_role(user, business_entity):
     entity_id = getattr(business_entity, "pk", business_entity)
     if not entity_id or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
         return None
-    entity = BusinessEntity.objects.filter(pk=entity_id, is_active=True).first()
-    if entity is None:
-        return None
     if user.is_superuser:
-        return "platform"
-    membership = BusinessEntityMembership.objects.filter(
-        business_entity=entity, user=user, is_active=True).first()
-    if membership is None:
+        if business_entities_for_user(user).filter(pk=entity_id).exists():
+            return "platform"
         return None
-    if membership.role == BusinessEntityMembership.Role.OWNER and entity.primary_owner_id == user.pk:
-        return "owner"
-    if membership.role == BusinessEntityMembership.Role.ADMINISTRATOR:
-        return "administrator"
-    return None
+    return _administrative_memberships(user).filter(
+        business_entity_id=entity_id,
+    ).values_list("role", flat=True).first()
 
 
 def can_manage_business_administrators(user, business_entity):
