@@ -31,3 +31,6 @@ Shared deactivation integration: organization closure now lives in deactivate_st
 
 ## Database integrity checkpoint
 Migration 0005 adds persisted generated keys and unique constraints for one current official position, unique current supervisor pairs, and at most one current primary supervisor. Historical rows generate NULL keys and remain unrestricted. Preflight rejects duplicate current data without deleting or choosing records. MySQL 8 and local MariaDB migration compatibility must be verified before merge. These constraints do not enforce cross-tenant relationships, cycles, lifecycle eligibility or authorization; supported writes must still use services. Historical names reflect current registry labels, not immutable snapshots.
+
+## Secure lifecycle acceptance coverage
+Integration regression exercises real assisted activation, unauthorized deactivation rejection, authorized deactivation, incoming/outgoing reporting closure, unaffected secondary links, reopening, reactivation and a new appointment without restoring old links. Help & FAQ now describes organization setup, position versus permissions, cardinality, promotion, deactivation and dependency rules. Latest CI and local MariaDB acceptance remain required.
