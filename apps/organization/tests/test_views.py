@@ -180,3 +180,64 @@ class OrganizationViewsTests(TestCase):
         self.assertEqual(bulk_assign_position(**args, position_id=second.pk, expected_assignments=expected, confirm_replacements=True)["replaced"], 2)
         self.assertEqual(PersonnelPositionAssignment.objects.filter(membership__in=members, ended_at__isnull=False).count(), 2)
         self.assertEqual(PersonnelPositionAssignment.objects.filter(membership__in=members, position=second, ended_at__isnull=True).count(), 2)
+
+
+
+class BulkPositionViewTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from apps.accounts.staff_onboarding import provision_staff_account
+
+        def setup_business(code):
+            owner = get_user_model().objects.create_user(username=code, email=f"{code}@example.com")
+            entity = create_business_entity(owner=owner, code=code, registered_name=f"Retail {code}")
+            args = dict(actor=owner, business_entity=entity)
+            position = create_position(**args, code="desk", title="Desk assistant")
+            member = provision_staff_account(**args, username=f"staff{code}", role="Cashier",
+                                             email=f"staff{code}@example.com", employee_id=f"EMP{code}")
+            return owner, member, reverse("organization:bulk_position", args=[entity.pk, position.pk])
+
+        cls.owner, cls.member, cls.url = setup_business("BXA")
+        _, cls.foreign, cls.other_url = setup_business("BXB")
+
+    def setUp(self):
+        self.client.force_login(self.owner)
+
+    def test_search_and_review_stay_in_business(self):
+        query = {"options": "1", "q": "staff empbxa"}
+        response = self.client.get(self.url, query)
+        self.assertEqual([m["id"] for m in response.json()["results"]], [str(self.member.pk)])
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(self.client.get(self.url, {"options": "1", "q": "EMPBXB"}).json()["results"], [])
+        self.assertEqual(self.client.get(self.other_url, query).status_code, 403)
+        invalid = self.client.post(self.url, {"review": "1", "personnel": [self.foreign.pk]})
+        self.assertIn("personnel", invalid.context["form"].errors)
+        self.assertNotContains(invalid, "Confirm assignments")
+
+    def test_review_then_confirm_and_reject_stale_replay(self):
+        from apps.organization.models import PersonnelPositionAssignment
+        appointments = PersonnelPositionAssignment.objects.filter(membership=self.member)
+        review = self.client.post(self.url, {"review": "1", "personnel": [self.member.pk]})
+        self.assertContains(review, "New appointment")
+        self.assertFalse(appointments.exists())
+        payload = {"confirm": "1", "token": review.context["token"]}
+        self.assertEqual(self.client.post(self.url, payload).status_code, 302)
+        self.assertContains(self.client.post(self.url, payload), "Review expired or appointments changed")
+        self.assertEqual(appointments.count(), 1)
+
+    def test_expired_and_invalid_reviews_return_to_picker(self):
+        from unittest.mock import patch
+        import time
+        with patch("django.core.signing.time.time", return_value=time.time() - 901):
+            review = self.client.post(self.url, {"review": "1", "personnel": [self.member.pk]})
+        for token in (review.context["token"], "invalid"):
+            response = self.client.post(self.url, {"confirm": "1", "token": token})
+            self.assertContains(response, "Review expired or appointments changed")
+            self.assertContains(response, "batchSearch")
+
+    def test_both_posts_require_csrf(self):
+        from django.test import Client
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.owner)
+        for stage in ("review", "confirm"):
+            self.assertEqual(client.post(self.url, {stage: "1"}).status_code, 403)

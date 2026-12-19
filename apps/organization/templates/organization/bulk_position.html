@@ -14,23 +14,116 @@
 <form method="post">{% csrf_token %}<input type="hidden" name="token" value="{{ token }}"><button class="btn btn-primary" name="confirm" value="1">Confirm assignments</button> <a class="btn btn-outline-secondary" href="{% url 'organization:bulk_position' entity.pk position.pk %}">Start over</a></form>
 {% else %}
 <form method="post">{% csrf_token %}
+{% if review_error %}<div class="alert alert-warning" role="alert">{{ review_error }}</div>{% endif %}
 {{ form.non_field_errors }}
 <div class="mb-3">{{ form.unit.label_tag }} {{ form.unit }} {{ form.unit.errors }}</div>
 <fieldset><legend class="h6">Eligible personnel (maximum 100)</legend>
 {{ form.personnel.errors }}
 <label for="batchSearch" class="form-label">Search personnel</label>
 <input id="batchSearch" type="search" class="form-control mb-2" placeholder="Name, employee ID or username">
-<p id="batchCount" aria-live="polite" class="small text-muted"></p>
-<div id="batchChoices" class="border rounded p-2 mb-3" style="max-height:24rem;overflow:auto">
-{% for choice in form.personnel %}<div class="batch-choice py-1">{{ choice }}</div>{% empty %}<p>No eligible personnel.</p>{% endfor %}
-</div></fieldset>
-<button class="btn btn-primary" name="review" value="1">Review assignments</button>
+<details class="mb-2">
+  <summary id="batchCount" aria-live="polite"></summary>
+  <div id="batchSelected" class="d-flex flex-wrap gap-2 my-2"></div>
+</details>
+<noscript>Enable JavaScript to search and select personnel.</noscript>
+<div id="batchChoices" class="border rounded p-2 mb-2 overflow-auto" style="max-height:24rem"></div>
+<div class="d-flex align-items-center gap-2 flex-wrap mb-3">
+  <button type="button" class="btn btn-outline-secondary btn-sm" id="batchPrev">Previous</button>
+  <span id="batchStatus" role="status" class="small"></span>
+  <button type="button" class="btn btn-outline-secondary btn-sm" id="batchNext">Next</button>
+  <button type="button" class="btn btn-link btn-sm" id="batchRetry" hidden>Retry</button>
+</div>
+</fieldset>
+<button id="batchReview" class="btn btn-primary" name="review" value="1" disabled>Review assignments</button>
 </form>
+{{ selected|json_script:"batchInitial" }}
 <script>
-(function(){
-const search=document.getElementById("batchSearch"), choices=document.getElementById("batchChoices"), count=document.getElementById("batchCount");
-function update(){const q=search.value.trim().toLowerCase();let selected=0;for(const row of choices.querySelectorAll(".batch-choice")){row.hidden=!row.textContent.toLowerCase().includes(q);if(row.querySelector("input").checked)selected++;}count.textContent=selected+" selected (maximum 100)";}
-search.addEventListener("input",update);choices.addEventListener("change",update);update();
+(() => {
+  const byId = id => document.getElementById(id);
+  const search = byId("batchSearch"), choices = byId("batchChoices");
+  const previous = byId("batchPrev"), next = byId("batchNext"), retry = byId("batchRetry");
+  const selected = new Map(JSON.parse(byId("batchInitial").textContent).map(m => [m.id, m.label]));
+  let page = 1, timer, controller;
+
+  function update() {
+    byId("batchCount").textContent = selected.size + " selected (maximum 100)";
+    byId("batchReview").disabled = !selected.size;
+    const list = byId("batchSelected");
+    list.replaceChildren();
+    for (const [id, label] of selected) {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "personnel";
+      input.value = id;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "btn btn-sm btn-outline-secondary text-break";
+      remove.textContent = label + " ×";
+      remove.setAttribute("aria-label", "Remove " + label);
+      remove.onclick = () => { selected.delete(id); update(); };
+      list.append(input, remove);
+    }
+    for (const box of choices.querySelectorAll("input")) {
+      box.checked = selected.has(box.value);
+      box.disabled = !box.checked && selected.size >= 100;
+    }
+  }
+
+  async function load(number) {
+    controller?.abort();
+    controller = new AbortController();
+    const { signal } = controller;
+    previous.disabled = next.disabled = retry.hidden = true;
+    choices.replaceChildren();
+    byId("batchStatus").textContent = "Searching…";
+    const params = new URLSearchParams({ options: "1", q: search.value, page: number });
+    try {
+      const response = await fetch("?" + params, { signal });
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (signal.aborted) return;
+      for (const member of data.results) {
+        const row = document.createElement("label");
+        row.className = "d-block text-break py-1";
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.value = member.id;
+        box.onchange = () => {
+          if (box.checked) selected.set(member.id, member.label);
+          else selected.delete(member.id);
+          update();
+        };
+        row.append(box, " " + member.label);
+        choices.append(row);
+      }
+      choices.scrollTop = 0;
+      page = data.page;
+      previous.disabled = page <= 1;
+      next.disabled = page >= data.pages;
+      byId("batchStatus").textContent = data.results.length
+        ? "Page " + page + " of " + data.pages : "No eligible personnel found.";
+      update();
+    } catch {
+      if (signal.aborted) return;
+      byId("batchStatus").textContent = "Could not load personnel.";
+      retry.hidden = false;
+      retry.onclick = () => load(number);
+    }
+  }
+
+  previous.onclick = () => load(page - 1);
+  next.onclick = () => load(page + 1);
+  search.onkeydown = event => { if (event.key === "Enter") event.preventDefault(); };
+  search.oninput = () => {
+    controller?.abort();
+    clearTimeout(timer);
+    previous.disabled = next.disabled = retry.hidden = true;
+    choices.replaceChildren();
+    byId("batchStatus").textContent = "Searching…";
+    timer = setTimeout(() => load(1), 250);
+  };
+  update();
+  load(1);
 })();
 </script>
 {% endif %}

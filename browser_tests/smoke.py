@@ -213,3 +213,45 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     expect(page.locator("html")).to_have_attribute("data-bs-theme", "light")
             finally:
                 browser.close()
+
+
+    def test_bulk_position_picker(self):
+        from apps.accounts.business_access import create_business_entity
+        from apps.accounts.staff_onboarding import provision_staff_account
+        from apps.organization.services import create_position
+
+        owner = get_user_model().objects.get(username="browseradmin")
+        entity = create_business_entity(owner=owner, code="BUL", registered_name="Sample Retail")
+        args = dict(actor=owner, business_entity=entity)
+        position = create_position(**args, code="desk", title="Desk assistant")
+        for i in range(2):
+            provision_staff_account(**args, username=f"picker{i}", email=f"picker{i}@example.com",
+                                    employee_id=f"PK00{i}", role="Cashier")
+
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=os.environ.get("BROWSER_HEADED") != "1")
+            try:
+                with self.traced_page(browser, "bulk-position", 390, 844) as page:
+                    page.goto(self.live_server_url + reverse("accounts:login"), wait_until="domcontentloaded")
+                    page.get_by_label("Username").fill("browseradmin")
+                    page.get_by_label("Password", exact=True).fill("Browser-Test-Only!42")
+                    page.get_by_role("button", name="Log in").click()
+                    expect(page.get_by_role("heading", name="Dashboard")).to_be_visible()
+                    page.goto(self.live_server_url + reverse("organization:bulk_position",
+                              args=[entity.pk, position.pk]), wait_until="domcontentloaded")
+                    page.get_by_role("checkbox", name="PK000").check()
+                    page.locator("#batchSearch").fill("PK001")
+                    expect(page.locator("#batchStatus")).to_have_text("Page 1 of 1")
+                    expect(page.locator("#batchChoices")).not_to_contain_text("PK000")
+                    page.get_by_role("checkbox", name="PK001").check()
+                    expect(page.locator("#batchCount")).to_contain_text("2 selected")
+                    self.capture_ui(page, "bulk-picker", 390)
+                    page.locator("#batchReview").click()
+                    expect(page.locator("tbody")).to_contain_text("PK000")
+                    expect(page.locator("tbody")).to_contain_text("PK001")
+                    self.capture_ui(page, "bulk-review", 390)
+                    page.get_by_role("button", name="Confirm assignments").click()
+                    expect(page).to_have_url(self.live_server_url + reverse(
+                        "organization:position_personnel", args=[entity.pk, position.pk]))
+            finally:
+                browser.close()

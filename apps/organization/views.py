@@ -278,14 +278,28 @@ def bulk_position(request, business_id, position_id):
         business_entity=entity, lifecycle_status__in=["pending", "active"]
     ).select_related("user").order_by("user__last_name", "user__first_name", "pk")
     units = OrganizationUnit.objects.filter(business_entity=entity, is_active=True).order_by("name", "pk")
-    class MemberChoice(forms.ModelMultipleChoiceField):
-        def label_from_instance(self, member):
-            return f"{member.user.get_full_name() or member.user.username} — {member.employee_id} (@{member.user.username})"
+    def member_option(member):
+        label = f"{member.user.get_full_name() or member.user.username} — {member.employee_id} (@{member.user.username})"
+        return {"id": str(member.pk), "label": label}
+
+    if request.method == "GET" and "options" in request.GET:
+        matches = members
+        for term in request.GET.get("q", "")[:150].split()[:8]:
+            matches = matches.filter(
+                Q(user__first_name__icontains=term) | Q(user__last_name__icontains=term)
+                | Q(user__username__icontains=term) | Q(employee_id__icontains=term)
+            )
+        page = Paginator(matches, 25).get_page(request.GET.get("page"))
+        return JsonResponse({
+            "results": [member_option(m) for m in page],
+            "page": page.number, "pages": page.paginator.num_pages,
+        })
+
     class BatchForm(forms.Form):
         unit = forms.ModelChoiceField(queryset=units, required=False)
-        personnel = MemberChoice(queryset=members, widget=forms.CheckboxSelectMultiple)
+        personnel = forms.ModelMultipleChoiceField(queryset=members)
     salt = "organization.bulk-position.v1"
-    form = BatchForm(request.POST if request.method == "POST" and "review" in request.POST else None)
+    form = BatchForm(request.POST if request.method == "POST" else None)
     context = {"entity": entity, "position": position, "form": form}
     if request.method == "POST":
         if "confirm" in request.POST:
@@ -300,7 +314,8 @@ def bulk_position(request, business_id, position_id):
                 messages.success(request, f"Assigned: {counts['assigned']}; replaced: {counts['replaced']}; unchanged: {counts['unchanged']}.")
                 return redirect("organization:position_personnel", entity.pk, position.pk)
             except (signing.BadSignature, ValidationError):
-                form.add_error(None, "Review expired or appointments changed. Select personnel and review again.")
+                form = BatchForm()
+                context.update(form=form, review_error="Review expired or appointments changed. Select personnel and review again.")
         elif "review" in request.POST and form.is_valid():
             selected = list(form.cleaned_data["personnel"][:101])
             if not 1 <= len(selected) <= 100:
@@ -328,4 +343,10 @@ def bulk_position(request, business_id, position_id):
                     context.update(rows=rows, unit=unit, token=signing.dumps({
                         "actor": request.user.pk, "business": entity.pk, "position": position.pk,
                         "unit": unit_id, "expected": expected}, salt=salt))
+    if "token" not in context:
+        selected_ids = form.cleaned_data.get("personnel") if form.is_bound and form.errors else None
+        context["selected"] = [
+            member_option(m)
+            for m in (selected_ids[:100] if selected_ids is not None else [])
+        ]
     return render(request, "organization/bulk_position.html", context)
