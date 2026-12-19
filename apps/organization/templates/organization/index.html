@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="h3 mb-3">Organization Management</h1>
+<p class="text-muted">Select the business whose organization you want to manage.</p>
+<div class="list-group">
+{% for business in businesses %}
+<a class="list-group-item list-group-item-action" href="{% url 'organization:overview' business.pk %}">{{ business.registered_name }}</a>
+{% endfor %}
+</div>
+{% endblock %}
