@@ -192,3 +192,25 @@ class OrganizationTests(TestCase):
         assignment.refresh_from_db()
         self.assertIsNotNone(assignment.ended_at)
         self.assertEqual(assignment.position_id, position.pk)
+
+
+    def test_personnel_lifecycle_closes_incoming_and_outgoing_links(self):
+        from django.db import transaction
+        from apps.organization.services import close_personnel_organization_links
+        def staff(suffix):
+            return provision_staff_account(actor=self.owner, business_entity=self.a, username="leave"+suffix,
+                email="leave"+suffix+"@example.com", role="Cashier", employee_id="EMP-LEAVE-"+suffix)
+        departing, supervisor, subordinate = staff("1"), staff("2"), staff("3")
+        position = create_position(actor=self.owner, business_entity=self.a, code="leave", title="Leaving")
+        appointment = assign_position(actor=self.owner, business_entity=self.a, membership_id=departing.pk, position_id=position.pk)
+        outgoing = set_supervisor(actor=self.owner, business_entity=self.a, membership_id=departing.pk, supervisor_id=supervisor.pk)
+        incoming = set_supervisor(actor=self.owner, business_entity=self.a, membership_id=subordinate.pk, supervisor_id=departing.pk)
+        retained = set_supervisor(actor=self.owner, business_entity=self.a, membership_id=subordinate.pk, supervisor_id=supervisor.pk, is_primary=False)
+        with transaction.atomic():
+            close_personnel_organization_links(actor=self.owner, membership=departing)
+        for link in (appointment, outgoing, incoming):
+            link.refresh_from_db()
+            self.assertIsNotNone(link.ended_at)
+        retained.refresh_from_db()
+        self.assertIsNone(retained.ended_at)
+        self.assertFalse(retained.is_primary)

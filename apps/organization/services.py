@@ -219,3 +219,24 @@ def set_organization_status(*, actor, business_entity, kind, object_id, is_activ
     record(Action.UPDATE, "organization", user=actor, instance=target,
            old={"is_active": old}, new={"is_active": is_active, "business_entity_id": entity.pk})
     return target
+
+
+def close_personnel_organization_links(*, actor, membership):
+    """Internal lifecycle hook; caller must hold the authorized business lock."""
+    if not transaction.get_connection().in_atomic_block:
+        raise RuntimeError("Personnel lifecycle requires an atomic transaction.")
+    now = timezone.now()
+    entity_id = membership.business_entity_id
+    positions = PersonnelPositionAssignment.objects.select_for_update().filter(
+        membership=membership, ended_at__isnull=True)
+    from django.db.models import Q
+    reporting = ReportingRelationship.objects.select_for_update().filter(
+        membership__business_entity_id=entity_id, ended_at__isnull=True
+    ).filter(Q(membership=membership) | Q(supervisor=membership))
+    for records in (positions, reporting):
+        for link in records:
+            link.ended_at = now
+            link.save(update_fields=["ended_at", "updated_at"])
+            record(Action.UPDATE, "organization", user=actor, instance=link,
+                   old={"ended_at": None}, new={"ended_at": now.isoformat(), "business_entity_id": entity_id},
+                   message="Assignment ended by personnel deactivation.")
