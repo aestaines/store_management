@@ -4,7 +4,7 @@ from django.test import TestCase
 from apps.accounts.business_access import create_business_entity
 from apps.accounts.staff_onboarding import provision_staff_account
 from apps.accounts.staff_permissions import configured_permissions
-from apps.organization.services import save_unit, create_position, assign_position, set_supervisor
+from apps.organization.services import save_unit, create_position, assign_position, set_supervisor, create_unit_type
 
 
 class OrganizationTests(TestCase):
@@ -14,9 +14,11 @@ class OrganizationTests(TestCase):
         self.other = U.objects.create_user(username="other", email="other@example.com")
         self.a = create_business_entity(owner=self.owner, code="A", registered_name="A")
         self.b = create_business_entity(owner=self.other, code="B", registered_name="B")
+        self.kind = create_unit_type(actor=self.owner, business_entity=self.a, name="Department")
+        self.other_kind = create_unit_type(actor=self.other, business_entity=self.b, name="Department")
 
     def unit(self, **kwargs):
-        args = dict(actor=self.owner, business_entity=self.a, code="ops", name="Operations", unit_type="Department")
+        args = dict(actor=self.owner, business_entity=self.a, code="ops", name="Operations", unit_type_id=self.kind.pk)
         args.update(kwargs)
         return save_unit(**args)
 
@@ -29,7 +31,7 @@ class OrganizationTests(TestCase):
         self.assertIsNone(root.parent_id)
 
     def test_cross_business_parent_and_actor(self):
-        foreign = self.unit(actor=self.other, business_entity=self.b)
+        foreign = self.unit(actor=self.other, business_entity=self.b, unit_type_id=self.other_kind.pk)
         with self.assertRaises(ValidationError):
             self.unit(parent_id=foreign.pk)
         with self.assertRaises(PermissionDenied):
@@ -66,3 +68,12 @@ class OrganizationTests(TestCase):
             with self.assertRaises(ValidationError):
                 assign(member, supervisor)
         self.assertEqual(first.reporting_relationship.supervisor_id, second.pk)
+
+
+    def test_unit_type_scope_and_uniqueness(self):
+        with self.assertRaises(ValidationError):
+            self.unit(unit_type_id=self.other_kind.pk)
+        with self.assertRaises(ValidationError):
+            create_unit_type(actor=self.owner, business_entity=self.a, name="Department")
+        custom = create_unit_type(actor=self.owner, business_entity=self.a, name="Practice Group")
+        self.assertEqual(self.unit(unit_type_id=custom.pk).unit_type, custom)

@@ -3,11 +3,23 @@ from django.db import models
 from apps.core.models import TimeStampedModel
 
 
+class OrganizationUnitType(TimeStampedModel):
+    business_entity = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
+    name = models.CharField(max_length=60)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["business_entity", "name"], name="org_type_business_name")]
+
+    def __str__(self):
+        return self.name
+
+
 class OrganizationUnit(TimeStampedModel):
     business_entity = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
     code = models.SlugField(max_length=50)
     name = models.CharField(max_length=150)
-    unit_type = models.CharField(max_length=60)
+    unit_type = models.ForeignKey(OrganizationUnitType, on_delete=models.PROTECT)
     parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT)
     is_active = models.BooleanField(default=True)
 
@@ -16,6 +28,8 @@ class OrganizationUnit(TimeStampedModel):
 
     def clean(self):
         super().clean()
+        if self.unit_type_id and not OrganizationUnitType.objects.filter(pk=self.unit_type_id, business_entity_id=self.business_entity_id, is_active=True).exists():
+            raise ValidationError({"unit_type": "Choose an active type in the same business."})
         seen = {self.pk} if self.pk else set()
         parent_id = self.parent_id
         while parent_id:

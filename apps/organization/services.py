@@ -5,7 +5,7 @@ from apps.accounts.business_permission_service import has_business_permission
 from apps.accounts.models import BusinessEntityStaffMembership
 from apps.stores.models import BusinessEntity
 from apps.audit_logs.services import Action, record
-from .models import OrganizationUnit, JobPosition, PersonnelPositionAssignment, ReportingRelationship
+from .models import OrganizationUnit, JobPosition, PersonnelPositionAssignment, ReportingRelationship, OrganizationUnitType
 
 
 def _entity(actor, business_entity):
@@ -17,19 +17,19 @@ def _entity(actor, business_entity):
 
 
 @transaction.atomic
-def save_unit(*, actor, business_entity, code, name, unit_type, parent_id=None, unit_id=None):
+def save_unit(*, actor, business_entity, code, name, unit_type_id, parent_id=None, unit_id=None):
     entity = _entity(actor, business_entity)
     unit = OrganizationUnit(business_entity=entity)
     if unit_id is not None:
         unit = OrganizationUnit.objects.filter(pk=unit_id, business_entity=entity).first()
         if unit is None:
             raise ValidationError("Choose a unit in this business.")
-    old = {"code": unit.code, "name": unit.name, "parent_id": unit.parent_id, "unit_type": unit.unit_type} if unit.pk else {}
-    unit.code, unit.name, unit.unit_type, unit.parent_id = code, name, unit_type, parent_id
+    old = {"code": unit.code, "name": unit.name, "parent_id": unit.parent_id, "unit_type_id": unit.unit_type_id} if unit.pk else {}
+    unit.code, unit.name, unit.unit_type_id, unit.parent_id = code, name, unit_type_id, parent_id
     unit.full_clean()
     unit.save()
     record(Action.UPDATE if old else Action.CREATE, "organization", user=actor, instance=unit,
-           old=old, new={"business_entity_id": entity.pk, "code": code, "name": name, "unit_type": unit_type, "parent_id": parent_id})
+           old=old, new={"business_entity_id": entity.pk, "code": code, "name": name, "unit_type_id": unit_type_id, "parent_id": parent_id})
     return unit
 
 
@@ -82,3 +82,14 @@ def set_supervisor(*, actor, business_entity, membership_id, supervisor_id):
     record(Action.UPDATE if old else Action.CREATE, "organization", user=actor, instance=relationship,
            old=old, new={"business_entity_id": entity.pk, "supervisor_id": supervisor.pk})
     return relationship
+
+
+@transaction.atomic
+def create_unit_type(*, actor, business_entity, name):
+    entity = _entity(actor, business_entity)
+    kind = OrganizationUnitType(business_entity=entity, name=name.strip())
+    kind.full_clean()
+    kind.save()
+    record(Action.CREATE, "organization", user=actor, instance=kind,
+           new={"business_entity_id": entity.pk, "name": kind.name})
+    return kind
