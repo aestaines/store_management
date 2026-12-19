@@ -26,8 +26,6 @@ def deactivate_personnel(*, actor, membership):
     if member.lifecycle_status != "active" or not member.is_active:
         raise ValidationError("Only active personnel can be deactivated.")
     deactivate_staff_membership(actor=actor, business_entity=member.business_entity, user=member.user)
-    from apps.organization.services import close_personnel_organization_links
-    close_personnel_organization_links(actor=actor, membership=member)
     user = member.user
     user.is_active = False
     user.set_unusable_password()

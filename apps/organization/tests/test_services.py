@@ -214,3 +214,24 @@ class OrganizationTests(TestCase):
         retained.refresh_from_db()
         self.assertIsNone(retained.ended_at)
         self.assertFalse(retained.is_primary)
+
+
+    def test_shared_staff_deactivation_ends_appointment(self):
+        from apps.accounts.staff_access import deactivate_staff_membership
+        member = provision_staff_account(actor=self.owner, business_entity=self.a, username="legacyclose",
+            email="legacyclose@example.com", role="Cashier", employee_id="EMP-LEGACY-CLOSE")
+        # Simulate an active legacy membership without granting operational access.
+        member.is_active = True
+        member.lifecycle_status = "active"
+        member.save(update_fields=["is_active", "lifecycle_status"])
+        position = create_position(actor=self.owner, business_entity=self.a, code="legacyclose", title="Legacy")
+        appointment = assign_position(actor=self.owner, business_entity=self.a, membership_id=member.pk, position_id=position.pk)
+        with self.assertRaises(PermissionDenied):
+            deactivate_staff_membership(actor=self.other, business_entity=self.a, user=member.user)
+        appointment.refresh_from_db()
+        self.assertIsNone(appointment.ended_at)
+        deactivate_staff_membership(actor=self.owner, business_entity=self.a, user=member.user)
+        appointment.refresh_from_db()
+        member.refresh_from_db()
+        self.assertIsNotNone(appointment.ended_at)
+        self.assertEqual(member.lifecycle_status, "inactive")

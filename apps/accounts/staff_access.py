@@ -107,6 +107,8 @@ def deactivate_staff_membership(*, actor, business_entity, user):
                old={"is_active": True, "primary_store_id": old_primary},
                new={"is_active": False, "primary_store_id": target.store_id, "business_entity_id": entity.pk},
                message="Branch assignment revoked with staff membership.")
+    from apps.organization.services import close_personnel_organization_links
+    close_personnel_organization_links(actor=actor, membership=membership)
     membership.is_active = False
     membership.lifecycle_status = "inactive"
     membership.save(update_fields=["is_active", "lifecycle_status", "updated_at"])
