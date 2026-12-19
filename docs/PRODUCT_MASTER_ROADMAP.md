@@ -1,9 +1,32 @@
 # Product Master Roadmap
 
-Canonical delivery priorities and progress. Updated 18 December 2026. The current sequence below supersedes earlier sequencing; detailed historical plans are retained for context, not as current status evidence.
+Canonical delivery priorities and progress. Updated 19 December 2026. The current sequence below supersedes earlier sequencing; detailed historical plans are retained for context, not as current status evidence.
 
 ## Current delivery sequence
 Approved direction: 2026-12-18. This is a requirements and sequencing document, not a claim of implementation. It supersedes conflicting delivery sequencing in earlier ENH-322 plans.
+
+## Enterprise foundation checkpoint — approved 19 December 2026
+
+This checkpoint extends Phase 1 and takes precedence over conflicting older sequencing. Architecture decisions: [Approved enterprise core and plugin architecture](PROJECT_ARCHITECTURE_AND_DEVELOPMENT_ROADMAP.md#approved-enterprise-core-and-plugin-architecture-19-december-2026). PR #76 is merged (master baseline 928883d); bulk personnel onboarding and scoped authorization foundation are delivered in source. Operational staff access remains restricted; configuration is not authorization. No new enterprise foundation feature is marked complete by this documentation.
+
+| Batch | Target | Acceptance gate |
+|---|---|---|
+| EF-A | Source audit and architecture baseline | Inventory current identity, memberships, role/override services, migrations, routes and sidebar; reconcile existing data and legacy permissions; record compatibility plan. |
+| EF-B | Organization and positions | Tenant-owned optional hierarchy, no cycles/cross-tenant links; titles independent of access; preserve personnel. |
+| EF-C | Module/plugin and permission registry | Stable code-controlled manifests, validated dependencies/routes, idempotent synchronization, new capabilities denied by default. |
+| EF-D | Entitlement foundation | Configurable plan-module relationships and explicit existing-business compatibility; no billing or commercial pricing commitment; server-side entitlement checks. |
+| EF-E | Dynamic roles and assignments | Protected templates, tenant custom roles, multiple scoped roles, grant limits, override precedence, audited changes and safe legacy migration. |
+| EF-F | Central authorization | Active account/membership, tenant/branch/resource scope, entitlement, permission and transaction rules; fail closed; no staff bypass. |
+| EF-G | Workspace/navigation management | Database-driven groups/items/order, platform-only configuration, collapsible sidebar, authorized tabs/search, empty-group hiding, mobile and appearance compatibility. |
+| EF-H | Migration and account acceptance | Fresh and populated DB tests, no seed dependency, preserve account lifecycle/imports/branch assignments and legacy behavior; exact-head CI, manual UI, FAQ. |
+| EF-I | Operational integration | Continue catalog ownership and other tenant isolation phases below; enable staff access module by module only after verified backend and UI parity. |
+| EF-J | Reference plugin | Time & Attendance after core/retail isolation gates; own schema, manifest, scoped permissions, entitlement, navigation, integration and disable/retention tests. |
+
+All batches are pending except this architecture documentation checkpoint (pending PR review). Use consolidated incremental PRs, targeted local/manual checks and full security/migration regression at integration gates. Do not remove existing middleware restrictions prematurely. Preserve deferred purchase PR #66 until scope review.
+
+Design now, deliver later: scheduled delegation, advanced approvals, business groups/regions, full subscription billing, external portals, independent plugin packages, managed installation/upgrades, SDK and marketplace, isolated third-party execution. No arbitrary code uploads, automatic data deletion, new cloud purchases or production commercial commitments.
+
+Long-term delivery order: enterprise foundation -> secure retail ERP -> digital commerce/logistics -> workforce (reference attendance plugin, HRIS) -> finance/payroll -> collaboration/projects -> advanced operations/manufacturing/assets -> BI/AI. Evaluate CRM, compliance and integrations across these phases. Existing detailed commercial proposal remains illustrative; plan names, feature matrix and prices require separate approval. Track EF batches against existing ENH-322/Jira work, avoiding duplicate issue IDs; Jira reconciliation is outstanding until verified.
 
 ## Phase 1 — Complete account management
 Existing pending personnel registration, role/branch assignment and readiness checks are the foundation.
