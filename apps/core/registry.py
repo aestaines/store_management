@@ -1,42 +1,17 @@
 """Explicit deployment inventory. No plugin imports from database values."""
 import re
-from dataclasses import dataclass
 
 from django.db import transaction
 from django.urls import NoReverseMatch, reverse
 
+from apps.accounts.business_permissions import DELEGABLE_PERMISSIONS
 from apps.accounts.roles import MODULE_PERMISSIONS
 from .models import RegisteredModule
+from .module_manifests import PLUGINS, SETUP
 
 
-@dataclass(frozen=True)
-class Module:
-    key: str
-    label: str
-    route: str
-    actions: tuple[tuple[str, str | None], ...]
-    requires: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class Plugin:
-    key: str
-    version: str
-    modules: tuple[Module, ...]
-
-
-PLUGINS = (
-    Plugin("aes.platform", "1.0.0", (
-        Module("help", "Help & FAQ", "core:help_center", (("view", None),)),
-        Module("dashboard", "Dashboard", "dashboard:index",
-               (("view", "accounts.view_dashboard"),)),
-        Module("organization", "Organization", "organization:index",
-               (("view", None),)),
-    )),
-    Plugin("aes.retail", "1.0.0", (
-        Module("pos", "POS Terminal", "sales:pos", (("open", "accounts.use_pos"),)),
-    )),
-)
+LIFECYCLE = {"planned", "development", "testing", "beta", "released",
+             "maintenance", "deprecated", "retired"}
 
 
 def validate(plugins):
@@ -47,6 +22,8 @@ def validate(plugins):
     routes = set()
     for plugin in plugins:
         if (not re.fullmatch(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*", plugin.key)
+                or plugin.status not in LIFECYCLE or not plugin.publisher.strip()
+                or type(plugin.contract_version) is not int or plugin.contract_version != 1
                 or len(plugin.key) > 80 or plugin.key in names or not plugin.modules
                 or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", plugin.version)):
             raise ValueError(f"Invalid or duplicate plugin {plugin.key}")
@@ -70,9 +47,18 @@ def validate(plugins):
                         or (legacy is not None and legacy not in permissions)):
                     raise ValueError(f"Invalid action or permission {key}.{action}")
                 actions[action] = legacy
-            definitions[key] = dict(version=plugin.version, label=module.label,
-                                    route=module.route, actions=actions,
-                                    requires=sorted(module.requires))
+            delegates = dict(module.delegates)
+            if (len(delegates) != len(module.delegates) or delegates.keys() - actions.keys()
+                    or set(delegates.values()) - DELEGABLE_PERMISSIONS):
+                raise ValueError(f"Invalid business permission reference for {key}")
+            if len(set(module.setup)) != len(module.setup) or set(module.setup) - SETUP.keys():
+                raise ValueError(f"Invalid setup requirements for {key}")
+            definitions[key] = dict(
+                version=plugin.version, status=plugin.status, label=module.label,
+                publisher=plugin.publisher, contract_version=plugin.contract_version,
+                route=module.route, actions=actions, delegates=delegates,
+                requires=sorted(module.requires), setup=list(module.setup),
+            )
 
     pending = set(definitions)
     while pending:
@@ -82,29 +68,38 @@ def validate(plugins):
             if dependencies - definitions.keys():
                 raise ValueError(f"Missing dependency for {key}")
             if not dependencies & pending:
+                definition = definitions[key]
+                definition["deployable"] = (
+                    definition["status"] in {"released", "deprecated"}
+                    and all(definitions[dep]["deployable"] for dep in dependencies)
+                )
                 ready.add(key)
         if not ready:
             raise ValueError(f"Cyclic dependencies: {sorted(pending)}")
         pending -= ready
+    if not definitions.get("aes.platform.help", {}).get("deployable"):
+        raise ValueError("Protected help module missing or unavailable")
     return definitions
 
 
 @transaction.atomic
 def synchronize(plugins=PLUGINS, *, dry_run=True):
     definitions = validate(plugins)
-    if "aes.platform.help" not in definitions:
-        raise ValueError("Protected help module missing")
     rows = {row.key: row for row in RegisteredModule.objects.select_for_update().order_by("key")}
     changes = []
     for key, definition in sorted(definitions.items()):
         plugin = key.rsplit(".", 1)[0]
         row = rows.get(key)
-        if row and row.available and row.definition == definition and row.plugin == plugin:
+        available = definition.pop("deployable")
+        if row and row.available == available and row.definition == definition and row.plugin == plugin:
             continue
-        changes.append(("update" if row else "create", key))
+        operation = "update" if row else "create"
+        if row and row.available != available:
+            operation = "enable" if available else "disable"
+        changes.append((operation, key))
         if not dry_run:
             RegisteredModule.objects.update_or_create(
-                key=key, defaults=dict(plugin=plugin, definition=definition, available=True)
+                key=key, defaults=dict(plugin=plugin, definition=definition, available=available)
             )
     for key, row in rows.items():
         if key not in definitions and row.available:

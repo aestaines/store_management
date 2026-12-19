@@ -1,15 +1,25 @@
-# EF-C deployment registry pilot
+# EF-C deployment registry
 
-This pilot inventories four entry points in two code-defined plugins. Plugin versions describe the pilot manifests. A module key combines publisher, plugin and module. Append the action name to identify an action. Keep identifiers stable across label changes.
+The first-party manifests define 17 modules and 46 action identifiers. Inspect the definitions with `python manage.py sync_module_registry --manifest`. This reads code and resolves named routes without querying registry tables. It can run before migration. The output describes deployment metadata only.
 
-| Module | Action | Existing permission reference |
-| --- | --- | --- |
-| aes.platform.help | view | No mapping |
-| aes.platform.dashboard | view | accounts.view_dashboard |
-| aes.platform.organization | view | No mapping. Existing business checks remain mandatory. |
-| aes.retail.pos | open | accounts.use_pos |
+| Plugin | Modules |
+| --- | --- |
+| aes.platform | help, dashboard, organization, personnel, users, settings, audit |
+| aes.retail | pos, catalog, inventory, suppliers, purchases, customers, sales, promotions, expenses, reports |
 
-References are descriptive. Missing mappings confer no access. No grants, entitlements, sidebar entries or business records are created. Availability records deployment only. Never authorize from these rows or visibility flags.
+Append the module and action to the plugin key, for example `aes.retail.inventory.transfer`. Keep identifiers stable across label changes. The module route is a parameter-free entry point. It does not describe every endpoint.
+
+## Permission boundaries
+
+The actions map references the 26 global Django permission codes. The delegates map separately references the 24 business permission codes. References are descriptive and do not imply equivalence. For example, processing a return and approving a return are separate responsibilities. An unmapped action or a planned action such as closing a register is never a grant. Mapping coverage does not establish endpoint coverage or implementation.
+
+Neither registry sync nor manifest inspection publishes menus, creates roles, changes existing grants or authorizes requests. Continue using existing restrictions. Future checks must enforce tenant, branch, resource, plan, account and transaction rules independently.
+
+## Deployment and setup
+
+Version 1 of the internal manifest contract requires publisher, semantic version in numeric three-part form, lifecycle status, named routes, known permission codes and acyclic dependencies. A plugin with an incompatible contract fails validation before sync. Only released and deprecated definitions are considered deployable. Deprecation preserves existing availability. Planned, development, testing, beta, maintenance and retired states make modules unavailable, including transitive dependents. Help must remain deployable. Removing a plugin retains its rows and display preferences. These policies affect registry metadata only.
+
+Setup codes describe proposed prerequisites for the later readiness service. They are not evaluated against business records here. An owner can begin organization setup with an active business and no personnel. POS additionally lists a branch, warehouse, default warehouse, operator primary branch and terminal. Validate these defaults during EF-D. The registry does not install executable packages or change the subscription plan.
 
 ## Deployment rehearsal
 
@@ -18,4 +28,4 @@ References are descriptive. Missing mappings confer no access. No grants, entitl
 3. Run `python manage.py sync_module_registry --apply` and preview again. Expect zero changes. Run `python manage.py test apps.core.tests.test_module_registry`.
 4. Restore the previous definitions and synchronize again to revert a manifest change. Removed modules stay stored as unavailable. Reversing the initial migration drops the registry and its presentation settings. Preserve a backup.
 
-Only parameter-free namespaced entry routes are supported here. Extend coverage and review per-action scope, setup prerequisites, plugin compatibility and lifecycle before integrating entitlements or publishing menus. Rehearse on a populated MySQL or MariaDB copy before release.
+Rehearse on a populated MySQL or MariaDB copy before release. Review per-action scope and endpoint parity before integrating entitlements or publishing menus.

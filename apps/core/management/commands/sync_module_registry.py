@@ -1,17 +1,26 @@
+import json
+
 from django.core.management.base import BaseCommand, CommandError
 
-from apps.core.registry import synchronize
+from apps.core.module_manifests import PLUGINS, SETUP
+from apps.core.registry import synchronize, validate
 
 
 class Command(BaseCommand):
     help = "Preview the deployment registry. Use --apply to persist changes."
 
     def add_arguments(self, parser):
-        parser.add_argument("--apply", action="store_true")
+        mode = parser.add_mutually_exclusive_group()
+        mode.add_argument("--manifest", action="store_true", help="Print validated code definitions as JSON.")
+        mode.add_argument("--apply", action="store_true")
 
     def handle(self, *args, **options):
         apply = options["apply"]
         try:
+            if options["manifest"]:
+                self.stdout.write(json.dumps({"modules": validate(PLUGINS), "setup": SETUP},
+                                             sort_keys=True, indent=2))
+                return
             changes = synchronize(dry_run=not apply)
         except ValueError as exc:
             raise CommandError(str(exc)) from exc
