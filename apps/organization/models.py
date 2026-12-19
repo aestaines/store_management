@@ -1,0 +1,63 @@
+from django.core.exceptions import ValidationError
+from django.db import models
+from apps.core.models import TimeStampedModel
+
+
+class OrganizationUnit(TimeStampedModel):
+    business_entity = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
+    code = models.SlugField(max_length=50)
+    name = models.CharField(max_length=150)
+    unit_type = models.CharField(max_length=60)
+    parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["business_entity", "code"], name="org_unit_business_code")]
+
+    def clean(self):
+        super().clean()
+        seen = {self.pk} if self.pk else set()
+        parent_id = self.parent_id
+        while parent_id:
+            if parent_id in seen:
+                raise ValidationError({"parent": "Organization hierarchy cannot contain cycles."})
+            seen.add(parent_id)
+            parent = OrganizationUnit.objects.filter(pk=parent_id).first()
+            if parent is None or parent.business_entity_id != self.business_entity_id:
+                raise ValidationError({"parent": "Choose a parent in the same business."})
+            parent_id = parent.parent_id
+
+    def __str__(self):
+        return self.name
+
+
+class JobPosition(TimeStampedModel):
+    business_entity = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
+    code = models.SlugField(max_length=50)
+    title = models.CharField(max_length=150)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["business_entity", "code"], name="org_position_business_code")]
+
+    def __str__(self):
+        return self.title
+
+
+class PersonnelPositionAssignment(TimeStampedModel):
+    membership = models.ForeignKey("accounts.BusinessEntityStaffMembership", on_delete=models.PROTECT)
+    position = models.ForeignKey(JobPosition, on_delete=models.PROTECT)
+    unit = models.ForeignKey(OrganizationUnit, null=True, blank=True, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["membership"], name="org_current_position_member")]
+
+    def clean(self):
+        super().clean()
+        if not self.membership_id or not self.position_id:
+            return
+        entity_id = self.membership.business_entity_id
+        if self.position.business_entity_id != entity_id or not self.position.is_active:
+            raise ValidationError({"position": "Choose an active position in the same business."})
+        if self.unit_id and (self.unit.business_entity_id != entity_id or not self.unit.is_active):
+            raise ValidationError({"unit": "Choose an active unit in the same business."})

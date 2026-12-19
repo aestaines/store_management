@@ -1,0 +1,51 @@
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.test import TestCase
+from apps.accounts.business_access import create_business_entity
+from apps.accounts.staff_onboarding import provision_staff_account
+from apps.accounts.staff_permissions import configured_permissions
+from apps.organization.services import save_unit, create_position, assign_position
+
+
+class OrganizationTests(TestCase):
+    def setUp(self):
+        U = get_user_model()
+        self.owner = U.objects.create_user(username="owner", email="owner@example.com")
+        self.other = U.objects.create_user(username="other", email="other@example.com")
+        self.a = create_business_entity(owner=self.owner, code="A", registered_name="A")
+        self.b = create_business_entity(owner=self.other, code="B", registered_name="B")
+
+    def unit(self, **kwargs):
+        args = dict(actor=self.owner, business_entity=self.a, code="ops", name="Operations", unit_type="Department")
+        args.update(kwargs)
+        return save_unit(**args)
+
+    def test_hierarchy_and_cycle(self):
+        root = self.unit()
+        child = self.unit(code="team", parent_id=root.pk)
+        with self.assertRaises(ValidationError):
+            self.unit(unit_id=root.pk, parent_id=child.pk)
+        root.refresh_from_db()
+        self.assertIsNone(root.parent_id)
+
+    def test_cross_business_parent_and_actor(self):
+        foreign = self.unit(actor=self.other, business_entity=self.b)
+        with self.assertRaises(ValidationError):
+            self.unit(parent_id=foreign.pk)
+        with self.assertRaises(PermissionDenied):
+            self.unit(actor=self.other)
+
+    def test_position_independent_of_permissions(self):
+        member = provision_staff_account(actor=self.owner, business_entity=self.a, username="staff",
+            email="staff@example.com", role="Cashier", employee_id="EMP-001")
+        before = configured_permissions(member)
+        position = create_position(actor=self.owner, business_entity=self.a, code="clerk", title="Sales Clerk")
+        assignment = assign_position(actor=self.owner, business_entity=self.a, membership_id=member.pk, position_id=position.pk)
+        self.assertEqual(assignment.position, position)
+        member.refresh_from_db()
+        self.assertEqual(configured_permissions(member), before)
+        self.assertEqual(member.role, "Cashier")
+        self.assertFalse(member.user.is_active)
+        foreign = create_position(actor=self.other, business_entity=self.b, code="clerk", title="Clerk")
+        with self.assertRaises(ValidationError):
+            assign_position(actor=self.owner, business_entity=self.a, membership_id=member.pk, position_id=foreign.pk)
