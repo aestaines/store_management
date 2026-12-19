@@ -1,6 +1,7 @@
 """Organization metadata only; never grants operational permissions."""
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Case, When, Value, IntegerField
 from django.utils import timezone
 from apps.accounts.business_permission_service import has_business_permission
 from apps.accounts.models import BusinessEntityStaffMembership
@@ -165,3 +166,19 @@ def replace_position(*, actor, business_entity, membership_id, expected_assignme
     end_assignment(actor=actor, business_entity=entity, assignment_id=previous.pk, kind="position")
     return assign_position(actor=actor, business_entity=entity, membership_id=member.pk,
                            position_id=position_id, unit_id=unit_id)
+
+
+def assignment_history(*, actor, business_entity, membership_id, kind):
+    """Authorized history, current first and newest appointment first within each group."""
+    if not has_business_permission(actor, business_entity, "personnel.manage"):
+        raise PermissionDenied
+    model = {"position": PersonnelPositionAssignment, "reporting": ReportingRelationship}.get(kind)
+    if model is None:
+        raise ValidationError("Unknown assignment kind.")
+    return model.objects.filter(
+        membership_id=membership_id, membership__business_entity=business_entity,
+        membership__business_entity__is_active=True
+    ).annotate(
+        history_order=Case(When(ended_at__isnull=True, then=Value(0)),
+                           default=Value(1), output_field=IntegerField())
+    ).order_by("history_order", "-created_at", "-pk")

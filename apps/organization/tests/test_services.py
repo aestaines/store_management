@@ -4,7 +4,7 @@ from django.test import TestCase
 from apps.accounts.business_access import create_business_entity
 from apps.accounts.staff_onboarding import provision_staff_account
 from apps.accounts.staff_permissions import configured_permissions
-from apps.organization.services import save_unit, create_position, assign_position, set_supervisor, create_unit_type, end_assignment, designate_primary, replace_position
+from apps.organization.services import save_unit, create_position, assign_position, set_supervisor, create_unit_type, end_assignment, designate_primary, replace_position, assignment_history
 
 
 class OrganizationTests(TestCase):
@@ -139,3 +139,22 @@ class OrganizationTests(TestCase):
         with self.assertRaises(ValidationError):
             replace(first)
         self.assertEqual(configured_permissions(member), before)
+
+
+    def test_position_history_current_first(self):
+        member = provision_staff_account(actor=self.owner, business_entity=self.a, username="history",
+            email="history@example.com", role="Cashier", employee_id="EMP-HISTORY")
+        records = []
+        for index in range(3):
+            position = create_position(actor=self.owner, business_entity=self.a, code=f"history-{index}", title=f"Position {index}")
+            if records:
+                record = replace_position(actor=self.owner, business_entity=self.a, membership_id=member.pk,
+                    expected_assignment_id=records[-1].pk, position_id=position.pk)
+            else:
+                record = assign_position(actor=self.owner, business_entity=self.a, membership_id=member.pk, position_id=position.pk)
+            records.append(record)
+        history = assignment_history(actor=self.owner, business_entity=self.a, membership_id=member.pk, kind="position")
+        self.assertEqual(list(history.values_list("pk", flat=True)), [record.pk for record in reversed(records)])
+        with self.assertRaises(PermissionDenied):
+            assignment_history(actor=self.other, business_entity=self.a, membership_id=member.pk, kind="position")
+        self.assertFalse(assignment_history(actor=self.other, business_entity=self.b, membership_id=member.pk, kind="position").exists())
