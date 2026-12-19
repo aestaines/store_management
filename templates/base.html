@@ -13,26 +13,41 @@
 <div class="sidebar-overlay" id="sidebarOverlay"></div>
 
 <aside class="sidebar" id="sidebar">
-  <a class="brand" href="{% url 'dashboard:index' %}">
+  <a class="brand" aria-label="{{ active_store.name|default:APP_NAME }}" href="{% url 'dashboard:index' %}">
     <span class="brand-icon"><i class="fa-solid fa-store"></i></span>
     <span class="brand-text">{{ active_store.name|default:APP_NAME }}</span>
   </a>
-  <nav class="nav flex-column pb-3">
-    {% for item in nav %}
+  <button type="button" class="btn btn-light d-lg-none" id="sidebarClose" aria-label="Close menu">
+    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+  </button>
+  <nav aria-label="Main menu" data-user="{{ user.pk }}">
+    <div class="menu-search">
+      <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+      <input id="menuSearch" class="form-control form-control-sm" type="search"
+             aria-label="Search menu" placeholder="Search menu" autocomplete="off">
+    </div>
+    {% for item in sidebar_groups %}
       {% if item.type == 'section' %}
-        <div class="nav-section">{{ item.label }}</div>
+        <details class="menu-group" data-group="{{ item.label|slugify }}"{% if item.expanded %} open{% endif %}>
+          <summary title="{{ item.label }}" aria-label="{{ item.label }}">
+            <i class="fa-solid {{ item.icon }} fa-fw" aria-hidden="true"></i>
+            <span>{{ item.label }}</span><i class="fa-solid fa-chevron-down menu-arrow" aria-hidden="true"></i>
+          </summary>
+          {% for link in item.links %}
+            {% include "partials/_menu_link.html" %}
+          {% endfor %}
+        </details>
       {% else %}
-        <a class="nav-link {% if item.active %}active{% endif %}{% if item.cta %} nav-cta{% endif %}" href="{{ item.href }}" title="{{ item.label }}">
-          <i class="fa-solid {{ item.icon }} fa-fw"></i><span>{{ item.label }}</span>
-        </a>
+        {% include "partials/_menu_link.html" with link=item %}
       {% endif %}
     {% endfor %}
+    <p id="menuEmpty" class="small text-body-secondary px-3" role="status" hidden>No matching menu items</p>
   </nav>
 </aside>
 
 <div class="main" id="main">
   <header class="topbar">
-    <button class="btn btn-light btn-sm" id="sidebarToggle" type="button" aria-label="Toggle menu"><i class="fa-solid fa-bars"></i></button>
+    <button class="btn btn-light btn-sm" id="sidebarToggle" type="button" aria-label="Toggle menu" aria-controls="sidebar"><i class="fa-solid fa-bars"></i></button>
     <div class="topbar-store-context me-auto d-none d-md-flex align-items-center gap-2">
       <span class="topbar-store-icon"><i class="fa-solid fa-store"></i></span>
       <span class="lh-sm">
@@ -41,7 +56,7 @@
       </span>
     </div>
     {% block topbar_extra %}{% endblock %}
-    <form id="appearanceToggle" action="{% url 'accounts:appearance' %}" method="post" data-no-loading>{% csrf_token %}
+    <form id="appearanceToggle" class="ms-auto" action="{% url 'accounts:appearance' %}" method="post" data-no-loading>{% csrf_token %}
       <button type="button" class="btn btn-light btn-sm" aria-label="Switch display mode" title="Switch display mode"><i class="fa-solid fa-moon" aria-hidden="true"></i></button>
       <span class="visually-hidden" role="status"></span>
     </form>

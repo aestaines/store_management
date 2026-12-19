@@ -10,11 +10,11 @@ NAVIGATION = [
     {"label": "Dashboard", "icon": "fa-gauge-high", "url": "dashboard:index",
      "perms": [P + "view_dashboard"], "match": ["dashboard:"]},
     {"label": "POS Terminal", "icon": "fa-cash-register", "url": "sales:pos",
-     "perms": [P + "use_pos"], "match": ["sales:pos"], "cta": True},
+     "perms": [P + "use_pos"], "match": ["sales:pos"]},
     {"label": "Help & FAQ", "icon": "fa-circle-question", "url": "core:help_center",
      "perms": [], "match": ["core:help_center"]},
 
-    {"section": "Sales", "items": [
+    {"section": "Sales", "icon": "fa-receipt", "items": [
         {"label": "Transactions", "icon": "fa-receipt", "url": "sales:sale_list",
          "perms": [P + "view_sales"], "match": ["sales:sale", "sales:receipt"]},
         {"label": "Held sales", "icon": "fa-pause", "url": "sales:hold_list",
@@ -30,7 +30,7 @@ NAVIGATION = [
             "perms": [P + "verify_payment_proofs"],
             "match": ["sales:payment_proof"]},
     ]},
-    {"section": "Catalog", "items": [
+    {"section": "Catalog", "icon": "fa-box-open", "items": [
         {"label": "Products", "icon": "fa-box-open", "url": "catalog:product_list",
          "perms": [P + "view_products"], "match": ["catalog:product", "catalog:variant", "catalog:barcode"]},
         {"label": "Categories", "icon": "fa-tags", "url": "catalog:category_list",
@@ -42,7 +42,7 @@ NAVIGATION = [
         {"label": "Units", "icon": "fa-ruler-combined", "url": "catalog:unit_list",
          "perms": [P + "view_products"], "match": ["catalog:unit", "catalog:conversion"]},
     ]},
-    {"section": "Inventory", "items": [
+    {"section": "Inventory", "icon": "fa-boxes-stacked", "items": [
         {"label": "Stock overview", "icon": "fa-boxes-stacked", "url": "inventory:overview",
          "perms": [P + "view_inventory"], "match": ["inventory:overview"]},
         {"label": "Stock movements", "icon": "fa-arrow-right-arrow-left", "url": "inventory:movement_list",
@@ -56,7 +56,7 @@ NAVIGATION = [
         {"label": "Expiration tracking", "icon": "fa-hourglass-half", "url": "inventory:expiry",
          "perms": [P + "view_inventory"], "match": ["inventory:expiry"]},
     ]},
-    {"section": "Purchasing", "items": [
+    {"section": "Purchasing", "icon": "fa-cart-shopping", "items": [
         {"label": "Suppliers", "icon": "fa-industry", "url": "suppliers:supplier_list",
          "perms": [P + "manage_suppliers"], "match": ["suppliers:"]},
         {"label": "Purchase orders", "icon": "fa-file-invoice", "url": "purchases:order_list",
@@ -66,7 +66,7 @@ NAVIGATION = [
         {"label": "Purchase returns", "icon": "fa-truck-arrow-right", "url": "purchases:return_list",
          "perms": [P + "manage_purchases"], "match": ["purchases:return"]},
     ]},
-    {"section": "Business", "items": [
+    {"section": "Business", "icon": "fa-briefcase", "items": [
         {"label": "Customers", "icon": "fa-address-book", "url": "customers:customer_list",
          "perms": [P + "manage_customers"], "match": ["customers:"]},
         {"label": "Promotions", "icon": "fa-tags", "url": "promotions:list",
@@ -76,21 +76,23 @@ NAVIGATION = [
         {"label": "Reports", "icon": "fa-chart-line", "url": "reports:index",
          "perms": [P + "view_reports", P + "view_financial_reports"], "match": ["reports:"]},
     ]},
-    {"section": "Administration", "items": [
+    {"section": "Administration", "icon": "fa-sliders", "items": [
         {"label": "Organization Management", "icon": "fa-sitemap", "url": "organization:index",
          "perms": [], "organization_admin": True, "match": ["organization:"]},
         {"label": "Business Users", "icon": "fa-users", "url": "accounts:business_user_list",
          "perms": [], "business_admin": True, "match": ["accounts:business_user", "accounts:personnel", "stores:business_administrator"]},
+        {"label": "Settings", "icon": "fa-gear", "url": "stores:settings",
+         "perms": [P + "manage_settings"], "match": ["stores:settings", "stores:business_entity", "stores:store_", "stores:warehouse_", "stores:pos_terminal", "stores:regulatory_approval", "stores:registration_document"]},
+        {"label": "Audit logs", "icon": "fa-clipboard-list", "url": "audit_logs:list",
+         "perms": [P + "view_audit_logs"], "match": ["audit_logs:"]},
+    ]},
+    {"section": "Platform", "icon": "fa-layer-group", "items": [
         {"label": "Platform Users", "icon": "fa-users", "url": "accounts:user_list", "platform_only": True,
          "perms": [P + "view_users"], "match": ["accounts:user"]},
         {"label": "Platform Roles & permissions", "icon": "fa-user-shield", "url": "accounts:role_list", "platform_only": True,
          "perms": [P + "manage_users"], "match": ["accounts:role"]},
         {"label": "Platform Login history", "icon": "fa-clock-rotate-left", "url": "accounts:login_history", "platform_only": True,
          "perms": [P + "view_users"], "match": ["accounts:login_history"]},
-        {"label": "Settings", "icon": "fa-gear", "url": "stores:settings",
-         "perms": [P + "manage_settings"], "match": ["stores:settings", "stores:business_entity", "stores:store_", "stores:warehouse_", "stores:pos_terminal", "stores:regulatory_approval", "stores:registration_document"]},
-        {"label": "Audit logs", "icon": "fa-clipboard-list", "url": "audit_logs:list",
-         "perms": [P + "view_audit_logs"], "match": ["audit_logs:"]},
     ]},
 ]
 
@@ -111,7 +113,6 @@ def _link(item, current):
     return {
         "type": "link", "label": item["label"], "icon": item["icon"], "href": reverse(item["url"]),
         "active": any(current.startswith(prefix) for prefix in item["match"]),
-        "cta": item.get("cta", False),
     }
 
 
@@ -121,8 +122,25 @@ def build_navigation(user, current):
         if "section" in entry:
             links = [_link(i, current) for i in entry["items"] if _allowed(user, i)]
             if links:
-                nav.append({"type": "section", "label": entry["section"]})
+                nav.append({"type": "section", "label": entry["section"], "icon": entry["icon"],
+                            "expanded": any(link["active"] for link in links)})
                 nav.extend(links)
         elif _allowed(user, entry):
             nav.append(_link(entry, current))
     return nav
+
+
+
+def sidebar_groups(nav):
+    """Group already authorized links while preserving the flat nav API."""
+    groups = []
+    section = None
+    for item in nav:
+        if item["type"] == "section":
+            section = {**item, "links": []}
+            groups.append(section)
+        elif section is None:
+            groups.append(item)
+        else:
+            section["links"].append(item)
+    return groups

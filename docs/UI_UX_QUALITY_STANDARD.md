@@ -23,3 +23,10 @@ Organization Management is the first reference module. Audit shared shell, forms
 Maintain the existing architecture roadmap and consolidated user guide as primary references, with supporting UI specifications and screenshot evidence. Each significant page records route, purpose, authorized actions, fields, workflow, validation, responsive behavior, evidence and acceptance status. Screenshots use synthetic fixtures only. CI evidence is not an approved visual baseline; approve baseline changes explicitly and never auto-accept regressions. Keep accessibility heuristics advisory until reviewed; introduce pinned axe-core and deterministic screenshot comparisons in separate tested increments. Preserve tiered CI and full merge gates.
 
 Definition of done includes functional and security regression, design consistency, responsive and accessibility review, UI specification, screenshot evidence, FAQ/user guide update and product-owner acceptance. The GO SIGNAL includes exact local commands, affected pages and consolidated checks. No external design integration or new visual regression gate is implemented by this document.
+
+## Shared workspace and Personnel Assignments
+The active sidebar item uses the table header palette. The soft sidebar background, white top bar, tinted controls and workspace follow the chosen light palette. Dark mode retains neutral surfaces. Status colors represent lifecycle states. POS is highlighted only while active.
+
+Search menu matches authorized labels or group names. Clear the search to restore expanded groups. Open groups are remembered per account on the device. Navigation expands the current section. In compact desktop mode select a group icon to expand it. On phones, Escape clears search first and then closes the menu. The overlay and close button also dismiss it.
+
+On /organization/<business>/personnel/ search by name or employee ID, clear the filter, page through results and open Appointments. Mobile rows combine identity and employee ID. Review workspace-menu and personnel-directory captures alongside the bulk picker. Visual acceptance pending.

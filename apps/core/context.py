@@ -2,7 +2,7 @@ from functools import cache
 
 from django.conf import settings
 
-from .navigation import build_navigation
+from .navigation import build_navigation, sidebar_groups
 
 
 def app_context(request):
@@ -16,6 +16,7 @@ def app_context(request):
         if match and match.url_name:
             current = f"{match.namespace}:{match.url_name}" if match.namespace else match.url_name
         ctx["nav"] = build_navigation(user, current)
+        ctx["sidebar_groups"] = sidebar_groups(ctx["nav"])
 
         # Resolve only when the profile or a group-less user's header needs it.
         from apps.accounts.role_display import business_roles_by_user

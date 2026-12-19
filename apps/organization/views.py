@@ -4,7 +4,7 @@ from django.shortcuts import render, get_object_or_404, redirect
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from django import forms
 from django.contrib import messages
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Count, Exists, OuterRef, Q, Subquery
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.core.paginator import Paginator
@@ -278,9 +278,22 @@ def bulk_position(request, business_id, position_id):
         business_entity=entity, lifecycle_status__in=["pending", "active"]
     ).select_related("user").order_by("user__last_name", "user__first_name", "pk")
     units = OrganizationUnit.objects.filter(business_entity=entity, is_active=True).order_by("name", "pk")
+
+    current_title = PersonnelPositionAssignment.objects.filter(
+        membership_id=OuterRef("pk"), position__business_entity=entity, ended_at__isnull=True,
+    ).order_by("-pk").values("position__title")[:1]
+    members = members.annotate(
+        has_photo=Exists(PersonnelPhoto.objects.filter(membership_id=OuterRef("pk"))),
+        current_title=Subquery(current_title),
+    )
+
     def member_option(member):
-        label = f"{member.user.get_full_name() or member.user.username} — {member.employee_id} (@{member.user.username})"
-        return {"id": str(member.pk), "label": label}
+        name = member.user.get_full_name() or member.user.username
+        return {
+            "id": str(member.pk), "name": name, "username": member.user.username,
+            "employee_id": member.employee_id or "", "position": member.current_title or "",
+            "photo": reverse("accounts:personnel_photo", args=[member.pk]) if member.has_photo else "",
+        }
 
     if request.method == "GET" and "options" in request.GET:
         matches = members
@@ -292,11 +305,14 @@ def bulk_position(request, business_id, position_id):
         page = Paginator(matches, 25).get_page(request.GET.get("page"))
         return JsonResponse({
             "results": [member_option(m) for m in page],
-            "page": page.number, "pages": page.paginator.num_pages,
+            "page": page.number, "pages": page.paginator.num_pages, "total": page.paginator.count,
         })
 
     class BatchForm(forms.Form):
-        unit = forms.ModelChoiceField(queryset=units, required=False)
+        unit = forms.ModelChoiceField(
+            queryset=units, required=False, empty_label="No unit",
+            widget=forms.Select(attrs={"class": "form-select"}),
+        )
         personnel = forms.ModelMultipleChoiceField(queryset=members)
     salt = "organization.bulk-position.v1"
     form = BatchForm(request.POST if request.method == "POST" else None)
