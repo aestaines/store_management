@@ -61,3 +61,24 @@ class PersonnelPositionAssignment(TimeStampedModel):
             raise ValidationError({"position": "Choose an active position in the same business."})
         if self.unit_id and (self.unit.business_entity_id != entity_id or not self.unit.is_active):
             raise ValidationError({"unit": "Choose an active unit in the same business."})
+
+
+class ReportingRelationship(TimeStampedModel):
+    membership = models.OneToOneField("accounts.BusinessEntityStaffMembership", on_delete=models.PROTECT, related_name="reporting_relationship")
+    supervisor = models.ForeignKey("accounts.BusinessEntityStaffMembership", on_delete=models.PROTECT, related_name="direct_reports")
+
+    def clean(self):
+        super().clean()
+        if not self.membership_id or not self.supervisor_id:
+            return
+        from apps.accounts.models import BusinessEntityStaffMembership
+        entity_id = self.membership.business_entity_id
+        seen = {self.membership_id}
+        current = self.supervisor_id
+        while current:
+            if current in seen:
+                raise ValidationError({"supervisor": "Reporting relationships cannot contain cycles."})
+            seen.add(current)
+            if not BusinessEntityStaffMembership.objects.filter(pk=current, business_entity_id=entity_id).exists():
+                raise ValidationError({"supervisor": "Choose a supervisor in the same business."})
+            current = ReportingRelationship.objects.filter(membership_id=current).values_list("supervisor_id", flat=True).first()

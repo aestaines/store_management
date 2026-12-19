@@ -5,7 +5,7 @@ from apps.accounts.business_permission_service import has_business_permission
 from apps.accounts.models import BusinessEntityStaffMembership
 from apps.stores.models import BusinessEntity
 from apps.audit_logs.services import Action, record
-from .models import OrganizationUnit, JobPosition, PersonnelPositionAssignment
+from .models import OrganizationUnit, JobPosition, PersonnelPositionAssignment, ReportingRelationship
 
 
 def _entity(actor, business_entity):
@@ -61,3 +61,24 @@ def assign_position(*, actor, business_entity, membership_id, position_id, unit_
     record(Action.UPDATE if old else Action.CREATE, "organization", user=actor, instance=assignment,
            old=old, new={"business_entity_id": entity.pk, "position_id": position_id, "unit_id": unit_id})
     return assignment
+
+
+@transaction.atomic
+def set_supervisor(*, actor, business_entity, membership_id, supervisor_id):
+    entity = _entity(actor, business_entity)
+    eligible = BusinessEntityStaffMembership.objects.select_for_update().filter(
+        business_entity=entity, lifecycle_status__in=["pending", "active"])
+    member = eligible.filter(pk=membership_id).first()
+    supervisor = eligible.filter(pk=supervisor_id).first()
+    if member is None or supervisor is None:
+        raise ValidationError("Choose eligible personnel in this business.")
+    relationship = ReportingRelationship.objects.filter(membership=member).first()
+    old = {"supervisor_id": relationship.supervisor_id} if relationship else {}
+    if relationship is None:
+        relationship = ReportingRelationship(membership=member)
+    relationship.supervisor = supervisor
+    relationship.full_clean()
+    relationship.save()
+    record(Action.UPDATE if old else Action.CREATE, "organization", user=actor, instance=relationship,
+           old=old, new={"business_entity_id": entity.pk, "supervisor_id": supervisor.pk})
+    return relationship

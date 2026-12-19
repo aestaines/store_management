@@ -4,7 +4,7 @@ from django.test import TestCase
 from apps.accounts.business_access import create_business_entity
 from apps.accounts.staff_onboarding import provision_staff_account
 from apps.accounts.staff_permissions import configured_permissions
-from apps.organization.services import save_unit, create_position, assign_position
+from apps.organization.services import save_unit, create_position, assign_position, set_supervisor
 
 
 class OrganizationTests(TestCase):
@@ -49,3 +49,20 @@ class OrganizationTests(TestCase):
         foreign = create_position(actor=self.other, business_entity=self.b, code="clerk", title="Clerk")
         with self.assertRaises(ValidationError):
             assign_position(actor=self.owner, business_entity=self.a, membership_id=member.pk, position_id=foreign.pk)
+
+
+    def test_reporting_relationship_scope_and_cycles(self):
+        def staff(entity, owner, suffix):
+            return provision_staff_account(actor=owner, business_entity=entity, username="staff"+suffix,
+                email="staff"+suffix+"@example.com", role="Cashier", employee_id="EMP-"+suffix)
+        first = staff(self.a, self.owner, "1")
+        second = staff(self.a, self.owner, "2")
+        foreign = staff(self.b, self.other, "3")
+        def assign(member, supervisor):
+            return set_supervisor(actor=self.owner, business_entity=self.a,
+                membership_id=member.pk, supervisor_id=supervisor.pk)
+        self.assertEqual(assign(first, second).supervisor, second)
+        for member, supervisor in [(second, first), (first, first), (first, foreign)]:
+            with self.assertRaises(ValidationError):
+                assign(member, supervisor)
+        self.assertEqual(first.reporting_relationship.supervisor_id, second.pk)

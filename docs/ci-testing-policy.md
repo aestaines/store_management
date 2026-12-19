@@ -32,3 +32,5 @@ For local EF-B iteration use `python manage.py test apps.organization apps.accou
 ### Conservative draft selection pilot
 
 Organization test-only changes are now eligible for the existing draft module tier, with organization, accounts, core and stores tests together and the existing browser smoke check. Security-sensitive paths still force full CI. Any organization application code, migration, settings or workflow change forces full CI; mixed or unknown paths fail closed. This deliberately narrow pilot does not yet accelerate EF-B PR 79, whose cumulative diff includes schema and settings changes. Measure a qualifying test-only draft before expanding selection. Final non-draft, master, nightly and manual checks remain full for application changes.
+
+Approved test maintenance: use method-level unittest.skip with explicit ENH-322 phase and reason only when a requirement has actually been superseded and its replacement is pending. Track and remove the skip at the replacement checkpoint; retain unaffected assertions in the same file. No existing test is skipped by EF-B. Never defer a genuine security or integrity regression.
