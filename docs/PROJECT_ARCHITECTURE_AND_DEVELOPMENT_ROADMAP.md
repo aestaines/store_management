@@ -76,6 +76,29 @@ Retail/commerce (POS, catalog, pricing, promotions, online/bulk ordering, loyalt
 
 Before operational access expansion: audit actual models, migrations, permissions, routes and sidebar; document compatibility mapping; test fresh and populated DB migration, existing onboarding/imports/activation, role/override preservation, cross-tenant/branch denial, entitlement and direct URL/API parity, revoked access, registry resync, ordering and empty groups. No operational route is enabled solely by registry or menu changes. Retain restricted staff middleware until each module is verified. Reference Time & Attendance as the first new plugin after core and retail isolation gates; validate extension without plugin-owned core schema alterations. Update FAQ, user/developer docs and Jira evidence as features ship. See the Product Master Roadmap for implementation order.
 
+### EF-A source review and compatibility register (19 December 2026)
+
+Reviewed source baseline 07d90aa (PR 77 documentation merge). This is a static dependency review, not exhaustive endpoint testing or a production security audit. No operational access changes authorized by this review.
+
+| Existing component | Compatibility decision |
+|---|---|
+| User, sessions, photos, appearance, invitations, import history | Retain; preserve identity and existing account lifecycle during additive migration. |
+| BusinessEntity and owner/admin memberships | Retain tenant boundary and protected ownership authority; integrate delegated grants without broadening them. |
+| Staff membership role choices, staff_onboarding, staff_readiness, personnel import | Retain legacy role field initially; map each existing role to protected template, compare configured permissions including overrides, then migrate forms/imports and readiness checks. Never grant new capabilities implicitly. |
+| UserStoreAssignment and User.store | Preserve explicit assignments and current primary POS branch; future per-membership primary context requires separate migration and lifecycle redesign. |
+| personnel_lifecycle and restricted middleware | Global user suspension and exactly-one staff membership are current assumptions; do not enable multi-business staff until membership-specific suspension, invitations, session revocation and context isolation are tested. |
+| staff_permissions and personnel_operational_access | Configuration and explicit branch check are useful foundations, not complete authorization; preserve deny precedence and delegated grant limits. |
+| core/navigation, context, base template | Retain centralized rendering and active-route behavior; migrate code-controlled routes to database presentation configuration with protected recovery links. |
+| core/decorators and core/scope | Legacy global permission and primary-store mechanisms remain; migrate callers individually, no blanket fallback or global group grants. |
+
+Operational view dependency inventory (main views.py files inspected): catalog uses global decorators; customers/suppliers use legacy scope for related history; expenses, purchases and sales use scope_store; dashboard and promotions use scoped_store_id; inventory already imports tenant_stores/tenant_warehouses but still uses global decorators; reports and audit logs use global permission decorators; stores mixes global decorators and business-specific administration. Inspect individual endpoints, forms, services, exports, background tasks and resource queries before each cutover. Deferred purchase PR 66 remains separate. Existing test inventory includes staff lifecycle, invitations, import, role overrides, tenant/store access, personnel navigation, inventory movement scope and administrator permissions; presence of tests does not prove full coverage.
+
+Migration policy: additive organization tables first, no changes to existing role choices or staff access. Rehearse fresh and populated MySQL/MariaDB databases, backup and recovery, compare legacy and proposed decisions per tenant/branch, preserve denied and unknown permissions, then controlled per-module cutover. No destructive cleanup until acceptance. EF-A remains open for endpoint-level coverage, exact permission mapping, migration rehearsal and Jira reconciliation.
+
+### Permanent architectural impact review
+
+Every enhancement must assess tenant/data ownership, identity and lifecycle, core/plugin schema boundaries, permissions and grant authority, entitlements, navigation, dependencies and compatibility, privacy, transaction integrity, migrations/recovery, tests and documentation. Record material decisions and unresolved risks before release. Design extension points for localization (language/currency/time zone), background jobs, storage abstraction, notifications, workflows, document numbering, retention, versioned APIs, monitoring, backup/recovery, feature flags and tenant preferences. Implement only when justified; these are future capabilities, not new immediate delivery commitments. Preserve the approved EF sequence and two canonical master documents.
+
 ## Engineering architecture baseline (16 December 2026)
 
 
