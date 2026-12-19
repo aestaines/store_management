@@ -4,7 +4,7 @@ from django.test import TestCase
 from apps.accounts.business_access import create_business_entity
 from apps.accounts.staff_onboarding import provision_staff_account
 from apps.accounts.staff_permissions import configured_permissions
-from apps.organization.services import save_unit, create_position, assign_position, set_supervisor, create_unit_type
+from apps.organization.services import save_unit, create_position, assign_position, set_supervisor, create_unit_type, end_assignment
 
 
 class OrganizationTests(TestCase):
@@ -67,7 +67,7 @@ class OrganizationTests(TestCase):
         for member, supervisor in [(second, first), (first, first), (first, foreign)]:
             with self.assertRaises(ValidationError):
                 assign(member, supervisor)
-        self.assertEqual(first.reporting_relationship.supervisor_id, second.pk)
+        self.assertEqual(first.reporting_relationships.get(ended_at__isnull=True).supervisor_id, second.pk)
 
 
     def test_unit_type_scope_and_uniqueness(self):
@@ -77,3 +77,24 @@ class OrganizationTests(TestCase):
             create_unit_type(actor=self.owner, business_entity=self.a, name="Department")
         custom = create_unit_type(actor=self.owner, business_entity=self.a, name="Practice Group")
         self.assertEqual(self.unit(unit_type_id=custom.pk).unit_type, custom)
+
+
+    def test_multiple_positions_and_history(self):
+        member = provision_staff_account(actor=self.owner, business_entity=self.a, username="multi",
+            email="multi@example.com", role="Cashier", employee_id="EMP-MULTI")
+        first = create_position(actor=self.owner, business_entity=self.a, code="first", title="First")
+        second = create_position(actor=self.owner, business_entity=self.a, code="second", title="Second")
+        def assign(position, primary=True):
+            return assign_position(actor=self.owner, business_entity=self.a, membership_id=member.pk,
+                position_id=position.pk, is_primary=primary)
+        primary = assign(first)
+        with self.assertRaises(ValidationError):
+            assign(second)
+        secondary = assign(second, False)
+        with self.assertRaises(ValidationError):
+            assign(second, False)
+        end_assignment(actor=self.owner, business_entity=self.a, assignment_id=primary.pk, kind="position")
+        primary.refresh_from_db()
+        self.assertIsNotNone(primary.ended_at)
+        self.assertIsNone(secondary.ended_at)
+        self.assertNotEqual(assign(first).pk, primary.pk)

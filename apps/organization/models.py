@@ -63,8 +63,9 @@ class PersonnelPositionAssignment(TimeStampedModel):
     position = models.ForeignKey(JobPosition, on_delete=models.PROTECT)
     unit = models.ForeignKey(OrganizationUnit, null=True, blank=True, on_delete=models.PROTECT)
 
-    class Meta:
-        constraints = [models.UniqueConstraint(fields=["membership"], name="org_current_position_member")]
+    is_primary = models.BooleanField(default=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
 
     def clean(self):
         super().clean()
@@ -78,8 +79,11 @@ class PersonnelPositionAssignment(TimeStampedModel):
 
 
 class ReportingRelationship(TimeStampedModel):
-    membership = models.OneToOneField("accounts.BusinessEntityStaffMembership", on_delete=models.PROTECT, related_name="reporting_relationship")
+    membership = models.ForeignKey("accounts.BusinessEntityStaffMembership", on_delete=models.PROTECT, related_name="reporting_relationships")
     supervisor = models.ForeignKey("accounts.BusinessEntityStaffMembership", on_delete=models.PROTECT, related_name="direct_reports")
+
+    is_primary = models.BooleanField(default=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
 
     def clean(self):
         super().clean()
@@ -87,12 +91,15 @@ class ReportingRelationship(TimeStampedModel):
             return
         from apps.accounts.models import BusinessEntityStaffMembership
         entity_id = self.membership.business_entity_id
-        seen = {self.membership_id}
-        current = self.supervisor_id
-        while current:
-            if current in seen:
+        seen = set()
+        pending = [self.supervisor_id]
+        while pending:
+            current = pending.pop()
+            if current == self.membership_id:
                 raise ValidationError({"supervisor": "Reporting relationships cannot contain cycles."})
+            if current in seen:
+                continue
             seen.add(current)
             if not BusinessEntityStaffMembership.objects.filter(pk=current, business_entity_id=entity_id).exists():
                 raise ValidationError({"supervisor": "Choose a supervisor in the same business."})
-            current = ReportingRelationship.objects.filter(membership_id=current).values_list("supervisor_id", flat=True).first()
+            pending.extend(ReportingRelationship.objects.filter(membership_id=current, ended_at__isnull=True).exclude(pk=self.pk).values_list("supervisor_id", flat=True))

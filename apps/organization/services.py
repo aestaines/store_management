@@ -1,6 +1,7 @@
 """Organization metadata only; never grants operational permissions."""
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.utils import timezone
 from apps.accounts.business_permission_service import has_business_permission
 from apps.accounts.models import BusinessEntityStaffMembership
 from apps.stores.models import BusinessEntity
@@ -45,26 +46,31 @@ def create_position(*, actor, business_entity, code, title):
 
 
 @transaction.atomic
-def assign_position(*, actor, business_entity, membership_id, position_id, unit_id=None):
+def assign_position(*, actor, business_entity, membership_id, position_id, unit_id=None, is_primary=True):
     entity = _entity(actor, business_entity)
     member = BusinessEntityStaffMembership.objects.select_for_update().filter(
         pk=membership_id, business_entity=entity, lifecycle_status__in=["pending", "active"]).first()
     if member is None:
         raise ValidationError("Choose eligible personnel in this business.")
-    assignment = PersonnelPositionAssignment.objects.filter(membership=member).first()
-    old = {"position_id": assignment.position_id, "unit_id": assignment.unit_id} if assignment else {}
-    if assignment is None:
-        assignment = PersonnelPositionAssignment(membership=member)
-    assignment.position_id, assignment.unit_id = position_id, unit_id
+    position = JobPosition.objects.filter(pk=position_id, business_entity=entity, is_active=True).first()
+    unit = OrganizationUnit.objects.filter(pk=unit_id, business_entity=entity, is_active=True).first() if unit_id is not None else None
+    if position is None or (unit_id is not None and unit is None):
+        raise ValidationError("Choose an active position and unit in this business.")
+    current = PersonnelPositionAssignment.objects.filter(membership=member, ended_at__isnull=True)
+    if current.filter(position=position, unit=unit).exists():
+        raise ValidationError("This position assignment already exists.")
+    if is_primary and current.filter(is_primary=True).exists():
+        raise ValidationError("End the current primary assignment first.")
+    assignment = PersonnelPositionAssignment(membership=member, position=position, unit=unit, is_primary=is_primary)
     assignment.full_clean()
     assignment.save()
-    record(Action.UPDATE if old else Action.CREATE, "organization", user=actor, instance=assignment,
-           old=old, new={"business_entity_id": entity.pk, "position_id": position_id, "unit_id": unit_id})
+    record(Action.CREATE, "organization", user=actor, instance=assignment,
+           new={"business_entity_id": entity.pk, "position_id": position.pk, "unit_id": unit.pk if unit else None, "is_primary": is_primary})
     return assignment
 
 
 @transaction.atomic
-def set_supervisor(*, actor, business_entity, membership_id, supervisor_id):
+def set_supervisor(*, actor, business_entity, membership_id, supervisor_id, is_primary=True):
     entity = _entity(actor, business_entity)
     eligible = BusinessEntityStaffMembership.objects.select_for_update().filter(
         business_entity=entity, lifecycle_status__in=["pending", "active"])
@@ -72,15 +78,16 @@ def set_supervisor(*, actor, business_entity, membership_id, supervisor_id):
     supervisor = eligible.filter(pk=supervisor_id).first()
     if member is None or supervisor is None:
         raise ValidationError("Choose eligible personnel in this business.")
-    relationship = ReportingRelationship.objects.filter(membership=member).first()
-    old = {"supervisor_id": relationship.supervisor_id} if relationship else {}
-    if relationship is None:
-        relationship = ReportingRelationship(membership=member)
-    relationship.supervisor = supervisor
+    current = ReportingRelationship.objects.filter(membership=member, ended_at__isnull=True)
+    if current.filter(supervisor=supervisor).exists():
+        raise ValidationError("This reporting relationship already exists.")
+    if is_primary and current.filter(is_primary=True).exists():
+        raise ValidationError("End the current primary reporting relationship first.")
+    relationship = ReportingRelationship(membership=member, supervisor=supervisor, is_primary=is_primary)
     relationship.full_clean()
     relationship.save()
-    record(Action.UPDATE if old else Action.CREATE, "organization", user=actor, instance=relationship,
-           old=old, new={"business_entity_id": entity.pk, "supervisor_id": supervisor.pk})
+    record(Action.CREATE, "organization", user=actor, instance=relationship,
+           new={"business_entity_id": entity.pk, "supervisor_id": supervisor.pk, "is_primary": is_primary})
     return relationship
 
 
@@ -93,3 +100,20 @@ def create_unit_type(*, actor, business_entity, name):
     record(Action.CREATE, "organization", user=actor, instance=kind,
            new={"business_entity_id": entity.pk, "name": kind.name})
     return kind
+
+
+@transaction.atomic
+def end_assignment(*, actor, business_entity, assignment_id, kind):
+    entity = _entity(actor, business_entity)
+    model = {"position": PersonnelPositionAssignment, "reporting": ReportingRelationship}.get(kind)
+    if model is None:
+        raise ValidationError("Unknown assignment kind.")
+    assignment = model.objects.select_for_update().filter(
+        pk=assignment_id, membership__business_entity=entity, ended_at__isnull=True).first()
+    if assignment is None:
+        raise ValidationError("Choose a current assignment in this business.")
+    assignment.ended_at = timezone.now()
+    assignment.save(update_fields=["ended_at", "updated_at"])
+    record(Action.UPDATE, "organization", user=actor, instance=assignment,
+           old={"ended_at": None}, new={"ended_at": assignment.ended_at.isoformat(), "business_entity_id": entity.pk})
+    return assignment
