@@ -120,3 +120,52 @@ def metadata_status(request, business_id, tab, object_id):
     else:
         messages.success(request, "Organization status updated.")
     return _return(entity, tab)
+
+
+@login_required
+@require_GET
+def personnel(request, business_id):
+    from apps.accounts.models import BusinessEntityStaffMembership
+    from django.db.models import Q
+    entity = _scope(request, business_id)
+    q = request.GET.get("q", "").strip()[:150]
+    rows = BusinessEntityStaffMembership.objects.filter(business_entity=entity).select_related("user")
+    if q:
+        rows = rows.filter(Q(employee_id__icontains=q) | Q(user__username__icontains=q) |
+                           Q(user__first_name__icontains=q) | Q(user__last_name__icontains=q))
+    page = Paginator(rows.order_by("user__last_name", "user__first_name", "pk"), 25).get_page(request.GET.get("page"))
+    return render(request, "organization/personnel.html", {"entity": entity, "page_obj": page, "q": q})
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def appointment(request, business_id, membership_id):
+    from apps.accounts.models import BusinessEntityStaffMembership
+    entity = _scope(request, business_id)
+    member = get_object_or_404(BusinessEntityStaffMembership.objects.select_related("user"), pk=membership_id, business_entity=entity)
+    history = services.assignment_history(actor=request.user, business_entity=entity, membership_id=member.pk, kind="position").select_related("position", "unit")
+    current = list(history.filter(ended_at__isnull=True)[:2])
+    eligible = member.lifecycle_status in ("pending", "active") and len(current) <= 1
+    class AppointmentForm(forms.Form):
+        position = forms.ModelChoiceField(queryset=JobPosition.objects.filter(business_entity=entity, is_active=True), widget=forms.Select(attrs={"class":"form-select"}))
+        unit = forms.ModelChoiceField(queryset=OrganizationUnit.objects.filter(business_entity=entity, is_active=True), required=False, widget=forms.Select(attrs={"class":"form-select"}))
+        expected = forms.IntegerField(required=False, widget=forms.HiddenInput)
+    form = AppointmentForm(request.POST if request.method == "POST" else None, initial={"expected":current[0].pk if current else None})
+    if request.method == "POST":
+        if not eligible:
+            raise PermissionDenied
+        if form.is_valid():
+            data = form.cleaned_data
+            args = dict(actor=request.user, business_entity=entity, membership_id=member.pk,
+                        position_id=data["position"].pk, unit_id=data["unit"].pk if data["unit"] else None)
+            try:
+                if data["expected"] is not None:
+                    services.replace_position(**args, expected_assignment_id=data["expected"])
+                else:
+                    services.assign_position(**args)
+            except ValidationError as exc:
+                form.add_error(None, ValidationError(exc.messages))
+            else:
+                messages.success(request, "Official position saved.")
+                return redirect("organization:appointment", business_id=entity.pk, membership_id=member.pk)
+    return render(request, "organization/appointment.html", {"entity":entity,"member":member,"history":history,"form":form,"eligible":eligible,"current":current})

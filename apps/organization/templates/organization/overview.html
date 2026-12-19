@@ -6,6 +6,7 @@
 <a class="nav-link {% if tab == 'units' %}active{% endif %}" href="?tab=units">Organization Structure</a>
 <a class="nav-link {% if tab == 'types' %}active{% endif %}" href="?tab=types">Unit Types</a>
 <a class="nav-link {% if tab == 'positions' %}active{% endif %}" href="?tab=positions">Job Positions</a>
+<a class="nav-link" href="{% url 'organization:personnel' entity.pk %}">Personnel Assignments</a>
 </nav>
 <a class="btn btn-primary mb-3" href="{% url 'organization:metadata_create' entity.pk tab %}">Add record</a>
 <form method="get" class="d-flex gap-2 mb-3">
