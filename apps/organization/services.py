@@ -63,7 +63,7 @@ def assign_position(*, actor, business_entity, membership_id, position_id, unit_
     if current.exists():
         raise ValidationError("End the current official position before assigning another.")
     assignment = PersonnelPositionAssignment(membership=member, position=position, unit=unit, is_primary=is_primary)
-    assignment.full_clean()
+    assignment.full_clean(exclude=['current_member_key'])
     assignment.save()
     record(Action.CREATE, "organization", user=actor, instance=assignment,
            new={"business_entity_id": entity.pk, "position_id": position.pk, "unit_id": unit.pk if unit else None, "is_primary": is_primary})
@@ -85,7 +85,7 @@ def set_supervisor(*, actor, business_entity, membership_id, supervisor_id, is_p
     if is_primary and current.filter(is_primary=True).exists():
         raise ValidationError("End the current primary reporting relationship first.")
     relationship = ReportingRelationship(membership=member, supervisor=supervisor, is_primary=is_primary)
-    relationship.full_clean()
+    relationship.full_clean(exclude=['current_supervisor_key', 'primary_member_key'])
     relationship.save()
     record(Action.CREATE, "organization", user=actor, instance=relationship,
            new={"business_entity_id": entity.pk, "supervisor_id": supervisor.pk, "is_primary": is_primary})
@@ -132,7 +132,7 @@ def designate_primary(*, actor, business_entity, assignment_id, kind):
         membership__lifecycle_status__in=["pending", "active"], ended_at__isnull=True).first()
     if target is None:
         raise ValidationError("Choose a current assignment for eligible personnel.")
-    target.full_clean()
+    target.full_clean(exclude=['current_supervisor_key', 'primary_member_key'])
     previous = model.objects.select_for_update().filter(
         membership_id=target.membership_id, ended_at__isnull=True, is_primary=True).exclude(pk=target.pk)
     for assignment in previous:
