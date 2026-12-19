@@ -14,4 +14,10 @@ This service previews proposed role actions. It does not authorize requests, cha
 
 Core 0003 adds two empty tables. No existing role, position, user or grant is migrated. Back up a protected copy, review the migration plan and apply the full migration chain. Follow EF-D_SUBSCRIPTIONS.md for registry and subscription preparation. Run python manage.py test apps.core.tests.test_functional_roles.
 
-Before enforcement, complete mapping of legacy overrides, delegated grant limits, role change impact review, position recommendations and lifecycle integration. In particular, losing eligibility hides proposals without deleting the assignment. Reopening eligibility can restore them. Require explicit revocation or reapproval during account transitions before cutover. Validate populated data, scope and direct endpoint parity. No live UI, permission matrix, or automatic role conversion is included.
+## Position recommendations and reapproval
+
+Core 0004 adds an empty link table between positions and roles. A verified owner can use set_position_recommendations to replace a position's suggested roles. An empty list clears them. The suggested_roles service considers the current active position, membership, branch eligibility and subscription. It omits roles already assigned on that branch. Neither service writes assignments. Changing titles leaves existing roles intact and requires a separate access review.
+
+The staff membership deactivation service closes all active role assignments for that membership. The business branch and legacy store assignment removal services close assignments for that person at the removed branch. Removal and audit writes share a transaction. Restoring the account or branch through those workflows requires explicit owner reassignment before those roles can appear in the preview again. Subscription suspension is temporary and does not erase assignments.
+
+Before enforcement, finish mapping legacy overrides, delegated grant limits, role change impact review and account paths outside these services. Direct database edits and simple active-flag toggles bypass removal hooks. Reconcile dormant assignments on a populated copy before cutover. Verify direct endpoint parity. The pilot has no live permission matrix or automatic role conversion.

@@ -60,6 +60,7 @@ class BusinessSubscription(models.Model):
 
 
 class BusinessRole(TimeStampedModel):
+    recommended_for = models.ManyToManyField("organization.JobPosition", blank=True, related_name="recommended_roles")
     business = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
     name = models.CharField(max_length=100)
     actions = models.JSONField(default=list)

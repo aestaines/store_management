@@ -4,11 +4,17 @@ from unittest.mock import patch
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.management import call_command
 from django.test import TestCase
+from django.utils import timezone
 
 from apps.accounts.business_access import create_business_entity
 from apps.accounts.models import (
     BusinessEntityStaffMembership, PersonnelPermissionOverride, User, UserStoreAssignment,
 )
+from apps.accounts.staff_access import deactivate_staff_membership
+from apps.accounts.staff_branch_access import assign_staff_branch, deactivate_staff_branch
+from apps.accounts.store_access import assign_user_to_store, deactivate_store_assignment
+from apps.organization.models import JobPosition, PersonnelPositionAssignment
+from apps.core.functional_roles import set_position_recommendations, suggested_roles
 from apps.audit_logs.models import AuditLog
 from apps.stores.models import Store
 from apps.core.functional_roles import TEMPLATES, preview_actions, save_role, set_assignment
@@ -126,3 +132,90 @@ class FunctionalRoleTests(TestCase):
             with self.assertRaises(RuntimeError):
                 self.assign(role)
         self.assertFalse(BranchRoleAssignment.objects.exists())
+
+    def position(self, business=None, code="POS"):
+        return JobPosition.objects.create(business_entity=business or self.biz, code=code, title=code)
+
+    def recommend(self, position, roles):
+        return set_position_recommendations(
+            actor=self.owner, business_id=self.biz.pk, position_id=position.pk,
+            role_ids=[role.pk for role in roles],
+        )
+
+    def test_title_suggestions_never_grant_or_revoke_roles(self):
+        position, role, extra = self.position(), self.role(), self.role("stock_viewer")
+        self.recommend(position, [role, extra])
+        self.recommend(position, [extra, role])
+        self.assertEqual(AuditLog.objects.filter(message="Job position role recommendations updated.").count(), 1)
+        self.assertFalse(suggested_roles(actor=self.owner, **self.scope))
+        link = PersonnelPositionAssignment.objects.create(membership=self.member, position=position)
+        self.assertCountEqual(suggested_roles(actor=self.owner, **self.scope), [role, extra])
+        self.assertFalse(preview_actions(**self.scope))
+        self.assign(role)
+        self.assertEqual(suggested_roles(actor=self.owner, **self.scope), (extra,))
+        link.ended_at = timezone.now()
+        link.save()
+        PersonnelPositionAssignment.objects.create(membership=self.member, position=self.position(code="NEW"))
+        self.assertFalse(suggested_roles(actor=self.owner, **self.scope))
+        self.recommend(position, [])
+        self.assertEqual(preview_actions(**self.scope), set(TEMPLATES["cashier"]))
+
+    def test_recommendations_require_owner_and_matching_business(self):
+        position, role = self.position(), self.role()
+        self.recommend(position, [role])
+        foreign = BusinessRole.objects.create(business=self.other, name="Other", actions=role.actions)
+        for invalid in ([foreign], [role, role]):
+            with self.assertRaises(ValidationError):
+                self.recommend(position, invalid)
+        with self.assertRaises(PermissionDenied):
+            self.recommend(self.position(self.other), [role])
+        with self.assertRaises(PermissionDenied):
+            set_position_recommendations(actor=self.staff, business_id=self.biz.pk,
+                                         position_id=position.pk, role_ids=[])
+        with self.assertRaises(PermissionDenied):
+            suggested_roles(actor=self.staff, **self.scope)
+        self.assertEqual(list(position.recommended_roles.all()), [role])
+
+    def test_suggestions_recheck_entitlement_and_branch(self):
+        position, role = self.position(), self.role()
+        self.recommend(position, [role])
+        PersonnelPositionAssignment.objects.create(membership=self.member, position=position)
+        self.assertFalse(suggested_roles(actor=self.owner, **(self.scope | {"branch_id": self.foreign.pk})))
+        BusinessSubscription.objects.get().suspended_modules.add("aes.retail.pos")
+        self.assertFalse(suggested_roles(actor=self.owner, **self.scope))
+        self.assertFalse(BranchRoleAssignment.objects.exists())
+
+    def test_branch_reactivation_requires_new_role_decision(self):
+        role = self.role()
+        self.assign(role)
+        self.assign(role, branch_id=self.second.pk)
+        params = dict(actor=self.owner, business_entity=self.biz, user=self.staff, store=self.branch)
+        deactivate_staff_branch(**params)
+        assign_staff_branch(**params)
+        self.assertFalse(preview_actions(**self.scope))
+        self.assertTrue(preview_actions(**(self.scope | {"branch_id": self.second.pk})))
+        self.assign(role)
+        self.assertTrue(preview_actions(**self.scope))
+
+    def test_legacy_branch_service_also_revokes(self):
+        self.assign(self.role())
+        deactivate_store_assignment(self.staff, self.branch)
+        assign_user_to_store(self.staff, self.branch)
+        self.assertFalse(preview_actions(**self.scope))
+
+    def test_membership_removal_revokes_across_all_its_branches(self):
+        role = self.role()
+        self.assign(role)
+        self.assign(role, branch_id=self.second.pk)
+        deactivate_staff_membership(actor=self.owner, business_entity=self.biz, user=self.staff)
+        self.assertEqual(BranchRoleAssignment.objects.filter(member=self.member, is_active=False).count(), 2)
+        self.assertEqual(AuditLog.objects.filter(
+            message="Functional role revoked on personnel or branch removal.").count(), 2)
+
+    def test_failed_revocation_audit_rolls_back_branch_removal(self):
+        self.assign(self.role())
+        with patch("apps.core.functional_roles.record", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                deactivate_staff_branch(actor=self.owner, business_entity=self.biz,
+                                        user=self.staff, store=self.branch)
+        self.assertTrue(preview_actions(**self.scope))

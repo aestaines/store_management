@@ -92,6 +92,8 @@ def deactivate_staff_branch(*, actor, business_entity, user, store):
             raise ValidationError("Resolve the primary branch explicitly before removing this assignment.")
         target.store_id = replacement.store_id if replacement else None
         target.save(update_fields=["store"])
+    from apps.core.functional_roles import revoke_departing_roles
+    revoke_departing_roles(user_id=target.pk, branch_id=branch.pk, actor=actor)
     assignment.is_active = False
     assignment.save(update_fields=["is_active", "updated_at"])
     record(Action.UPDATE, "accounts", user=actor, instance=assignment,
