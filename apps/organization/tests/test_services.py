@@ -4,7 +4,7 @@ from django.test import TestCase
 from apps.accounts.business_access import create_business_entity
 from apps.accounts.staff_onboarding import provision_staff_account
 from apps.accounts.staff_permissions import configured_permissions
-from apps.organization.services import save_unit, create_position, assign_position, set_supervisor, create_unit_type, end_assignment, designate_primary, replace_position, assignment_history
+from apps.organization.services import save_unit, create_position, assign_position, set_supervisor, create_unit_type, end_assignment, designate_primary, replace_position, assignment_history, set_organization_status
 
 
 class OrganizationTests(TestCase):
@@ -158,3 +158,37 @@ class OrganizationTests(TestCase):
         with self.assertRaises(PermissionDenied):
             assignment_history(actor=self.other, business_entity=self.a, membership_id=member.pk, kind="position")
         self.assertFalse(assignment_history(actor=self.other, business_entity=self.b, membership_id=member.pk, kind="position").exists())
+
+
+    def test_organization_lifecycle_dependencies(self):
+        root = self.unit()
+        child = self.unit(code="child", parent_id=root.pk)
+        position = create_position(actor=self.owner, business_entity=self.a, code="life", title="Lifecycle")
+        member = provision_staff_account(actor=self.owner, business_entity=self.a, username="life",
+            email="life@example.com", role="Cashier", employee_id="EMP-LIFE")
+        assignment = assign_position(actor=self.owner, business_entity=self.a, membership_id=member.pk,
+            position_id=position.pk, unit_id=child.pk)
+        def status(kind, target, active=False, actor=self.owner):
+            return set_organization_status(actor=actor, business_entity=self.a, kind=kind,
+                object_id=target.pk, is_active=active)
+        for kind, target in (("unit", root), ("unit", child), ("position", position), ("unit_type", self.kind)):
+            with self.assertRaises(ValidationError):
+                status(kind, target)
+        with self.assertRaises(PermissionDenied):
+            status("position", position, actor=self.other)
+        end_assignment(actor=self.owner, business_entity=self.a, assignment_id=assignment.pk, kind="position")
+        status("position", position)
+        status("unit", child)
+        status("unit", root)
+        status("unit_type", self.kind)
+        with self.assertRaises(ValidationError):
+            status("unit", child, True)
+        status("unit_type", self.kind, True)
+        with self.assertRaises(ValidationError):
+            status("unit", child, True)
+        status("unit", root, True)
+        status("unit", child, True)
+        status("position", position, True)
+        assignment.refresh_from_db()
+        self.assertIsNotNone(assignment.ended_at)
+        self.assertEqual(assignment.position_id, position.pk)

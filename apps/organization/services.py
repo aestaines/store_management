@@ -182,3 +182,40 @@ def assignment_history(*, actor, business_entity, membership_id, kind):
         history_order=Case(When(ended_at__isnull=True, then=Value(0)),
                            default=Value(1), output_field=IntegerField())
     ).order_by("history_order", "-created_at", "-pk")
+
+
+@transaction.atomic
+def set_organization_status(*, actor, business_entity, kind, object_id, is_active):
+    """Retire or restore organization metadata without deleting history."""
+    entity = _entity(actor, business_entity)
+    model = {"unit": OrganizationUnit, "position": JobPosition, "unit_type": OrganizationUnitType}.get(kind)
+    if model is None or not isinstance(is_active, bool):
+        raise ValidationError("Invalid organization status request.")
+    target = model.objects.select_for_update().filter(pk=object_id, business_entity=entity).first()
+    if target is None:
+        raise ValidationError("Choose a record in this business.")
+    if target.is_active == is_active:
+        return target
+    if not is_active:
+        current = PersonnelPositionAssignment.objects.filter(ended_at__isnull=True)
+        if kind == "unit":
+            if OrganizationUnit.objects.filter(parent=target, is_active=True).exists() or current.filter(unit=target).exists():
+                raise ValidationError("Transfer current personnel and active child units before deactivation.")
+        elif kind == "position" and current.filter(position=target).exists():
+            raise ValidationError("Transfer current personnel before deactivating this position.")
+        elif kind == "unit_type" and OrganizationUnit.objects.filter(unit_type=target, is_active=True).exists():
+            raise ValidationError("Deactivate or reclassify active units before deactivating this type.")
+    else:
+        if kind == "unit":
+            if not OrganizationUnitType.objects.filter(pk=target.unit_type_id, business_entity=entity, is_active=True).exists():
+                raise ValidationError("Reactivate the unit type first.")
+            if target.parent_id and not OrganizationUnit.objects.filter(pk=target.parent_id, business_entity=entity, is_active=True).exists():
+                raise ValidationError("Reactivate the parent unit first.")
+    old = target.is_active
+    target.is_active = is_active
+    if is_active:
+        target.full_clean()
+    target.save(update_fields=["is_active", "updated_at"])
+    record(Action.UPDATE, "organization", user=actor, instance=target,
+           old={"is_active": old}, new={"is_active": is_active, "business_entity_id": entity.pk})
+    return target
