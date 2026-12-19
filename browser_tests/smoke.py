@@ -245,7 +245,24 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     expect(page.locator("#batchChoices")).not_to_contain_text("PK000")
                     page.get_by_role("checkbox", name="PK001").check()
                     expect(page.locator("#batchCount")).to_contain_text("2 selected")
-                    self.capture_ui(page, "bulk-picker", 390)
+                    expect(page.locator("#batchSelected .ap-avatar")).to_have_count(2)
+                    page.get_by_role("button", name="@picker0").click()
+                    expect(page.locator("#batchCount")).to_have_text("1 selected")
+                    page.locator("#batchSearch").fill("")
+                    page.get_by_role("checkbox", name="PK000").check()
+                    expect(page.locator("#batchCount")).to_have_text("2 selected")
+                    for width in (1440, 390):
+                        page.set_viewport_size({"width": width, "height": 844})
+                        self.capture_ui(page, "bulk-picker", width)
+                        self.assertTrue(page.evaluate(
+                            "document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"
+                        ))
+                        panels = page.locator(".ap-grid > section")
+                        left, right = (panels.nth(i).bounding_box() for i in range(2))
+                        if width == 1440:
+                            self.assertGreater(right["x"], left["x"] + left["width"] - 1)
+                        else:
+                            self.assertGreater(right["y"], left["y"] + left["height"] - 1)
                     page.locator("#batchReview").click()
                     expect(page.locator("tbody")).to_contain_text("PK000")
                     expect(page.locator("tbody")).to_contain_text("PK001")

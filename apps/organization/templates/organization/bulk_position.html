@@ -1,131 +1,101 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Assign Personnel{% endblock %}
 {% block content %}
-<a href="{% url 'organization:position_personnel' entity.pk position.pk %}">Position personnel</a>
-<h1 class="h3 page-title mt-3">Assign personnel · {{ position.title }}</h1>
-<p class="text-muted">{{ entity.registered_name }}</p>
-<div class="card"><div class="card-body">
-{% if token %}
-<h2 class="h5">Review assignments</h2>
-<p>Target unit: {{ unit.name|default:"Not assigned" }}. Confirming will end replaced appointments and preserve their history. Permissions are not changed.</p>
-<div class="table-responsive"><table class="table"><thead><tr><th>Personnel</th><th>Current position / unit</th><th>Action</th></tr></thead><tbody>
-{% for row in rows %}<tr><td>{{ row.member.user.get_full_name|default:row.member.user.username }} · {{ row.member.employee_id }}</td><td>{{ row.old.position.title|default:"None" }} / {{ row.old.unit.name|default:"None" }}</td><td>{{ row.action }}</td></tr>{% endfor %}
-</tbody></table></div>
-<form method="post">{% csrf_token %}<input type="hidden" name="token" value="{{ token }}"><button class="btn btn-primary" name="confirm" value="1">Confirm assignments</button> <a class="btn btn-outline-secondary" href="{% url 'organization:bulk_position' entity.pk position.pk %}">Start over</a></form>
-{% else %}
-<form method="post">{% csrf_token %}
-{% if review_error %}<div class="alert alert-warning" role="alert">{{ review_error }}</div>{% endif %}
-{{ form.non_field_errors }}
-<div class="mb-3">{{ form.unit.label_tag }} {{ form.unit }} {{ form.unit.errors }}</div>
-<fieldset><legend class="h6">Eligible personnel (maximum 100)</legend>
-{{ form.personnel.errors }}
-<label for="batchSearch" class="form-label">Search personnel</label>
-<input id="batchSearch" type="search" class="form-control mb-2" placeholder="Name, employee ID or username">
-<details class="mb-2">
-  <summary id="batchCount" aria-live="polite"></summary>
-  <div id="batchSelected" class="d-flex flex-wrap gap-2 my-2"></div>
-</details>
-<noscript>Enable JavaScript to search and select personnel.</noscript>
-<div id="batchChoices" class="border rounded p-2 mb-2 overflow-auto" style="max-height:24rem"></div>
-<div class="d-flex align-items-center gap-2 flex-wrap mb-3">
-  <button type="button" class="btn btn-outline-secondary btn-sm" id="batchPrev">Previous</button>
-  <span id="batchStatus" role="status" class="small"></span>
-  <button type="button" class="btn btn-outline-secondary btn-sm" id="batchNext">Next</button>
-  <button type="button" class="btn btn-link btn-sm" id="batchRetry" hidden>Retry</button>
+<link rel="stylesheet" href="{% static 'organization/assignment.css' %}">
+<div class="assignment">
+  <a class="small text-decoration-none" href="{% url 'organization:position_personnel' entity.pk position.pk %}">
+    <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i> Position personnel
+  </a>
+  <header class="ap-heading my-3">
+    <span class="ap-icon"><i class="fa-solid fa-user-plus" aria-hidden="true"></i></span>
+    <div>
+      <h1 class="h3 page-title mb-1">{% if token %}Review assignments{% else %}Assign personnel{% endif %}</h1>
+      <div class="text-body-secondary">{{ entity.registered_name }} · <strong>{{ position.title }}</strong></div>
+    </div>
+  </header>
+  {% if token %}
+  <section class="ap-panel ap-side">
+    <div class="ap-nav mb-2">
+      <h2 class="h5 mb-0">{{ position.title }} · {{ unit.name|default:"No unit" }}</h2>
+      <span class="ap-tag">{{ rows|length }} selected</span>
+    </div>
+    <p class="text-body-secondary small">Replaced appointments will end and remain in history. Permissions stay the same.</p>
+    <table class="table ap-review">
+      <thead><tr><th>Personnel</th><th>Current position / unit</th><th>Change</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td><strong>{{ row.member.user.get_full_name|default:row.member.user.username }}</strong>
+            <small class="d-block text-body-secondary">{{ row.member.employee_id|default:"" }} · @{{ row.member.user.username }}</small></td>
+          <td>{{ row.old.position.title|default:"No position" }} · {{ row.old.unit.name|default:"No unit" }}</td>
+          <td><span class="ap-tag">{{ row.action }}</span></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <form method="post" class="ap-nav">{% csrf_token %}
+      <input type="hidden" name="token" value="{{ token }}">
+      <a class="btn btn-outline-secondary" href="{% url 'organization:bulk_position' entity.pk position.pk %}">Start over</a>
+      <button class="btn btn-primary" name="confirm" value="1">Confirm assignments</button>
+    </form>
+  </section>
+  {% else %}
+  {% if review_error %}<div class="alert alert-warning" role="alert">{{ review_error }}</div>{% endif %}
+  {{ form.non_field_errors }}
+  <form method="post" class="ap-grid">{% csrf_token %}
+    <section class="ap-panel" aria-labelledby="directoryTitle">
+      <div class="ap-side border-bottom">
+        <div class="ap-nav mb-3">
+          <h2 class="h5 mb-0" id="directoryTitle">Personnel directory</h2>
+          <div class="small text-body-secondary"><span id="batchTotal"></span> · <span id="batchPicked"></span></div>
+        </div>
+        <div class="ap-search">
+          <label for="batchSearch" class="visually-hidden">Search personnel</label>
+          <i class="fa-solid fa-magnifying-glass text-body-secondary" aria-hidden="true"></i>
+          <input id="batchSearch" type="search" class="form-control" placeholder="Name, employee ID or username" maxlength="150">
+        </div>
+      </div>
+      {{ form.personnel.errors }}
+      <noscript>Enable JavaScript to search and select personnel.</noscript>
+      <div class="ap-labels ap-nav small fw-semibold text-body-secondary border-bottom">
+        <span>Personnel</span><span>Current position</span>
+      </div>
+      <div id="batchChoices" class="ap-scroll"></div>
+      <div class="ap-nav p-3 border-top">
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="batchPrev">Previous</button>
+        <span id="batchStatus" role="status" class="small text-body-secondary"></span>
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="batchNext">Next</button>
+        <button type="button" class="btn btn-link btn-sm" id="batchRetry" hidden>Retry</button>
+      </div>
+    </section>
+    <section class="ap-panel ap-side" aria-labelledby="assignmentTitle">
+      <h2 class="h5 mb-3" id="assignmentTitle">Assignment details</h2>
+      <div class="ap-heading mb-3">
+        <span class="ap-icon"><i class="fa-solid fa-briefcase" aria-hidden="true"></i></span>
+        <div><small class="text-body-secondary">New position</small><strong class="d-block">{{ position.title }}</strong></div>
+      </div>
+      <label class="form-label fw-semibold" for="{{ form.unit.id_for_label }}">Unit <span class="fw-normal text-body-secondary">(optional)</span></label>
+      {{ form.unit }} {{ form.unit.errors }}
+      <div class="ap-nav mt-4 border-top pt-3">
+        <h3 class="h6 mb-0" id="batchCount" aria-live="polite"></h3>
+        <span class="small text-body-secondary">Max 100</span>
+      </div>
+      <div id="batchEmpty" class="ap-empty small">
+        <i class="fa-solid fa-user-group d-block fs-4 mb-2" aria-hidden="true"></i>
+        Select people from the directory to add them here.
+      </div>
+      <div id="batchSelected" class="my-2"></div>
+      <button id="batchReview" class="btn btn-primary w-100 py-2" name="review" value="1" disabled>
+        Review assignments <i class="fa-solid fa-arrow-right ms-2" aria-hidden="true"></i>
+      </button>
+      <p class="small text-body-secondary text-center mb-0 mt-2">Changes apply only after confirmation.</p>
+    </section>
+  </form>
+  {{ selected|json_script:"batchInitial" }}
+  {% endif %}
 </div>
-</fieldset>
-<button id="batchReview" class="btn btn-primary" name="review" value="1" disabled>Review assignments</button>
-</form>
-{{ selected|json_script:"batchInitial" }}
-<script>
-(() => {
-  const byId = id => document.getElementById(id);
-  const search = byId("batchSearch"), choices = byId("batchChoices");
-  const previous = byId("batchPrev"), next = byId("batchNext"), retry = byId("batchRetry");
-  const selected = new Map(JSON.parse(byId("batchInitial").textContent).map(m => [m.id, m.label]));
-  let page = 1, timer, controller;
-
-  function update() {
-    byId("batchCount").textContent = selected.size + " selected (maximum 100)";
-    byId("batchReview").disabled = !selected.size;
-    const list = byId("batchSelected");
-    list.replaceChildren();
-    for (const [id, label] of selected) {
-      const input = document.createElement("input");
-      input.type = "hidden";
-      input.name = "personnel";
-      input.value = id;
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "btn btn-sm btn-outline-secondary text-break";
-      remove.textContent = label + " ×";
-      remove.setAttribute("aria-label", "Remove " + label);
-      remove.onclick = () => { selected.delete(id); update(); };
-      list.append(input, remove);
-    }
-    for (const box of choices.querySelectorAll("input")) {
-      box.checked = selected.has(box.value);
-      box.disabled = !box.checked && selected.size >= 100;
-    }
-  }
-
-  async function load(number) {
-    controller?.abort();
-    controller = new AbortController();
-    const { signal } = controller;
-    previous.disabled = next.disabled = retry.hidden = true;
-    choices.replaceChildren();
-    byId("batchStatus").textContent = "Searching…";
-    const params = new URLSearchParams({ options: "1", q: search.value, page: number });
-    try {
-      const response = await fetch("?" + params, { signal });
-      if (!response.ok) throw new Error();
-      const data = await response.json();
-      if (signal.aborted) return;
-      for (const member of data.results) {
-        const row = document.createElement("label");
-        row.className = "d-block text-break py-1";
-        const box = document.createElement("input");
-        box.type = "checkbox";
-        box.value = member.id;
-        box.onchange = () => {
-          if (box.checked) selected.set(member.id, member.label);
-          else selected.delete(member.id);
-          update();
-        };
-        row.append(box, " " + member.label);
-        choices.append(row);
-      }
-      choices.scrollTop = 0;
-      page = data.page;
-      previous.disabled = page <= 1;
-      next.disabled = page >= data.pages;
-      byId("batchStatus").textContent = data.results.length
-        ? "Page " + page + " of " + data.pages : "No eligible personnel found.";
-      update();
-    } catch {
-      if (signal.aborted) return;
-      byId("batchStatus").textContent = "Could not load personnel.";
-      retry.hidden = false;
-      retry.onclick = () => load(number);
-    }
-  }
-
-  previous.onclick = () => load(page - 1);
-  next.onclick = () => load(page + 1);
-  search.onkeydown = event => { if (event.key === "Enter") event.preventDefault(); };
-  search.oninput = () => {
-    controller?.abort();
-    clearTimeout(timer);
-    previous.disabled = next.disabled = retry.hidden = true;
-    choices.replaceChildren();
-    byId("batchStatus").textContent = "Searching…";
-    timer = setTimeout(() => load(1), 250);
-  };
-  update();
-  load(1);
-})();
-</script>
-{% endif %}
-</div></div>
+{% endblock %}
+{% block extra_js %}
+{% if not token %}<script src="{% static 'organization/assignment.js' %}"></script>{% endif %}
 {% endblock %}
