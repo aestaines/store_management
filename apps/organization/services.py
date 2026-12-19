@@ -262,3 +262,48 @@ def edit_metadata(*, actor, business_entity, kind, object_id, name, code=None):
     new = {key: getattr(target, key) for key in old}
     record(Action.UPDATE, "organization", user=actor, instance=target, old=old, new=new)
     return target
+
+
+
+@transaction.atomic
+def bulk_assign_position(*, actor, business_entity, position_id, unit_id=None, expected_assignments, confirm_replacements=False):
+    """Apply a reviewed batch atomically; expected_assignments maps member IDs to current appointment IDs or None."""
+    entity = _entity(actor, business_entity)
+    if not isinstance(expected_assignments, dict) or not 1 <= len(expected_assignments) <= 100:
+        raise ValidationError("Select between 1 and 100 personnel.")
+    if not JobPosition.objects.filter(pk=position_id, business_entity=entity, is_active=True).exists():
+        raise ValidationError("Choose an active position in this business.")
+    if unit_id is not None and not OrganizationUnit.objects.filter(pk=unit_id, business_entity=entity, is_active=True).exists():
+        raise ValidationError("Choose an active unit in this business.")
+    members = list(BusinessEntityStaffMembership.objects.select_for_update().filter(
+        pk__in=expected_assignments, business_entity=entity, lifecycle_status__in=["pending", "active"]
+    ).order_by("pk"))
+    if len(members) != len(expected_assignments):
+        raise ValidationError("One or more selected personnel are not eligible in this business.")
+    current = {}
+    for appointment in PersonnelPositionAssignment.objects.select_for_update().filter(
+        membership__in=members, ended_at__isnull=True
+    ).order_by("pk"):
+        if appointment.membership_id in current:
+            raise ValidationError("Current appointments require reconciliation.")
+        current[appointment.membership_id] = appointment
+    for member in members:
+        previous = current.get(member.pk)
+        if expected_assignments[member.pk] != (previous.pk if previous else None):
+            raise ValidationError("Current appointments changed. Review the batch again.")
+        if previous and (previous.position_id != position_id or previous.unit_id != unit_id) and not confirm_replacements:
+            raise ValidationError("Confirm transfers and replacements before saving.")
+    counts = {"assigned": 0, "replaced": 0, "unchanged": 0}
+    for member in members:
+        previous = current.get(member.pk)
+        args = dict(actor=actor, business_entity=entity, membership_id=member.pk,
+                    position_id=position_id, unit_id=unit_id)
+        if previous is None:
+            assign_position(**args)
+            counts["assigned"] += 1
+        elif previous.position_id == position_id and previous.unit_id == unit_id:
+            counts["unchanged"] += 1
+        else:
+            replace_position(**args, expected_assignment_id=previous.pk)
+            counts["replaced"] += 1
+    return counts

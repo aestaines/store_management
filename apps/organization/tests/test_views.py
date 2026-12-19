@@ -154,3 +154,29 @@ class OrganizationViewsTests(TestCase):
         self.assertEqual(self.client.get(reverse("organization:position_personnel", args=[a.pk, foreign.pk])).status_code, 404)
         self.assertEqual(self.client.get(reverse("organization:position_personnel", args=[b.pk, foreign.pk])).status_code, 403)
         self.assertEqual(self.client.post(url).status_code, 405)
+
+
+    def test_bulk_position_service_preserves_history_and_rejects_stale_batches(self):
+        from django.core.exceptions import ValidationError
+        from apps.accounts.staff_onboarding import provision_staff_account
+        from apps.organization.models import PersonnelPositionAssignment
+        from apps.organization.services import bulk_assign_position
+        User = get_user_model()
+        owner = User.objects.create_user(username="bulkposowner", email="bulkposowner@example.com")
+        entity = create_business_entity(owner=owner, code="BPA", registered_name="Bulk Position A")
+        first = create_position(actor=owner, business_entity=entity, code="first", title="First")
+        second = create_position(actor=owner, business_entity=entity, code="second", title="Second")
+        members = [provision_staff_account(actor=owner, business_entity=entity, username=f"bulkpos{i}",
+            email=f"bulkpos{i}@example.com", role="Cashier", employee_id=f"BP{i:03}") for i in range(2)]
+        args = dict(actor=owner, business_entity=entity)
+        expected = {m.pk: None for m in members}
+        self.assertEqual(bulk_assign_position(**args, position_id=first.pk, expected_assignments=expected)["assigned"], 2)
+        with self.assertRaises(ValidationError):
+            bulk_assign_position(**args, position_id=second.pk, expected_assignments=expected, confirm_replacements=True)
+        expected = dict(PersonnelPositionAssignment.objects.filter(membership__in=members, ended_at__isnull=True).values_list("membership_id", "pk"))
+        self.assertEqual(bulk_assign_position(**args, position_id=first.pk, expected_assignments=expected)["unchanged"], 2)
+        with self.assertRaises(ValidationError):
+            bulk_assign_position(**args, position_id=second.pk, expected_assignments=expected)
+        self.assertEqual(bulk_assign_position(**args, position_id=second.pk, expected_assignments=expected, confirm_replacements=True)["replaced"], 2)
+        self.assertEqual(PersonnelPositionAssignment.objects.filter(membership__in=members, ended_at__isnull=False).count(), 2)
+        self.assertEqual(PersonnelPositionAssignment.objects.filter(membership__in=members, position=second, ended_at__isnull=True).count(), 2)
