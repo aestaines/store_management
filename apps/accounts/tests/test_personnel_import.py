@@ -2,7 +2,7 @@ import io
 
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 from openpyxl import Workbook
 
 from apps.accounts.personnel_import import COLUMNS, parse_upload, safe_export_cell
@@ -42,3 +42,24 @@ class PersonnelImportParserTests(SimpleTestCase):
     def test_safe_export(self):
         self.assertEqual(safe_export_cell("=1+1"), "'=1+1")
         self.assertEqual(safe_export_cell("ordinary"), "ordinary")
+
+
+
+class UserRoleImportTests(TestCase):
+    def test_import_aliases_share_the_existing_membership_value(self):
+        from apps.accounts.business_access import create_business_entity
+        from apps.accounts.models import User
+        from apps.accounts.personnel_import_service import _validate
+        from apps.accounts.role_display import staff_role_label
+        from apps.stores.models import Store
+
+        owner = User.objects.create_user(username="owner", email="owner@example.test")
+        entity = create_business_entity(owner=owner, code="A", registered_name="Market")
+        Store.objects.create(business_entity=entity, name="Main", code="B1")
+        for role in ("User", "Personnel"):
+            row = dict(employee_id="EMP-01", username="worker", email="worker@example.com",
+                       first_name="Alex", last_name="Test", branch_codes="B1", primary_branch="B1", role=role)
+            data, _, _ = _validate(entity, row)
+            self.assertEqual(data["role"], "Personnel")
+            self.assertEqual(staff_role_label(data["role"]), "User")
+        self.assertEqual(staff_role_label("Cashier"), "Cashier")

@@ -3,7 +3,7 @@
 {% block heading %}Add personnel{% endblock %}
 {% block content %}
 
-<div class="alert alert-info">New accounts start as Personnel. Assign a primary branch, then send an invitation. Set the job position in Organization Management and review permissions separately. Sign-in stays disabled until activation.</div>
+<div class="alert alert-info">New accounts have the <strong>User</strong> role. Assign a primary branch, then send an invitation. Set the job position in Organization Management and review permissions separately. Sign-in stays disabled until activation.</div>
 <form method="post" enctype="multipart/form-data" class="card card-body">{% csrf_token %}
 {{ form.non_field_errors }}
 <p class="small text-muted mb-3">Fields marked with <span class="text-danger" aria-hidden="true">*</span> are required.</p>
