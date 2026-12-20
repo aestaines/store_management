@@ -1,69 +1,80 @@
 {% extends "base.html" %}
 {% block title %}Settings{% endblock %}
+{% block heading %}Settings{% endblock %}
+{% block heading_actions %}
+{% if perms.accounts.manage_regulatory_approvals or perms.accounts.verify_regulatory_approvals %}
+<a class="btn btn-light" href="{% url 'stores:regulatory_approval_list' %}"><i class="fa-solid fa-file-circle-check me-2"></i>Regulatory Approvals</a>
+{% endif %}
+{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3"><h3 class="page-title mb-0"><i class="fa-solid fa-gear text-primary me-2"></i>Settings</h3><a class="btn btn-outline-primary" href="{% url "stores:regulatory_approval_list" %}"><i class="fa-solid fa-file-circle-check me-1"></i>Regulatory Approvals</a></div>
 
-<p class="text-muted mb-3">Manage business registrations and the operational resources associated with your stores and branches.</p>
 <ul class="nav nav-tabs flex-nowrap overflow-auto mb-3" id="registrationSettingsTabs" role="tablist">
-<li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'business' %} active{% endif %} text-nowrap" id="tab-business" data-bs-toggle="tab" data-bs-target="#registration-business" type="button" role="tab" aria-controls="registration-business" aria-selected="{% if active_tab == 'business' %}true{% else %}false{% endif %}"><i class="fa-solid fa-building me-1"></i>Business Registration <span class="badge text-bg-secondary ms-1">{{ business_entities|length }}</span></button></li>
-<li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'branches' %} active{% endif %} text-nowrap" id="tab-branches" data-bs-toggle="tab" data-bs-target="#registration-branches" type="button" role="tab" aria-controls="registration-branches" aria-selected="{% if active_tab == 'branches' %}true{% else %}false{% endif %}"><i class="fa-solid fa-store me-1"></i>Store / Branch <span class="badge text-bg-secondary ms-1">{{ stores|length }}</span></button></li>
-<li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'terminals' %} active{% endif %} text-nowrap" id="tab-terminals" data-bs-toggle="tab" data-bs-target="#registration-terminals" type="button" role="tab" aria-controls="registration-terminals" aria-selected="{% if active_tab == 'terminals' %}true{% else %}false{% endif %}"><i class="fa-solid fa-cash-register me-1"></i>POS Terminal <span class="badge text-bg-secondary ms-1">{{ terminals|length }}</span></button></li>
-<li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'warehouses' %} active{% endif %} text-nowrap" id="tab-warehouses" data-bs-toggle="tab" data-bs-target="#registration-warehouses" type="button" role="tab" aria-controls="registration-warehouses" aria-selected="{% if active_tab == 'warehouses' %}true{% else %}false{% endif %}"><i class="fa-solid fa-warehouse me-1"></i>Warehouse / Location <span class="badge text-bg-secondary ms-1">{{ warehouses|length }}</span></button></li>
+<li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'business' %} active{% endif %} text-nowrap" id="tab-business" data-bs-toggle="tab" data-bs-target="#registration-business" type="button" role="tab" aria-controls="registration-business" aria-selected="{% if active_tab == 'business' %}true{% else %}false{% endif %}"><i class="fa-solid fa-building me-1"></i>Business Registration <span class="org-count ms-1">{{ listings.business.total }}</span></button></li>
+<li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'branches' %} active{% endif %} text-nowrap" id="tab-branches" data-bs-toggle="tab" data-bs-target="#registration-branches" type="button" role="tab" aria-controls="registration-branches" aria-selected="{% if active_tab == 'branches' %}true{% else %}false{% endif %}"><i class="fa-solid fa-store me-1"></i>Store / Branch <span class="org-count ms-1">{{ listings.branches.total }}</span></button></li>
+<li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'terminals' %} active{% endif %} text-nowrap" id="tab-terminals" data-bs-toggle="tab" data-bs-target="#registration-terminals" type="button" role="tab" aria-controls="registration-terminals" aria-selected="{% if active_tab == 'terminals' %}true{% else %}false{% endif %}"><i class="fa-solid fa-cash-register me-1"></i>POS Terminal <span class="org-count ms-1">{{ listings.terminals.total }}</span></button></li>
+<li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'warehouses' %} active{% endif %} text-nowrap" id="tab-warehouses" data-bs-toggle="tab" data-bs-target="#registration-warehouses" type="button" role="tab" aria-controls="registration-warehouses" aria-selected="{% if active_tab == 'warehouses' %}true{% else %}false{% endif %}"><i class="fa-solid fa-warehouse me-1"></i>Warehouse / Location <span class="org-count ms-1">{{ listings.warehouses.total }}</span></button></li>
 </ul>
 <div class="tab-content" id="registrationSettingsTabContent">
 <div class="tab-pane fade{% if active_tab == 'business' %} show active{% endif %}" id="registration-business" role="tabpanel" aria-labelledby="tab-business" tabindex="0">
-<div class="card mb-4">
-  <div class="card-header d-flex justify-content-between align-items-center">
-    <span><i class="fa-solid fa-building me-1"></i>Registered business entities</span>
+{% with listing=listings.business %}
+<div class="card org-panel mb-4">
+  <div class="org-heading">
+    <h2>Registered business entities <span class="org-count">{{ listing.page_obj.paginator.count }}</span></h2>
     {% if request.user.is_superuser %}<a class="btn btn-sm btn-primary" href="{% url 'stores:business_entity_create' %}?return_tab=business"><i class="fa-solid fa-plus me-1"></i>Add business entity</a>{% endif %}
   </div>
-  <div class="table-responsive"><table class="table mb-0 align-middle">
-    <thead><tr><th>Registered name</th><th>Business name</th><th>TIN</th><th>Tax type</th><th>Locations</th>{% if request.user.is_superuser %}<th>Primary owner</th>{% endif %}<th>Registration verification</th><th>Status</th><th></th></tr></thead>
+  {% include "partials/_listing_filters.html" with tab=listing.tab per_page=listing.per_page q=listing.q status=listing.status hint="Search business name, code or TIN" %}
+  <div class="table-responsive"><table class="table org-table table-hover mb-0 align-middle">
+    <thead><tr><th>Registered name</th><th>Business name</th><th>TIN</th><th>Tax type</th><th>Locations</th>{% if request.user.is_superuser %}<th>Primary owner</th>{% endif %}<th>Registration verification</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
     <tbody>
     {% for entity in business_entities %}
       <tr>
         <td class="fw-semibold">{{ entity.registered_name }}<div class="small text-muted">{{ entity.code }}</div>
           {% if entity.is_active and entity.primary_owner_id %}
-          <a class="btn btn-sm btn-outline-primary mt-1" href="{% url 'accounts:personnel_list' %}?business={{ entity.pk }}">Personnel</a>
+          <a class="btn btn-sm btn-outline-primary mt-1" href="{% url 'accounts:personnel_list' %}?business={{ entity.pk }}"><i class="fa-solid fa-users me-1" aria-hidden="true"></i>Personnel</a>
           {% endif %}</td>
         <td>{{ entity.business_name|default:"—" }}</td>
         <td>{{ entity.tin|default:"—" }}</td>
         <td>{{ entity.get_tax_registration_status_display }}</td>
-        <td><span class="badge text-bg-info">{{ entity.stores.count }}</span></td>
-        {% if request.user.is_superuser %}<td>{% if entity.primary_owner %}<div class="fw-semibold">{{ entity.primary_owner.get_full_name|default:entity.primary_owner.username }}</div><div class="small text-muted">@{{ entity.primary_owner.username }}</div>{% if not entity.primary_owner.is_active %}<span class="badge text-bg-warning">Inactive account</span>{% endif %}{% if entity.is_active %}<div class="mt-1"><a class="btn btn-sm btn-outline-secondary" href="{% url 'stores:business_administrators' entity.pk %}">Administrators</a></div>{% endif %}{% else %}<span class="badge text-bg-warning">Unassigned</span>{% if entity.is_active %}<div class="mt-1"><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:business_entity_assign_owner' entity.pk %}">Assign owner</a></div>{% endif %}{% endif %}</td>{% endif %}
+        <td><span class="org-count">{{ entity.stores.count }}</span></td>
+        {% if request.user.is_superuser %}<td>{% if entity.primary_owner %}<div class="fw-semibold">{{ entity.primary_owner.get_full_name|default:entity.primary_owner.username }}</div><div class="small text-muted">@{{ entity.primary_owner.username }}</div>{% if not entity.primary_owner.is_active %}<span class="badge text-bg-warning">Inactive account</span>{% endif %}{% if entity.is_active %}<div class="mt-1"><a class="btn btn-sm btn-outline-secondary" href="{% url 'stores:business_administrators' entity.pk %}"><i class="fa-solid fa-user-shield me-1" aria-hidden="true"></i>Administrators</a></div>{% endif %}{% else %}<span class="badge text-bg-warning">Unassigned</span>{% if entity.is_active %}<div class="mt-1"><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:business_entity_assign_owner' entity.pk %}">Assign owner</a></div>{% endif %}{% endif %}</td>{% endif %}
         <td>
           {% if entity.registration_verification_status == "verified" %}
-            <span class="badge text-bg-success">Verified</span>
+            <span class="org-pill is-active">Verified</span>
             <div class="small text-muted">{% if entity.registration_verified_at %}{{ entity.registration_verified_at|date:"Y-m-d H:i" }}{% endif %}</div>
           {% else %}
-            <span class="badge text-bg-warning">Not verified</span>
+            <span class="org-pill is-pending">Not verified</span>
             <form method="post" action="{% url 'stores:business_entity_verify' entity.pk %}?tab=business" class="mt-1">{% csrf_token %}
-              <button class="btn btn-sm btn-outline-success" type="submit">Verify identity</button>
+              <button class="btn btn-sm btn-outline-success" type="submit"><i class="fa-solid fa-check me-1" aria-hidden="true"></i>Verify identity</button>
             </form>
           {% endif %}
           {% if entity.registration_document_reference %}<div class="small text-muted">Evidence: {{ entity.registration_document_reference }}</div>{% endif %}
         </td>
-        <td>{% if entity.is_active %}<span class="badge text-bg-success-subtle text-success-emphasis">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
-        <td class="text-end text-nowrap">{% if entity.registration_document %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'stores:registration_document_view' entity.registration_document.pk %}" target="_blank" rel="noopener" title="View registration document" aria-label="View registration document"><i class="fa-solid fa-paperclip"></i></a> {% endif %}<a class="btn btn-sm btn-outline-primary" href="{% url 'stores:business_entity_edit' entity.pk %}?return_tab=business"><i class="fa-solid fa-pen"></i></a></td>
+        <td>{% if entity.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
+        <td class="text-end text-nowrap">{% if entity.registration_document %}<a class="btn org-icon" href="{% url 'stores:registration_document_view' entity.registration_document.pk %}" target="_blank" rel="noopener" title="View registration document" aria-label="View registration document"><i class="fa-solid fa-paperclip"></i></a> {% endif %}<a class="btn org-icon" href="{% url 'stores:business_entity_edit' entity.pk %}?return_tab=business" title="Edit {{ entity.registered_name }}" aria-label="Edit {{ entity.registered_name }}"><i class="fa-solid fa-pen"></i></a></td>
       </tr>
     {% empty %}
-      <tr><td colspan="{% if request.user.is_superuser %}9{% else %}8{% endif %}" class="text-center text-muted py-3">No registered business entities yet.</td></tr>
+      <tr><td colspan="{% if request.user.is_superuser %}9{% else %}8{% endif %}" class="text-center text-muted py-3">{% if listing.q or listing.status %}No records match these filters.{% else %}No registered business entities yet.{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
+  {% include "partials/_pagination.html" with page_obj=listing.page_obj page_range=listing.page_range per_page=listing.per_page per_page_options=listing.per_page_options querystring=listing.querystring pagination_params=listing.pagination_params %}
+  {% endwith %}
   <div class="card-footer small text-muted">A business entity represents a registered taxpayer. Assign a store only after confirming its taxpayer registration details.</div>
 </div>
 </div>
 <div class="tab-pane fade{% if active_tab == 'branches' %} show active{% endif %}" id="registration-branches" role="tabpanel" aria-labelledby="tab-branches" tabindex="0">
-<div class="card mb-4">
-  <div class="card-header d-flex justify-content-between align-items-center"><span><i class="fa-solid fa-store me-1"></i>Stores &amp; branches</span>
+{% with listing=listings.branches %}
+<div class="card org-panel mb-4">
+  <div class="org-heading">
+    <h2>Stores &amp; branches <span class="org-count">{{ listing.page_obj.paginator.count }}</span></h2>
     <a class="btn btn-sm btn-primary" href="{% url 'stores:store_create' %}?return_tab=branches"><i class="fa-solid fa-plus me-1"></i>Add store / branch</a></div>
-  <div class="table-responsive"><table class="table mb-0 align-middle">
-    <thead><tr><th>Store / branch</th><th>Business entity</th><th>Branch code</th><th>Contact</th><th>Currency</th><th>Registration verification</th><th>Status</th><th></th></tr></thead>
+  {% include "partials/_listing_filters.html" with tab=listing.tab per_page=listing.per_page q=listing.q status=listing.status hint="Search branch, business or city" %}
+  <div class="table-responsive"><table class="table org-table table-hover mb-0 align-middle">
+    <thead><tr><th>Store / branch</th><th>Business entity</th><th>Branch code</th><th>Contact</th><th>Currency</th><th>Registration verification</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
     <tbody>
     {% for s in stores %}
     <tr>
-      <td class="fw-semibold">{{ s.name }} {% if s.is_default %}<span class="badge text-bg-primary">Default</span>{% endif %}{% if s.is_head_office %}<span class="badge text-bg-info">Head office</span>{% endif %}
+      <td class="fw-semibold">{{ s.name }} {% if s.is_default %}<span class="badge text-bg-primary">Default</span>{% endif %}{% if s.is_head_office %}<span class="org-count">Head office</span>{% endif %}
         <div class="small text-muted">{{ s.address }}{% if s.city %}, {{ s.city }}{% endif %}{% if s.province %}, {{ s.province }}{% endif %}</div></td>
       <td>{% if s.business_entity %}
         <span class="badge text-bg-primary">{{ s.business_entity.code }}</span>
@@ -74,34 +85,38 @@
       <td class="small">{{ s.phone }}<br>{{ s.email }}</td><td>{{ s.currency_symbol }}</td>
       <td>
         {% if s.registration_verification_status == "verified" %}
-          <span class="badge text-bg-success">Verified</span>
+          <span class="org-pill is-active">Verified</span>
           <div class="small text-muted">{% if s.registration_verified_at %}{{ s.registration_verified_at|date:"Y-m-d H:i" }}{% endif %}</div>
         {% else %}
-          <span class="badge text-bg-warning">Not verified</span>
+          <span class="org-pill is-pending">Not verified</span>
           <form method="post" action="{% url 'stores:store_verify' s.pk %}?tab=branches" class="mt-1">{% csrf_token %}
-            <button class="btn btn-sm btn-outline-success" type="submit">Verify branch</button>
+            <button class="btn btn-sm btn-outline-success" type="submit"><i class="fa-solid fa-check me-1" aria-hidden="true"></i>Verify branch</button>
           </form>
         {% endif %}
         {% if s.registration_document_reference %}<div class="small text-muted">Evidence: {{ s.registration_document_reference }}</div>{% endif %}
       </td>
-      <td>{% if s.is_active %}<span class="badge text-bg-success-subtle text-success-emphasis">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
-      <td class="text-end text-nowrap">{% if s.registration_document %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'stores:registration_document_view' s.registration_document.pk %}" target="_blank" rel="noopener" title="View branch registration document" aria-label="View branch registration document"><i class="fa-solid fa-paperclip"></i></a> {% endif %}<a class="btn btn-sm btn-outline-primary" href="{% url 'stores:store_edit' s.pk %}?return_tab=branches"><i class="fa-solid fa-pen"></i></a></td>
+      <td>{% if s.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
+      <td class="text-end text-nowrap">{% if s.registration_document %}<a class="btn org-icon" href="{% url 'stores:registration_document_view' s.registration_document.pk %}" target="_blank" rel="noopener" title="View branch registration document" aria-label="View branch registration document"><i class="fa-solid fa-paperclip"></i></a> {% endif %}<a class="btn org-icon" href="{% url 'stores:store_edit' s.pk %}?return_tab=branches" title="Edit {{ s.name }}" aria-label="Edit {{ s.name }}"><i class="fa-solid fa-pen"></i></a></td>
     </tr>
     {% empty %}
-      <tr><td colspan="8" class="text-center text-muted py-3">No stores yet. Run: python manage.py seed_store</td></tr>
+      <tr><td colspan="8" class="text-center text-muted py-3">{% if listing.q or listing.status %}No records match these filters.{% else %}No matching stores or branches.{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
+  {% include "partials/_pagination.html" with page_obj=listing.page_obj page_range=listing.page_range per_page=listing.per_page per_page_options=listing.per_page_options querystring=listing.querystring pagination_params=listing.pagination_params %}
+  {% endwith %}
 </div>
 </div>
 <div class="tab-pane fade{% if active_tab == 'terminals' %} show active{% endif %}" id="registration-terminals" role="tabpanel" aria-labelledby="tab-terminals" tabindex="0">
-<div class="card mb-4">
-  <div class="card-header d-flex justify-content-between align-items-center">
-    <span><i class="fa-solid fa-cash-register me-1"></i>POS terminals</span>
-    <a class="btn btn-sm btn-primary {% if not stores %}disabled{% endif %}" href="{% url 'stores:pos_terminal_create' %}?return_tab=terminals"><i class="fa-solid fa-plus me-1"></i>Add POS terminal</a>
+{% with listing=listings.terminals %}
+<div class="card org-panel mb-4">
+  <div class="org-heading">
+    <h2>POS terminals <span class="org-count">{{ listing.page_obj.paginator.count }}</span></h2>
+    <a class="btn btn-sm btn-primary {% if not listings.branches.total %}disabled{% endif %}" href="{% url 'stores:pos_terminal_create' %}?return_tab=terminals"><i class="fa-solid fa-plus me-1"></i>Add POS terminal</a>
   </div>
-  <div class="table-responsive"><table class="table mb-0 align-middle">
-    <thead><tr><th>Terminal</th><th>Store / branch</th><th>Business entity</th><th>Machine identification</th><th>Status</th><th></th></tr></thead>
+  {% include "partials/_listing_filters.html" with tab=listing.tab per_page=listing.per_page q=listing.q status=listing.status hint="Search terminal, store, serial or MIN" %}
+  <div class="table-responsive"><table class="table org-table table-hover mb-0 align-middle">
+    <thead><tr><th>Terminal</th><th>Store / branch</th><th>Business entity</th><th>Machine identification</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
     <tbody>
     {% for terminal in terminals %}
       <tr>
@@ -115,36 +130,43 @@
           {% if terminal.software_license_number %}<div>License: {{ terminal.software_license_number }}</div>{% endif %}
           {% if not terminal.machine_identification_number and not terminal.machine_serial_number and not terminal.software_license_number %}<span class="text-muted">Not recorded</span>{% endif %}
         </td>
-        <td>{% if terminal.is_active %}<span class="badge text-bg-success-subtle text-success-emphasis">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
-        <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:pos_terminal_edit' terminal.pk %}?return_tab=terminals"><i class="fa-solid fa-pen"></i></a></td>
+        <td>{% if terminal.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
+        <td class="text-end"><a class="btn org-icon" href="{% url 'stores:pos_terminal_edit' terminal.pk %}?return_tab=terminals" title="Edit {{ terminal.name }}" aria-label="Edit {{ terminal.name }}"><i class="fa-solid fa-pen"></i></a></td>
       </tr>
     {% empty %}
-      <tr><td colspan="6" class="text-center text-muted py-3">No POS terminals configured yet.</td></tr>
+      <tr><td colspan="6" class="text-center text-muted py-3">{% if listing.q or listing.status %}No records match these filters.{% else %}No POS terminals configured yet.{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
+  {% include "partials/_pagination.html" with page_obj=listing.page_obj page_range=listing.page_range per_page=listing.per_page per_page_options=listing.per_page_options querystring=listing.querystring pagination_params=listing.pagination_params %}
+  {% endwith %}
   <div class="card-footer small text-muted">Terminal records identify the POS machine and its store. The default setting is administrative only; POS checkout is not yet bound to a terminal.</div>
 </div>
 </div>
 <div class="tab-pane fade{% if active_tab == 'warehouses' %} show active{% endif %}" id="registration-warehouses" role="tabpanel" aria-labelledby="tab-warehouses" tabindex="0">
-<div class="card">
-  <div class="card-header d-flex justify-content-between align-items-center"><span><i class="fa-solid fa-warehouse me-1"></i>Warehouses &amp; locations</span>
-    <a class="btn btn-sm btn-primary {% if not stores %}disabled{% endif %}" href="{% url 'stores:warehouse_create' %}?return_tab=warehouses"><i class="fa-solid fa-plus me-1"></i>Add warehouse</a></div>
-  <div class="table-responsive"><table class="table mb-0 align-middle">
-    <thead><tr><th>Name</th><th>Store</th><th>Code</th><th>Type</th><th>Status</th><th></th></tr></thead>
+{% with listing=listings.warehouses %}
+<div class="card org-panel mb-4">
+  <div class="org-heading">
+    <h2>Warehouses &amp; locations <span class="org-count">{{ listing.page_obj.paginator.count }}</span></h2>
+    <a class="btn btn-sm btn-primary {% if not listings.branches.total %}disabled{% endif %}" href="{% url 'stores:warehouse_create' %}?return_tab=warehouses"><i class="fa-solid fa-plus me-1"></i>Add warehouse</a></div>
+  {% include "partials/_listing_filters.html" with tab=listing.tab per_page=listing.per_page q=listing.q status=listing.status hint="Search warehouse, code or store" %}
+  <div class="table-responsive"><table class="table org-table table-hover mb-0 align-middle">
+    <thead><tr><th>Name</th><th>Store</th><th>Code</th><th>Type</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
     <tbody>
     {% for w in warehouses %}
     <tr><td class="fw-semibold">{{ w.name }} {% if w.is_default %}<span class="badge text-bg-primary">POS default</span>{% endif %}</td>
       <td>{{ w.store.name }}</td><td>{{ w.code }}</td><td>{{ w.get_kind_display }}</td>
-      <td>{% if w.is_active %}<span class="badge text-bg-success-subtle text-success-emphasis">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
-      <td class="text-end text-nowrap"><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:warehouse_edit' w.pk %}?return_tab=warehouses"><i class="fa-solid fa-pen"></i></a>
+      <td>{% if w.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
+      <td class="text-end text-nowrap"><a class="btn org-icon" href="{% url 'stores:warehouse_edit' w.pk %}?return_tab=warehouses" title="Edit {{ w.name }}" aria-label="Edit {{ w.name }}"><i class="fa-solid fa-pen"></i></a>
         <form method="post" action="{% url 'stores:warehouse_toggle' w.pk %}?tab=warehouses" class="d-inline" data-confirm="{% if w.is_active %}Deactivate{% else %}Activate{% endif %} {{ w.name }}?">{% csrf_token %}
-          <button class="btn btn-sm btn-outline-secondary" type="submit"><i class="fa-solid {% if w.is_active %}fa-toggle-on{% else %}fa-toggle-off{% endif %}"></i></button></form></td></tr>
+          <button class="btn btn-sm btn-outline-secondary" title="Change warehouse status" aria-label="Change status for {{ w.name }}" type="submit"><i class="fa-solid {% if w.is_active %}fa-toggle-on{% else %}fa-toggle-off{% endif %}"></i></button></form></td></tr>
     {% empty %}
-      <tr><td colspan="6" class="text-center text-muted py-3">No warehouses yet.</td></tr>
+      <tr><td colspan="6" class="text-center text-muted py-3">{% if listing.q or listing.status %}No records match these filters.{% else %}No warehouses yet.{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
+  {% include "partials/_pagination.html" with page_obj=listing.page_obj page_range=listing.page_range per_page=listing.per_page per_page_options=listing.per_page_options querystring=listing.querystring pagination_params=listing.pagination_params %}
+  {% endwith %}
 </div>
 
 </div>

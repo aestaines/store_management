@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Personnel permissions{% endblock %}
+{% block heading %}Personnel permissions{% endblock %}
 {% block content %}
-<h3 class="page-title mb-3"><i class="fa-solid fa-shield-halved text-primary me-2"></i>Personnel permissions</h3>
+
 <div class="card mb-3"><div class="card-body">
 <h5>{{ member.user.display_name }}</h5>
 <div class="text-muted">{{ member.business_entity.registered_name }} · {{ member.role }}</div>

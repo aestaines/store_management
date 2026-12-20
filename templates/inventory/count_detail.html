@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% load ui %}
 {% block title %}{{ count.number }}{% endblock %}
+{% block heading %}{{ count.number }} <span class="badge text-bg-{% if count.status == 'open' %}primary{% elif count.status == 'applied' %}success{% else %}secondary{% endif %}">{{ count.get_status_display }}</span>{% endblock %}
 {% block content %}
 <div class="mb-3"><a href="{% url 'inventory:count_list' %}" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i>Stock counts</a>
-  <h3 class="page-title mb-0">{{ count.number }} <span class="badge text-bg-{% if count.status == 'open' %}primary{% elif count.status == 'applied' %}success{% else %}secondary{% endif %}">{{ count.get_status_display }}</span></h3>
+
   <div class="text-muted">{{ count.warehouse.store.name }} &middot; {{ count.warehouse.name }} &middot; started {{ count.created_at|date:"M d, Y H:i" }} by {{ count.created_by.username|default:"-" }}{% if count.applied_at %} &middot; applied {{ count.applied_at|date:"M d, Y H:i" }}{% endif %}</div></div>
 <form method="post">{% csrf_token %}
 <div class="card"><div class="table-responsive"><table class="table table-sticky align-middle mb-0">

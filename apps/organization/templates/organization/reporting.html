@@ -1,7 +1,8 @@
 {% extends "base.html" %}
+{% block heading %}Reporting relationships{% endblock %}
 {% block content %}
 <a href="{% url 'organization:appointment' entity.pk member.pk %}">Back to personnel appointments</a>
-<h1 class="h3 my-3">Reporting relationships</h1>
+
 <p>{{ member.user.get_full_name|default:member.user.username }} · {{ member.employee_id }}</p>
 <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Supervisor</th><th>Designation</th><th>From</th><th>Until</th><th>Status</th><th>Actions</th></tr></thead><tbody>
 {% for link in history %}<tr><td>{{ link.supervisor.user.get_full_name|default:link.supervisor.user.username }}</td><td>{% if link.is_primary %}Primary{% else %}Secondary{% endif %}</td><td>{{ link.created_at|date:"M d, Y H:i" }}</td><td>{{ link.ended_at|date:"M d, Y H:i"|default:"Present" }}</td><td>{% if link.ended_at %}<span class="badge text-bg-secondary">Ended</span>{% else %}<span class="badge text-bg-success">Current</span>{% endif %}</td><td>

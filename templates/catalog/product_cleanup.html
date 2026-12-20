@@ -3,13 +3,11 @@
 
 {% block title %}Product Cleanup{% endblock %}
 
+{% block heading %}Product Cleanup{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div>
-        <h3 class="page-title mb-1">
-            <i class="fa-solid fa-broom text-primary me-2"></i>
-            Product Cleanup
-        </h3>
+
         <p class="text-muted mb-0">
             Review products before permanently deleting unused records.
         </p>
@@ -55,7 +53,7 @@
                     placeholder="Search product, brand, SKU, or barcode..."
                 >
             </div>
-        
+
             <div class="col-md-3">
                 <select name="eligibility" class="form-select">
                     <option value="all" {% if eligibility == "all" %}selected{% endif %}>
@@ -69,14 +67,14 @@
                     </option>
                 </select>
             </div>
-        
+
             <div class="col-md-auto">
                 <button type="submit" class="btn btn-primary">
                     <i class="fa-solid fa-search me-1"></i>
                     Apply
                 </button>
             </div>
-        
+
             <div class="col-md-auto">
                 <a href="{% url 'catalog:product_cleanup' %}"
                    class="btn btn-outline-secondary">
@@ -156,7 +154,7 @@
                                     >
                                 {% endif %}
                             </td>
-                        
+
                             <td>
                                 {% if product.image %}
                                     <img
@@ -240,14 +238,14 @@
     </form>
     <div class="card-footer">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
-    
+
             <!-- Page size -->
             <form method="get" class="d-flex align-items-center gap-2">
                 <input type="hidden" name="q" value="{{ search_query }}">
                 <input type="hidden" name="eligibility" value="{{ eligibility }}">
-    
+
                 <label class="text-muted mb-0">Show</label>
-    
+
                 <select
                     name="per_page"
                     class="form-select form-select-sm"
@@ -259,21 +257,21 @@
                     <option value="50" {% if per_page == "50" %}selected{% endif %}>50</option>
                     <option value="100" {% if per_page == "100" %}selected{% endif %}>100</option>
                 </select>
-    
+
                 <span class="text-muted">entries per page</span>
             </form>
-    
+
             <!-- Record information -->
             <div class="text-muted small">
                 Showing {{ page_obj.start_index }}–{{ page_obj.end_index }}
                 of {{ page_obj.paginator.count }} records
             </div>
-    
+
             <!-- Pagination -->
             {% if page_obj.has_other_pages %}
                 <nav aria-label="Product cleanup pagination">
                     <ul class="pagination pagination-sm mb-0">
-    
+
                         <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
                             {% if page_obj.has_previous %}
                                 <a class="page-link"
@@ -284,13 +282,13 @@
                                 <span class="page-link">&laquo;</span>
                             {% endif %}
                         </li>
-    
+
                         <li class="page-item disabled">
                             <span class="page-link">
                                 Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}
                             </span>
                         </li>
-    
+
                         <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
                             {% if page_obj.has_next %}
                                 <a class="page-link"
@@ -301,11 +299,11 @@
                                 <span class="page-link">&raquo;</span>
                             {% endif %}
                         </li>
-    
+
                     </ul>
                 </nav>
             {% endif %}
-    
+
         </div>
     </div>
 </div>
@@ -315,33 +313,33 @@
         const selectAll = document.getElementById("selectAllEligible");
         const checkboxes = document.querySelectorAll(".product-checkbox");
         const selectedCount = document.getElementById("selectedCount");
-    
+
         function updateSelection() {
             const checked = document.querySelectorAll(
                 ".product-checkbox:checked"
             );
-    
+
             selectedCount.textContent = checked.length;
             document.getElementById("continueCleanup").disabled = checked.length === 0;
             const total = checkboxes.length;
-    
+
             selectAll.checked = total > 0 && checked.length === total;
             selectAll.indeterminate =
                 checked.length > 0 && checked.length < total;
         }
-    
+
         selectAll.addEventListener("change", function () {
             checkboxes.forEach(function (checkbox) {
                 checkbox.checked = selectAll.checked;
             });
-    
+
             updateSelection();
         });
-    
+
         checkboxes.forEach(function (checkbox) {
             checkbox.addEventListener("change", updateSelection);
         });
-    
+
         updateSelection();
     });
 </script>

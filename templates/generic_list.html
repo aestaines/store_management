@@ -1,9 +1,14 @@
 {% extends "base.html" %}
 {% load ui %}
 {% block title %}{{ title }}{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-  <h3 class="page-title mb-0"><i class="fa-solid {{ icon }} text-primary me-2"></i>{{ title }}</h3>
+{% if summary %}<div class="row g-3 mb-3">{% for s in summary %}
+  <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body py-2"><div class="text-muted small">{{ s.0 }}</div><div class="fs-5 fw-bold">{{ s.1 }}</div></div></div></div>
+{% endfor %}</div>{% endif %}
+<section class="card org-panel mb-3">
+  <div class="org-heading">
+    <h2>{{ title }} <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
   <div class="d-flex gap-2 flex-wrap">
     {% for t in toolbar %}
       {% if t.dropdown %}
@@ -14,7 +19,7 @@
                   aria-expanded="false">
             <i class="fa-solid {{ t.icon }} me-1"></i>{{ t.label }}
           </button>
-    
+
           <ul class="dropdown-menu dropdown-menu-end">
             {% for item in t.dropdown %}
               <li>
@@ -43,15 +48,14 @@
     {% if create_url %}<a href="{{ create_url }}" class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i>{{ create_label }}</a>{% endif %}
   </div>
 </div>
-{% if subtitle %}<p class="text-muted">{{ subtitle }}</p>{% endif %}
+{% if subtitle %}<p class="text-muted px-4">{{ subtitle }}</p>{% endif %}
 
-  <form class="row g-2 mb-3" method="get">
+  <form class="org-toolbar" method="get">
     <input type="hidden" name="per_page" value="{{ per_page }}">
-  {% if searchable %}<div class="col-md-4"><div class="input-group"><span class="input-group-text"><i class="fa-solid fa-magnifying-glass"></i></span>
-    <input name="q" value="{{ q }}" class="form-control" placeholder="{{ search_placeholder }}"></div></div>{% endif %}
+  {% if searchable %}<div class="org-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+    <input aria-label="{{ search_placeholder|default:'Search' }}" name="q" value="{{ q }}" class="form-control" placeholder="{{ search_placeholder }}"></div>{% endif %}
   {% for f in filters %}
-  <div class="col-md-2">
-    <select name="{{ f.name }}" class="form-select" aria-label="{{ f.label }}" 
+  <select name="{{ f.name }}" class="form-select" aria-label="{{ f.label }}"
       data-auto-submit="{{ f.auto_submit|yesno:'true,false' }}"
       data-clear-field="{{ f.clear_field|default:'' }}"
       onchange=" 
@@ -67,28 +71,23 @@
     <option value="">{{ f.label }}</option>
     {% for value, label in f.options %}
     <option value="{{ value }}" {% if f.selected == value|stringformat:"s" %}selected{% endif %}>{{ label }}</option>{% endfor %}
-  </select></div>
+  </select>
   {% endfor %}
   {% if date_filters %}
-  <div class="col-md-2"><input type="date" name="from" value="{{ date_from }}" class="form-control" aria-label="From"></div>
-  <div class="col-md-2"><input type="date" name="to" value="{{ date_to }}" class="form-control" aria-label="To"></div>
+  <input type="date" name="from" value="{{ date_from }}" class="form-control" aria-label="From">
+  <input type="date" name="to" value="{{ date_to }}" class="form-control" aria-label="To">
   {% endif %}
-  <div class="col-auto"><button class="btn btn-outline-secondary" type="submit"><i class="fa-solid fa-filter me-1"></i>Filter</button></div>
+  {% include "partials/_filter_actions.html" %}
 </form>
 
-{% if summary %}<div class="row g-3 mb-3">{% for s in summary %}
-  <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body py-2"><div class="text-muted small">{{ s.0 }}</div><div class="fs-5 fw-bold">{{ s.1 }}</div></div></div></div>
-{% endfor %}</div>{% endif %}
-
-<div class="card">
-  <div class="table-responsive">
+<div class="table-responsive">
     <table class="table table-hover mb-0 align-middle">
       <thead>
         <tr>
           {% for c in columns %}
             <th class="text-{{ c.align }}">{{ c.label }}</th>
           {% endfor %}
-          {% if actions %}<th></th>{% endif %}
+          {% if actions %}<th class="text-end">Actions</th>{% endif %}
         </tr>
       </thead>
 
@@ -100,7 +99,7 @@
                 {% render_cell obj c %}
               </td>
             {% endfor %}
-      
+
             {% if actions %}
               <td class="text-end text-nowrap">
                 {% for a in actions %}
@@ -109,7 +108,7 @@
                       <button
                         type="button"
                         class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}"
-                        title="{{ a.label }}"
+                        aria-label="{{ a.label }}" title="{{ a.label }}"
                         data-bs-toggle="modal"
                         data-bs-target="#paymentProofRejectModal"
                         data-action="{% url a.url obj.pk %}">
@@ -123,14 +122,14 @@
                         {% csrf_token %}
                         <button class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}"
                                 type="submit"
-                                title="{{ a.label }}">
+                                aria-label="{{ a.label }}" title="{{ a.label }}">
                           <i class="fa-solid {{ a.icon }}"></i>
                         </button>
                       </form>
                     {% else %}
                       <a class="btn btn-sm {{ a.class|default:'btn-outline-primary' }}"
                          href="{% url a.url obj.pk %}"
-                         title="{{ a.label }}">
+                         aria-label="{{ a.label }}" title="{{ a.label }}">
                         <i class="fa-solid {{ a.icon }}"></i>
                       </a>
                     {% endif %}
@@ -145,26 +144,27 @@
           </tr>
         {% endfor %}
       </tbody>
-      
+
     </table>
   </div>
 
   {% if not page_obj.object_list %}
     {% include "partials/_empty.html" with icon=icon text=empty_text %}
   {% endif %}
-</div>
-
 {% include "partials/_pagination.html" %}
+</section>
+
+
 
 {% if rejection_modal %}
   <div class="modal fade" id="paymentProofRejectModal"
        tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
-  
+
         <form method="post" id="paymentProofRejectForm">
           {% csrf_token %}
-  
+
           <div class="modal-header">
             <h5 class="modal-title">
               <i class="fa-solid fa-ban text-danger me-2"></i>
@@ -173,13 +173,13 @@
             <button type="button" class="btn-close"
                     data-bs-dismiss="modal"></button>
           </div>
-  
+
           <div class="modal-body">
             <label for="paymentProofRejectReason"
                    class="form-label">
               Rejection reason <span class="text-danger">*</span>
             </label>
-  
+
             <textarea
               id="paymentProofRejectReason"
               name="reason"
@@ -188,30 +188,30 @@
               maxlength="500"
               required
               placeholder="Explain why this payment proof is being rejected."></textarea>
-  
+
             <div class="form-text">
               Maximum 500 characters.
             </div>
           </div>
-  
+
           <div class="modal-footer">
             <button type="button" class="btn btn-light"
                     data-bs-dismiss="modal">
               Cancel
             </button>
-  
+
             <button type="submit" class="btn btn-danger">
               <i class="fa-solid fa-ban me-1"></i>
               Confirm Rejection
             </button>
           </div>
-  
+
         </form>
       </div>
     </div>
   </div>
   {% endif %}
-  
+
 {% endblock %}
 
 {% block extra_js %}
@@ -222,18 +222,18 @@
       const modal = document.getElementById("paymentProofRejectModal");
       const form = document.getElementById("paymentProofRejectForm");
       const reason = document.getElementById("paymentProofRejectReason");
-  
+
       if (!modal || !form || !reason) return;
-  
+
       modal.addEventListener("show.bs.modal", function (event) {
           const button = event.relatedTarget;
-  
+
           if (!button) return;
-  
+
           form.action = button.dataset.action;
           form.reset();
       });
-  
+
       modal.addEventListener("shown.bs.modal", function () {
           reason.focus();
       });

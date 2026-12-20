@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% load ui %}
 {% block title %}{{ receipt.number }}{% endblock %}
+{% block heading %}{{ receipt.number }}{% endblock %}
 {% block content %}
 <div class="mb-3"><a href="{% url 'purchases:receipt_list' %}" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i>Goods receipts</a>
-  <h3 class="page-title mb-0">{{ receipt.number }}</h3>
+
   <div class="text-muted">For <a class="text-decoration-none" href="{% url 'purchases:order_detail' receipt.purchase_order.pk %}">{{ receipt.purchase_order.number }}</a> &middot; {{ receipt.purchase_order.supplier.name }} &middot; into {{ receipt.warehouse }} &middot; {{ receipt.received_at|date:"M d, Y H:i" }} by {{ receipt.received_by.username|default:"-" }}</div>
   {% if receipt.note %}<div class="small mt-1">{{ receipt.note }}</div>{% endif %}</div>
 <div class="card"><table class="table mb-0"><thead><tr><th>Product</th><th class="text-end">Received</th><th class="text-end">In base unit</th><th>Batch</th><th>Expiry</th><th class="text-end">Cost / unit</th></tr></thead>

@@ -71,6 +71,21 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             expect(row).to_contain_text("Permissions pending")
                             expect(row).not_to_contain_text("No role")
                             self.capture_ui(page, "platform-users", width)
+                            page.goto(self.live_server_url + reverse("stores:settings"))
+                            expect(page.get_by_role("navigation", name="Breadcrumb")).to_be_visible()
+                            expect(page.locator(".workspace-banner h1")).to_have_text("Settings")
+                            for tab in ("business", "branches", "terminals", "warehouses"):
+                                page.locator(f"#tab-{tab}").click()
+                                panel = page.locator(f"#registration-{tab}")
+                                expect(panel.locator(".org-toolbar")).to_be_visible()
+                                expect(panel.locator(".org-table")).to_be_visible()
+                                expect(panel.get_by_label("Records per page")).to_be_visible()
+                            panel.get_by_role("searchbox").fill("Stockroom")
+                            panel.get_by_role("button", name="Apply filters").click()
+                            expect(page.locator("#tab-warehouses")).to_have_attribute("aria-selected", "true")
+                            expect(panel.get_by_role("searchbox")).to_have_value("Stockroom")
+                            self.capture_ui(page, "settings-warehouses", width)
+
 
             finally:
                 browser.close()

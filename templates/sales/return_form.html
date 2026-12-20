@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% load ui %}
 {% block title %}Return items: {{ sale.number }}{% endblock %}
+{% block heading %}Return items from {{ sale.number }}{% endblock %}
 {% block content %}
 <div class="mb-3"><a href="{% url 'sales:sale_detail' sale.pk %}" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i>{{ sale.number }}</a>
-  <h3 class="page-title mb-0"><i class="fa-solid fa-rotate-left text-primary me-2"></i>Return items from {{ sale.number }}</h3>
+
   <div class="text-muted">{{ sale.created_at|date:"M d, Y H:i" }} &middot; total {% money sale.total %}</div></div>
 {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
 <form method="post" novalidate>{% csrf_token %}

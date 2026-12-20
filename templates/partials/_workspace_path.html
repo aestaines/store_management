@@ -1,0 +1,16 @@
+<nav class="org-path workspace-path" aria-label="Breadcrumb">
+  {% if workspace.home %}
+    <a href="{{ workspace.home.href }}"><i class="fa-solid fa-house me-2" aria-hidden="true"></i>Home</a>
+  {% else %}
+    <a href="{% url 'accounts:profile' %}"><i class="fa-solid fa-circle-user me-2" aria-hidden="true"></i>My profile</a>
+  {% endif %}
+  {% if workspace.module %}
+    <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+    {% if workspace.detail %}<a href="{{ workspace.module.href }}">{{ workspace.module.label }}</a>
+    {% else %}<span aria-current="page">{{ workspace.module.label }}</span>{% endif %}
+  {% endif %}
+  {% if workspace.detail or not workspace.module %}
+    <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+    <span aria-current="page">{% if title %}{{ title }}{% elif request.resolver_match.namespace == "organization" and entity %}{{ entity.registered_name }}{% else %}{{ workspace.page }}{% endif %}</span>
+  {% endif %}
+</nav>

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Assign Personnel · {{ position.title }}{% endblock %}
+{% block workspace_header %}{% endblock %}
 {% block content %}
 <form method="post" class="org-workspace" id="assignmentForm">
   {% csrf_token %}

@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Personnel account status{% endblock %}
+{% block heading %}Personnel account status{% endblock %}
 {% block content %}
-<h3 class="page-title mb-3">Personnel account status</h3>
+
 <div class="card"><div class="card-body">
 <h5>{{ member.user.display_name }}</h5>
 <p>{{ member.business_entity.registered_name }} · {{ member.get_lifecycle_status_display }}</p>

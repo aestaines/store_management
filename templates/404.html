@@ -2,6 +2,7 @@
 {% extends request.user.is_authenticated|yesno:"base.html,base_auth.html" %}
 
 {% block title %}Page Not Found{% endblock %}
+{% block workspace_header %}{% endblock %}
 {% block auth_icon %}fa-compass{% endblock %}
 {% block auth_title %}Page Not Found{% endblock %}
 {% block auth_subtitle %}We couldn't find the page you're looking for.{% endblock %}

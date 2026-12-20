@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Audit entry #{{ entry.pk }}{% endblock %}
+{% block heading %}Audit entry #{{ entry.pk }}{% endblock %}
 {% block content %}
 <div class="mb-3"><a href="{% url 'audit_logs:list' %}" class="text-decoration-none"><i class="fa-solid fa-arrow-left me-1"></i>Back to audit logs</a></div>
 <div class="card mb-3"><div class="card-body">
-  <h4 class="page-title mb-3">Audit entry #{{ entry.pk }}</h4>
+
   <div class="row g-3">
     <div class="col-md-3"><div class="text-muted small">When</div>{{ entry.created_at|date:"M d, Y H:i:s" }}</div>
     <div class="col-md-3"><div class="text-muted small">User</div>{{ entry.username|default:"-" }}</div>

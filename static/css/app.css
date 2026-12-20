@@ -722,3 +722,47 @@ footer.org-toolbar { padding-top:1rem; }
   .org-workspace footer.org-toolbar { display:grid; grid-template-columns:1fr; }
   .org-workspace .org-heading { gap:.85rem; }
 }
+
+/* All authenticated modules share the roster's banner, table and control spacing. */
+.main { --pad:clamp(1rem,2vw,1.5rem); min-width:0; }
+.workspace-path { overflow-wrap:anywhere; }
+.workspace-banner .badge { vertical-align:middle; font-size:.76rem; letter-spacing:normal; }
+.main .org-panel { border-radius:1rem; }
+.org-panel > .border-top { margin:0!important; padding:1rem var(--pad); }
+.org-panel .pagination { flex-wrap:wrap; }
+.org-panel .card-footer { padding:.85rem var(--pad); }
+.org-panel .btn { font-weight:550; font-size:.87rem; border-radius:.55rem; }
+.main .table-responsive > .table:not(.table-sm) { font-size:.89rem; vertical-align:middle; }
+.main .table-responsive > .table:not(.table-sm) > :not(caption) > * > * { padding:.8rem .85rem; }
+.main .table-responsive > .table:not(.table-sm) tr > :first-child { padding-left:var(--pad); }
+.main .table-responsive > .table:not(.table-sm) tr > :last-child { padding-right:var(--pad); }
+.main .table thead th { text-transform:uppercase; font-weight:650; }
+.main .table td .badge { border-radius:2rem; padding:.38rem .6rem; }
+.main .nav-tabs { font-size:.9rem; font-weight:550; gap:.25rem; }
+.main .nav-tabs .nav-link { padding-block:.8rem; border-radius:.65rem .65rem 0 0; }
+.main .nav-tabs .nav-link.active { background:var(--tint); }
+.main .pos-page-heading.org-banner { padding:.45rem .85rem; border-radius:.75rem; margin:0; }
+.main .pos-page-heading h1 { font-size:1.1rem; letter-spacing:normal; }
+html[data-palette][data-bs-theme] .main .pos-page-heading :is(h1,.text-primary,.text-muted) { color:white!important; }
+@media (max-width:767px) {
+  .main .nav-tabs { flex-wrap:nowrap; overflow-x:auto; white-space:nowrap; }
+  .org-panel .org-toolbar .form-select { max-width:none; }
+  .org-panel .org-search { flex-basis:100%; }
+  .org-panel .org-heading .btn { padding:.5rem .65rem; }
+  .workspace-banner { gap:.85rem; padding-block:1.1rem; }
+}
+@media print {
+  .workspace-path,.workspace-banner :is(.org-mark,.org-eyebrow,.btn) { display:none; }
+  .workspace-banner { background:none; color:black; padding:0; }
+}
+.org-toolbar input[type="date"] { width:auto; flex:1 1 8.5rem; min-width:0; }
+.org-toolbar:has(input[type="date"]) .form-select { flex-basis:8rem; }
+.org-panel .org-toolbar select[name="business"] { max-width:16rem; }
+.org-heading > div:first-child { min-width:0; overflow-wrap:anywhere; }
+html[data-palette][data-bs-theme] .main .nav-tabs .nav-link.active {
+  background:var(--tint); color:var(--ink-accent)!important; border-bottom-color:var(--brand);
+}
+html[data-palette][data-bs-theme="dark"] .main .btn-primary {
+  background:var(--brand); border-color:var(--brand); color:#fff;
+}
+html[data-palette][data-bs-theme="dark"] .main .btn-primary:hover { background:var(--brand-2); }

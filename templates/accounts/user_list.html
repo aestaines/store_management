@@ -1,22 +1,24 @@
 {% extends "base.html" %}
 {% block title %}Users{% endblock %}
+{% block heading %}Platform Users{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h3 class="page-title mb-0"><i class="fa-solid fa-users text-primary me-2"></i>Users</h3>
+<section class="card org-panel mb-3">
+  <div class="org-heading">
+    <h2>User accounts <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
   {% if perms.accounts.manage_users %}<a href="{% url 'accounts:user_create' %}" class="btn btn-primary"><i class="fa-solid fa-user-plus me-1"></i>Add user</a>{% endif %}
 </div>
-<form class="row g-2 mb-3" method="get">
-  <div class="col-md-4"><div class="input-group"><span class="input-group-text"><i class="fa-solid fa-magnifying-glass"></i></span>
-    <input aria-label="Search users" name="q" value="{{ q }}" class="form-control" placeholder="Search name, username, email"></div></div>
-  <div class="col-md-3"><select aria-label="Filter by platform role" name="role" class="form-select"><option value="">All platform roles</option>
-    {% for r in roles %}<option value="{{ r }}" {% if role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></div>
-  <div class="col-md-2"><select aria-label="Filter by status" name="status" class="form-select"><option value="">Any status</option>
+<form class="org-toolbar" method="get">
+  <div class="org-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+    <input aria-label="Search users" name="q" value="{{ q }}" class="form-control" placeholder="Search name, username, email"></div>
+  <select aria-label="Filter by platform role" name="role" class="form-select"><option value="">All platform roles</option>
+    {% for r in roles %}<option value="{{ r }}" {% if role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+  <select aria-label="Filter by status" name="status" class="form-select"><option value="">Any status</option>
     <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
-    <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option></select></div>
-  <div class="col-auto"><button class="btn btn-outline-secondary" type="submit"><i class="fa-solid fa-filter me-1"></i>Filter</button></div>
+    <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option></select>
+  {% include "partials/_filter_actions.html" %}
 </form>
-<div class="card"><div class="table-responsive"><table class="table table-hover mb-0 align-middle">
-  <thead><tr><th>User</th><th>Email</th><th>Platform role</th><th>Business roles</th><th>Store</th><th>Status</th><th>Last login</th><th></th></tr></thead>
+<div class="table-responsive"><table class="table table-hover mb-0 align-middle">
+  <thead><tr><th>User</th><th>Email</th><th>Platform role</th><th>Business roles</th><th>Store</th><th>Status</th><th>Last login</th><th class="text-end">Actions</th></tr></thead>
   {% for u in page_obj %}
   <tr class="{% if not u.is_active %}text-muted{% endif %}">
     <td><div class="fw-semibold">{{ u.display_name }}</div><div class="small text-muted">@{{ u.username }}</div></td>
@@ -24,7 +26,7 @@
     <td>{% with role=u.role_name %}{% if role == "No role" %}—{% else %}<span class="badge text-bg-primary">{{ role }}</span>{% endif %}{% endwith %}</td>
     <td>{% include "accounts/includes/business_roles.html" with assignments=u.business_titles only %}</td>
     <td>{{ u.store|default:"-" }}</td>
-    <td>{% if u.is_active %}<span class="badge text-bg-success-subtle text-success-emphasis">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
+    <td>{% if u.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
     <td class="small">{{ u.last_login|date:"M d, Y H:i"|default:"Never" }}</td>
     <td class="text-end text-nowrap">
       {% if perms.accounts.manage_users %}
@@ -37,6 +39,7 @@
     </td></tr>
   {% endfor %}
 </table></div>
-{% if not page_obj.object_list %}{% include "partials/_empty.html" with icon="fa-users" text="No users match your filters." %}{% endif %}</div>
+{% if not page_obj.object_list %}{% include "partials/_empty.html" with icon="fa-users" text="No users match your filters." %}{% endif %}
 {% include "partials/_pagination.html" %}
+</section>
 {% endblock %}

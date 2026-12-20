@@ -26,13 +26,12 @@ def short_user_agent(ua):
     return f"{browser} on {system}"
 
 
-def paginate(request, queryset, per_page=25):
+def paginate(request, queryset, per_page=25, *, params=None):
     """Return (page_obj, querystring_without_page)."""
-    page_obj = Paginator(queryset, per_page).get_page(
-        request.GET.get("page")
-    )
-
-    params = request.GET.copy()
+    params = (request.GET if params is None else params).copy()
+    if getattr(queryset, "ordered", True) is False:
+        queryset = queryset.order_by("pk")
+    page_obj = Paginator(queryset, per_page).get_page(params.get("page"))
     params.pop("page", None)
 
     return page_obj, params.urlencode()
@@ -80,12 +79,13 @@ def decimal_or_error(value, label, *, minimum=None, error=ValueError):
     return number
 
 
-def listing_pagination(request, queryset):
+def listing_pagination(request, queryset, *, params=None):
     """Bounded page sizes and shared listing template context."""
     options = (10, 25, 50, 100)
-    raw = request.GET.get("per_page", "10")
+    params = request.GET if params is None else params
+    raw = params.get("per_page", "10")
     size = int(raw) if raw in tuple(map(str, options)) else 10
-    page_obj, querystring = paginate(request, queryset, per_page=size)
-    return {"page_obj": page_obj, "querystring": querystring,
+    page_obj, querystring = paginate(request, queryset, per_page=size, params=params)
+    return {"page_obj": page_obj, "querystring": querystring, "pagination_params": params,
             "per_page": size, "per_page_options": options,
             "page_range": list(page_obj.paginator.get_elided_page_range(page_obj.number))}

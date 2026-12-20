@@ -77,6 +77,20 @@
   </header>
 
   <main class="p-3 p-lg-4">
+    {% block workspace_header %}
+      {% include "partials/_workspace_path.html" %}
+      <header class="org-banner workspace-banner">
+        <div class="org-identity">
+          <i class="fa-solid {{ workspace.module.icon|default:'fa-user-circle' }} org-mark" aria-hidden="true"></i>
+          <div>
+            <div class="org-eyebrow">AESBizNiz · {{ workspace.section }}</div>
+            <h1>{% block heading %}{% firstof title workspace.module.label workspace.page APP_NAME %}{% endblock %}</h1>
+            {% block heading_detail %}{% endblock %}
+          </div>
+        </div>
+        {% block heading_actions %}{% endblock %}
+      </header>
+    {% endblock %}
     {% block content %}{% endblock %}
   </main>
 </div>
