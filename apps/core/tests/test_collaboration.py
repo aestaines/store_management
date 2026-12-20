@@ -98,3 +98,29 @@ class CommunicationTests(TestCase):
         self.assertEqual(self.client.post(url, {"action": "seen"}).status_code, 404)
         self.assertEqual(self.client.post(url, {"action": "post", "body": "Blocked"}).status_code, 404)
         self.assertEqual(ChatPost.objects.count(), 1)
+
+
+    def test_workspace_shortcuts_are_scoped_and_do_not_mark_read(self):
+        from apps.core.collaboration import communication_shortcuts
+
+        self.client.post(location(self.a, "compose"), self.data)
+        self.client.post(location(self.a, "new-chat"), {"recipients": [self.staff.pk]})
+        room = Conversation.objects.get()
+        ChatPost.objects.create(room=room, author=self.owner, body="Confidential")
+        self.client.force_login(self.staff)
+        response = self.client.get(location(self.a, "inbox"))
+        self.assertContains(response, 'aria-label="Mail (1 unread)"')
+        self.assertContains(response, 'aria-label="Chat (1 unread conversation)"')
+        self.assertNotContains(response, "Confidential")
+        self.assertIsNone(MailDelivery.objects.get(recipient=self.staff).read_at)
+        self.assertEqual(room.participants.get(user=self.staff).last_seen, 0)
+        self.assertEqual(communication_shortcuts(self.staff, None, self.b.pk), {})
+        self.assertEqual(communication_shortcuts(self.platform, None, self.a.pk), {})
+        self.assertEqual(communication_shortcuts(self.admin, None)["chat_count"], 0)
+        self.sub.suspended_modules.add(KEY)
+        shortcuts = communication_shortcuts(self.staff, None)
+        self.assertEqual(shortcuts["mail_count"], 0)
+        self.assertNotIn("rooms", shortcuts)
+        self.member.is_active = False
+        self.member.save()
+        self.assertEqual(communication_shortcuts(self.staff, None), {})

@@ -37,6 +37,7 @@
     <button class="btn btn-light btn-sm" id="sidebarToggle" type="button" aria-label="Toggle menu"><i class="fa-solid fa-bars"></i></button>
     {% include "partials/_workspace.html" %}
     {% block topbar_extra %}{% endblock %}
+    {% include "partials/communication_shortcuts.html" with shortcuts=communication_shortcuts %}
     {% if not restricted_workspace %}
     <details class="workspace-pop">
       <summary class="btn btn-light btn-sm position-relative" aria-label="Notifications ({{ unread_notifications }} unread)" title="Notifications">

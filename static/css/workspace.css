@@ -11,3 +11,11 @@
   .workspace-pop .workspace-panel { position:fixed; top:4rem; left:3vw; right:auto }
   .workspace-switch summary { max-width:29vw }
 }
+
+@media (max-width: 575px) {
+  .topbar:has(.workspace-pop [title="Mail"]) { gap:.25rem }
+  .topbar .workspace-switch { flex:1 1 auto; min-width:0 }
+  .topbar .workspace-switch summary { max-width:100%; padding-inline:.35rem }
+  .topbar .workspace-pop:not(.workspace-switch) { flex:none }
+  .topbar .workspace-switch summary .fa-chevron-down { display:none }
+}

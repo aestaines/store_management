@@ -193,9 +193,7 @@ def chat(request, ctx, item, people):
                 room.members.add(*members)
             return redirect(location(business, "chat", room.pk))
         return render(request, "core/messages.html", {**ctx, "form": form})
-    rooms = ChatParticipant.objects.filter(room__business=business, user=user).select_related("room").prefetch_related(
-        "room__members").annotate(unread=Exists(ChatPost.objects.filter(
-            room_id=OuterRef("room_id"), pk__gt=OuterRef("last_seen")).exclude(author=user))).order_by("-room__updated_at", "-pk")
+    rooms = member_rooms(user, business).prefetch_related("room__members")
     if not item:
         return render(request, "core/messages.html", {**ctx, **listing_pagination(request, rooms)})
     member = get_object_or_404(rooms, room_id=item)
@@ -274,9 +272,7 @@ def workspace(request, business_id=None, folder="inbox"):
     if enabled and folder in ("chat", "new-chat"):
         return chat(request, ctx, item, people)
     if folder == "inbox" and business:
-        rows = MailDelivery.objects.filter(recipient=user, business=business, mail__folder="sent").select_related(
-            "mail__sender").order_by("-mail__sent_at", "-pk")
-        rows = rows.filter(Q(mail__business=None) | Q(mail__business=business)) if enabled else rows.filter(mail__business=None)
+        rows = inbox_rows(user, business, enabled)
         if item:
             delivery = get_object_or_404(rows, pk=item)
             if request.method == "POST":
@@ -292,3 +288,49 @@ def workspace(request, business_id=None, folder="inbox"):
     else:
         raise Http404
     return render(request, "core/messages.html", {**ctx, **listing_pagination(request, rows)})
+
+
+def inbox_rows(user, business, enabled):
+    rows = MailDelivery.objects.filter(
+        recipient=user, business=business, mail__folder="sent",
+    ).select_related("mail__sender").order_by("-mail__sent_at", "-pk")
+    if enabled:
+        return rows.filter(Q(mail__business=None) | Q(mail__business=business))
+    return rows.filter(mail__business=None)
+
+
+def member_rooms(user, business):
+    unseen = ChatPost.objects.filter(
+        room_id=OuterRef("room_id"), pk__gt=OuterRef("last_seen"),
+    ).exclude(author=user)
+    return ChatParticipant.objects.filter(
+        room__business=business, user=user,
+    ).select_related("room").annotate(unread=Exists(unseen)).order_by("-room__updated_at", "-pk")
+
+
+def communication_shortcuts(user, branch, business_id=None):
+    """Use the open mailbox or workspace. Never combine businesses in a preview."""
+    if user.is_superuser or not user.is_active:
+        return {}
+    allowed = businesses(user)
+    scope = business_id or getattr(branch, "business_entity_id", None)
+    if scope:
+        business = allowed.filter(pk=scope).first()
+    else:
+        options = list(allowed[:2])
+        if len(options) > 1:
+            return {"choose": True}
+        business = options[0] if options else None
+    if not business:
+        return {}
+    enabled = module_status(business_id=business.pk, key=KEY).ready
+    unread = inbox_rows(user, business, enabled).filter(read_at=None)
+    result = {"business": business, "enabled": enabled, "mail_count": unread.count()}
+    if result["mail_count"]:
+        result["deliveries"] = list(unread[:3])
+    if enabled:
+        rooms = member_rooms(user, business).filter(unread=True)
+        result["chat_count"] = rooms.count()
+        if result["chat_count"]:
+            result["rooms"] = list(rooms[:3].prefetch_related("room__members"))
+    return result

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="350" viewBox="0 0 830 350" font-family="Arial,sans-serif" font-size="14" fill="#203653">
+  <rect width="830" height="350" rx="16" fill="#eef3f9"/>
+  <rect x="20" y="24" width="464" height="52" rx="10" fill="white"/>
+  <rect x="178" y="86" width="306" height="232" rx="12" fill="white"/>
+  <text x="38" y="55" font-weight="bold">Harbor Market</text>
+  <text x="216" y="55" fill="#1653b3">Mail (2)</text><text x="300" y="55">Chat (1)　 Alerts　 Profile</text>
+  <text x="198" y="116" font-weight="bold">Inbox · Harbor Market</text>
+  <path d="M178 136h306 M178 202h306 M178 264h306" stroke="#e4e9f0"/>
+  <text x="198" y="160" fill="#57677e">Operations</text><text x="198" y="182">Weekend schedule</text>
+  <text x="198" y="224" fill="#57677e">Purchasing</text><text x="198" y="246">Delivery update</text>
+  <text x="198" y="297" fill="#1653b3">Open inbox</text><text x="390" y="297" fill="#1653b3">Compose</text>
+  <rect x="510" y="14" width="300" height="320" rx="18" fill="#18202f"/>
+  <g fill="white">
+    <text x="530" y="54">☰　 Mail (2)　 Chat (1)　 Alerts　 Me</text>
+    <rect x="523" y="80" width="274" height="170" rx="10" fill="#303b50"/>
+    <text x="540" y="110" font-weight="bold">Chat · Harbor Market</text>
+    <path d="M523 130h274 M523 188h274" stroke="#53617b"/>
+    <text x="540" y="164">Front counter team</text>
+    <text x="540" y="223" fill="#acd0ff">Open chat</text><text x="706" y="223" fill="#acd0ff">New chat</text>
+  </g>
+</svg>

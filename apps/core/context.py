@@ -36,6 +36,11 @@ def app_context(request):
         from apps.stores.workspace import choices, current as workspace_branch
         ctx["branch_choices"] = cache(lambda: choices(user).exists())
         ctx["workspace_branch"] = workspace_branch(request)
+        from .collaboration import communication_shortcuts
+        mailbox = match.kwargs.get("business_id") if current == "core:messages" else None
+        ctx["communication_shortcuts"] = cache(
+            lambda: communication_shortcuts(user, ctx["workspace_branch"], mailbox)
+        )
         ctx["notice_preview"] = cache(lambda: preview(user))
         if user.is_superuser:
             from .models import RegistrationRequest
