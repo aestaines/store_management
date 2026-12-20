@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Personnel branches{% endblock %}
+{% block heading %}Personnel branch assignments{% endblock %}
 {% block content %}
-<h3 class="page-title mb-3">Personnel branch assignments</h3>
+
 <div class="card card-body mb-3">
 <strong>{{ membership.user.display_name }} · {{ membership.employee_id|default:"Not assigned" }}</strong>
 <div class="text-muted">{{ membership.business_entity.registered_name }} · {{ membership.role }}</div>

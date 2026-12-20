@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% load ui %}
 {% block title %}{{ supplier.name }}{% endblock %}
+{% block heading %}{{ supplier.name }} {% if not supplier.is_active %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}{% endblock %}
 {% block content %}
 <div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
   <div><a href="{% url 'suppliers:supplier_list' %}" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i>Suppliers</a>
-    <h3 class="page-title mb-0">{{ supplier.name }} {% if not supplier.is_active %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</h3>
+
     <div class="text-muted">{{ supplier.get_payment_terms_display }}{% if supplier.contact_person %} &middot; {{ supplier.contact_person }}{% endif %}</div></div>
   <div class="d-flex gap-2 flex-wrap">
     <a class="btn btn-outline-primary" href="{% url 'suppliers:supplier_edit' supplier.pk %}"><i class="fa-solid fa-pen me-1"></i>Edit</a>

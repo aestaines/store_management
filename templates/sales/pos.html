@@ -14,12 +14,13 @@
     </button>
   </div>
 {% endblock %}
+{% block workspace_header %}{% endblock %}
 {% block content %}
 <div id="posPageContent" class="pos-page-content">
-  <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap pos-page-heading">
-    <h4 class="page-title mb-0"><i class="fa-solid fa-cash-register text-primary me-2"></i>POS Terminal
-      <small class="text-muted fs-6 ms-2">{{ store.name }} &middot; {{ warehouse.name }}</small></h4>
-    <a href="{% url 'sales:hold_list' %}" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-pause me-1"></i>Held sales <span class="badge text-bg-secondary">{{ held_count }}</span></a>
+  <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap org-banner pos-page-heading">
+    <h1 class="page-title mb-0"><i class="fa-solid fa-cash-register text-primary me-2"></i>POS Terminal
+      <small class="text-muted fs-6 ms-2">{{ store.name }} &middot; {{ warehouse.name }}</small></h1>
+    <a href="{% url 'sales:hold_list' %}" class="btn btn-light btn-sm"><i class="fa-solid fa-pause me-1"></i>Held sales <span class="badge text-bg-secondary">{{ held_count }}</span></a>
   </div>
 
   <section id="terminalGate" class="container-fluid py-3">

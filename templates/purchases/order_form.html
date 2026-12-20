@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{% if po %}Edit {{ po.number }}{% else %}New purchase order{% endif %}{% endblock %}
+{% block heading %}{% if po %}Edit {{ po.number }}{% else %}New purchase order{% endif %}{% endblock %}
 {% block content %}
-<h3 class="page-title mb-3"><i class="fa-solid fa-file-invoice text-primary me-2"></i>{% if po %}Edit {{ po.number }}{% else %}New purchase order{% endif %}</h3>
+
 <form method="post" novalidate>{% csrf_token %}
   <div class="card mb-3"><div class="card-body"><div class="row">
     {% for e in form.non_field_errors %}<div class="col-12"><div class="alert alert-danger py-2">{{ e }}</div></div>{% endfor %}

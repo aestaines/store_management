@@ -2,6 +2,7 @@
 {% extends request.user.is_authenticated|yesno:"base.html,base_auth.html" %}
 
 {% block title %}Access Denied{% endblock %}
+{% block workspace_header %}{% endblock %}
 {% block auth_icon %}fa-shield-halved{% endblock %}
 {% block auth_title %}Access Denied{% endblock %}
 {% block auth_subtitle %}You don't have permission to access this page.{% endblock %}

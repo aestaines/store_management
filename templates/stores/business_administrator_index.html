@@ -1,15 +1,24 @@
 {% extends "base.html" %}
 {% block title %}Business Administrators{% endblock %}
+{% block heading %}Business Users{% endblock %}
 {% block content %}
-<h3 class="page-title mb-3"><i class="fa-solid fa-user-shield me-2"></i>Business Administrators</h3>
+
 {% include "accounts/includes/business_user_tabs.html" with tab="administrators" business="" only %}
-<p class="text-muted">Select an authorized business to view its administrative memberships.</p>
-<div class="card"><div class="table-responsive"><table class="table align-middle mb-0">
+<div class="card org-panel">
+  <div class="org-heading">
+    <div>
+      <h2>Business Administrators <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
+      <p>Select an authorized business to view its administrative memberships.</p>
+    </div>
+  </div>
+{% include "partials/_listing_filters.html" with hint="Search business or owner" %}
+<div class="table-responsive"><table class="table org-table table-hover align-middle mb-0">
 <thead><tr><th>Registered business</th><th>Primary owner</th><th class="text-end">Actions</th></tr></thead>
 <tbody>{% for entity in entities %}<tr><td class="fw-semibold">{{ entity.registered_name }}<div class="small text-muted">{{ entity.code }}</div></td>
 <td>{% if entity.primary_owner %}{{ entity.primary_owner.get_full_name|default:entity.primary_owner.username }}{% else %}<span class="badge text-bg-warning">Unassigned</span>{% endif %}</td>
-<td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:business_administrators' entity.pk %}">Administrators</a></td></tr>
+<td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:business_administrators' entity.pk %}"><i class="fa-solid fa-users-gear me-2" aria-hidden="true"></i>Administrators</a></td></tr>
 {% empty %}<tr><td colspan="3" class="text-center text-muted">No authorized businesses.</td></tr>{% endfor %}</tbody>
-</table></div></div>
+</table></div>
 {% include "partials/_pagination.html" %}
+</div>
 {% endblock %}

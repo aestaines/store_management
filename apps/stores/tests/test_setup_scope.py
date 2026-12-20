@@ -110,3 +110,32 @@ class SetupScopeTests(TestCase):
         self.assertEqual(self.client.get(reverse("stores:store_edit", args=[self.branch.pk])).status_code, 404)
         self.assertEqual(self.client.get(reverse("accounts:personnel_create"), {"business": self.a.pk}).status_code, 403)
         self.assertEqual(self.client.get(reverse("stores:store_edit", args=[self.third.pk])).status_code, 200)
+
+    def test_settings_filters_and_paging_are_scoped_to_the_submitted_tab(self):
+        for i in range(11):
+            Store.objects.create(business_entity=self.a, code=f"SHOP{i}", name=f"Outlet {i:02d}")
+        response = self.client.get(reverse("stores:settings"), {
+            "tab": "branches", "q": "Outlet", "status": "active", "page": 2,
+        })
+        self.assertContains(response, 'aria-label="Breadcrumb"')
+        self.assertContains(response, "org-banner workspace-banner", count=1)
+        self.assertContains(response, "Outlet 10")
+        self.assertNotContains(response, "Outlet 00")
+        self.assertNotContains(response, "Beta Shop")
+        listings = response.context["listings"]
+        self.assertEqual(listings["branches"]["page_obj"].paginator.count, 11)
+        self.assertEqual(listings["branches"]["total"], 13)
+        self.assertIn("tab=branches", listings["branches"]["querystring"])
+        self.assertIn("q=Outlet", listings["branches"]["querystring"])
+        self.assertEqual(listings["business"]["querystring"], "tab=business")
+        self.assertEqual(len(listings["business"]["page_obj"]), 2)
+
+    def test_search_never_expands_business_scope(self):
+        for tab in ("business", "branches", "warehouses", "terminals"):
+            response = self.client.get(reverse("stores:settings"), {"tab": tab, "q": "Beta"})
+            self.assertEqual(response.context["listings"][tab]["page_obj"].paginator.count, 0)
+        response = self.client.get(reverse("stores:business_administrator_index"), {"q": "Beta"})
+        self.assertEqual(response.context["page_obj"].paginator.count, 0)
+        response = self.client.get(reverse("stores:business_administrators", args=[self.a.pk]),
+                                   {"q": "first", "status": "active"})
+        self.assertEqual(response.context["page_obj"].paginator.count, 1)

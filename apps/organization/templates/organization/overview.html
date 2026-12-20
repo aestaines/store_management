@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Organization Management · {{ entity.registered_name }}{% endblock %}
+{% block heading %}{{ entity.registered_name }}{% endblock %}
 {% block content %}
 <div class="org-workspace">
-<nav class="org-path" aria-label="Breadcrumb">
-<a href="{% url 'organization:index' %}"><i class="fa-solid fa-sitemap me-2"></i>Organization Management</a></nav>
-<h1 class="h3 page-title my-3">{{ entity.registered_name }}</h1>
+
+
 <nav class="nav nav-tabs mb-3" aria-label="Organization sections">
 <a class="nav-link {% if tab == 'units' %}active{% endif %}" href="?tab=units">Organization Structure</a>
 <a class="nav-link {% if tab == 'types' %}active{% endif %}" href="?tab=types">Unit Types</a>

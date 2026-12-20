@@ -1,7 +1,8 @@
 {% extends "base.html" %}
+{% block heading %}{{ member.user.get_full_name|default:member.user.username }}{% endblock %}
 {% block content %}
 <a href="{% url 'organization:personnel' entity.pk %}">Personnel Assignments</a>
-<h1 class="h3 my-3">{{ member.user.get_full_name|default:member.user.username }}</h1>
+
 <p>{{ member.employee_id }} · {{ entity.registered_name }}</p>
 <a class="btn btn-outline-primary mb-3" href="{% url 'organization:reporting' entity.pk member.pk %}">Reporting relationships</a>
 <h2 class="h5">Official position history</h2>

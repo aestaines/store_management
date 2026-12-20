@@ -1,4 +1,5 @@
-{% extends "base.html" %}{% block title %}Invoice Series #{{ series.pk }}{% endblock %}{% block content %}
+{% extends "base.html" %}{% block title %}Invoice Series #{{ series.pk }}{% endblock %}{% block heading %}{{ series.document_type }} · {{ series.get_scope_display }}{% endblock %}
+{% block content %}
 <div class="mb-3">
   <a
     href="{% url 'sales:invoice_series_list' %}"
@@ -9,9 +10,7 @@
     class="d-flex flex-wrap justify-content-between align-items-start gap-2 mt-2"
   >
     <div>
-      <h4 class="page-title mb-1">
-        {{ series.document_type }} · {{ series.get_scope_display }}
-      </h4>
+
       <div class="text-muted">
         {{ series.business_entity.registered_name }}{% if series.store %} · {{ series.store.name }}{% endif %}{% if series.terminal %} · {{ series.terminal.name }}{% endif %}
       </div>

@@ -5,6 +5,19 @@ from django.conf import settings
 from .navigation import build_navigation
 
 
+def workspace_navigation(nav, path):
+    """Derive page identity from the same permission-filtered links as the sidebar."""
+    section = "Workspace"
+    home = next((link for link in nav if link["label"] == "Dashboard"), None)
+    for link in nav:
+        if link["type"] == "section":
+            section = link["label"]
+        elif link["active"]:
+            return {"section": section, "home": home, "module": link,
+                    "detail": link["href"] != path}
+    return {"section": "Account", "home": home}
+
+
 def app_context(request):
     ctx = {"APP_NAME": settings.APP_NAME}
     user = getattr(request, "user", None)
@@ -16,6 +29,8 @@ def app_context(request):
         if match and match.url_name:
             current = f"{match.namespace}:{match.url_name}" if match.namespace else match.url_name
         ctx["nav"] = build_navigation(user, current)
+        ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)
+        ctx["workspace"]["page"] = current.split(":")[-1].replace("_", " ").capitalize()
 
         # Resolve only when the profile or a group-less user's header needs it.
         from apps.accounts.role_display import business_roles_by_user

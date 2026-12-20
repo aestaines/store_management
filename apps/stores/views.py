@@ -1,5 +1,6 @@
 from django.contrib import messages
-from django.db import transaction
+from django.db.models import Q
+from django.http import QueryDict
 from django.core.exceptions import PermissionDenied
 from django.http import FileResponse, Http404, JsonResponse
 from django.db import transaction
@@ -10,6 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.audit_logs import services as audit
 from apps.core.decorators import access_required
+from apps.core.utils import listing_pagination
 from apps.accounts import roles
 from .business_choices import initial_options
 from .setup_scope import SetupScope, owned_businesses, regulatory_entities
@@ -33,18 +35,50 @@ def _settings_url(tab="business"):
     return f"{reverse(BACK)}?tab={tab}"
 
 
+def _listing(request, rows, fields, *, tab=None, selected=None, active=Q(is_active=True)):
+    # Bootstrap keeps every panel mounted. Only the submitted tab owns the query.
+    params = request.GET.copy() if tab == selected else QueryDict(mutable=True)
+    if tab:
+        params["tab"] = tab
+    q = params.get("q", "").strip()
+    status = params.get("status", "")
+    filtered = rows
+    if q:
+        search = Q()
+        for field in fields:
+            search |= Q(**{f"{field}__icontains": q})
+        filtered = filtered.filter(search)
+    if status in ("active", "inactive"):
+        filtered = filtered.filter(active if status == "active" else ~active)
+    result = listing_pagination(request, filtered, params=params)
+    total = rows.count() if filtered is not rows else result["page_obj"].paginator.count
+    return {**result, "q": q, "status": status, "tab": tab, "total": total}
+
+
 @access_required()
 def settings_view(request):
     scope = SetupScope(request.user)
     selected_tab = request.GET.get("tab", "business")
     if selected_tab not in REGISTRATION_TABS:
         selected_tab = "business"
+    panels = {
+        "business": (scope.entities.select_related("registration_document", "primary_owner")
+                     .order_by("registered_name", "pk"), ("registered_name", "business_name", "code", "tin")),
+        "branches": (scope.stores.select_related("business_entity", "registration_document")
+                     .order_by("name", "pk"), ("name", "branch_code", "business_entity__registered_name", "city")),
+        "warehouses": (scope.warehouses.select_related("store").order_by("name", "pk"),
+                       ("name", "code", "store__name")),
+        "terminals": (scope.terminals.select_related("store", "store__business_entity").order_by("name", "pk"),
+                      ("name", "code", "store__name", "machine_serial_number", "machine_identification_number")),
+    }
+    listings = {key: _listing(request, rows, fields, tab=key, selected=selected_tab)
+                for key, (rows, fields) in panels.items()}
     return render(request, "stores/settings.html", {
-        "active_tab": selected_tab,
-        "business_entities": scope.entities.select_related("registration_document", "primary_owner").all(),
-        "stores": scope.stores.select_related("business_entity", "registration_document").all(),
-        "warehouses": scope.warehouses.select_related("store"),
-        "terminals": scope.terminals.select_related("store", "store__business_entity"),
+        "active_tab": selected_tab, "listings": listings,
+        "business_entities": listings["business"]["page_obj"],
+        "stores": listings["branches"]["page_obj"],
+        "warehouses": listings["warehouses"]["page_obj"],
+        "terminals": listings["terminals"]["page_obj"],
     })
 
 
@@ -597,8 +631,8 @@ def business_administrators(request, pk):
     can_manage = can_manage_business_administrators(request.user, entity)
     invitations = entity.administratorinvitation_set.filter(
         expires_at__gt=timezone.now()).order_by("email") if can_manage else ()
-    from apps.core.utils import listing_pagination
-    pagination = listing_pagination(request, memberships)
+    pagination = _listing(request, memberships, ("user__username", "user__first_name", "user__last_name"),
+                          active=Q(is_active=True, user__is_active=True))
     return render(request, "stores/business_administrators.html", {
         **pagination,
         "invitations": invitations,
@@ -614,8 +648,8 @@ def business_administrator_index(request):
     entities = business_entities_for_user(request.user).select_related("primary_owner").order_by("registered_name", "pk")
     if not request.user.is_active or (not request.user.is_superuser and not entities.exists()):
         raise PermissionDenied
-    from apps.core.utils import listing_pagination
-    pagination = listing_pagination(request, entities)
+    pagination = _listing(request, entities, ("registered_name", "code", "primary_owner__username",
+                                              "primary_owner__first_name", "primary_owner__last_name"))
     return render(request, "stores/business_administrator_index.html", {**pagination, "entities": pagination["page_obj"]})
 
 @access_required()

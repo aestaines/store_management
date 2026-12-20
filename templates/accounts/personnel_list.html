@@ -1,31 +1,40 @@
 {% extends "base.html" %}
 {% block title %}Personnel{% endblock %}
+{% block heading %}Business Users{% endblock %}
 {% block content %}
-<h3 class="page-title mb-3"><i class="fa-solid fa-users text-primary me-2"></i>Personnel</h3>
+
 {% include "accounts/includes/business_user_tabs.html" with tab="personnel" business=business only %}
-{% if can_add_personnel %}
-<div class="mb-3 d-flex flex-wrap gap-2">
-  <a class="btn btn-primary" href="{% url 'accounts:personnel_create' %}{% if business %}?business={{ business }}{% endif %}">Add personnel</a>
+<div class="card org-panel">
+  <div class="org-heading">
+    <div>
+      <h2>Personnel <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
+      <p>New accounts stay pending until onboarding is complete.</p>
+    </div>
+    {% if can_add_personnel %}
+<div class="d-flex flex-wrap gap-2">
+  <a class="btn btn-primary" href="{% url 'accounts:personnel_create' %}{% if business %}?business={{ business }}{% endif %}"><i class="fa-solid fa-user-plus me-2" aria-hidden="true"></i>Add personnel</a>
   {% if can_bulk %}
-  <a class="btn btn-outline-primary" href="{% url 'accounts:personnel_import' %}{% if business %}?business={{ business }}{% endif %}">Import personnel</a>
-  <a class="btn btn-outline-primary" href="{% url 'accounts:personnel_bulk_invitations' %}{% if business %}?business={{ business }}{% endif %}">Bulk invitations</a>
+  <a class="btn btn-outline-primary" href="{% url 'accounts:personnel_import' %}{% if business %}?business={{ business }}{% endif %}"><i class="fa-solid fa-file-import me-2" aria-hidden="true"></i>Import personnel</a>
+  <a class="btn btn-outline-primary" href="{% url 'accounts:personnel_bulk_invitations' %}{% if business %}?business={{ business }}{% endif %}"><i class="fa-solid fa-envelopes-bulk me-2" aria-hidden="true"></i>Bulk invitations</a>
   {% endif %}
 </div>
 {% endif %}
-<p class="text-muted">Business-specific staff memberships. New accounts remain pending until secure onboarding is completed.</p>
-<form method="get" class="row g-2 mb-3">
+
+  </div>
+<form method="get" class="org-toolbar">
 <input type="hidden" name="per_page" value="{{ per_page }}">
-<div class="col-md-3"><input class="form-control" name="q" value="{{ q }}" placeholder="Search personnel" aria-label="Search personnel"></div>
-<div class="col-md-3"><select class="form-select" name="business" aria-label="Business"><option value="">All authorized businesses</option>{% for e in entities %}<option value="{{ e.pk }}" {% if business == e.pk|stringformat:"s" %}selected{% endif %}>{{ e.registered_name }}</option>{% endfor %}</select></div>
-<div class="col-md-3"><select class="form-select" name="position" aria-label="Job position"><option value="">All positions</option>{% for item in positions %}<option value="{{ item.pk }}" {% if position == item.pk|stringformat:"s" %}selected{% endif %}>{{ item.title }}{% if not business %} · {{ item.business_entity.code }}{% endif %}</option>{% endfor %}</select></div>
-<div class="col-md-2"><select class="form-select" name="status" aria-label="Membership status"><option value="">Any status</option><option value="pending" {% if status == "pending" %}selected{% endif %}>Pending</option><option value="invited" {% if status == "invited" %}selected{% endif %}>Invited</option><option value="expired" {% if status == "expired" %}selected{% endif %}>Expired</option><option value="active" {% if status == "active" %}selected{% endif %}>Active</option><option value="inactive" {% if status == "inactive" %}selected{% endif %}>Inactive</option></select></div>
-<div class="col-auto"><button class="btn btn-outline-secondary">Filter</button></div>
+<div class="org-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" class="form-control" name="q" value="{{ q }}" placeholder="Search personnel" aria-label="Search personnel"></div>
+<select class="form-select" name="business" aria-label="Business"><option value="">All businesses</option>{% for e in entities %}<option value="{{ e.pk }}" {% if business == e.pk|stringformat:"s" %}selected{% endif %}>{{ e.registered_name }}</option>{% endfor %}</select>
+<select class="form-select" name="position" aria-label="Job position"><option value="">All positions</option>{% for item in positions %}<option value="{{ item.pk }}" {% if position == item.pk|stringformat:"s" %}selected{% endif %}>{{ item.title }}{% if not business %} · {{ item.business_entity.code }}{% endif %}</option>{% endfor %}</select>
+<select class="form-select" name="status" aria-label="Membership status"><option value="">Any status</option><option value="pending" {% if status == "pending" %}selected{% endif %}>Pending</option><option value="invited" {% if status == "invited" %}selected{% endif %}>Invited</option><option value="expired" {% if status == "expired" %}selected{% endif %}>Expired</option><option value="active" {% if status == "active" %}selected{% endif %}>Active</option><option value="inactive" {% if status == "inactive" %}selected{% endif %}>Inactive</option></select>
+{% include "partials/_filter_actions.html" %}
 </form>
-<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+<div class="table-responsive"><table class="table org-table table-hover align-middle mb-0">
 <thead><tr><th>Employee ID</th><th>Personnel</th><th>Email</th><th>Business</th><th>Job position</th><th>Status</th><th>Actions</th></tr></thead>
-<tbody>{% for m in page_obj %}<tr><td>{{ m.employee_id|default:"Not assigned" }}</td><td>{% if m.has_photo %}<img src="{% url 'accounts:personnel_photo' m.pk %}" width="36" height="36" class="rounded-circle object-fit-cover me-2" alt="">{% else %}<i class="fa-solid fa-user-circle text-secondary me-2"></i>{% endif %}{{ m.user.display_name }}<div class="small text-muted">@{{ m.user.username }}</div></td><td>{{ m.user.email }}</td><td>{{ m.business_entity.registered_name }}</td><td>{{ m.position_title|default:"Unassigned" }}</td><td>{% if m.is_active %}<span class="badge text-bg-success">Active</span>{% elif m.lifecycle_status == "pending" %}{% if m.invited %}<span class="badge text-bg-info">Invited</span>{% elif m.invitation_expired %}<span class="badge text-bg-danger">Expired</span>{% else %}<span class="badge text-bg-warning">Pending</span>{% endif %}{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td><td>{% if m.can_edit %}<a class="btn btn-sm btn-outline-primary" href="{% url 'accounts:personnel_edit' m.pk %}" title="Edit personnel" aria-label="Edit personnel"><i class="fa-solid fa-pen"></i></a>{% endif %} {% if m.can_manage_branches %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'accounts:personnel_branches' m.pk %}" title="Manage branches" aria-label="Manage branches"><i class="fa-solid fa-code-branch"></i></a>{% endif %}{% if m.can_manage_branches and m.lifecycle_status == "pending" %} <a class="btn btn-sm btn-outline-primary" href="{% url 'accounts:personnel_invitation' m.pk %}" title="Manage invitation" aria-label="Manage invitation"><i class="fa-solid fa-envelope"></i></a>{% endif %}{% if m.can_manage_branches and m.restricted_login and m.lifecycle_status != "pending" %} <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#status-{{ m.pk }}" title="Manage account status" aria-label="Manage account status"><i class="fa-solid fa-user-lock"></i></button>{% endif %}{% if m.can_manage_permissions %} <a class="btn btn-sm btn-outline-primary" href="{% url 'accounts:personnel_permissions' m.pk %}?{{ request.GET.urlencode }}" title="Manage permissions" aria-label="Manage permissions"><i class="fa-solid fa-shield-halved"></i></a>{% endif %}{% if not m.can_edit and not m.can_manage_branches and not m.can_manage_permissions %}<span class="text-muted">—</span>{% endif %}</td></tr>{% endfor %}</tbody>
-</table></div>{% if not page_obj.object_list %}{% include "partials/_empty.html" with icon="fa-users" text="No personnel match your filters." %}{% endif %}</div>
+<tbody>{% for m in page_obj %}<tr><td>{{ m.employee_id|default:"Not assigned" }}</td><td>{% if m.has_photo %}<img src="{% url 'accounts:personnel_photo' m.pk %}" width="36" height="36" class="rounded-circle object-fit-cover me-2" alt="">{% else %}<i class="fa-solid fa-user-circle text-secondary me-2"></i>{% endif %}{{ m.user.display_name }}<div class="small text-muted">@{{ m.user.username }}</div></td><td>{{ m.user.email }}</td><td>{{ m.business_entity.registered_name }}</td><td>{{ m.position_title|default:"Unassigned" }}</td><td>{% if m.is_active %}<span class="org-pill is-active">Active</span>{% elif m.lifecycle_status == "pending" %}{% if m.invited %}<span class="org-pill is-pending">Invited</span>{% elif m.invitation_expired %}<span class="badge text-bg-danger">Expired</span>{% else %}<span class="org-pill is-pending">Pending</span>{% endif %}{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td><td>{% if m.can_edit %}<a class="btn org-icon" href="{% url 'accounts:personnel_edit' m.pk %}" title="Edit personnel" aria-label="Edit personnel"><i class="fa-solid fa-pen"></i></a>{% endif %} {% if m.can_manage_branches %}<a class="btn org-icon" href="{% url 'accounts:personnel_branches' m.pk %}" title="Manage branches" aria-label="Manage branches"><i class="fa-solid fa-code-branch"></i></a>{% endif %}{% if m.can_manage_branches and m.lifecycle_status == "pending" %} <a class="btn org-icon" href="{% url 'accounts:personnel_invitation' m.pk %}" title="Manage invitation" aria-label="Manage invitation"><i class="fa-solid fa-envelope"></i></a>{% endif %}{% if m.can_manage_branches and m.restricted_login and m.lifecycle_status != "pending" %} <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#status-{{ m.pk }}" title="Manage account status" aria-label="Manage account status"><i class="fa-solid fa-user-lock"></i></button>{% endif %}{% if m.can_manage_permissions %} <a class="btn org-icon" href="{% url 'accounts:personnel_permissions' m.pk %}?{{ request.GET.urlencode }}" title="Manage permissions" aria-label="Manage permissions"><i class="fa-solid fa-shield-halved"></i></a>{% endif %}{% if not m.can_edit and not m.can_manage_branches and not m.can_manage_permissions %}<span class="text-muted">—</span>{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>{% if not page_obj.object_list %}{% include "partials/_empty.html" with icon="fa-users" text="No personnel match your filters." %}{% endif %}
 {% include "partials/_pagination.html" %}
+</div>
 {% for m in page_obj %}
 {% if m.can_manage_branches and m.restricted_login and m.lifecycle_status != "pending" %}
 <div class="modal fade" id="status-{{ m.pk }}" tabindex="-1" aria-labelledby="status-title-{{ m.pk }}" aria-hidden="true">

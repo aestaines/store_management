@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% load ui %}
 {% block title %}Units of measurement{% endblock %}
+{% block heading %}Units of measurement{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h3 class="page-title mb-0"><i class="fa-solid fa-ruler-combined text-primary me-2"></i>Units of measurement</h3>
+<div class="d-flex justify-content-end align-items-center mb-3">
+
   {% if can_manage %}<div><a href="{% url 'catalog:conversion_create' %}" class="btn btn-outline-primary"><i class="fa-solid fa-right-left me-1"></i>Add conversion</a>
     <a href="{% url 'catalog:unit_create' %}" class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i>Add unit</a></div>{% endif %}
 </div>

@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Import personnel{% endblock %}
+{% block heading %}Import personnel{% endblock %}
 {% block content %}
-<h3 class="page-title mb-3">Import personnel</h3>
+
 <p class="text-muted">Upload a CSV or XLSX file for one business. New accounts use Personnel. Legacy job labels do not grant permissions. Accounts remain pending and cannot sign in until activated.</p>
 <a class="btn btn-outline-secondary mb-3" href="{% url 'accounts:personnel_list' %}{% if entity %}?business={{ entity.pk }}{% endif %}">Back to personnel</a> <a class="btn btn-outline-secondary mb-3" href="{% url 'accounts:personnel_import_history' %}">Import history</a>
 {% for error in errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}

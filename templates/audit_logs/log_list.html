@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Audit logs{% endblock %}
+{% block heading %}Audit logs{% endblock %}
 {% block content %}
-<h3 class="page-title mb-3"><i class="fa-solid fa-clipboard-list text-primary me-2"></i>Audit logs</h3>
+
 <form class="row g-2 mb-3" method="get">
   <div class="col-md-3"><div class="input-group"><span class="input-group-text"><i class="fa-solid fa-magnifying-glass"></i></span><input name="q" value="{{ q }}" class="form-control" placeholder="User, record or message"></div></div>
   <div class="col-md-2"><select name="module" class="form-select"><option value="">All modules</option>

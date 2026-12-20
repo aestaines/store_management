@@ -1,0 +1,14 @@
+<form method="get" class="org-toolbar">
+  {% if tab %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+  <input type="hidden" name="per_page" value="{{ per_page }}">
+  <div class="org-search">
+    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+    <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="{{ hint }}" aria-label="{{ hint }}">
+  </div>
+  <select class="form-select" name="status" aria-label="Status">
+    <option value="">All statuses</option>
+    <option value="active"{% if status == "active" %} selected{% endif %}>Active</option>
+    <option value="inactive"{% if status == "inactive" %} selected{% endif %}>Inactive</option>
+  </select>
+  {% include "partials/_filter_actions.html" %}
+</form>
