@@ -229,6 +229,9 @@ class InternalMail(TimeStampedModel):
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     audience = models.CharField(max_length=16, default="selected")
     recipients = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="+")
+    cc = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="+", blank=True)
+    bcc = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="+", blank=True)
+    rich_body = models.TextField(blank=True)
     subject = models.CharField(max_length=180, blank=True)
     body = models.TextField(blank=True)
     style = models.CharField(max_length=16, default="letter")
@@ -308,3 +311,15 @@ class ChatReaction(models.Model):
     class Meta:
         default_permissions = ()
         constraints = [models.UniqueConstraint(fields=["post", "user"], name="one_chat_reaction_per_person")]
+
+
+class MailAttachment(models.Model):
+    mail = models.ForeignKey(InternalMail, on_delete=models.CASCADE, related_name="attachments")
+    storage_key = models.CharField(max_length=100, unique=True)
+    filename = models.CharField(max_length=200)
+    media_type = models.CharField(max_length=100)
+    size = models.PositiveIntegerField()
+
+    class Meta:
+        default_permissions = ()
+        ordering = ["pk"]

@@ -1,0 +1,62 @@
+<form id="mail-composer" method="post" enctype="multipart/form-data" data-people="{% url 'core:messages' scope 'people' %}">
+  {% csrf_token %}
+  <h2 class="h5 mb-3">Internal mail</h2>
+  {% if form.errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}{{ form.rich_body.errors }}Review the highlighted fields and reselect any new files.</div>{% endif %}
+  {% for field, selected in recipient_fields %}
+  <div class="mail-address" data-field="{{ field.name }}">
+    <label for="search-{{ field.name }}">{{ field.label }}</label>
+    <div class="mail-chips">
+      {% for person in selected %}
+      <span class="mail-chip">{{ person.display_name }} (@{{ person.username }})<input type="hidden" name="{{ field.name }}" value="{{ person.pk }}"><button type="button" aria-label="Remove {{ person.display_name }}">×</button></span>
+      {% endfor %}
+      <input type="search" id="search-{{ field.name }}" placeholder="Type a name or username" autocomplete="off" aria-controls="matches-{{ field.name }}">
+    </div>
+    <div class="mail-results shadow" id="matches-{{ field.name }}" hidden></div>
+  </div>
+  {{ field.errors }}
+  {% empty %}
+  <label for="id_audience">Platform audience</label>{{ form.audience }}{{ form.audience.errors }}
+  {% endfor %}
+  <div class="row g-2 my-2">
+    <div class="col-sm-8"><label for="id_subject">Subject</label>{{ form.subject }}{{ form.subject.errors }}</div>
+    <div class="col-sm-4"><label for="id_style">Message style</label>{{ form.style }}{{ form.style.errors }}</div>
+  </div>
+  <div class="border rounded-3 my-3">
+    <div class="mail-format bg-body-tertiary border-bottom p-2" role="group" aria-label="Text formatting" hidden>
+      <button type="button" data-command="bold" title="Bold"><b>B</b></button>
+      <button type="button" data-command="italic" title="Italic"><i>I</i></button>
+      <button type="button" data-command="underline" title="Underline"><u>U</u></button>
+      <button type="button" data-command="strikeThrough" title="Strikethrough"><s>S</s></button>
+      <button type="button" data-command="insertUnorderedList" title="Bulleted list"><i class="fa-solid fa-list-ul"></i></button>
+      <button type="button" data-command="insertOrderedList" title="Numbered list"><i class="fa-solid fa-list-ol"></i></button>
+      <button type="button" data-command="createLink" title="Insert link"><i class="fa-solid fa-link"></i> Link</button>
+      <button type="button" data-command="unlink" title="Remove link"><i class="fa-solid fa-link-slash"></i></button>
+      <button type="button" data-command="removeFormat" title="Clear formatting"><i class="fa-solid fa-eraser"></i></button>
+    </div>
+    <div id="mail-editor" class="p-3 text-break" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message" hidden>{% if editor_html %}{{ editor_html|safe }}{% else %}{{ form.body.value|default:""|linebreaksbr }}{% endif %}</div>
+    {{ form.body }}{{ form.body.errors }}
+    <input type="hidden" name="rich_body" id="mail-rich">
+  </div>
+  <dialog class="rounded-3 border bg-body text-body" aria-label="Insert link">
+    <label class="d-block">Web address<input type="url" placeholder="https://example.com" class="form-control"></label>
+    <div class="mt-3 text-end"><button type="button" class="btn btn-light" data-cancel>Cancel</button>
+    <button type="button" class="btn btn-primary" data-link>Insert link</button></div>
+  </dialog>
+  {% for file in files %}
+  <div class="mb-2 text-break">
+    <a href="{% url 'core:messages' scope 'attachment' %}?item={{ file.pk }}">{{ file.filename }}</a> · {{ file.size|filesizeformat }}
+    <label><input type="checkbox" name="remove_file" value="{{ file.pk }}"> Remove</label>
+  </div>
+  {% endfor %}
+  <label for="mail-files"><i class="fa-solid fa-paperclip"></i> Attach files</label>
+  <input class="form-control mt-1" type="file" id="mail-files" name="attachments" multiple accept="{{ accept }}">
+  <p class="form-text">Up to 5 files, 25 MB combined. Images and documents up to 10 MB each.</p>
+  {% if not business %}<label class="d-block mb-3"><input type="checkbox" name="confirm" value="yes"> I confirm the selected platform audience for delivery.</label>{% endif %}
+  <div class="d-flex gap-2 flex-wrap">
+    <button class="btn btn-primary" name="action" value="send">Send now</button>
+    <button class="btn btn-outline-primary" name="action" value="drafts">Save draft</button>
+    <button class="btn btn-outline-secondary" name="action" value="outbox">Move to outbox</button>
+  </div>
+  <p class="form-text">Outbox holds mail until you open it and choose Send now. Messages stay inside AESBizNiz.</p>
+  <noscript>Enable JavaScript to search recipients and format mail.</noscript>
+</form>
