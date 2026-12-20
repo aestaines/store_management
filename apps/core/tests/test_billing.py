@@ -221,3 +221,52 @@ class BillingTests(TestCase):
         self.assertFalse(PaymentAttachment.objects.exists())
         self.assertFalse(SubscriptionPayment.objects.exists())
         self.assertEqual(BusinessSubscription.objects.get().ends_at, self.sub.ends_at)
+
+    def test_notification_flow_and_scoped_links(self):
+        from django.core import mail
+        from apps.core.models import BillingNotice
+        url = self.issue()
+        with self.captureOnCommitCallbacks(execute=True):
+            self.submit(url)
+        self.assertCountEqual([m.to[0] for m in mail.outbox], [self.owner.email, self.admin.email])
+        self.assertTrue(all(url in m.body and not m.attachments for m in mail.outbox))
+        inbox = reverse("core:notifications")
+        self.assertContains(self.client.get(inbox), "Payment proof received")
+        admin_notice = BillingNotice.objects.get(recipient=self.admin)
+        link = reverse("core:open_notice", args=[admin_notice.pk])
+        self.assertEqual(self.client.post(link).status_code, 404)
+        self.client.force_login(self.admin)
+        self.assertRedirects(self.client.post(link), url)
+        admin_notice.refresh_from_db()
+        self.assertTrue(admin_notice.read_at)
+        pay = SubscriptionPayment.objects.get()
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(url, {"operation": "reject", "payment": pay.pk, "reason": "Check transfer"})
+        self.assertIn("rejected", mail.outbox[-1].subject)
+        self.assertEqual(mail.outbox[-1].to, [self.owner.email])
+        self.submit(url, reference="updated")
+        self.client.force_login(self.admin)
+        pay = SubscriptionPayment.objects.get(reviewed_at=None)
+        with self.captureOnCommitCallbacks(execute=True):
+            data = {"operation": "approve", "payment": pay.pk, "verified": "on"}
+            self.client.post(url, data)
+            self.client.post(url, data)
+        self.assertEqual(len(mail.outbox), 4)
+        self.assertIn("Payment verified", mail.outbox[-1].subject)
+        self.assertIn("ends on", mail.outbox[-1].body)
+        self.client.force_login(self.other)
+        self.assertNotContains(self.client.get(inbox), "Harbor Market")
+        self.business.is_active = False
+        self.business.save()
+        self.client.force_login(self.owner)
+        self.assertNotContains(self.client.get(inbox), "Harbor Market")
+
+    def test_direct_payment_email_failure_keeps_notification(self):
+        from apps.core.models import BillingNotice
+        url = self.issue()
+        with patch("apps.core.notices.send_branded_email", side_effect=OSError), self.assertLogs("django.test", "ERROR"):
+            with self.captureOnCommitCallbacks(execute=True):
+                self.client.post(url, {"operation": "submit", "method": "cash", "amount": 999,
+                                       "verified": "on", "reference": "receipt-1"})
+        self.assertEqual(BillingNotice.objects.get(recipient=self.owner).title, "Payment verified")
+        self.assertEqual(BillingStatement.objects.get().status, "paid")

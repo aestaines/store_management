@@ -93,7 +93,8 @@ def index(request):
 
 def _protected(ids):
     """A plan can leave the current subscription before it ever has a statement."""
-    used = set(BusinessSubscription.objects.filter(plan_id__in=ids).values_list("plan_id", flat=True))
+    used = set(SubscriptionPlan.objects.filter(pk__in=ids, is_public=True).values_list("pk", flat=True))
+    used.update(BusinessSubscription.objects.filter(plan_id__in=ids).values_list("plan_id", flat=True))
     used.update(BillingStatement.objects.filter(plan_id__in=ids).values_list("plan_id", flat=True))
     # Revision switches retain the previous plan ID in the immutable change log.
     history = AuditLog.objects.filter(
@@ -162,7 +163,7 @@ def publish(request, pk=None):
     if pk is not None:
         current = get_object_or_404(SubscriptionPlan.objects.select_for_update(), pk=pk)
         if _protected([pk]):
-            messages.warning(request, "Used plans are protected. Publish a new revision instead.")
+            messages.warning(request, "Hide a listed plan before editing. For used plans, publish a new revision.")
             return redirect("core:subscription_plans")
         before = _plan_snapshot(current)
     catalog = _catalog()
@@ -210,7 +211,7 @@ def publish(request, pk=None):
 def delete_plan(request, pk):
     plan = get_object_or_404(SubscriptionPlan.objects.select_for_update(), pk=pk)
     if _protected([pk]):
-        messages.warning(request, "This revision has subscription or billing history and cannot be deleted.")
+        messages.warning(request, "Listed or previously used revisions cannot be deleted.")
         return redirect("core:subscription_plans")
     before = _plan_snapshot(plan)
     form = forms.Form(request.POST if request.method == "POST" else None)

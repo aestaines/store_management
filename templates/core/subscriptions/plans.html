@@ -15,20 +15,27 @@
     {% include "partials/_filter_actions.html" %}
   </form>
   <div class="table-responsive"><table class="table org-table table-hover align-middle">
-    <thead><tr><th>Plan</th><th>Revision</th><th>Included modules</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+    <thead><tr><th>Plan</th><th>Revision</th><th>Included modules</th><th>Status</th><th>Public pricing</th><th class="text-end">Actions</th></tr></thead>
     <tbody>{% for plan in page_obj %}
       <tr><td><strong>{{ plan.code }}</strong><div class="org-sub text-nowrap">{{ plan.terms }}</div></td><td>v{{ plan.version }}</td>
       <td>{% for module in plan.modules.all %}<span class="org-pill my-1">{{ module.definition.label|default:module.key }}</span> {% endfor %}</td>
       <td>{% if plan.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
+      <td>
+        {% if plan.is_public or plan.price and plan.is_active %}
+        <form method="post" action="{% url 'core:visibility' plan.pk %}" {% if not plan.is_public %}data-confirm="Show {{ plan.code }} v{{ plan.version }}, its price and modules to everyone on the pricing page?"{% endif %}>{% csrf_token %}
+          {% if plan.is_public %}<input type="hidden" name="visibility" value="hide"><button class="btn btn-sm btn-outline-secondary"><i class="fa-solid fa-eye-slash"></i> Hide</button>
+          {% else %}<input type="hidden" name="visibility" value="show"><button class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-globe"></i> List publicly</button>{% endif %}
+        </form>{% else %}Private{% endif %}
+      </td>
       <td class="text-end text-nowrap">
         {% if plan.pk in protected %}
-          <span class="org-pill" title="Protected by subscription or billing history"><i class="fa-solid fa-lock" aria-hidden="true"></i>Protected</span>
+          <span class="org-pill" title="Hide public listings before editing. Used plans remain protected."><i class="fa-solid fa-lock" aria-hidden="true"></i>Protected</span>
         {% else %}
           <a class="btn org-icon" href="{% url 'core:subscription_edit' plan.pk %}" title="Edit plan" aria-label="Edit {{ plan.code }} v{{ plan.version }}"><i class="fa-solid fa-pen" aria-hidden="true"></i></a>
           <a class="btn org-icon text-danger" href="{% url 'core:subscription_delete' plan.pk %}" title="Delete plan" aria-label="Delete {{ plan.code }} v{{ plan.version }}"><i class="fa-solid fa-trash" aria-hidden="true"></i></a>
         {% endif %}
       </td></tr>
-      {% empty %}<tr><td colspan="5" class="text-center text-muted">No plans published yet.</td></tr>{% endfor %}
+      {% empty %}<tr><td colspan="6" class="text-center text-muted">No plans published yet.</td></tr>{% endfor %}
     </tbody>
   </table></div>
   {% include "partials/_pagination.html" %}

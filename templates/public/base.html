@@ -1,0 +1,18 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}Retail POS and inventory for Philippine stores{% endblock %} | AESBizNiz</title>
+<meta name="description" content="Explore AESBizNiz retail software for Philippine stores. Try a sample checkout, compare plans and request store setup.">
+<link rel="stylesheet" href="{% static 'css/public.css' %}">
+</head>
+<body>
+<header><div class="wrap bar">
+<a class="brand" href="{% url 'home' %}"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#2256ed"/><path d="M6 26 15 8h6l9 18h-6L18 14l-6 12" fill="white"/><circle cx="18" cy="24" r="3" fill="#8df1ca"/></svg>AESBizNiz</a>
+<nav><a href="{% url 'home' %}" {% if request.path == '/' %}aria-current="page"{% endif %}>Overview</a><a href="{% url 'features' %}" {% if request.path == '/features/' %}aria-current="page"{% endif %}>Features</a><a href="{% url 'pricing' %}" {% if request.path == '/pricing/' %}aria-current="page"{% endif %}>Pricing</a><a href="{% url 'pricing' %}#faq">FAQ</a></nav>
+<div class="actions"><a href="{% url 'accounts:login' %}">Log in</a><a class="btn" href="{% url 'register' %}">Register store</a></div>
+</div></header>
+<main>{% block content %}{% endblock %}</main>
+<footer><div class="bar wrap"><strong>AESBizNiz Technologies</strong><a href="{% url 'features' %}">Explore features</a><a href="{% url 'pricing' %}">View plans</a><a href="{% url 'accounts:login' %}">Store login ↗</a></div></footer>
+</body></html>
