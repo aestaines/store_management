@@ -33,14 +33,46 @@ def sanitize(value):
     )
 
 
-def validate_attachments(mail, request):
+def quoted_message(source, mode):
+    from django.utils.html import format_html
+    from django.utils.safestring import mark_safe
+    from .templatetags.ui import mail_text
+
+    prefix = "Re:" if mode == "reply" else "Fwd:"
+    subject = source.subject
+    if not subject.lower().startswith(prefix.lower()):
+        subject = f"{prefix} {subject}"
+    stamp = source.sent_at.isoformat(timespec="minutes") if source.sent_at else ""
+    heading = "Original message" if mode == "reply" else "Forwarded message"
+    byline = f"{heading} · {source.sender.display_name} · {stamp}"
+    # Include only the message and sender. No original recipient metadata.
+    body = mark_safe(sanitize(source.rich_body)) if source.rich_body else mail_text(source.body)
+    quote = format_html("<p><br></p><blockquote><p><strong>{}</strong></p>{}</blockquote>", byline, body)
+    return dict(subject=subject[:180], style=source.style,
+                body=f"\n\n{byline}\n{source.body}", rich_body=str(quote))
+
+
+def validate_attachments(mail, request, forwarded=()):
     existing = list(mail.attachments.all()) if mail.pk else []
     remove = set(request.POST.getlist("remove_file"))
     kept = [item for item in existing if str(item.pk) not in remove]
+    kept.extend(forwarded)
     uploads = request.FILES.getlist("attachments")
     if len(kept) + len(uploads) > 5 or sum(f.size for f in kept + uploads) > 25 * MB:
         raise ValidationError("Attach up to five files totaling at most 25 MB.")
     return [item for item in existing if item not in kept], validate_files(uploads)
+
+
+def open_copies(files, stack):
+    storage = FileSystemStorage(location=settings.PRIVATE_MAIL_ROOT)
+    copies = []
+    for item in files:
+        try:
+            stream = stack.enter_context(storage.open(item.storage_key, "rb"))
+        except FileNotFoundError:
+            raise ValidationError("An original file is unavailable. Uncheck it to continue.")
+        copies.append((stream, item.filename, item.media_type))
+    return copies
 
 
 def save_attachments(mail, removed, uploads):

@@ -74,6 +74,9 @@
       </button>
       <ul class="dropdown-menu dropdown-menu-end shadow-sm">
         <li><a class="dropdown-item" href="{% url 'accounts:profile' %}"><i class="fa-solid fa-user fa-fw me-2"></i>My profile</a></li>
+        {% if restricted_workspace %}
+        <li><a class="dropdown-item" href="{% url 'accounts:my_permissions' %}"><i class="fa-solid fa-user-shield fa-fw me-2"></i>My access</a></li>
+        {% endif %}
         <li><a class="dropdown-item" href="{% url 'accounts:appearance' %}"><i class="fa-solid fa-palette fa-fw me-2"></i>Appearance</a></li>
         <li><a class="dropdown-item" href="{% url 'accounts:password_change' %}"><i class="fa-solid fa-key fa-fw me-2"></i>Change password</a></li>
         <li><a class="dropdown-item" href="{% url 'accounts:sessions' %}"><i class="fa-solid fa-laptop fa-fw me-2"></i>My sessions</a></li>

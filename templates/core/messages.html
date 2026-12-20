@@ -75,7 +75,13 @@
   <a class="d-block border-top p-3" href="{% url 'core:messages' scope 'attachment' %}?item={{ file.pk }}"><i class="fa-solid fa-paperclip me-2"></i>{{ file.filename }} · {{ file.size|filesizeformat }}</a>
   {% endfor %}
 </article>
-{% if delivery %}<form method="post" class="mt-3">{% csrf_token %}<button class="btn btn-outline-secondary" name="action" value="unread">Mark unread</button></form>{% endif %}
+<div class="d-flex flex-wrap gap-2 mt-3">
+{% if enabled and mail.business_id %}
+  <a class="btn btn-primary" href="{% url 'core:messages' scope 'reply' %}?item={{ mail.pk }}"><i class="fa-solid fa-reply me-2"></i>Reply</a>
+  <a class="btn btn-outline-primary" href="{% url 'core:messages' scope 'forward' %}?item={{ mail.pk }}"><i class="fa-solid fa-share me-2"></i>Forward</a>
+{% endif %}
+{% if delivery %}<form method="post">{% csrf_token %}<button class="btn btn-outline-secondary" name="action" value="unread">Mark unread</button></form>{% endif %}
+</div>
 {% else %}
 {% if folder == "chat" %}<a class="btn btn-outline-primary float-end" href="{% url 'core:messages' scope 'new-chat' %}">New chat</a>{% endif %}
 <h2 class="h5 mb-3">{{ folder|title }}</h2>

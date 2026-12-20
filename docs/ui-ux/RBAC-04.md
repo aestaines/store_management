@@ -8,7 +8,7 @@
 2. Organization → Job positions → Role planner recommends a business role. Assign the employee to that position and an active branch. A title alone grants nothing.
 3. Business Users → Personnel → Permissions shows the saved template, individual decisions and branch roles. The same link appears in Edit personnel. Inherit, Allow and Deny are separate decisions. Save returns to the editor. Allow records a business exception without bypassing branch approval. Deny blocks matching live views.
 4. The primary business owner selects the branch, reviews the named employee and actions, confirms and chooses Approve role. Revoke role removes that assignment. A delegated administrator can change only permitted individual settings. The platform administrator cannot approve a business role.
-5. Active personnel with a restricted login open My permissions and select their branch. Available now contains read-only links to approved product, inventory and sales records. Products require a stock record in the branch. POS, mutations and other operational endpoints remain outside this release.
+5. Active personnel with a restricted login open My access from the account dropdown and select their branch. Available now contains read-only links to approved product, inventory and sales records. Products require a stock record in the branch. POS, mutations and other operational endpoints remain outside this release.
 
 ## Review and acceptance
 
@@ -18,8 +18,8 @@ Branches wrap on small screens. The template value, saved decision and resulting
 
 Use **User** for the ordinary business account type. **Personnel** remains the staff directory, employment and onboarding area. Existing database values and old import files retain the Personnel code. Display a job position separately from the account type. The name change has no effect on authorization.
 
-## Proposed employee view · My access
+## Employee view · My access
 
-![Proposed My access screen](my-access-proposal.svg)
+![My access wireframe](my-access-proposal.svg)
 
-The current My permissions page still shows saved settings. In the proposed version, show the signed-in user's position, assigned branches and tools currently available for the selected branch. Provide an empty state with instructions to contact the business administrator. Do not show internal role definitions, individual decisions, approval history or other employees' permissions. Authorized managers retain the detailed Personnel editor. No new permission is needed for this personal summary. Continue checking each destination independently.
+The account dropdown places My access below My profile for activated users with a restricted login. The sidebar no longer includes a permissions link. Show the current position, assigned branches and available branch tools. Switching branches here only changes the summary. The empty state directs users to their business administrator. The management screen retains role approvals, overrides and template details. The employee view omits them. No additional permission is required. Each destination checks access independently.
