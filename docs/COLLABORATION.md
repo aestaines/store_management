@@ -11,7 +11,15 @@ This is the first business communication release in the Collaboration section of
 5. Select one colleague to create a direct chat. Select two or more and give the group a name to start a group conversation. The live view refreshes every five seconds while visible. Open Older messages for earlier history. Confirm that nonparticipants cannot enter, including the owner. Remove membership and verify the next refresh closes access.
 6. A platform administrator can compose announcements for owners, administrators, both, or everyone in active businesses. Check the audience confirmation before sending. Each qualifying business membership receives a copy, even without a collaboration subscription. The platform has no private chat or mailbox inspection privilege. Use synthetic users in an isolated environment for broadcast tests.
 
-No external SMTP delivery, background mail worker or WebSocket service is needed. Attachments, mentions, branch channels, moderation tools, configurable retention and transaction links remain future work. Broad announcements currently deliver in a single transaction. Load-test audience size before large deployments.
+No external SMTP delivery, background mail worker or WebSocket service is needed. Mail attachments, mentions, branch channels, moderation tools, configurable retention and transaction links remain future work. Broad announcements currently deliver in a single transaction. Load-test audience size before large deployments.
+
+## Chat media and reactions
+
+- Use the paperclip to select documents or media. Use the picture button for photos and videos, paste an image, or drop files on the composer. Remove unwanted previews before sending. Captions are optional.
+- Each message accepts up to five files totaling 25 MB. Each photo or document can be up to 10 MB. Images support JPEG, PNG, GIF and WebP up to 16 megapixels. Documents support PDF, Word, Excel, UTF-8 text and CSV. Videos support MP4 and MOV. Playback depends on browser codec support. Download is available separately.
+- Use the smile button in the composer to insert emoji. Use the smile beside a message to react. Picking another reaction replaces yours. Picking the same one again removes it.
+- Run `python manage.py migrate`. Keep `PRIVATE_CHAT_ROOT` outside the public media directory, writable by the app, persistent across deployments, backed up and shared by all app instances. Allow multipart requests slightly larger than 25 MB at the proxy. Each download and video range request requires current participant, membership and module access.
+- Upload checks cover formats and sizes. They do not scan for malware or transcode video. Files retain their original metadata. Plan storage monitoring, retention and scanning before broad rollout.
 
 ## Master data lifecycle
 

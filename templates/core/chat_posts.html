@@ -1,8 +1,27 @@
 {% for post in posts %}
-<div class="d-flex mb-2 {% if post.author_id == user.pk %}justify-content-end{% endif %}">
-  <div class="rounded p-2 text-break {% if post.author_id == user.pk %}bg-primary-subtle{% else %}bg-body-tertiary{% endif %}" style="max-width:85%">
-    <small class="text-muted">{{ post.author.display_name }} · {{ post.created_at|date:"M j, H:i" }}</small>
-    <div>{{ post.body|linebreaksbr }}</div>
+<article class="chat-row {% if post.author_id == user.pk %}chat-own{% endif %}" data-post="{{ post.pk }}">
+  <div class="chat-initial" aria-hidden="true">{{ post.author.display_name|first|upper }}</div>
+  <div class="chat-content">
+    <div class="chat-meta"><strong>{{ post.author.display_name }}</strong> · {{ post.created_at|date:"M j, H:i" }}</div>
+    {% if post.body %}<div class="chat-bubble">{{ post.body|linebreaksbr }}</div>{% endif %}
+    {% for file in post.attachments.all %}
+    {% url 'core:chat_file' file.pk as file_url %}
+    <div class="chat-attachment">
+      {% if file.kind == "image" %}<a href="{{ file_url }}" target="_blank" rel="noopener"><img src="{{ file_url }}" alt="{{ file.filename }}" loading="lazy"></a>
+      {% elif file.kind == "video" %}<video controls playsinline preload="metadata" aria-label="{{ file.filename }}" src="{{ file_url }}"></video>{% endif %}
+      <a class="chat-download" href="{{ file_url }}?download=1" download>
+        {% include "core/chat_icon.html" with name='download' only %}
+        <span class="text-truncate">{{ file.filename }}</span><small>{{ file.size|filesizeformat }}</small>
+      </a>
+    </div>
+    {% endfor %}
+    <form method="post" class="chat-reactions" data-no-loading>{% csrf_token %}
+      <input type="hidden" name="action" value="react"><input type="hidden" name="post" value="{{ post.pk }}">
+      <div class="chat-counts">{% for symbol, count in post.counts.items %}<button name="emoji" value="{{ symbol }}" aria-pressed="{% if symbol == post.mine %}true{% else %}false{% endif %}">{{ symbol }} {{ count }}</button>{% endfor %}</div>
+      <details><summary aria-label="React to message" title="React to message">{% include "core/chat_icon.html" with name='smile' only %} +</summary>
+        <div class="chat-palette">{% for symbol in reaction_choices %}<button name="emoji" value="{{ symbol }}" title="React {{ symbol }}">{{ symbol }}</button>{% endfor %}</div>
+      </details>
+    </form>
   </div>
-</div>
-{% empty %}<p class="text-muted text-center p-3">Start the conversation.</p>{% endfor %}
+</article>
+{% empty %}<p class="text-muted text-center p-4">Start the conversation.</p>{% endfor %}

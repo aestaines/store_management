@@ -8,6 +8,7 @@
   <script src="{% static 'js/appearance.js' %}?v=3"></script>
   {% include "partials/_assets_css.html" %}
   <link rel="stylesheet" href="{% static 'css/workspace.css' %}">
+  {% block page_styles %}{% endblock %}
 </head>
 <body>
 {% include "partials/_toasts.html" %}

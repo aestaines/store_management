@@ -1,0 +1,37 @@
+<div class="d-flex align-items-center gap-2 pb-3">
+  <a class="btn btn-light rounded-circle" aria-label="Back to chats" href="{% url 'core:messages' scope 'chat' %}">{% include "core/chat_icon.html" with name='back' only %}</a>
+  <div class="flex-grow-1 text-break">
+    <h2 class="h5 mb-0">{% if room.title %}{{ room.title }}{% else %}{% for person in room.members.all %}{% if person != user %}{{ person.display_name }}{% endif %}{% endfor %}{% endif %}</h2>
+    <small class="text-muted">{{ business.registered_name }} · {% if room.title %}{{ room.members.all|length }} members{% else %}Direct chat{% endif %}</small>
+  </div>
+  {% if room.title %}<details class="workspace-pop"><summary class="btn btn-light" aria-label="Group members">{% include "core/chat_icon.html" with name='members' only %}</summary>
+    <div class="workspace-panel shadow p-3">{% for person in room.members.all %}<div>{{ person.display_name }}</div>{% endfor %}</div>
+  </details>{% endif %}
+</div>
+{% if older %}<a class="btn btn-link" href="?item={{ room.pk }}&amp;before={{ older }}">Older messages</a>{% endif %}
+{% if historical %}<a href="?item={{ room.pk }}">Return to live chat</a>{% endif %}
+<div id="{% if historical %}past-posts{% else %}chat-stream{% endif %}" class="chat-stream" aria-label="Conversation">{% include "core/chat_posts.html" %}</div>
+<div role="status" id="chat-status" class="small text-muted pt-1"></div>
+{% if not historical %}
+{% if chat_error %}<div class="alert alert-danger" role="alert">{{ chat_error }}</div>{% endif %}
+<form method="post" enctype="multipart/form-data" id="chat-form" data-no-loading>{% csrf_token %}
+  <input type="hidden" name="action" value="post">
+  <div id="chat-preview" class="d-flex gap-2 overflow-auto" aria-live="polite"></div>
+  <div class="chat-compose">
+    <label class="chat-tool" title="Attach files, photos or videos">
+      {% include "core/chat_icon.html" with name='attach' only %}<span class="visually-hidden">Attach files, photos or videos</span>
+      <input class="visually-hidden" type="file" id="chat-files" name="attachments" accept="{{ accept }}" multiple>
+    </label>
+    <label id="photo-tool" hidden class="chat-tool" title="Choose photos or videos">
+      {% include "core/chat_icon.html" with name="photo" only %}
+      <span class="visually-hidden">Choose photos or videos</span>
+      <input class="visually-hidden" type="file" id="chat-photos" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime" multiple>
+    </label>
+    <textarea name="body" aria-label="Message" placeholder="Write a message…" rows="1" maxlength="4000">{{ draft }}</textarea>
+    <button type="button" class="chat-tool" aria-label="Choose emoji" aria-controls="emoji-grid" aria-expanded="false">{% include "core/chat_icon.html" with name='smile' only %}</button>
+    <button type="submit" class="btn btn-primary rounded-circle chat-send" aria-label="Send" title="Send">{% include "core/chat_icon.html" with name='send' only %}</button>
+  </div>
+  <div id="emoji-grid" hidden>{% for symbol in emoji_choices %}<button type="button" data-emoji="{{ symbol }}">{{ symbol }}</button>{% endfor %}</div>
+  <small class="text-muted d-block mt-1">Up to 5 files · 25 MB total · 10 MB per document or image · MP4 or MOV video</small>
+</form>
+{% endif %}
