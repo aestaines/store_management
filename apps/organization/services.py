@@ -197,14 +197,10 @@ def set_organization_status(*, actor, business_entity, kind, object_id, is_activ
     if target.is_active == is_active:
         return target
     if not is_active:
-        current = PersonnelPositionAssignment.objects.filter(ended_at__isnull=True)
-        if kind == "unit":
-            if OrganizationUnit.objects.filter(parent=target, is_active=True).exists() or current.filter(unit=target).exists():
-                raise ValidationError("Transfer current personnel and active child units before deactivation.")
-        elif kind == "position" and current.filter(position=target).exists():
-            raise ValidationError("Transfer current personnel before deactivating this position.")
-        elif kind == "unit_type" and OrganizationUnit.objects.filter(unit_type=target, is_active=True).exists():
-            raise ValidationError("Deactivate or reclassify active units before deactivating this type.")
+        from apps.core.lifecycle import reason
+        blocker = reason(target)
+        if blocker:
+            raise ValidationError(blocker)
     else:
         if kind == "unit":
             if not OrganizationUnitType.objects.filter(pk=target.unit_type_id, business_entity=entity, is_active=True).exists():

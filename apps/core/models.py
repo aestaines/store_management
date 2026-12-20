@@ -210,3 +210,63 @@ class MarketApplication(TimeStampedModel):
     class Meta:
         ordering = ["position", "name", "pk"]
         default_permissions = ()
+
+
+class InternalMail(TimeStampedModel):
+    business = models.ForeignKey("stores.BusinessEntity", null=True, on_delete=models.PROTECT)
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    audience = models.CharField(max_length=16, default="selected")
+    recipients = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="+")
+    subject = models.CharField(max_length=180, blank=True)
+    body = models.TextField(blank=True)
+    style = models.CharField(max_length=16, default="letter")
+    folder = models.CharField(max_length=12, default="drafts")
+    sent_at = models.DateTimeField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        indexes = [models.Index(fields=["sender", "business", "folder"])]
+
+
+class MailDelivery(models.Model):
+    mail = models.ForeignKey(InternalMail, on_delete=models.CASCADE, related_name="deliveries")
+    business = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    read_at = models.DateTimeField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=["mail", "business", "recipient"], name="unique_internal_delivery")]
+        indexes = [models.Index(fields=["recipient", "business", "read_at"])]
+
+
+class Conversation(TimeStampedModel):
+    business = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
+    title = models.CharField(max_length=120, blank=True)
+    direct_pair = models.CharField(max_length=48, null=True)
+    members = models.ManyToManyField(settings.AUTH_USER_MODEL, through="ChatParticipant")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=["business", "direct_pair"], name="unique_business_pair")]
+
+
+class ChatParticipant(models.Model):
+    room = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="participants")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    last_seen = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=["room", "user"], name="unique_room_member")]
+
+
+class ChatPost(models.Model):
+    room = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="posts")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+        indexes = [models.Index(fields=["room", "id"])]

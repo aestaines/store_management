@@ -52,7 +52,8 @@ def overview(request, business_id):
     if tab not in models:
         tab = "units"
     model, field = models[tab]
-    rows = model.objects.filter(business_entity=entity)
+    from apps.core.lifecycle import annotate_usage
+    rows = annotate_usage(model.objects.filter(business_entity=entity))
     query = request.GET.get("q", "").strip()[:150]
     if query:
         rows = rows.filter(**{field+"__icontains": query})

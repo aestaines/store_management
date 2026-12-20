@@ -125,6 +125,9 @@ def category_delete(request, pk):
 
 def _toggle(request, obj, redirect_name):
     old = {"is_active": obj.is_active}
+    from apps.core.lifecycle import blocked
+    if blocked(request, obj):
+        return redirect(f"catalog:{redirect_name}")
     obj.is_active = not obj.is_active
     obj.save(update_fields=["is_active", "updated_at"])
     audit.record(Action.UPDATE, "catalog", request=request, instance=obj, old=old, new={"is_active": obj.is_active},
@@ -495,7 +498,8 @@ def _sort_product_queryset(request, queryset):
 
 @access_required(VIEW)
 def product_list(request):
-    qs = _filtered_product_queryset(request)
+    from apps.core.lifecycle import annotate_usage
+    qs = annotate_usage(_filtered_product_queryset(request))
     qs, sort_key, sort_direction = _sort_product_queryset(request, qs)
     stock = request.GET.get("stock")
     columns = [
@@ -966,6 +970,9 @@ def product_edit(request, pk):
 def product_toggle(request, pk):
     product = get_object_or_404(Product, pk=pk)
     old = {"is_active": product.is_active}
+    from apps.core.lifecycle import blocked
+    if blocked(request, product):
+        return redirect("catalog:product_detail", pk=pk)
     product.is_active = not product.is_active
     product.save(update_fields=["is_active", "updated_at"])
     product.variants.filter(is_default=True).update(is_active=product.is_active)
@@ -996,7 +1003,11 @@ def product_bulk_status(request):
         return redirect(request.POST.get("next_url") or reverse("catalog:product_list"))
 
     target_status = action == "restore"
-    products = list(Product.objects.filter(pk__in=selected_ids).order_by("pk"))
+    from apps.core.lifecycle import annotate_usage
+    products = list(annotate_usage(Product.objects.filter(pk__in=selected_ids)).order_by("pk"))
+    if not target_status and any(p.is_active and p.usage_reason for p in products):
+        messages.error(request, "Selection includes products still in use. No products were archived.")
+        return redirect("catalog:product_list")
     if not products:
         messages.warning(request, "No selected products were found.")
         return redirect(request.POST.get("next_url") or reverse("catalog:product_list"))
@@ -1039,7 +1050,8 @@ def product_detail(request, pk):
 
     product = get_object_or_404(Product.objects.select_related("category", "subcategory", "brand", "base_unit",
                                                                "purchase_unit", "selling_unit"), pk=pk)
-    variants = product.variants.prefetch_related("barcodes")
+    from apps.core.lifecycle import annotate_usage
+    variants = annotate_usage(product.variants.prefetch_related("barcodes"))
     return render(request, "catalog/product_detail.html", {
         "product": product, "variants": variants,
         "conversions": product.unit_conversions.select_related("from_unit", "to_unit"),
@@ -1115,6 +1127,9 @@ def variant_toggle(request, pk):
     if variant.is_default:
         messages.error(request, "The default variant follows the product. Archive the product instead.")
     else:
+        from apps.core.lifecycle import blocked
+        if blocked(request, variant):
+            return redirect("catalog:product_detail", pk=variant.product_id)
         variant.is_active = not variant.is_active
         variant.save(update_fields=["is_active", "updated_at"])
         messages.success(request, f"Variant '{variant.name}' is now {'active' if variant.is_active else 'inactive'}.")

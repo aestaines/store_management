@@ -67,6 +67,8 @@ NAVIGATION = [
          "perms": [P + "manage_purchases"], "match": ["purchases:return"]},
     ]},
     {"section": "Business", "items": [
+        {"label": "Mail and chat", "icon": "fa-envelope", "url": "core:communications",
+         "perms": [], "match": ["core:communications", "core:messages"]},
         {"label": "Customers", "icon": "fa-address-book", "url": "customers:customer_list",
          "perms": [P + "manage_customers"], "match": ["customers:"]},
         {"label": "Promotions", "icon": "fa-tags", "url": "promotions:list",
@@ -100,6 +102,9 @@ NAVIGATION = [
 
 
 def _allowed(user, item):
+    if item["url"] == "core:communications":
+        from .collaboration import businesses
+        return user.is_authenticated and (user.is_superuser or businesses(user).exists())
     if item.get("url") == "stores:settings" and not user.has_perm(P + "manage_settings"):
         from apps.stores.setup_scope import owned_businesses
         return user.is_authenticated and owned_businesses(user).exists()

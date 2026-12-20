@@ -35,3 +35,28 @@ def cellfmt(value):
     if value is None:
         return "-"
     return value
+
+
+@register.simple_tag
+def usage_blocker(obj):
+    from apps.core.lifecycle import reason
+    return reason(obj)
+
+
+@register.filter
+def mail_text(value):
+    """Only produce fixed presentation tags. User-supplied HTML remains escaped."""
+    import re
+    from django.utils.html import format_html, format_html_join
+
+    tags = {"**": "<strong>{}</strong>", "__": "<u>{}</u>", "~~": "<em>{}</em>"}
+    tokens = re.split(r"(\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\n)", value)
+    parts = []
+    for i, token in enumerate(tokens):
+        if i % 2 == 0:
+            parts.append(token)
+        elif token == "\n":
+            parts.append(format_html("<br>{}", ""))
+        else:
+            parts.append(format_html(tags[token[:2]], token[2:-2]))
+    return format_html_join("", "{}", ((part,) for part in parts))

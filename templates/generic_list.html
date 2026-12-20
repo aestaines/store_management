@@ -104,7 +104,11 @@
               <td class="text-end text-nowrap">
                 {% for a in actions %}
                   {% if not a.when or obj|attr:a.when %}
-                    {% if a.modal_post %}
+                    {% if "_toggle" in a.url and obj.is_active and obj.usage_reason or "delete" in a.url and obj.delete_reason %}
+                      <span tabindex="0" title="{% if 'delete' in a.url %}{{ obj.delete_reason }}{% else %}{{ obj.usage_reason }}{% endif %}">
+                        <button type="button" disabled class="btn btn-sm btn-outline-secondary" aria-label="{{ a.label }} unavailable"><i class="fa-solid fa-lock"></i></button>
+                      </span>
+                    {% elif a.modal_post %}
                       <button
                         type="button"
                         class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}"

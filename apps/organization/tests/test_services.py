@@ -168,6 +168,12 @@ class OrganizationTests(TestCase):
             email="life@example.com", role="Cashier", employee_id="EMP-LIFE")
         assignment = assign_position(actor=self.owner, business_entity=self.a, membership_id=member.pk,
             position_id=position.pk, unit_id=child.pk)
+        from django.urls import reverse
+        self.client.force_login(self.owner)
+        for tab in ("types", "units", "positions"):
+            page = self.client.get(reverse("organization:overview", args=[self.a.pk]), {"tab": tab})
+            self.assertContains(page, "disabled aria-label=\"Deactivate unavailable")
+            self.assertNotContains(page, "Confirm status change")
         def status(kind, target, active=False, actor=self.owner):
             return set_organization_status(actor=actor, business_entity=self.a, kind=kind,
                 object_id=target.pk, is_active=active)

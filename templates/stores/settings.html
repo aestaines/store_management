@@ -170,7 +170,7 @@
       <td>{% if w.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
       <td class="text-end text-nowrap"><a class="btn org-icon" href="{% url 'stores:warehouse_edit' w.pk %}?return_tab=warehouses" title="Edit {{ w.name }}" aria-label="Edit {{ w.name }}"><i class="fa-solid fa-pen"></i></a>
         <form method="post" action="{% url 'stores:warehouse_toggle' w.pk %}?tab=warehouses" class="d-inline" data-confirm="{% if w.is_active %}Deactivate{% else %}Activate{% endif %} {{ w.name }}?">{% csrf_token %}
-          <button class="btn btn-sm btn-outline-secondary" title="Change warehouse status" aria-label="Change status for {{ w.name }}" type="submit"><i class="fa-solid {% if w.is_active %}fa-toggle-on{% else %}fa-toggle-off{% endif %}"></i></button></form></td></tr>
+          <button class="btn btn-sm btn-outline-secondary" {% if w.is_active and w.usage_reason %}disabled title="{{ w.usage_reason }}"{% else %}title="Change warehouse status"{% endif %} aria-label="Change status for {{ w.name }}" type="submit"><i class="fa-solid {% if w.is_active %}fa-toggle-on{% else %}fa-toggle-off{% endif %}"></i></button></form></td></tr>
     {% empty %}
       <tr><td colspan="6" class="text-center text-muted py-3">{% if listing.q or listing.status %}No records match these filters.{% else %}No warehouses yet.{% endif %}</td></tr>
     {% endfor %}

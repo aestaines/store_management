@@ -6,6 +6,12 @@ class BootstrapFormMixin:
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if "is_active" in self.fields and getattr(self, "instance", None):
+            from .lifecycle import reason
+            blocker = reason(self.instance)
+            if blocker:
+                self.fields["is_active"].disabled = True
+                self.fields["is_active"].help_text = blocker
         for field in self.fields.values():
             widget = field.widget
             if isinstance(widget, (forms.CheckboxSelectMultiple, forms.CheckboxInput)):

@@ -165,6 +165,12 @@ def _apply_row(row, errors):
         variant = ProductVariant(product=product, name="Standard", is_default=True, sku=sku or generate_sku(category))
     else:
         product = variant.product
+        if not active:
+            from apps.core.lifecycle import reason
+            blocker = reason(product)
+            if blocker:
+                errors.append(blocker)
+                return False
         for k, v in values.items():
             setattr(product, k, v)
         product.save()

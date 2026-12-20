@@ -39,6 +39,7 @@ WAREHOUSE = BRANCH + ("warehouse",)
 PLUGINS = (
     Plugin("aes.platform", "1.1.0", (
         Module("help", "Help & FAQ", "core:help_center", (("view", None),)),
+        Module("collaboration", "Mail and chat", "core:communications", (("use", None),), setup=BUSINESS),
         Module("dashboard", "Dashboard", "dashboard:index",
                (("view", "accounts.view_dashboard"),)),
         Module("organization", "Organization", "organization:index",

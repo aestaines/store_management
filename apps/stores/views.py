@@ -63,12 +63,13 @@ def settings_view(request):
     selected_tab = request.GET.get("tab", "business")
     if selected_tab not in REGISTRATION_TABS:
         selected_tab = "business"
+    from apps.core.lifecycle import annotate_usage
     panels = {
         "business": (scope.entities.select_related("registration_document", "primary_owner")
                      .order_by("registered_name", "pk"), ("registered_name", "business_name", "code", "tin")),
         "branches": (scope.stores.select_related("business_entity", "registration_document")
                      .order_by("name", "pk"), ("name", "code", "branch_code", "business_entity__registered_name", "city")),
-        "warehouses": (scope.warehouses.select_related("store__business_entity").order_by("name", "pk"),
+        "warehouses": (annotate_usage(scope.warehouses).select_related("store__business_entity").order_by("name", "pk"),
                        ("name", "code", "store__name", "store__code", "store__business_entity__registered_name")),
         "terminals": (scope.terminals.select_related("store", "store__business_entity").order_by("name", "pk"),
                       ("name", "code", "store__name", "store__code", "store__business_entity__registered_name", "machine_serial_number", "machine_identification_number")),
@@ -247,6 +248,9 @@ def warehouse_toggle(request, pk):
         messages.error(request, "Choose another default warehouse for this store before deactivating this one.")
         return redirect(_settings_url(request.GET.get("tab", "warehouses")))
     old = {"is_active": warehouse.is_active}
+    from apps.core.lifecycle import blocked
+    if blocked(request, warehouse):
+        return redirect(_settings_url("warehouses"))
     warehouse.is_active = not warehouse.is_active
     warehouse.save(update_fields=["is_active"])
     audit.record(Action.CONFIG, "stores", request=request, instance=warehouse, old=old,

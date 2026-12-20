@@ -1,0 +1,241 @@
+"""Internal correspondence. Broadcasts grant delivery only, never tenant access."""
+from django import forms
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models import Exists, F, OuterRef, Q
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
+from apps.accounts.models import BusinessEntityMembership, BusinessEntityStaffMembership, User
+from apps.stores.models import BusinessEntity
+from .entitlements import module_status
+from .forms import BootstrapFormMixin
+from .models import ChatParticipant, ChatPost, Conversation, InternalMail, MailDelivery
+from .utils import listing_pagination
+
+KEY = "aes.platform.collaboration"
+AUDIENCES = (("owners", "All owners"), ("admins", "All business administrators"),
+             ("leaders", "All owners and administrators"), ("everyone", "Everyone in active businesses"))
+
+
+def memberships(audience="everyone"):
+    active = dict(is_active=True, user__is_active=True, user__is_superuser=False, business_entity__is_active=True)
+    leaders = BusinessEntityMembership.objects.filter(
+        Q(role="administrator") | Q(role="owner", user_id=F("business_entity__primary_owner_id")), **active)
+    if audience in ("owners", "admins"):
+        leaders = leaders.filter(role="owner" if audience == "owners" else "administrator")
+    yield leaders
+    if audience == "everyone":
+        yield BusinessEntityStaffMembership.objects.filter(lifecycle_status="active", **active)
+
+
+def directory(business):
+    leaders, staff = memberships()
+    return User.objects.filter(
+        Q(pk__in=leaders.filter(business_entity=business).values("user_id")) |
+        Q(pk__in=staff.filter(business_entity=business).values("user_id"))
+    ).order_by("first_name", "last_name", "username")
+
+
+def businesses(user):
+    leaders, staff = memberships()
+    return BusinessEntity.objects.filter(
+        Q(pk__in=leaders.filter(user=user).values("business_entity_id")) |
+        Q(pk__in=staff.filter(user=user).values("business_entity_id"))
+    ).order_by("registered_name", "pk")
+
+
+class People(forms.ModelMultipleChoiceField):
+    def label_from_instance(self, user):
+        return f"{user.display_name} (@{user.username})"
+
+
+class Compose(BootstrapFormMixin, forms.Form):
+    recipients = People(queryset=User.objects.none(), required=False, widget=forms.CheckboxSelectMultiple)
+    audience = forms.ChoiceField(choices=AUDIENCES)
+    subject = forms.CharField(max_length=180, required=False)
+    style = forms.ChoiceField(choices=(("letter", "Letter"), ("notice", "Announcement"), ("brief", "Compact")))
+    body = forms.CharField(max_length=20000, required=False, widget=forms.Textarea(attrs={"rows": 9}))
+
+    def __init__(self, *args, people, **kwargs):
+        super().__init__(*args, **kwargs)
+        if people is None:
+            del self.fields["recipients"]
+        else:
+            del self.fields["audience"]
+            self.fields["recipients"].queryset = people
+
+    def clean(self):
+        data = super().clean()
+        if self.data.get("action") != "drafts":
+            for name in ("recipients", "subject", "body"):
+                if name in self.fields and not data.get(name):
+                    self.add_error(name, "Required to queue or send.")
+        return data
+
+
+class NewChat(BootstrapFormMixin, forms.Form):
+    title = forms.CharField(label="Group name", max_length=120, required=False,
+                            help_text="Choose one person for a direct chat. Name groups of three or more.")
+    recipients = People(queryset=User.objects.none(), widget=forms.CheckboxSelectMultiple)
+
+    def clean(self):
+        data = super().clean()
+        if len(data.get("recipients", [])) > 1 and not data.get("title"):
+            self.add_error("title", "Name this group.")
+        return data
+
+
+def location(business, folder, pk=None):
+    base = reverse("core:messages", args=[business.pk if business else 0, folder])
+    return base + (f"?item={pk}" if pk else "")
+
+
+def compose(request, ctx, item, people):
+    business = ctx["business"]
+    mail = InternalMail(sender=request.user, business=business)
+    initial = {}
+    if item:
+        mail = get_object_or_404(InternalMail.objects.select_for_update(), pk=item, sender=request.user,
+                                 business=business, folder__in=["drafts", "outbox"])
+        initial = dict(subject=mail.subject, body=mail.body, style=mail.style, audience=mail.audience)
+        if business:
+            initial["recipients"] = mail.recipients.values_list("pk", flat=True)
+    form = Compose(request.POST if request.method == "POST" else None, initial=initial, people=people)
+    if form.is_valid():
+        action = request.POST.get("action")
+        if action not in ("drafts", "outbox", "send"):
+            raise Http404
+        data = form.cleaned_data
+        mail.subject, mail.body, mail.style = data["subject"], data["body"], data["style"]
+        mail.audience = data.get("audience", "selected")
+        mail.folder = "sent" if action == "send" else action
+        if action == "send":
+            if not business and request.POST.get("confirm") != "yes":
+                form.add_error(None, "Confirm the platform audience before sending.")
+                return render(request, "core/messages.html", {**ctx, "form": form})
+            targets = ({(business.pk, u.pk) for u in data["recipients"]} if business else
+                       {pair for qs in memberships(mail.audience)
+                        for pair in qs.values_list("business_entity_id", "user_id")})
+            if not targets:
+                form.add_error(None, "This audience has no active recipients.")
+                return render(request, "core/messages.html", {**ctx, "form": form})
+            mail.sent_at = timezone.now()
+        mail.save()
+        if business:
+            mail.recipients.set(data["recipients"])
+        if action == "send":
+            MailDelivery.objects.bulk_create([
+                MailDelivery(mail=mail, business_id=b, recipient_id=u) for b, u in targets
+            ], batch_size=500)
+        messages.success(request, {"sent": "Message sent.", "drafts": "Draft saved.",
+                                   "outbox": "Queued. Open Outbox to review and send."}[mail.folder])
+        return redirect(location(business, mail.folder))
+    return render(request, "core/messages.html", {**ctx, "form": form})
+
+
+def chat(request, ctx, item, people):
+    user, business = request.user, ctx["business"]
+    if ctx["folder"] == "new-chat":
+        form = NewChat(request.POST if request.method == "POST" else None)
+        form.fields["recipients"].queryset = people
+        if form.is_valid():
+            members = [user, *form.cleaned_data["recipients"]]
+            if len(members) == 2:
+                pair = "-".join(map(str, sorted(u.pk for u in members)))
+                room, created = Conversation.objects.get_or_create(business=business, direct_pair=pair)
+            else:
+                room = Conversation.objects.create(business=business, title=form.cleaned_data["title"])
+                created = True
+            if created:
+                room.members.add(*members)
+            return redirect(location(business, "chat", room.pk))
+        return render(request, "core/messages.html", {**ctx, "form": form})
+    rooms = ChatParticipant.objects.filter(room__business=business, user=user).select_related("room").prefetch_related(
+        "room__members").annotate(unread=Exists(ChatPost.objects.filter(
+            room_id=OuterRef("room_id"), pk__gt=OuterRef("last_seen")).exclude(author=user))).order_by("-room__updated_at", "-pk")
+    if not item:
+        return render(request, "core/messages.html", {**ctx, **listing_pagination(request, rooms)})
+    member = get_object_or_404(rooms, room_id=item)
+    room = member.room
+    if request.method == "POST":
+        if request.POST.get("action") == "post":
+            body = request.POST.get("body", "").strip()
+            if not 1 <= len(body) <= 4000:
+                raise Http404
+            if room.direct_pair and not people.filter(pk__in=room.members.values("pk")).exists():
+                raise PermissionDenied
+            ChatPost.objects.create(room=room, author=user, body=body)
+            room.save(update_fields=["updated_at"])
+            return redirect(location(business, "chat", item))
+        if request.POST.get("action") != "seen":
+            raise Http404
+    history = room.posts.select_related("author").order_by("-pk")
+    before = request.GET.get("before", "")
+    if before:
+        if not before.isascii() or not before.isdecimal() or len(before) > 18 or request.method != "GET":
+            raise Http404
+        history = history.filter(pk__lt=int(before))
+    posts = list(history[:101])
+    if len(posts) > 100:
+        posts.pop()
+        ctx["older"] = posts[-1].pk
+    ctx["historical"] = bool(before)
+    if posts and request.method == "POST":
+        ChatParticipant.objects.filter(pk=member.pk, last_seen__lt=posts[0].pk).update(last_seen=posts[0].pk)
+    ctx.update(room=room, posts=reversed(posts))
+    return render(request, "core/chat_posts.html" if request.method == "POST" else "core/messages.html", ctx)
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def workspace(request, business_id=None, folder="inbox"):
+    user = request.user
+    if business_id is not None and business_id >= 2**63:
+        raise Http404
+    if business_id is None:
+        if user.is_superuser:
+            return redirect(location(None, "compose"))
+        return render(request, "core/messages.html", {"businesses": businesses(user)})
+    if user.is_superuser != (business_id == 0):
+        raise PermissionDenied
+    business = get_object_or_404(businesses(user), pk=business_id) if business_id else None
+    enabled = business and module_status(business_id=business.pk, key=KEY).ready
+    if business and not enabled and folder != "inbox":
+        raise PermissionDenied
+    ctx = dict(business=business, enabled=enabled, folder=folder, scope=business_id)
+    value = request.GET.get("item", "")
+    if value and (not value.isascii() or not value.isdecimal() or len(value) > 18):
+        raise Http404
+    item = int(value) if value else None
+    people = directory(business).exclude(pk=user.pk) if business else None
+    if folder == "compose":
+        return compose(request, ctx, item, people)
+    if enabled and folder in ("chat", "new-chat"):
+        return chat(request, ctx, item, people)
+    if folder == "inbox" and business:
+        rows = MailDelivery.objects.filter(recipient=user, business=business, mail__folder="sent").select_related(
+            "mail__sender").order_by("-mail__sent_at", "-pk")
+        rows = rows.filter(Q(mail__business=None) | Q(mail__business=business)) if enabled else rows.filter(mail__business=None)
+        if item:
+            delivery = get_object_or_404(rows, pk=item)
+            if request.method == "POST":
+                delivery.read_at = None if request.POST.get("action") == "unread" else timezone.now()
+                delivery.save(update_fields=["read_at"])
+                if not delivery.read_at:
+                    return redirect(location(business, "inbox"))
+            ctx.update(mail=delivery.mail, delivery=delivery)
+    elif folder in ("drafts", "outbox", "sent"):
+        rows = InternalMail.objects.filter(sender=user, business=business, folder=folder).order_by("-updated_at", "-pk")
+        if item and folder == "sent":
+            ctx["mail"] = get_object_or_404(rows, pk=item)
+    else:
+        raise Http404
+    return render(request, "core/messages.html", {**ctx, **listing_pagination(request, rows)})
