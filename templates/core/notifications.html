@@ -4,13 +4,9 @@
 {% block content %}
 {% if leads %}<a class="alert alert-info d-block" href="{% url 'core:requests' %}?status=new">{{ leads }} new registration request{{ leads|pluralize }} · Review requests →</a>{% endif %}
 <section class="card org-panel">
-  <div class="org-heading"><h2>Billing notifications</h2></div>
-  {% for note in page_obj %}
-  <form method="post" class="d-flex flex-wrap gap-3 p-3 align-items-center border-bottom" action="{% url 'core:open_notice' note.pk %}">{% csrf_token %}
-    <div class="me-auto"><strong>{{ note.title }}</strong> {% if not note.read_at %}<span class="org-pill is-active">New</span>{% endif %}
-    <div class="small text-muted">{{ note.created_at }}</div>{{ note.message|linebreaksbr }}</div>
-    <button class="btn btn-outline-primary">View statement <i class="fa-solid fa-arrow-right ms-1"></i></button>
-  </form>{% empty %}<p class="p-4 text-muted">No billing notifications yet.</p>{% endfor %}
+  <div class="org-heading"><h2>Inbox</h2></div>
+  {% for note in page_obj %}{% include "core/_notice.html" %}
+  {% empty %}<p class="p-4 text-muted">No notifications yet.</p>{% endfor %}
   {% include "partials/_pagination.html" %}
 </section>
 {% endblock %}

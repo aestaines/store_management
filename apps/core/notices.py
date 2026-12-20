@@ -1,8 +1,9 @@
-"""Billing events persist with the transaction. Email is best effort after commit."""
+"""Inbox events persist with the transaction. Email is best effort after commit."""
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.db.models import Q, F
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -11,17 +12,57 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.accounts.branded_email import send_branded_email
 from apps.accounts.business_access import business_entities_for_user
-from apps.accounts.models import User
+from apps.accounts.models import BusinessEntityMembership, User
 from .models import BillingNotice, RegistrationRequest
 from .utils import listing_pagination
 
 
+# Trusted destinations and delegated permissions. Never accept a URL from a notice.
+MODULES = {
+    "personnel": ("personnel.manage", "accounts:personnel_list"),
+    "subscription": (None, "core:my_subscription"),
+}
+
+
+def recipients(module):
+    permission, _ = MODULES[module]
+    roles = Q(role="owner", user_id=F("business_entity__primary_owner_id"))
+    if permission:
+        roles |= Q(role="administrator", permission_grants__code=permission)
+    return BusinessEntityMembership.objects.filter(
+        roles,
+        is_active=True, business_entity__is_active=True, user__is_active=True, user__is_superuser=False,
+    ).distinct()
+
+
+def notify_business(business, module, title, message):
+    ids = recipients(module).filter(business_entity=business).order_by().values_list("user_id", flat=True)
+    BillingNotice.objects.bulk_create([
+        BillingNotice(recipient_id=pk, business=business, module=module, title=title, message=message[:500])
+        for pk in ids
+    ])
+
+
+def personnel_activated(member):
+    notify_business(member.business_entity, "personnel", "Personnel account activated",
+                    f"{member.business_entity.registered_name} · {member.user.display_name} completed account setup.")
+
+
 def inbox(user):
     rows = BillingNotice.objects.filter(recipient=user, platform=user.is_superuser)
-    if not user.is_superuser:
-        businesses = business_entities_for_user(user).filter(primary_owner=user)
-        rows = rows.filter(statement__subscription__business__in=businesses)
-    return rows
+    billing = Q(module="billing", statement__isnull=False)
+    if user.is_superuser:
+        return rows.filter(billing)
+    businesses = business_entities_for_user(user).filter(primary_owner=user)
+    allowed = billing & Q(statement__subscription__business__in=businesses)
+    for module in MODULES:
+        ids = recipients(module).filter(user=user).order_by().values("business_entity_id")
+        allowed |= Q(module=module, business_id__in=ids, statement__isnull=True)
+    return rows.filter(allowed)
+
+
+def preview(user):
+    return inbox(user).order_by("-created_at", "-pk")[:4]
 
 
 def unread(user):
@@ -88,4 +129,19 @@ def open_notice(request, pk):
     if not notice.read_at:
         notice.read_at = timezone.now()
         notice.save(update_fields=["read_at"])
+    if notice.module in MODULES:
+        destination = reverse(MODULES[notice.module][1])
+        if notice.module == "personnel":
+            destination += f"?business={notice.business_id}"
+        return redirect(destination)
     return redirect("core:statement", notice.statement_id)
+
+
+@login_required
+@never_cache
+@require_POST
+def mark_notice(request, pk, state):
+    notice = get_object_or_404(inbox(request.user), pk=pk)
+    notice.read_at = timezone.now() if state == "read" else None
+    notice.save(update_fields=["read_at"])
+    return redirect("core:notifications")

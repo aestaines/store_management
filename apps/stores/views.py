@@ -14,6 +14,8 @@ from apps.core.decorators import access_required
 from apps.core.utils import listing_pagination
 from apps.accounts import roles
 from .business_choices import initial_options
+from .forms import setup_hierarchy
+from .workspace import current
 from .setup_scope import SetupScope, owned_businesses, regulatory_entities
 
 from .forms import (
@@ -65,15 +67,17 @@ def settings_view(request):
         "business": (scope.entities.select_related("registration_document", "primary_owner")
                      .order_by("registered_name", "pk"), ("registered_name", "business_name", "code", "tin")),
         "branches": (scope.stores.select_related("business_entity", "registration_document")
-                     .order_by("name", "pk"), ("name", "branch_code", "business_entity__registered_name", "city")),
-        "warehouses": (scope.warehouses.select_related("store").order_by("name", "pk"),
-                       ("name", "code", "store__name")),
+                     .order_by("name", "pk"), ("name", "code", "branch_code", "business_entity__registered_name", "city")),
+        "warehouses": (scope.warehouses.select_related("store__business_entity").order_by("name", "pk"),
+                       ("name", "code", "store__name", "store__code", "store__business_entity__registered_name")),
         "terminals": (scope.terminals.select_related("store", "store__business_entity").order_by("name", "pk"),
-                      ("name", "code", "store__name", "machine_serial_number", "machine_identification_number")),
+                      ("name", "code", "store__name", "store__code", "store__business_entity__registered_name", "machine_serial_number", "machine_identification_number")),
     }
     listings = {key: _listing(request, rows, fields, tab=key, selected=selected_tab)
                 for key, (rows, fields) in panels.items()}
+    selected = current(request)
     return render(request, "stores/settings.html", {
+        "setup_branch": selected if selected and scope.stores.filter(pk=selected.pk).exists() else None,
         "active_tab": selected_tab, "listings": listings,
         "business_entities": listings["business"]["page_obj"],
         "stores": listings["branches"]["page_obj"],
@@ -173,7 +177,8 @@ def business_entity_edit(request, pk):
 
 @access_required()
 def store_create(request):
-    form = SetupScope(request.user).restrict(StoreForm(request.POST or None, request.FILES or None))
+    scope = SetupScope(request.user)
+    form = setup_hierarchy(scope.restrict(StoreForm(request.POST or None, request.FILES or None)), scope, current(request))
     if request.method == "POST" and form.is_valid():
         obj = _save(request, form, STORE_FIELDS, {}, "Store", created=True)
         _save_registration_document(request, obj, form.cleaned_data.get("registration_document_file"))
@@ -190,7 +195,8 @@ def store_create(request):
 def store_edit(request, pk):
     store = get_object_or_404(SetupScope(request.user).stores, pk=pk)
     old = audit.snapshot(store, STORE_FIELDS)
-    form = SetupScope(request.user).restrict(StoreForm(request.POST or None, request.FILES or None, instance=store))
+    scope = SetupScope(request.user)
+    form = setup_hierarchy(scope.restrict(StoreForm(request.POST or None, request.FILES or None, instance=store)), scope, current(request))
     if request.method == "POST" and form.is_valid():
         _save(request, form, STORE_FIELDS, old, "Store", created=False)
         _save_registration_document(request, store, form.cleaned_data.get("registration_document_file"))
@@ -206,7 +212,8 @@ def store_edit(request, pk):
 
 @access_required()
 def warehouse_create(request):
-    form = SetupScope(request.user).restrict(WarehouseForm(request.POST or None))
+    scope = SetupScope(request.user)
+    form = setup_hierarchy(scope.restrict(WarehouseForm(request.POST or None)), scope, current(request))
     if request.method == "POST" and form.is_valid():
         obj = _save(request, form, WAREHOUSE_FIELDS, {}, "Warehouse", created=True)
         messages.success(request, f"Warehouse '{obj.name}' was created.")
@@ -221,7 +228,8 @@ def warehouse_create(request):
 def warehouse_edit(request, pk):
     warehouse = get_object_or_404(SetupScope(request.user).warehouses, pk=pk)
     old = audit.snapshot(warehouse, WAREHOUSE_FIELDS)
-    form = SetupScope(request.user).restrict(WarehouseForm(request.POST or None, instance=warehouse))
+    scope = SetupScope(request.user)
+    form = setup_hierarchy(scope.restrict(WarehouseForm(request.POST or None, instance=warehouse)), scope, current(request))
     if request.method == "POST" and form.is_valid():
         _save(request, form, WAREHOUSE_FIELDS, old, "Warehouse", created=False)
         messages.success(request, "Warehouse was saved.")
@@ -250,7 +258,8 @@ def warehouse_toggle(request, pk):
 
 @access_required()
 def pos_terminal_create(request):
-    form = SetupScope(request.user).restrict(POSTerminalForm(request.POST or None))
+    scope = SetupScope(request.user)
+    form = setup_hierarchy(scope.restrict(POSTerminalForm(request.POST or None)), scope, current(request))
     if request.method == "POST" and form.is_valid():
         obj = _save(
             request, form,
@@ -274,7 +283,8 @@ def pos_terminal_edit(request, pk):
         "machine_serial_number", "software_license_number", "is_default", "is_active",
     ]
     old = audit.snapshot(terminal, fields)
-    form = SetupScope(request.user).restrict(POSTerminalForm(request.POST or None, instance=terminal))
+    scope = SetupScope(request.user)
+    form = setup_hierarchy(scope.restrict(POSTerminalForm(request.POST or None, instance=terminal)), scope, current(request))
     if request.method == "POST" and form.is_valid():
         _save(request, form, fields, old, "POS terminal", created=False)
         messages.success(request, "POS terminal settings were saved.")
@@ -338,7 +348,7 @@ def registration_document_view(request, pk):
 def _store_form_sections(form):
     groups = [
         ("Branch identity", "Enter the store details and registered taxpayer/branch identity.",
-         ["name", "code", "business_entity", "branch_code", "is_head_office", "address", "city", "province", "postal_code", "tin", "phone", "email"]),
+         ["business_entity", "name", "code", "branch_code", "is_head_office", "address", "city", "province", "postal_code", "tin", "phone", "email"]),
         ("POS and store operations", "Currency, VAT display, stock behavior and payment-proof requirements.",
          ["currency_symbol", "vat_rate", "prices_include_tax", "loyalty_amount_per_point", "allow_negative_stock", "is_default", "is_active", "require_digital_payment_proof"]),
         ("Receipt settings", "Configure the customer-facing receipt footer and optional exchange/return policy.",

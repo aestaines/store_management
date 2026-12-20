@@ -148,8 +148,11 @@ class PaymentAttachment(TimeStampedModel):
 
 
 class BillingNotice(TimeStampedModel):
+    """Shared inbox. Retain the original table and statement references."""
+    business = models.ForeignKey("stores.BusinessEntity", null=True, on_delete=models.CASCADE)
+    module = models.CharField(max_length=32, default="billing")
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    statement = models.ForeignKey(BillingStatement, on_delete=models.CASCADE)
+    statement = models.ForeignKey(BillingStatement, null=True, on_delete=models.CASCADE)
     platform = models.BooleanField(default=False)
     title = models.CharField(max_length=100)
     message = models.CharField(max_length=500)

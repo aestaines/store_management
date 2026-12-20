@@ -64,6 +64,8 @@ def complete_assisted_setup(*, membership, secret, password, confirmation):
     member.lifecycle_status = "active"
     member.is_active = True
     member.save(update_fields=["restricted_login", "lifecycle_status", "is_active", "updated_at"])
+    from apps.core.notices import personnel_activated
+    personnel_activated(member)
     credential.delete()
     PersonnelInvitation.objects.filter(membership=member).delete()
     _log(actor, member, "Assisted password setup completed; restricted login enabled.")

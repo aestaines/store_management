@@ -1,0 +1,13 @@
+.workspace-pop { position:relative; min-width:0 }
+.workspace-pop summary { list-style:none }
+.workspace-pop summary::-webkit-details-marker { display:none }
+.workspace-panel { position:absolute; right:0; top:calc(100% + .6rem); z-index:1060; width:min(24rem,94vw); max-height:70dvh; overflow:auto; border:1px solid var(--line); border-radius:1rem; background:var(--bs-body-bg); color:var(--bs-body-color) }
+.workspace-switch .workspace-panel { left:0; right:auto }
+.workspace-switch summary { max-width:min(36vw,22rem); line-height:1.25 }
+.workspace-switch button[hidden] { display:none!important }
+.org-picker-options { max-height:15rem; overflow:auto }
+.org-picker .form-select { white-space:normal; overflow-wrap:anywhere }
+@media(max-width:900px) {
+  .workspace-pop .workspace-panel { position:fixed; top:4rem; left:3vw; right:auto }
+  .workspace-switch summary { max-width:29vw }
+}

@@ -1,5 +1,24 @@
 // The original select owns the submitted ID and remains usable without Bootstrap.
 (() => {
+  const parents = document.getElementById('branch-parents');
+  if (parents) {
+    const map = JSON.parse(parents.textContent);
+    const business = document.getElementById('id_business_entity');
+    const branch = document.getElementById('id_store');
+    const choices = Array.from(branch.options);
+    function filterBranches() {
+      const previous = branch.value;
+      const matches = choices.filter(o => map[o.value] === business.value);
+      const message = !business.value ? 'Choose a business first' :
+        matches.length ? 'Select a branch' : 'No branches found for this business';
+      branch.replaceChildren(new Option(message, ''), ...matches);
+      branch.value = matches.some(o => o.value === previous) ? previous : '';
+      branch.dispatchEvent(new Event('change', {bubbles:true}));
+    }
+    business.addEventListener('change', filterBranches);
+    window.addEventListener('pageshow', filterBranches);
+    filterBranches();
+  }
   if (!window.bootstrap?.Dropdown) return;
   document.querySelectorAll('[data-searchable-select]').forEach(root => {
     const select = root.querySelector('select');
@@ -9,7 +28,7 @@
     const list = root.querySelector('.org-picker-options');
     const empty = root.querySelector('[role=status]');
     const dropdown = bootstrap.Dropdown.getOrCreateInstance(toggle);
-    const options = Array.from(select.options).filter(o => !o.disabled && (o.value || !select.required));
+    const options = () => Array.from(select.options).filter(o => !o.disabled && (o.value || !select.required));
     const label = select.labels[0];
     toggle.id = select.id + '_toggle';
     if (label) {
@@ -24,7 +43,7 @@
     function render() {
       const query = search.value.trim().toLowerCase();
       const items = document.createDocumentFragment();
-      for (const option of options) {
+      for (const option of options()) {
         if (!option.text.toLowerCase().includes(query)) continue;
         const item = document.createElement('button');
         item.type = 'button';

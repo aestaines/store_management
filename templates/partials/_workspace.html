@@ -1,0 +1,29 @@
+{% if request.resolver_match.view_name == 'sales:pos' %}
+  <span class="me-auto small text-truncate">POS · {{ active_store.name|default:"Primary branch" }}</span>
+{% elif restricted_workspace %}
+  <span class="me-auto small text-truncate">{{ active_store.name|default:"My profile" }}</span>
+{% elif not user.is_superuser and legacy_store %}
+  <span class="me-auto small text-truncate">{{ legacy_store.name }} ({{ legacy_store.code }})</span>
+{% else %}
+<details class="workspace-pop workspace-switch me-auto">
+  <summary class="btn btn-light btn-sm d-flex align-items-center gap-2">
+    <i class="fa-solid fa-store"></i>
+    <span class="text-start text-truncate">
+      <small class="d-none d-md-block text-truncate">{{ workspace_branch.business_entity.registered_name|default:"AESBizNiz ERP" }}</small>
+      <strong>{% if workspace_branch %}{{ workspace_branch.name }} ({{ workspace_branch.code }}){% elif user.is_superuser %}Platform setup{% elif branch_choices %}Choose branch{% else %}My workspace{% endif %}</strong>
+    </span><i class="fa-solid fa-chevron-down"></i>
+  </summary>
+  <div class="workspace-panel shadow p-3">
+    <strong>{% if user.is_superuser %}Branch setup{% else %}Branch workspace{% endif %}</strong>
+    <p class="small text-muted mt-1">Selection sets setup defaults and filters authorized dashboard cards. POS stays on your primary branch. Other forms keep their own branch selection.</p>
+    {% if branch_choices %}
+    <input type="search" class="form-control mb-2" placeholder="Search business, branch or code" aria-label="Search business, branch or code">
+    <form action="{% url 'stores:workspace_switch' %}" method="post" data-no-loading>{% csrf_token %}
+      <div id="branch-results" data-url="{% url 'stores:workspace_search' %}" data-current="{{ workspace_branch.pk }}"></div>
+      <p role="status" class="small text-muted">Loading branches…</p>
+      <button class="btn btn-link btn-sm" name="branch" value="">Reset selection</button>
+    </form>
+    {% else %}<p class="small">No active branches available.</p>{% endif %}
+  </div>
+</details>
+{% endif %}
