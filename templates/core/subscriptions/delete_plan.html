@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Delete unused revision{% endblock %}
+{% block heading %}Delete unused revision{% endblock %}
+{% block content %}
+<section class="card org-panel">
+  <div class="org-heading"><div><h2>{{ plan.code }} · v{{ plan.version }}</h2><p>{{ plan.terms }}</p></div></div>
+  <div class="px-4 pb-3">
+    {% for module in plan.modules.all %}<span class="org-pill mb-2">{{ module.definition.label|default:module.key }}</span> {% endfor %}
+    <p class="mt-2">This permanently removes this unused revision. Other revisions and the module registry stay unchanged.</p>
+    {{ form.non_field_errors }}
+  </div>
+  <form method="post" class="org-toolbar border-top pt-3 justify-content-end">
+    {% csrf_token %}
+    <a class="btn btn-outline-secondary" href="{% url 'core:subscription_plans' %}">Cancel</a>
+    {% if token %}<input type="hidden" name="confirm" value="{{ token }}"><button type="submit" class="btn btn-danger">Delete revision</button>{% endif %}
+  </form>
+</section>
+{% endblock %}

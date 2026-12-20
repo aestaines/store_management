@@ -1,0 +1,23 @@
+<fieldset class="border rounded-3 p-3 mb-3" data-payment-files>
+  <legend class="float-none w-auto px-2 fs-6 fw-semibold">Payment attachments <span class="text-muted fw-normal">(optional)</span></legend>
+  <p class="small text-muted" id="file-hint">Admin only · JPEG, PNG, WebP, PDF, Word or Excel. Up to 5 files, 5 MB each and 15 MB total.</p>
+  <div class="row g-2 align-items-end">
+    <div class="col-md">
+      <label for="attachments" class="form-label">Upload files</label>
+      <input type="file" class="form-control" id="attachments" name="attachments" aria-describedby="file-hint" multiple accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx">
+    </div>
+    <div class="col-md-auto">
+      <label for="camera" class="form-label">Take photo</label>
+      <input type="file" class="form-control" id="camera" name="camera" capture="environment" accept="image/jpeg,image/png,image/webp">
+      <button class="btn btn-outline-primary" type="button" hidden data-open-camera><i class="fa-solid fa-camera me-2" aria-hidden="true"></i>Use camera</button>
+    </div>
+  </div>
+  <div class="small text-break mt-2" aria-live="polite" data-file-list></div>
+  <div class="mt-2" hidden data-preview>
+    <video autoplay playsinline muted class="w-100 rounded" style="max-height: 45vh"></video>
+    <button type="button" class="btn btn-primary" data-shutter>Capture photo</button>
+    <button type="button" class="btn btn-outline-secondary" data-close-camera>Cancel</button>
+  </div>
+  <img class="img-thumbnail mt-2" hidden style="max-height:12rem" alt="Captured photo">
+  <button class="btn btn-sm btn-outline-secondary mt-2" type="button" hidden data-remove-photo>Remove photo</button>
+</fieldset>

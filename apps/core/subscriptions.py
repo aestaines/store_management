@@ -7,17 +7,18 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from apps.audit_logs.models import AuditLog
 from apps.audit_logs.services import Action, record
 from apps.stores.models import BusinessEntity
 from .entitlements import deployment_catalog, required_modules
-from .models import BusinessSubscription, RegisteredModule, SubscriptionPlan
+from .models import BillingStatement, BusinessSubscription, RegisteredModule, SubscriptionPlan
 from .registry import synchronize
 from .utils import listing_pagination
 
@@ -90,6 +91,24 @@ def index(request):
     })
 
 
+def _protected(ids):
+    """A plan can leave the current subscription before it ever has a statement."""
+    used = set(BusinessSubscription.objects.filter(plan_id__in=ids).values_list("plan_id", flat=True))
+    used.update(BillingStatement.objects.filter(plan_id__in=ids).values_list("plan_id", flat=True))
+    # Revision switches retain the previous plan ID in the immutable change log.
+    history = AuditLog.objects.filter(
+        module="core", record_type=BusinessSubscription._meta.label, old_values__plan__in=list(ids),
+    ).order_by().values_list("old_values__plan", flat=True).distinct()
+    used.update(int(pk) for pk in history)
+    return used
+
+
+def _plan_snapshot(plan):
+    return {"id": plan.pk, "code": plan.code, "version": plan.version, "active": plan.is_active,
+            "price": str(plan.price) if plan.price else None, "cycle": plan.cycle,
+            "modules": sorted(plan.modules.values_list("pk", flat=True))}
+
+
 @platform_only
 @require_GET
 def plans(request):
@@ -97,8 +116,10 @@ def plans(request):
     rows = SubscriptionPlan.objects.prefetch_related("modules").order_by("code", "-version")
     if q:
         rows = rows.filter(code__icontains=q)
+    pagination = listing_pagination(request, rows)
+    protected = _protected([plan.pk for plan in pagination["page_obj"]])
     return render(request, "core/subscriptions/plans.html", {
-        **listing_pagination(request, rows), "initialized": RegisteredModule.objects.exists(),
+        **pagination, "protected": protected, "initialized": RegisteredModule.objects.exists(),
         "title": "Plans", "q": q,
     })
 
@@ -135,11 +156,19 @@ class PlanForm(forms.Form):
 @platform_only
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
-def publish(request):
+def publish(request, pk=None):
+    current = None
+    before = {}
+    if pk is not None:
+        current = get_object_or_404(SubscriptionPlan.objects.select_for_update(), pk=pk)
+        if _protected([pk]):
+            messages.warning(request, "Used plans are protected. Publish a new revision instead.")
+            return redirect("core:subscription_plans")
+        before = _plan_snapshot(current)
     catalog = _catalog()
-    form = PlanForm(request.POST if request.method == "POST" else None)
+    form = PlanForm(request.POST if request.method == "POST" else None, initial=before)
     form.fields["modules"].choices = sorted(((k, v["label"]) for k, v in catalog.items()), key=lambda x: x[1])
-    context = {"form": form, "title": "New plan"}
+    context = {"form": form, "editing": current, "title": "Edit plan" if current else "New plan"}
     if form.is_valid():
         data = form.cleaned_data
         chosen = set(data["modules"])
@@ -147,21 +176,53 @@ def publish(request):
         spec = {"code": data["code"], "version": data["version"]}
         proposal = {**spec, "modules": sorted(keys), "cycle": data["cycle"],
                     "price": str(data["price"]) if data["price"] else None}
-        if SubscriptionPlan.objects.filter(**spec).exists():
+        if current:
+            proposal["before"] = before
+        if SubscriptionPlan.objects.filter(**spec).exclude(pk=pk).exists():
             form.add_error("version", "That revision already exists. Publish a new revision to change modules.")
         else:
             token = _review(request, form, proposal)
             if token is None:
-                plan, created = SubscriptionPlan.objects.get_or_create(**spec, defaults={"price": data["price"], "cycle": data["cycle"]})
-                if created:
+                plan = current or SubscriptionPlan()
+                plan.code, plan.version = spec["code"], spec["version"]
+                plan.price, plan.cycle = data["price"], data["cycle"]
+                try:
+                    with transaction.atomic():
+                        plan.save()
+                except IntegrityError:
+                    if not SubscriptionPlan.objects.filter(**spec).exclude(pk=pk).exists():
+                        raise
+                    form.add_error("version", "Another operator published this revision. Choose a new revision.")
+                else:
                     plan.modules.set(sorted(keys))
-                    record(Action.CONFIG, "core", request=request, instance=plan, new=proposal,
-                           message="Published subscription plan revision.")
-                    messages.success(request, "Plan published. Existing subscriptions are unchanged.")
+                    message = "Updated unused plan revision." if current else "Published subscription plan revision."
+                    record(Action.CONFIG, "core", request=request, instance=plan, old=before,
+                           new=_plan_snapshot(plan), message=message)
+                    messages.success(request, message)
                     return redirect("core:subscription_plans")
-                form.add_error("version", "Another operator published this revision. Choose a new revision.")
             context.update(token=token, included=_labels(keys, catalog), added=_labels(keys - chosen, catalog))
     return render(request, "core/subscriptions/publish.html", context)
+
+
+@platform_only
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def delete_plan(request, pk):
+    plan = get_object_or_404(SubscriptionPlan.objects.select_for_update(), pk=pk)
+    if _protected([pk]):
+        messages.warning(request, "This revision has subscription or billing history and cannot be deleted.")
+        return redirect("core:subscription_plans")
+    before = _plan_snapshot(plan)
+    form = forms.Form(request.POST if request.method == "POST" else None)
+    token = _review(request, form, before)
+    if token is None and request.method == "POST":
+        record(Action.DELETE, "core", request=request, instance=plan, old=before,
+               message="Deleted unused subscription plan revision.")
+        plan.delete()
+        messages.success(request, "Unused revision deleted.")
+        return redirect("core:subscription_plans")
+    return render(request, "core/subscriptions/delete_plan.html",
+                  {"plan": plan, "token": token, "form": form, "title": "Delete plan"})
 
 
 class TermsForm(forms.Form):

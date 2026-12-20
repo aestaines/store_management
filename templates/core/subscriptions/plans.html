@@ -6,7 +6,7 @@
 <section class="card org-panel">
   <div class="org-heading">
     <div><h2>Plan revisions <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
-    <p>Publish a new revision to change modules. Each business keeps its existing revision until you switch it.</p></div>
+    <p>Edit or delete unused revisions. For plans with subscription or billing history, publish a new revision.</p></div>
     {% if initialized %}<a class="btn btn-primary" href="{% url 'core:subscription_publish' %}"><i aria-hidden="true" class="fa-solid fa-plus me-2"></i>New plan</a>{% endif %}
   </div>
   <form method="get" class="org-toolbar">
@@ -15,12 +15,20 @@
     {% include "partials/_filter_actions.html" %}
   </form>
   <div class="table-responsive"><table class="table org-table table-hover align-middle">
-    <thead><tr><th>Plan</th><th>Revision</th><th>Included modules</th><th>Status</th></tr></thead>
+    <thead><tr><th>Plan</th><th>Revision</th><th>Included modules</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
     <tbody>{% for plan in page_obj %}
       <tr><td><strong>{{ plan.code }}</strong><div class="org-sub text-nowrap">{{ plan.terms }}</div></td><td>v{{ plan.version }}</td>
       <td>{% for module in plan.modules.all %}<span class="org-pill my-1">{{ module.definition.label|default:module.key }}</span> {% endfor %}</td>
-      <td>{% if plan.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td></tr>
-      {% empty %}<tr><td colspan="4" class="text-center text-muted">No plans published yet.</td></tr>{% endfor %}
+      <td>{% if plan.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
+      <td class="text-end text-nowrap">
+        {% if plan.pk in protected %}
+          <span class="org-pill" title="Protected by subscription or billing history"><i class="fa-solid fa-lock" aria-hidden="true"></i>Protected</span>
+        {% else %}
+          <a class="btn org-icon" href="{% url 'core:subscription_edit' plan.pk %}" title="Edit plan" aria-label="Edit {{ plan.code }} v{{ plan.version }}"><i class="fa-solid fa-pen" aria-hidden="true"></i></a>
+          <a class="btn org-icon text-danger" href="{% url 'core:subscription_delete' plan.pk %}" title="Delete plan" aria-label="Delete {{ plan.code }} v{{ plan.version }}"><i class="fa-solid fa-trash" aria-hidden="true"></i></a>
+        {% endif %}
+      </td></tr>
+      {% empty %}<tr><td colspan="5" class="text-center text-muted">No plans published yet.</td></tr>{% endfor %}
     </tbody>
   </table></div>
   {% include "partials/_pagination.html" %}

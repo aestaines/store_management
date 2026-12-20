@@ -2,7 +2,7 @@
 
 ## Rollout
 
-Back up the database, run `python manage.py migrate --plan` and apply `python manage.py migrate`. Core 0005 adds optional PHP pricing to plan revisions and creates statement and payment tables. It does not charge, enroll or change the term of any existing business. Reversing the migration after use would discard billing history.
+Back up the database, install dependencies with `python -m pip install -r requirements.txt`, run `python manage.py migrate --plan` and apply `python manage.py migrate`. Core 0005 adds optional PHP pricing to plan revisions and creates statement and payment tables. It does not charge, enroll or change the term of any existing business. Reversing the migration after use would discard billing history.
 
 ## Platform administrator
 
@@ -11,6 +11,14 @@ Back up the database, run `python manage.py migrate --plan` and apply `python ma
 3. In Manage subscription, choose Issue statement. Check the business, plan, amount, term and due date. Supply the actual receiving account and payment instructions. A second attempt opens the outstanding statement instead of creating another. Only one full cycle is billed at a time.
 4. In Subscriptions → Billing, filter by Under review. Open the proof and independently match the reference, method and amount to money received. Approve only a verified transfer. Reject mismatches with a reason so the owner can correct them. For funds received directly, use Record a verified payment on an open statement, including a unique transaction or cash receipt reference.
 5. An open statement can be cancelled. A pending proof must be resolved first. The plan and end date cannot be replaced while a statement is open or in review. Paid statements remain in the ledger. Refunds, partial payments, prorating and reversal entries are outside this workflow.
+
+### Private payment attachments
+
+When recording a verified payment or approving an owner’s proof, use **Upload files** or take a photo. On desktop, **Use camera** needs HTTPS or localhost and camera permission. Capture or cancel before confirming. On mobile, **Take photo** uses the device picker where supported. If camera access is unavailable, upload a saved file.
+
+Attach up to five files, 5 MB each and 15 MB combined, including the photo. Use JPEG, PNG or WebP images up to 16 megapixels, PDF, Word (DOC or DOCX) or Excel (XLS or XLSX). Use unencrypted Office files without macros. Images are resized and converted to JPEG. Document format checks do not scan for malware. Open only trusted files.
+
+Core 0006 stores this evidence in the database with the payment and uploader. Include it in protected backups and allow for storage growth. Only platform super administrators can download the files from the payment history. Invalid uploads prevent recording and renewal. Owner proof remains separate.
 
 ## Business owner
 

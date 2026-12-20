@@ -164,3 +164,60 @@ class BillingTests(TestCase):
         pay = SubscriptionPayment.objects.get()
         self.sub.refresh_from_db()
         self.assertEqual(self.sub.ends_at, next_end(pay.reviewed_at, "monthly"))
+
+    def test_admin_files_camera_and_private_download(self):
+        from apps.core.models import PaymentAttachment
+        url = self.issue()
+        self.assertContains(self.client.get(url), 'capture="environment"')
+        pdf = SimpleUploadedFile("receipt.pdf", b"%PDF-1.4\n%%EOF")
+        self.client.post(url, {"operation": "submit", "method": "cash", "amount": 999, "verified": "on",
+                               "reference": "R-01", "camera": image(), "attachments": [pdf, image()]})
+        self.assertEqual(PaymentAttachment.objects.count(), 3)
+        doc = PaymentAttachment.objects.get(media_type="application/pdf")
+        download = reverse("core:payment_attachment", args=[doc.pk])
+        self.assertContains(self.client.get(url), download)
+        response = self.client.get(download)
+        self.assertIn("attachment", response["Content-Disposition"])
+        self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.4\n%%EOF")
+        for user in (self.owner, self.other):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(download).status_code, 403)
+            self.assertNotContains(self.client.get(self.dashboard), download)
+
+    def test_office_files_on_approval_keep_original_proof(self):
+        from zipfile import ZipFile
+        from openpyxl import Workbook
+        url = self.issue()
+        self.submit(url)
+        payment = SubscriptionPayment.objects.get()
+        self.client.force_login(self.admin)
+        sheet, word = BytesIO(), BytesIO()
+        Workbook().save(sheet)
+        with ZipFile(word, "w") as archive:
+            archive.writestr("[Content_Types].xml", '<Types><Override PartName="/word/document.xml"/></Types>')
+            archive.writestr("word/document.xml", "<document/>")
+        self.client.post(url, {"operation": "approve", "verified": "on", "payment": payment.pk,
+                               "attachments": [SimpleUploadedFile("schedule.xlsx", sheet.getvalue()),
+                                               SimpleUploadedFile("details.docx", word.getvalue())]})
+        payment.refresh_from_db()
+        self.assertTrue(payment.proof)
+        self.assertEqual(payment.attachments.count(), 2)
+        self.assertEqual(payment.statement.status, "paid")
+        self.client.force_login(self.owner)
+        self.assertContains(self.client.get(url), "View proof")
+        self.assertNotContains(self.client.get(url), "schedule.xlsx")
+
+    def test_invalid_file_does_not_renew_and_audit_rollback_removes_files(self):
+        from apps.core.models import PaymentAttachment
+        url = self.issue()
+        data = {"operation": "submit", "method": "bank", "amount": 999, "verified": "on", "reference": "ref"}
+        for files in ([image(), SimpleUploadedFile("bad.pdf", b"plain text")],
+                      [SimpleUploadedFile("file.xls", b"invalid")], [SimpleUploadedFile("bad.docx", b"bad")],
+                      [SimpleUploadedFile("file.exe", b"invalid")], [image() for _ in range(6)],
+                      [SimpleUploadedFile("large.png", b"x" * (5 * 1024 * 1024 + 1))]):
+            self.client.post(url, dict(data, attachments=files))
+        with patch("apps.core.billing.record", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            self.client.post(url, dict(data, attachments=image()))
+        self.assertFalse(PaymentAttachment.objects.exists())
+        self.assertFalse(SubscriptionPayment.objects.exists())
+        self.assertEqual(BusinessSubscription.objects.get().ends_at, self.sub.ends_at)
