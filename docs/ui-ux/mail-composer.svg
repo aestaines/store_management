@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 440" font-family="Arial,sans-serif" font-size="15" fill="#203653">
+<rect width="940" height="440" rx="18" fill="#eef3f9"/>
+<rect x="20" y="20" width="578" height="400" rx="14" fill="white"/>
+<text x="44" y="55" font-size="19" font-weight="bold">Internal mail</text>
+<rect x="95" y="68" width="146" height="30" rx="15" fill="#dceaff"/>
+<text x="44" y="89">To　　　 Alex (@alex)　 ×　　  Type a name or username</text>
+<text x="44" y="125">Cc　　   Type a name or username</text>
+<text x="44" y="161">Bcc　　 Type a name or username</text>
+<path d="M44 104h530 M44 140h530 M44 176h530" stroke="#e1e7ef"/>
+<text x="44" y="205">Subject　 Weekly stock count</text><text x="482" y="205">Letter ▾</text>
+<rect x="44" y="224" width="530" height="36" rx="4" fill="#eef3f9"/>
+<text x="58" y="247" font-weight="bold">B　 I　 U　 S　　 • List　　 1. List　　 Link　　 Clear</text>
+<text x="45" y="289">Please review the attached count sheet.</text>
+<text x="45" y="338" fill="#2259b0">Attach files　 count.xlsx</text>
+<rect x="44" y="360" width="108" height="40" rx="8" fill="#2259b0"/>
+<text x="64" y="386" fill="white">Send now</text><text x="180" y="386">Save draft　　 Move to outbox</text>
+<rect x="622" y="20" width="298" height="400" rx="18" fill="#151c29"/>
+<g fill="white">
+<text x="642" y="55" font-size="18" font-weight="bold">Internal mail</text>
+<text x="642" y="92">To　　 Al</text>
+<rect x="642" y="106" width="258" height="78" rx="8" fill="#354258"/>
+<text x="658" y="134">Alex (@alex)</text><text x="658" y="165">Alice (@alice)</text>
+<text x="642" y="212">Weekly stock count</text>
+<text x="642" y="247">B　 I　 U　 S　　 Lists　 Link</text>
+<text x="642" y="290">Write a message…</text>
+<text x="642" y="338" fill="#a5c9ff">Attach files</text>
+<text x="642" y="386">Send now　　 Save draft</text>
+</g></svg>

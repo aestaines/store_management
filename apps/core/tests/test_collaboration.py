@@ -124,3 +124,66 @@ class CommunicationTests(TestCase):
         self.member.is_active = False
         self.member.save()
         self.assertEqual(communication_shortcuts(self.staff, None), {})
+
+    def test_mail_search_requires_a_query_and_current_membership(self):
+        search = location(self.a, "people")
+        self.assertNotContains(self.client.get(location(self.a, "compose")), "@person")
+        self.assertEqual(self.client.get(search, {"q": "p"}).json()["results"], [])
+        hits = self.client.get(search, {"q": "per"}).json()["results"]
+        self.assertEqual([hit["id"] for hit in hits], [str(self.staff.pk)])
+        self.assertEqual(self.client.get(search, {"q": "outside"}).json()["results"], [])
+        self.assertEqual(self.client.get(location(self.b, "people"), {"q": "out"}).status_code, 404)
+        self.sub.suspended_modules.add(KEY)
+        self.assertEqual(self.client.get(search, {"q": "per"}).status_code, 403)
+
+    def test_rich_mail_blind_copy_and_markup(self):
+        url = location(self.a, "compose")
+        html = ('<strong>Schedule</strong><script>alert(1)</script><img src="bad">'
+                '<a href="javascript:alert(1)">Unsafe</a><a href="https://example.com">Visit</a>')
+        data = dict(self.data, recipients=[self.staff.pk], bcc=[self.admin.pk], rich_body=html)
+        self.assertContains(self.client.post(url, dict(data, cc=[self.staff.pk])), "only once")
+        self.client.post(url, dict(data, bcc=[self.foreign.pk]))
+        self.assertFalse(InternalMail.objects.exists())
+        self.assertRedirects(self.client.post(url, data), location(self.a, "sent"))
+        self.assertEqual(MailDelivery.objects.count(), 2)
+        mail = InternalMail.objects.get()
+        self.assertNotIn("javascript:", mail.rich_body)
+        self.assertNotIn("<script", mail.rich_body)
+        self.assertNotIn("<img", mail.rich_body)
+        self.assertIn('href="https://example.com"', mail.rich_body)
+        self.client.force_login(self.staff)
+        delivery = MailDelivery.objects.get(recipient=self.staff)
+        response = self.client.get(location(self.a, "inbox", delivery.pk))
+        self.assertContains(response, "<strong>Schedule</strong>")
+        self.assertNotContains(response, "Bcc ·")
+
+    def test_private_attachment_draft_queue_and_delivery(self):
+        from tempfile import TemporaryDirectory
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        url = location(self.a, "compose")
+        data = dict(self.data, recipients=[self.staff.pk], action="drafts")
+        with TemporaryDirectory() as root, self.settings(PRIVATE_MAIL_ROOT=root):
+            invalid = SimpleUploadedFile("test.jpg", b"not a jpeg")
+            self.assertContains(self.client.post(url, dict(data, attachments=invalid)), "Invalid or unsupported")
+            self.assertFalse(InternalMail.objects.exists())
+            file = SimpleUploadedFile("notes.txt", b"Private notes")
+            self.assertRedirects(self.client.post(url, dict(data, attachments=file)), location(self.a, "drafts"))
+            mail = InternalMail.objects.get()
+            download = location(self.a, "attachment", mail.attachments.get().pk)
+            edit = location(self.a, "compose", mail.pk)
+            self.assertContains(self.client.get(edit), "notes.txt")
+            self.assertContains(self.client.get(edit), "@person")
+            self.client.force_login(self.staff)
+            self.assertEqual(self.client.get(download).status_code, 404)
+            self.client.force_login(self.owner)
+            self.assertRedirects(self.client.post(edit, dict(data, action="outbox")), location(self.a, "outbox"))
+            self.assertRedirects(self.client.post(edit, dict(data, action="send")), location(self.a, "sent"))
+            self.client.force_login(self.admin)
+            self.assertEqual(self.client.get(download).status_code, 404)
+            self.client.force_login(self.staff)
+            result = self.client.get(download)
+            self.assertIn("attachment", result["Content-Disposition"])
+            self.assertEqual(b"".join(result.streaming_content), b"Private notes")
+            self.sub.suspended_modules.add(KEY)
+            self.assertEqual(self.client.get(download).status_code, 404)

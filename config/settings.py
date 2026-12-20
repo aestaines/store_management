@@ -184,6 +184,7 @@ MEDIA_ROOT = BASE_DIR / "media"
 PRIVATE_PAYMENT_PROOF_ROOT = BASE_DIR / "private_uploads" / "payment_proofs"
 PRIVATE_REGISTRATION_DOCUMENT_ROOT = BASE_DIR / "private_uploads" / "registration_documents"
 PRIVATE_CHAT_ROOT = BASE_DIR / "private_uploads" / "chat"
+PRIVATE_MAIL_ROOT = BASE_DIR / "private_uploads" / "mail"
 
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 UPLOAD_MAX_BYTES = 5 * 1024 * 1024

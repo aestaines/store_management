@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static ui %}
-{% block page_styles %}{% if room %}<link rel="stylesheet" href="{% static 'css/chat.css' %}">{% endif %}{% endblock %}
+{% block page_styles %}{% if folder == "compose" %}<link rel="stylesheet" href="{% static 'css/mail.css' %}">{% endif %}{% if room %}<link rel="stylesheet" href="{% static 'css/chat.css' %}">{% endif %}{% endblock %}
 {% block title %}Mail and chat{% endblock %}
 {% block heading %}Mail and chat{% endblock %}
 {% block content %}
@@ -34,7 +34,9 @@
   </nav>
 </aside>
 <div class="col-md-9 p-3 p-lg-4">
-{% if form %}
+{% if folder == "compose" %}
+{% include "core/mail_composer.html" %}
+{% elif form %}
 <h2 class="h5 mb-3">{% if folder == 'compose' %}Internal mail{% else %}Start a conversation{% endif %}</h2>
 <form method="post">{% csrf_token %}
   {{ form.non_field_errors }}
@@ -47,26 +49,11 @@
           {% for choice in field %}<label class="d-block p-1">{{ choice.tag }} {{ choice.choice_label }}</label>
           {% empty %}<small>No other active members in this business.</small>{% endfor %}
         </div>
-      {% elif field.name == "body" %}
-        <div class="btn-group mb-2 d-block" aria-label="Format selected text">
-          <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" data-wrap="**">Bold</button>
-          <button type="button" class="btn btn-sm btn-outline-secondary fst-italic" data-wrap="~~">Italic</button>
-          <button type="button" class="btn btn-sm btn-outline-secondary text-decoration-underline" data-wrap="__">Underline</button>
-        </div>
-        {{ field }}
       {% else %}{{ field }}{% endif %}
       <div class="form-text">{{ field.help_text }}</div>{{ field.errors }}
     </div>
   {% endfor %}
-  {% if folder == "compose" %}
-    {% if not business %}<label class="d-block mb-3"><input type="checkbox" name="confirm" value="yes"> I confirm the selected platform audience for delivery.</label>{% endif %}
-    <div class="d-flex gap-2 flex-wrap">
-      <button class="btn btn-primary" name="action" value="send">Send now</button>
-      <button class="btn btn-outline-primary" name="action" value="drafts">Save draft</button>
-      <button class="btn btn-outline-secondary" name="action" value="outbox">Move to outbox</button>
-    </div>
-    <p class="form-text">Outbox holds mail until you open it and choose Send now. Messages stay inside AESBizNiz.</p>
-  {% else %}<button class="btn btn-primary">Start chat</button>{% endif %}
+  <button class="btn btn-primary">Start chat</button>
 </form>
 {% elif room %}
 {% include "core/chat_room.html" %}
@@ -78,8 +65,15 @@
     <h2 class="h4">{{ mail.subject }}</h2>
     <small>{{ mail.sender.display_name }} · {{ mail.sent_at }}</small>
     {% if not delivery %}<div class="small">To {% if business %}{% for recipient in mail.recipients.all %}{{ recipient.display_name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}{{ mail.audience }} · {{ mail.deliveries.count }} business inboxes{% endif %}</div>{% endif %}
+    {% if not delivery and business %}
+    {% if mail.cc.exists %}<div class="small">Cc · {% for person in mail.cc.all %}{{ person.display_name }} {% endfor %}</div>{% endif %}
+    {% if mail.bcc.exists %}<div class="small">Bcc · {% for person in mail.bcc.all %}{{ person.display_name }} {% endfor %}</div>{% endif %}
+    {% endif %}
   </div>
-  <div class="{% if mail.style == 'brief' %}p-2{% else %}p-4 lh-lg{% endif %}">{{ mail.body|mail_text }}</div>
+  <div class="{% if mail.style == 'brief' %}p-2{% else %}p-4 lh-lg{% endif %}">{% if formatted_mail %}{{ formatted_mail|safe }}{% else %}{{ mail.body|mail_text }}{% endif %}</div>
+  {% for file in mail.attachments.all %}
+  <a class="d-block border-top p-3" href="{% url 'core:messages' scope 'attachment' %}?item={{ file.pk }}"><i class="fa-solid fa-paperclip me-2"></i>{{ file.filename }} · {{ file.size|filesizeformat }}</a>
+  {% endfor %}
 </article>
 {% if delivery %}<form method="post" class="mt-3">{% csrf_token %}<button class="btn btn-outline-secondary" name="action" value="unread">Mark unread</button></form>{% endif %}
 {% else %}
@@ -115,4 +109,4 @@
 </section>
 {% endif %}
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/collaboration.js' %}?v=2"></script>{% endblock %}
+{% block extra_js %}{% if folder == "compose" %}<script src="{% static 'js/mail.js' %}"></script>{% endif %}<script src="{% static 'js/collaboration.js' %}?v=2"></script>{% endblock %}

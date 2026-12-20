@@ -5,7 +5,9 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Q
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
+from django.utils.html import strip_tags
+from html import unescape
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -13,10 +15,10 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 from apps.accounts.models import BusinessEntityMembership, BusinessEntityStaffMembership, User
 from apps.stores.models import BusinessEntity
-from . import chat_files
+from . import chat_files, mail_content
 from .entitlements import module_status
 from .forms import BootstrapFormMixin
-from .models import ChatAttachment, ChatParticipant, ChatPost, ChatReaction, Conversation, InternalMail, MailDelivery
+from .models import ChatAttachment, ChatParticipant, ChatPost, ChatReaction, Conversation, InternalMail, MailAttachment, MailDelivery
 from .utils import listing_pagination
 
 KEY = "aes.platform.collaboration"
@@ -56,8 +58,14 @@ class People(forms.ModelMultipleChoiceField):
         return f"{user.display_name} (@{user.username})"
 
 
+RECIPIENTS = ("recipients", "cc", "bcc")
+
+
 class Compose(BootstrapFormMixin, forms.Form):
-    recipients = People(queryset=User.objects.none(), required=False, widget=forms.CheckboxSelectMultiple)
+    recipients = People(queryset=User.objects.none(), required=False, label="To")
+    cc = People(queryset=User.objects.none(), required=False, label="Cc")
+    bcc = People(queryset=User.objects.none(), required=False, label="Bcc")
+    rich_body = forms.CharField(max_length=100000, required=False, widget=forms.HiddenInput)
     audience = forms.ChoiceField(choices=AUDIENCES)
     subject = forms.CharField(max_length=180, required=False)
     style = forms.ChoiceField(choices=(("letter", "Letter"), ("notice", "Announcement"), ("brief", "Compact")))
@@ -66,13 +74,31 @@ class Compose(BootstrapFormMixin, forms.Form):
     def __init__(self, *args, people, **kwargs):
         super().__init__(*args, **kwargs)
         if people is None:
-            del self.fields["recipients"]
+            for name in RECIPIENTS:
+                del self.fields[name]
         else:
             del self.fields["audience"]
-            self.fields["recipients"].queryset = people
+            for name in RECIPIENTS:
+                self.fields[name].queryset = people
 
     def clean(self):
         data = super().clean()
+        seen = set()
+        for field in RECIPIENTS:
+            ids = {u.pk for u in data.get(field, ())}
+            if seen & ids:
+                self.add_error(field, "Choose each person only once across To, Cc and Bcc.")
+            seen.update(ids)
+        if data.get("rich_body"):
+            clean = mail_content.sanitize(data["rich_body"])
+            preview = unescape(strip_tags(clean)).strip()
+            data["rich_body"] = clean if preview else ""
+            if not preview:
+                data["body"] = ""
+            else:
+                data["body"] = preview[:20000]
+            if len(preview) > 20000:
+                self.add_error("rich_body", "Use at most 20,000 characters.")
         if self.data.get("action") != "drafts":
             for name in ("recipients", "subject", "body"):
                 if name in self.fields and not data.get(name):
@@ -104,40 +130,63 @@ def compose(request, ctx, item, people):
     if item:
         mail = get_object_or_404(InternalMail.objects.select_for_update(), pk=item, sender=request.user,
                                  business=business, folder__in=["drafts", "outbox"])
-        initial = dict(subject=mail.subject, body=mail.body, style=mail.style, audience=mail.audience)
+        initial = dict(subject=mail.subject, body=mail.body, style=mail.style, audience=mail.audience, rich_body=mail.rich_body)
         if business:
-            initial["recipients"] = mail.recipients.values_list("pk", flat=True)
+            for field in RECIPIENTS:
+                initial[field] = list(getattr(mail, field).values_list("pk", flat=True))
     form = Compose(request.POST if request.method == "POST" else None, initial=initial, people=people)
+
+    def display():
+        fields = []
+        if business:
+            for name in RECIPIENTS:
+                values = form[name].value() or []
+                ids = [int(v) for v in values if str(v).isascii() and str(v).isdecimal() and len(str(v)) <= 18]
+                fields.append((form[name], people.filter(pk__in=ids)))
+        return render(request, "core/messages.html", {
+            **ctx, "form": form, "recipient_fields": fields, "accept": chat_files.ACCEPT,
+            "files": mail.attachments.all() if mail.pk else [],
+            "editor_html": mail_content.sanitize(str(form["rich_body"].value() or "")[:100000]),
+        })
+
     if form.is_valid():
+        try:
+            removed, uploads = mail_content.validate_attachments(mail, request)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+            return display()
         action = request.POST.get("action")
         if action not in ("drafts", "outbox", "send"):
             raise Http404
         data = form.cleaned_data
         mail.subject, mail.body, mail.style = data["subject"], data["body"], data["style"]
+        mail.rich_body = data["rich_body"]
         mail.audience = data.get("audience", "selected")
         mail.folder = "sent" if action == "send" else action
         if action == "send":
             if not business and request.POST.get("confirm") != "yes":
                 form.add_error(None, "Confirm the platform audience before sending.")
-                return render(request, "core/messages.html", {**ctx, "form": form})
-            targets = ({(business.pk, u.pk) for u in data["recipients"]} if business else
+                return display()
+            targets = ({(business.pk, u.pk) for field in RECIPIENTS for u in data[field]} if business else
                        {pair for qs in memberships(mail.audience)
                         for pair in qs.values_list("business_entity_id", "user_id")})
             if not targets:
                 form.add_error(None, "This audience has no active recipients.")
-                return render(request, "core/messages.html", {**ctx, "form": form})
+                return display()
             mail.sent_at = timezone.now()
         mail.save()
         if business:
-            mail.recipients.set(data["recipients"])
+            for field in RECIPIENTS:
+                getattr(mail, field).set(data[field])
         if action == "send":
             MailDelivery.objects.bulk_create([
                 MailDelivery(mail=mail, business_id=b, recipient_id=u) for b, u in targets
             ], batch_size=500)
+        mail_content.save_attachments(mail, removed, uploads)
         messages.success(request, {"sent": "Message sent.", "drafts": "Draft saved.",
                                    "outbox": "Queued. Open Outbox to review and send."}[mail.folder])
         return redirect(location(business, mail.folder))
-    return render(request, "core/messages.html", {**ctx, "form": form})
+    return display()
 
 
 REACTIONS = ("👍", "❤️", "😂", "😮", "😢", "😡", "🎉", "🙏")
@@ -259,7 +308,7 @@ def workspace(request, business_id=None, folder="inbox"):
         raise PermissionDenied
     business = get_object_or_404(businesses(user), pk=business_id) if business_id else None
     enabled = business and module_status(business_id=business.pk, key=KEY).ready
-    if business and not enabled and folder != "inbox":
+    if business and not enabled and folder not in ("inbox", "attachment"):
         raise PermissionDenied
     ctx = dict(business=business, enabled=enabled, folder=folder, scope=business_id)
     value = request.GET.get("item", "")
@@ -267,6 +316,19 @@ def workspace(request, business_id=None, folder="inbox"):
         raise Http404
     item = int(value) if value else None
     people = directory(business).exclude(pk=user.pk) if business else None
+    if folder == "people" and enabled and request.method == "GET":
+        query = request.GET.get("q", "").strip()[:100]
+        if len(query) < 2:
+            return JsonResponse({"results": []})
+        results = people.filter(Q(username__icontains=query) | Q(first_name__icontains=query)
+                                | Q(last_name__icontains=query))[:12]
+        return JsonResponse({"results": [{"id": str(person.pk), "label": f"{person.display_name} (@{person.username})"}
+                                         for person in results]})
+    if folder == "attachment" and item and request.method == "GET":
+        allowed = Q(mail__sender=user, mail__business=business) if enabled or not business else Q(pk__in=[])
+        if business:
+            allowed |= Q(mail_id__in=inbox_rows(user, business, enabled).values("mail_id"))
+        return mail_content.download(get_object_or_404(MailAttachment, allowed, pk=item))
     if folder == "compose":
         return compose(request, ctx, item, people)
     if enabled and folder in ("chat", "new-chat"):
@@ -287,6 +349,8 @@ def workspace(request, business_id=None, folder="inbox"):
             ctx["mail"] = get_object_or_404(rows, pk=item)
     else:
         raise Http404
+    if ctx.get("mail"):
+        ctx["formatted_mail"] = mail_content.sanitize(ctx["mail"].rich_body)
     return render(request, "core/messages.html", {**ctx, **listing_pagination(request, rows)})
 
 
