@@ -1,26 +1,39 @@
 {% extends "base.html" %}
-{% block title %}Position Personnel{% endblock %}
+{% block title %}Position Personnel · {{ position.title }}{% endblock %}
 {% block content %}
-<a href="{% url 'organization:overview' entity.pk %}?tab=positions">Job Positions</a>
-<h1 class="h3 page-title mt-3 mb-1">{{ position.title }}</h1>
-<p class="text-muted">{{ entity.registered_name }} · {{ position.code }} · {{ page_obj.paginator.count }} matching current appointments</p>
-{% if position.is_active %}<a class="btn btn-primary mb-3" href="{% url 'organization:bulk_position' entity.pk position.pk %}">Assign personnel</a>{% endif %}
-<div class="card"><div class="card-body">
-<form method="get" role="search" class="d-flex flex-wrap gap-2 mb-3">
-<input type="hidden" name="per_page" value="{{ per_page }}">
-<div class="flex-grow-1"><label for="positionPersonnelSearch" class="visually-hidden">Search assigned personnel</label>
-<input type="search" id="positionPersonnelSearch" class="form-control" name="q" value="{{ q }}" maxlength="150" placeholder="Name, username or employee ID"></div>
-<button class="btn btn-outline-primary" type="submit">Search</button>
-{% if q %}<a class="btn btn-outline-secondary" href="{% url 'organization:position_personnel' entity.pk position.pk %}?per_page={{ per_page }}">Clear</a>{% endif %}
-</form>
-<div class="table-responsive"><table class="table align-middle">
-<thead><tr><th scope="col">Personnel</th><th scope="col">Employee ID</th><th scope="col">Organization unit</th><th scope="col">Actions</th></tr></thead>
-<tbody>{% for assignment in page_obj %}
-<tr><td>{{ assignment.membership.user.get_full_name|default:assignment.membership.user.username }}<div class="small text-muted">@{{ assignment.membership.user.username }}</div></td>
-<td>{{ assignment.membership.employee_id }}</td><td>{{ assignment.unit.name|default:"Not assigned" }}</td>
-<td><a class="btn btn-sm btn-outline-primary" href="{% url 'organization:appointment' entity.pk assignment.membership_id %}">Manage appointment</a></td></tr>
-{% empty %}<tr><td colspan="4">{% include "partials/_empty.html" with text="No matching current appointments." %}</td></tr>{% endfor %}</tbody>
-</table></div>
-{% include "partials/_pagination.html" %}
-</div></div>
+<div class="org-workspace">
+  {% include "organization/_position_header.html" %}
+  <section class="card org-panel">
+    <div class="org-heading"><h2>Assigned personnel <span class="org-count">{{ page_obj.paginator.count }}</span></h2></div>
+    <form method="get" role="search" class="org-toolbar">
+      <input type="hidden" name="per_page" value="{{ per_page }}">
+      <div class="org-search"><i class="fa-solid fa-magnifying-glass"></i>
+        <input type="search" class="form-control" name="q" value="{{ q }}" maxlength="150" aria-label="Search assigned personnel" placeholder="Name, username or employee ID">
+      </div>
+      <select name="status" class="form-select" aria-label="Account status">
+        <option value="">All statuses</option>
+        <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
+        <option value="pending" {% if status == 'pending' %}selected{% endif %}>Pending</option>
+        <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option>
+      </select>
+      <button class="btn btn-primary org-icon" aria-label="Search" title="Search"><i class="fa-solid fa-magnifying-glass"></i></button>
+      {% if q or status %}<a class="btn org-icon" aria-label="Reset filters" title="Reset filters" href="?per_page={{ per_page }}"><i class="fa-solid fa-rotate-left"></i></a>{% endif %}
+    </form>
+    <div class="table-responsive">
+      <table class="table org-table align-middle">
+        <thead><tr><th>Personnel</th><th class="d-none d-md-table-cell">Employee ID</th><th class="d-none d-sm-table-cell">Organization unit</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>{% for assignment in page_obj %}{% with m=assignment.membership %}
+          <tr><td><div class="org-person">
+            {% if assignment.has_photo %}<img class="org-avatar" alt="" src="{% url 'accounts:personnel_photo' m.pk %}">{% else %}<span class="org-avatar">{{ m.user.display_name|slice:":1"|upper }}</span>{% endif %}
+            <div><strong>{{ m.user.display_name }}</strong><div class="org-sub d-none d-md-block">@{{ m.user.username }}</div>
+            <div class="org-sub d-md-none">{{ m.employee_id }}</div><div class="org-sub d-sm-none">{{ assignment.unit.name|default:"No unit" }}</div></div>
+          </div></td><td class="d-none d-md-table-cell">{{ m.employee_id }}</td><td class="d-none d-sm-table-cell">{{ assignment.unit.name|default:"Not assigned" }}</td>
+          <td><span class="org-pill is-{{ m.lifecycle_status }}">{{ m.lifecycle_status|capfirst }}</span></td>
+          <td><a class="btn org-icon" href="{% url 'organization:appointment' entity.pk m.pk %}" title="Manage appointment" aria-label="Manage appointment for {{ m.user.display_name }}"><i class="fa-solid fa-user-pen"></i></a></td></tr>
+        {% endwith %}{% empty %}<tr><td colspan="5">{% include "partials/_empty.html" with text="No matching current appointments." %}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    <div class="px-3 pb-3">{% include "partials/_pagination.html" %}</div>
+  </section>
+</div>
 {% endblock %}

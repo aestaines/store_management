@@ -224,9 +224,9 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
         entity = create_business_entity(owner=owner, code="BUL", registered_name="Sample Retail")
         args = dict(actor=owner, business_entity=entity)
         position = create_position(**args, code="desk", title="Desk assistant")
-        for i in range(2):
+        for i in range(12):
             provision_staff_account(**args, username=f"picker{i}", email=f"picker{i}@example.com",
-                                    employee_id=f"PK00{i}", role="Cashier")
+                                    employee_id=f"PK{i:03}", role="Cashier")
 
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=os.environ.get("BROWSER_HEADED") != "1")
@@ -240,11 +240,18 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     page.goto(self.live_server_url + reverse("organization:bulk_position",
                               args=[entity.pk, position.pk]), wait_until="domcontentloaded")
                     page.get_by_role("checkbox", name="PK000").check()
+                    page.get_by_role("button", name="Next page").click()
+                    expect(page.locator("#batchStatus")).to_have_text("Page 2 of 2")
+                    expect(page.locator("#batchCount")).to_contain_text("1 selected")
+                    page.locator("#batchFilter").select_option("active")
+                    expect(page.locator("#batchChoices")).to_contain_text("No eligible personnel")
+                    page.locator("#batchReset").click()
                     page.locator("#batchSearch").fill("PK001")
                     expect(page.locator("#batchStatus")).to_have_text("Page 1 of 1")
                     expect(page.locator("#batchChoices")).not_to_contain_text("PK000")
                     page.get_by_role("checkbox", name="PK001").check()
                     expect(page.locator("#batchCount")).to_contain_text("2 selected")
+                    self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
                     self.capture_ui(page, "bulk-picker", 390)
                     page.locator("#batchReview").click()
                     expect(page.locator("tbody")).to_contain_text("PK000")
