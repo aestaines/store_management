@@ -161,6 +161,8 @@ class BillingNotice(TimeStampedModel):
 
 
 class RegistrationRequest(TimeStampedModel):
+    application = models.ForeignKey("MarketApplication", null=True, on_delete=models.PROTECT, related_name="inquiries")
+    requested_release = models.CharField(max_length=12, blank=True)
     business = models.CharField(max_length=150)
     contact = models.CharField(max_length=100)
     email = models.EmailField()
@@ -173,3 +175,35 @@ class RegistrationRequest(TimeStampedModel):
     class Meta:
         default_permissions = ()
         indexes = [models.Index(fields=["status", "created_at"])]
+
+
+class MarketApplication(TimeStampedModel):
+    """Public product copy only. Never used to grant operational access."""
+    CATEGORIES = [
+        ("retail", "Retail & sales"), ("supply", "Inventory & purchasing"),
+        ("people", "Human resources"), ("finance", "Finance & accounting"),
+        ("commerce", "Commerce & delivery"), ("operations", "Business operations"),
+    ]
+    RELEASES = [("available", "Available"), ("beta", "Beta"), ("soon", "Coming soon"), ("planned", "Planned")]
+    ICONS = [(key, key.title()) for key in (
+        "checkout", "box", "people", "clock", "wallet", "truck", "chart", "calendar", "document", "shop",
+    )]
+    slug = models.SlugField(unique=True, help_text="Permanent public URL identifier.")
+    name = models.CharField(max_length=80)
+    category = models.CharField(max_length=16, choices=CATEGORIES)
+    icon = models.CharField(max_length=12, choices=ICONS)
+    summary = models.CharField(max_length=180)
+    features = models.TextField(max_length=1500, help_text="Enter one feature per line.")
+    release = models.CharField(max_length=12, choices=RELEASES, default="planned")
+    position = models.PositiveIntegerField(default=100, verbose_name="Display order")
+    featured = models.BooleanField(default=False, help_text="Show in the first six featured slots on the homepage.")
+    visible = models.BooleanField(default=False, verbose_name="Publish on website")
+
+    @property
+    def action(self):
+        return {"available": "Request subscription", "beta": "Request early access",
+                "soon": "Join waitlist", "planned": "Express interest"}[self.release]
+
+    class Meta:
+        ordering = ["position", "name", "pk"]
+        default_permissions = ()

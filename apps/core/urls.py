@@ -1,10 +1,13 @@
 from django.urls import path
 
-from . import acquisition, notices, billing, subscriptions, views
+from . import acquisition, directory, notices, billing, subscriptions, views
 
 app_name = "core"
 
 urlpatterns = [
+    path("subscriptions/applications/", directory.manage, name="applications"),
+    path("subscriptions/applications/new/", directory.edit, name="application_new"),
+    path("subscriptions/applications/<int:pk>/", directory.edit, name="application_edit"),
     path("notifications/", notices.notifications, name="notifications"),
     path("notifications/<int:pk>/", notices.open_notice, name="open_notice"),
     path("subscriptions/plans/<int:pk>/visibility/", acquisition.visibility, name="visibility"),

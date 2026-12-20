@@ -1,0 +1,12 @@
+{% extends "public/base.html" %}
+{% block title %}ERP applications{% endblock %}
+{% block content %}
+<section class="wrap section"><span class="tag">Application directory</span><h1>Explore <em>business apps.</em></h1>
+<p class="lead">Find tools for your team. Beta apps accept early access requests. Planned apps are open for feedback.</p>
+<form class="filters" method="get">
+<input type="search" name="q" value="{{ q }}" placeholder="Search apps and features" aria-label="Search applications">
+{% include "public/filters.html" %}
+<button class="btn">Search</button><a href="{% url 'applications' %}">Reset</a>
+</form>
+{% include "public/cards.html" %}
+</section>{% endblock %}

@@ -1,0 +1,5 @@
+<div class="grid">{% for item in products %}
+<a class="appcard" href="{% url 'application' item.slug %}">
+<div class="bar">{% include "public/icon.html" %}<span class="badge {{ item.release }}">{{ item.get_release_display }}</span></div>
+<h3>{{ item.name }}</h3><p>{{ item.summary }}</p><span>Explore app →</span></a>
+{% empty %}<p class="wide">No matching applications. <a href="{% url 'applications' %}">Clear filters</a></p>{% endfor %}</div>

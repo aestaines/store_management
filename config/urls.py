@@ -4,10 +4,14 @@ from django.contrib import admin
 from django.urls import include, path
 
 from django.views.generic import TemplateView
-from apps.core import acquisition, views as core_views
+from apps.core import acquisition, directory, views as core_views
 
 urlpatterns = [
     path("", core_views.home, name="home"),
+    path("applications/", directory.directory, name="applications"),
+    path("applications/<slug:slug>/", directory.detail, name="application"),
+    path("applications/<slug:slug>/request/", acquisition.register, name="application_request"),
+    path("interest/received/", TemplateView.as_view(template_name="public/interest_received.html"), name="interest_received"),
     path("features/", TemplateView.as_view(template_name="public/features.html"), name="features"),
     path("pricing/", acquisition.pricing, name="pricing"),
     path("register/", acquisition.register, name="register"),
