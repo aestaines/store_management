@@ -325,9 +325,25 @@ def role_edit(request, pk):
             update_role_permissions(group, selected, request=request)
             messages.success(request, f"Permissions for '{group.name}' were saved.")
             return redirect("accounts:role_list")
-    return render(request, "form_page.html", {
+    selected_ids = {str(value) for value in form["permissions"].value() or []}
+    permissions = {p.codename: p for p in form.fields["permissions"].queryset}
+    sections = {}
+    for title, codes in roles.PERMISSION_SECTIONS.items():
+        for code in codes:
+            permission = permissions.pop(code, None)
+            if permission:
+                locked = group.name == roles.OWNER and code == "manage_users"
+                sections.setdefault(title, []).append((
+                    permission.pk, permission.name, locked or str(permission.pk) in selected_ids, locked,
+                ))
+    for permission in permissions.values():
+        sections.setdefault("Other permissions", []).append((
+            permission.pk, permission.name, str(permission.pk) in selected_ids, False,
+        ))
+    return render(request, "accounts/role_edit.html", {
         "form": form, "title": f"Permissions: {group.name}",
-        "subtitle": "Tick the modules this role may use. Changes apply the next time a user loads a page.",
+        "sections": sections, "user_count": group.user_set.count(),
+        "original_ids": list(form.initial["permissions"]),
         "back_url": reverse("accounts:role_list"),
     })
 

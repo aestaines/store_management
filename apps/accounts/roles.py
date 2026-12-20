@@ -69,3 +69,23 @@ ROLE_PERMISSIONS = {
         "view_financial_reports", "view_cost_price",
     ],
 }
+
+
+# Presentation only. Keep the permission declarations and role defaults independent.
+PERMISSION_SECTIONS = {
+    "Dashboard": ("view_dashboard",),
+    "Point of sale (POS)": ("use_pos", "apply_discounts"),
+    "Catalog": ("view_products", "manage_products", "view_cost_price"),
+    "Inventory": ("view_inventory", "manage_inventory", "receive_stock"),
+    "Suppliers": ("manage_suppliers",),
+    "Purchases": ("manage_purchases", "approve_purchases"),
+    "Customers": ("manage_customers",),
+    "Sales": ("view_sales", "manage_sales_returns", "verify_payment_proofs"),
+    "Expenses": ("manage_expenses",),
+    "Reports": ("view_reports", "view_financial_reports"),
+    "Users and roles": ("view_users", "manage_users"),
+    "Settings": ("manage_settings",),
+    "Audit logs": ("view_audit_logs",),
+    "Regulatory approvals": ("manage_regulatory_approvals", "verify_regulatory_approvals"),
+    "Invoice series": ("manage_invoice_series",),
+}

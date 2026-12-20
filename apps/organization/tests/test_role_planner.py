@@ -93,3 +93,11 @@ class PlannerTests(TestCase):
         self.assertContains(self.client.post(self.url, self.create_data()), "eligible roles from this business")
         self.assertEqual(BusinessRole.objects.count(), 1)
         self.assertEqual(self.position.recommended_roles.get(), old)
+
+
+    def test_cashier_preset_groups_only_reviewed_actions(self):
+        response = self.client.get(self.url, {"template": "cashier"})
+        self.assertContains(response, 'role="switch"', count=6)
+        rows = response.context["sections"]["Point of sale (POS)"]
+        self.assertCountEqual([key for key, _, selected, _ in rows if selected], TEMPLATES["cashier"])
+        self.assertNotContains(response, "aes.retail.pos.refund")

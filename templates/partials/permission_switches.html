@@ -1,0 +1,40 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'css/permission_switches.css' %}">
+<div class="permission-editor">
+  <div hidden data-tools>
+    <input type="search" class="form-control" placeholder="Find a module or action" aria-label="Find a module or action">
+    <div class="d-flex flex-wrap align-items-center justify-content-between my-2">
+      <output class="small fw-semibold"></output>
+      <button type="button" class="btn btn-sm btn-link" data-reset>Reset switches</button>
+    </div>
+    <p hidden data-empty>No matching permissions. Try another search.</p>
+  </div>
+  {% for title, rows in sections.items %}
+  <details open>
+    <summary><strong>{{ title }}</strong><span class="badge rounded-pill text-bg-secondary"></span></summary>
+    {% if rows|length > 1 %}
+    <div hidden data-bulk class="text-end px-2">
+      <button class="btn btn-sm btn-link" type="button" data-set="on">Enable all</button>
+      <button class="btn btn-sm btn-link" type="button" data-set="off">Clear all</button>
+    </div>
+    {% endif %}
+    {% for key, label, checked, locked in rows %}
+    <label>
+      <span>{{ label }}{% if locked %} <small>(Required)</small>{% endif %}</span>
+      <input type="checkbox" name="{{ field }}" value="{{ key }}" role="switch" {% if checked %}checked{% endif %} {% if locked %}disabled{% endif %}>
+      {% if locked %}<input type="hidden" name="{{ field }}" value="{{ key }}">{% endif %}
+    </label>
+    {% endfor %}
+  </details>
+  {% endfor %}
+  <dialog aria-labelledby="permission-review-title">
+    <h2 class="h5" id="permission-review-title">{% if planning %}Review recommendation{% else %}Review permission changes{% endif %}</h2>
+    <p>{% if planning %}This recommendation does not grant access.{% else %}This role applies to {{ user_count }} user{{ user_count|pluralize }} across businesses.{% endif %}</p>
+    <ul></ul>
+    <div class="d-flex gap-2 flex-wrap justify-content-end">
+      <button type="button" class="btn btn-outline-secondary" data-back>Keep editing</button>
+      <button type="button" class="btn btn-primary" data-confirm>{% if planning %}Create and recommend{% else %}Save permissions{% endif %}</button>
+    </div>
+  </dialog>
+</div>
+<script src="{% static 'js/permission_switches.js' %}" defer></script>
