@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from apps.accounts.tenant_access import tenant_stores
 from apps.catalog.models import Category, Product
-from apps.core.decorators import access_required
+from apps.core.decorators import access_required, cashier_or_legacy
 from apps.core.entitlements import module_status
 from apps.core.models import BillingStatement, BusinessSubscription, RegistrationRequest
 from apps.core.scope import scoped_store_id
@@ -33,10 +33,17 @@ def _total(qs):
     return qs.aggregate(t=Sum("total"))["t"] or ZERO
 
 
-@access_required("accounts.view_dashboard")
+@cashier_or_legacy(access_required("accounts.view_dashboard"))
 def index(request):
     user = request.user
     today = timezone.localdate()
+    if hasattr(request, "cashier_access"):
+        own = Sale.objects.filter(store=user.store, warehouse__store=user.store, cashier=user,
+                                  created_at__gte=day_start(today), created_at__lt=next_day_start(today))
+        return render(request, "dashboard/cashier.html", {
+            "branch": user.store, "can_pos": "use_pos" in request.cashier_access,
+            "count": own.count(), "recent": own.order_by("-created_at", "-pk")[:8],
+        })
     if user.is_superuser:
         now = timezone.now()
         active = BusinessSubscription.objects.filter(

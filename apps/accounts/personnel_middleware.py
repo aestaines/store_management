@@ -29,8 +29,17 @@ class RestrictedPersonnelMiddleware:
             return None
         if request.resolver_match.view_name == "accounts:logout":
             return None
-        validated_personnel_membership(request.user)
-        if request.resolver_match.view_name not in ALLOWED_VIEWS:
+        from .cashier_access import ROUTES, review
+
+        member = validated_personnel_membership(request.user)
+        name = request.resolver_match.view_name
+        if name not in ALLOWED_VIEWS and name not in ROUTES:
+            raise PermissionDenied
+        try:
+            request.cashier_access = review(member)["live"]
+        except (PermissionDenied, UserStoreAssignment.DoesNotExist):
+            request.cashier_access = set()
+        if name in ROUTES and ROUTES[name] not in request.cashier_access:
             raise PermissionDenied
         return None
 

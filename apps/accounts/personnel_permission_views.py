@@ -7,6 +7,7 @@ from apps.core.decorators import access_required
 from django.views.decorators.cache import never_cache
 from apps.core.utils import listing_pagination
 from .business_access import business_administration_role
+from .cashier_access import apply_review, review
 from .branch_permissions import appointment_for, branches_for, branch_review, decide, live_reads
 from .personnel_middleware import validated_personnel_membership
 from .personnel import personnel_for_user
@@ -35,6 +36,10 @@ def manage(request, pk):
     if request.method == "POST":
         try:
             action = request.POST.get("action")
+            if action in ("apply_cashier", "revoke_cashier"):
+                apply_review(request.user, member, request.POST.get("cashier_review"), action == "revoke_cashier")
+                messages.success(request, "Cashier access updated. Check the live status for each action.")
+                return redirect(request.get_full_path())
             if action in ("approve", "revoke"):
                 decide(request.user, member, request.POST)
                 messages.success(request, "Branch approval saved." if action == "approve" else "Branch role revoked.")
@@ -97,7 +102,13 @@ def summary(request, member, owner=False):
             raise PermissionDenied
     cards = branch_review(member, branch, appointment) if branch else []
     reads = live_reads(member, branch, cards) if branch else {}
-    return dict(member=member, appointment=appointment, branches=branches, branch=branch,
+    cashier = None
+    if owner and branch and branch.pk == member.user.store_id and member.restricted_login and member.is_active:
+        try:
+            cashier = review(member)
+        except PermissionDenied:
+            pass
+    return dict(member=member, appointment=appointment, branches=branches, branch=branch, cashier=cashier,
                 cards=cards, reads=reads, owner=owner)
 
 
@@ -108,6 +119,8 @@ def my_permissions(request):
     member = validated_personnel_membership(request.user)
     context = summary(request, member)
     context.pop("cards")
+    if context["branch"] and context["branch"].pk == member.user.store_id:
+        context["cashier_tools"] = getattr(request, "cashier_access", ())
     return render(request, "accounts/my_permissions.html", context)
 
 

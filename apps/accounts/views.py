@@ -34,7 +34,8 @@ class LoginView(auth_views.LoginView):
     def get_success_url(self):
         from .personnel_middleware import is_restricted_personnel
         if is_restricted_personnel(self.request.user):
-            return reverse("accounts:profile")
+            from .cashier_access import landing
+            return reverse(landing(self.request.user))
         return super().get_success_url()
 
     def get_default_redirect_url(self):
@@ -42,7 +43,8 @@ class LoginView(auth_views.LoginView):
         if user.is_authenticated:
             from .personnel_middleware import is_restricted_personnel
             if is_restricted_personnel(user):
-                return reverse("accounts:profile")
+                from .cashier_access import landing
+                return reverse(landing(user))
         if user.is_authenticated and not user.has_perm("accounts.view_dashboard"):
             from .business_access import business_entities_for_user
             if business_entities_for_user(user).exists():

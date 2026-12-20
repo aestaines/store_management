@@ -490,11 +490,18 @@ def validate_checkout_payment_proofs(
 
     return linked_proofs
 # ------------------------------------------------------------------ checkout
+def _existing_sale(key, user, store):
+    existing = Sale.objects.filter(idempotency_key=key).first()
+    if existing and (existing.store_id != store.pk or existing.cashier_id != user.pk):
+        raise SaleError("This checkout key cannot be reused.")
+    return existing
+
+
 def checkout(*, user, store, warehouse, lines, payments, idempotency_key, customer=None, price_type="retail",
              discount_type="", discount_value=0, hold_id=None, can_discount=True, request=None,
              terminal=None, terminal_session_key=None, terminal_token=None):
     """Create a sale. Returns (sale, created). Sending the same key twice never charges twice."""
-    existing = Sale.objects.filter(idempotency_key=idempotency_key).first()
+    existing = _existing_sale(idempotency_key, user, store)
     if existing:
         return existing, False
     try:
@@ -505,7 +512,7 @@ def checkout(*, user, store, warehouse, lines, payments, idempotency_key, custom
                                 can_discount=can_discount, request=request, terminal=terminal,
                                 terminal_session_key=terminal_session_key, terminal_token=terminal_token)
     except IntegrityError:
-        existing = Sale.objects.filter(idempotency_key=idempotency_key).first()
+        existing = _existing_sale(idempotency_key, user, store)
         if existing:
             return existing, False
         raise

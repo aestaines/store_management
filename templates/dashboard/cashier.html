@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block heading %}Dashboard{% endblock %}
+{% block content %}
+<section class="card card-body p-md-4">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+    <div><div class="text-muted small">{{ branch.name }} · {{ branch.code }}</div>
+      <h2 class="h4 mb-0">My transactions today · {{ count }}</h2>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <a class="btn btn-outline-secondary" href="{% url 'accounts:my_permissions' %}">My access</a>
+      {% if can_pos %}<a class="btn btn-primary" href="{% url 'sales:pos' %}">Open POS</a>{% endif %}
+    </div>
+  </div>
+  <h3 class="h6 mt-4">Recent transactions</h3>
+  {% for sale in recent %}
+  <div class="border-top py-3 d-flex justify-content-between gap-3 flex-wrap">
+    <div>{{ sale.number|default:"Sale" }} · {{ sale.created_at|time:"g:i A" }} · {{ sale.get_status_display }}</div>
+    <strong>{{ branch.currency_symbol }}{{ sale.total|floatformat:"2g" }}</strong>
+  </div>
+  {% empty %}<p class="text-muted mb-0">Your sales at this branch will appear here.</p>{% endfor %}
+</section>
+{% endblock %}

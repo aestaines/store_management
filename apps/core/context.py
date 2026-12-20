@@ -46,7 +46,7 @@ def app_context(request):
             from .models import RegistrationRequest
             ctx["pending_requests"] = cache(lambda: RegistrationRequest.objects.filter(status="new").count())
         ctx["unread_notifications"] = cache(lambda: unread(user))
-        ctx["nav"] = build_navigation(user, current)
+        ctx["nav"] = build_navigation(user, current, cashier=getattr(request, "cashier_access", ()))
         ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)
         ctx["workspace"]["page"] = current.split(":")[-1].replace("_", " ").capitalize()
 

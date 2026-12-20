@@ -3,7 +3,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
-from apps.core.decorators import access_required
+from apps.core.decorators import access_required, cashier_or_legacy
 from apps.stores.selectors import get_active_store
 from apps.stores.models import POSTerminal, POSTerminalLease
 from apps.stores.terminal_services import (
@@ -66,7 +66,7 @@ def require_owned_terminal(request, store):
     return error
 
 
-@access_required(USE_POS)
+@cashier_or_legacy(access_required(USE_POS))
 @require_GET
 def api_terminal_options(request):
     store, session_key = _terminal_context(request)
@@ -100,7 +100,7 @@ def api_terminal_options(request):
     return JsonResponse({"terminals": results})
 
 
-@access_required(USE_POS)
+@cashier_or_legacy(access_required(USE_POS))
 @require_POST
 def api_terminal_acquire(request):
     store, session_key = _terminal_context(request)
@@ -147,7 +147,7 @@ def api_terminal_acquire(request):
     })
 
 
-@access_required(USE_POS)
+@cashier_or_legacy(access_required(USE_POS))
 @require_POST
 def api_terminal_heartbeat(request):
     store, session_key = _terminal_context(request)
@@ -169,7 +169,7 @@ def api_terminal_heartbeat(request):
     return JsonResponse({"ok": True, "expires_at": lease.expires_at.isoformat()})
 
 
-@access_required(USE_POS)
+@cashier_or_legacy(access_required(USE_POS))
 @require_POST
 def api_terminal_release(request):
     store, session_key = _terminal_context(request)

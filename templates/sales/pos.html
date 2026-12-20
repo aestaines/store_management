@@ -20,7 +20,7 @@
   <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap org-banner pos-page-heading">
     <h1 class="page-title mb-0"><i class="fa-solid fa-cash-register text-primary me-2"></i>POS Terminal
       <small class="text-muted fs-6 ms-2">{{ store.name }} &middot; {{ warehouse.name }}</small></h1>
-    <a href="{% url 'sales:hold_list' %}" class="btn btn-light btn-sm"><i class="fa-solid fa-pause me-1"></i>Held sales <span class="badge text-bg-secondary">{{ held_count }}</span></a>
+    {% if not restricted_workspace %}<a href="{% url 'sales:hold_list' %}" class="btn btn-light btn-sm"><i class="fa-solid fa-pause me-1"></i>Held sales <span class="badge text-bg-secondary">{{ held_count }}</span></a>{% endif %}
   </div>
 
   <section id="terminalGate" class="container-fluid py-3">
@@ -108,7 +108,8 @@
           <span class="small text-muted">{{ store.name }}</span>
         </div>
         <div class="card-body p-3">
-          <div class="mb-2 position-relative">
+          {% if restricted_workspace %}<div class="small text-muted mb-2">Walk-in sale · {{ store.name }}</div>{% endif %}
+          <div class="mb-2 position-relative{% if restricted_workspace %} d-none{% endif %}">
             <label class="form-label small mb-1" for="custSearch">Customer</label>
             <div id="custSelected" class="alert alert-info py-2 d-none d-flex justify-content-between align-items-center mb-1"><span></span>
               <button type="button" class="btn-close" id="custClear" aria-label="Remove customer"></button></div>
@@ -137,7 +138,7 @@
           <div class="pos-checkout-actions">
             <div class="d-grid gap-2">
               <button id="chargeBtn" type="button" class="btn btn-success" disabled><i class="fa-solid fa-print me-2"></i>Charge &amp; print receipt</button>
-              <div class="input-group input-group-sm"><input id="holdLabel" class="form-control" placeholder="Hold label (optional)" maxlength="80">
+              <div class="input-group input-group-sm{% if restricted_workspace %} d-none{% endif %}"><input id="holdLabel" class="form-control" placeholder="Hold label (optional)" maxlength="80">
                 <button id="holdBtn" type="button" class="btn btn-outline-primary"><i class="fa-solid fa-pause me-1"></i>Hold</button></div>
               <button id="clearBtn" type="button" class="btn btn-outline-danger btn-sm"><i class="fa-solid fa-trash me-1"></i>Clear cart</button>
             </div>
