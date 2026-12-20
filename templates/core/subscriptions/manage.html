@@ -7,7 +7,11 @@
   <div class="org-heading"><div>
     <h2>{% if token %}Review subscription{% elif sub %}Manage subscription{% else %}Enroll business{% endif %}</h2>
     <p>{% if sub %}Current plan · {{ sub.plan.code }} v{{ sub.plan.version }} · {{ sub.is_active|yesno:"Enabled,Paused" }} · Start {{ sub.starts_at|date:"M j, Y H:i" }} · {% if sub.ends_at %}Ends {{ sub.ends_at|date:"M j, Y H:i" }}{% else %}No end date{% endif %}{% else %}This business has no subscription.{% endif %}</p>
-  </div></div>
+  </div>
+    {% if outstanding %}<a class="btn btn-outline-primary" href="{% url 'core:statement' outstanding.pk %}">View statement</a>
+    {% elif sub.plan.price and sub.ends_at %}<a class="btn btn-primary" href="{% url 'core:subscription_issue' business.pk %}"><i class="fa-solid fa-file-invoice me-2"></i>Issue statement</a>
+    {% elif sub %}<p>Renewal billing requires a priced plan and an end date.</p>{% endif %}
+  </div>
   {% if not token %}
     <form class="org-toolbar" method="get">
       <label for="choosePlan" class="fw-semibold">Plan revision</label>
@@ -23,7 +27,7 @@
   <form method="post">
     {% csrf_token %}<input type="hidden" name="plan" value="{{ plan.pk }}">
     <div class="px-4 pb-3">
-      <h3 class="h6 fw-semibold">{{ plan.code }} · v{{ plan.version }}</h3>
+      <h3 class="h6 fw-semibold">{{ plan.code }} · v{{ plan.version }} · {{ plan.terms }}</h3>
       {% if token %}
         {% for field in form %}{{ field.as_hidden }}{% endfor %}
         <input type="hidden" name="confirm" value="{{ token }}">

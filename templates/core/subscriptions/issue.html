@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Issue renewal statement{% endblock %}
+{% block heading %}Issue renewal statement{% endblock %}
+{% block heading_detail %}{{ sub.business.registered_name }} · {{ sub.business.code }}{% endblock %}
+{% block content %}
+<section class="card org-panel">
+  <div class="org-heading"><div><h2>{{ sub.plan.code }} · v{{ sub.plan.version }} · {{ sub.plan.terms }}</h2>
+    <p>Current end · {{ sub.ends_at|date:"M j, Y H:i" }}. Payment in full renews one cycle from the later of verification and the current end.</p></div></div>
+  <form method="post" class="px-4 pb-4">
+    {% csrf_token %}<input type="hidden" name="plan" value="{{ sub.plan_id }}"><input type="hidden" name="end" value="{{ end }}">
+    {{ form.as_p }}
+    <p class="small text-muted">Include the receiving account name and payment destination. The owner will see these instructions on the statement.</p>
+    <button class="btn btn-primary" type="submit"><i class="fa-solid fa-file-invoice me-2" aria-hidden="true"></i>Issue statement</button>
+  </form>
+</section>
+{% endblock %}

@@ -81,8 +81,10 @@ NAVIGATION = [
          "perms": [], "organization_admin": True, "match": ["organization:"]},
         {"label": "Business Users", "icon": "fa-users", "url": "accounts:business_user_list",
          "perms": [], "business_admin": True, "match": ["accounts:business_user", "accounts:personnel", "stores:business_administrator"]},
+        {"label": "My Subscription", "icon": "fa-receipt", "url": "core:my_subscription",
+         "perms": [], "primary_owner": True, "match": ["core:my_subscription", "core:statement"]},
         {"label": "Subscriptions", "icon": "fa-layer-group", "url": "core:subscriptions",
-         "perms": [], "platform_only": True, "match": ["core:subscription"]},
+         "perms": [], "platform_only": True, "match": ["core:subscription", "core:statement"]},
         {"label": "Platform Users", "icon": "fa-users", "url": "accounts:user_list", "platform_only": True,
          "perms": [P + "view_users"], "match": ["accounts:user"]},
         {"label": "Platform Roles & permissions", "icon": "fa-user-shield", "url": "accounts:role_list", "platform_only": True,
@@ -103,6 +105,9 @@ def _allowed(user, item):
         return user.is_authenticated and owned_businesses(user).exists()
     if item.get("platform_only") and not (user.is_active and user.is_superuser):
         return False
+    if item.get("primary_owner"):
+        from apps.stores.setup_scope import owned_businesses
+        return not user.is_superuser and owned_businesses(user).exists()
     if item.get("organization_admin"):
         from apps.organization.views import authorized_businesses
         return bool(authorized_businesses(user))

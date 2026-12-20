@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Statement #{{ bill.pk }}{% endblock %}
+{% block workspace_header %}{% endblock %}
+{% block content %}
+<nav class="org-path d-print-none" aria-label="Breadcrumb">
+  {% if admin %}<a href="{% url 'core:subscription_billing' %}">Subscription billing</a>{% else %}<a href="{% url 'core:my_subscription' %}">My Subscription</a>{% endif %}
+  <i class="fa-solid fa-chevron-right"></i><span>Statement #{{ bill.pk }}</span>
+</nav>
+<header class="org-banner workspace-banner">
+  <div class="org-identity"><i class="org-mark fa-solid fa-file-invoice-dollar"></i>
+    <div><div class="org-eyebrow">AESBizNiz · Subscription renewal</div><h1>Billing statement #{{ bill.pk }}</h1>{{ bill.subscription.business.registered_name }} · {{ bill.subscription.business.code }}</div>
+  </div>
+  <button type="button" class="btn btn-light d-print-none" onclick="window.print()"><i class="fa-solid fa-print me-2"></i>Print / Save PDF</button>
+</header>
+<section class="card org-panel mb-3">
+  <div class="org-heading"><div><h2>₱{{ bill.amount|floatformat:"2g" }} · {{ bill.cycle|capfirst }}</h2>
+    <p>{{ bill.plan.code }} · v{{ bill.plan.version }} · Issued {{ bill.created_at|date:"M j, Y" }} · Due {{ bill.due|date:"M j, Y" }}</p></div>
+    <span class="org-pill {% if bill.status == 'paid' %}is-active{% elif bill.status != 'void' %}is-pending{% endif %}">{{ bill.get_status_display }}</span>
+  </div>
+  <div class="px-4 pb-3 text-break">
+    {% if bill.status == 'open' %}
+      <h3 class="h6">Payment instructions</h3>{{ bill.instructions|linebreaksbr }}
+      <p class="org-sub">Transfer the exact amount outside AESBizNiz. Verification renews one cycle from the later of {{ bill.previous_end|date:"M j, Y H:i" }} and verification time. A paused subscription stays paused.</p>
+    {% elif bill.status == 'review' %}Payment submitted for verification. No further payment is needed while it is under review.
+    {% elif bill.status == 'paid' %}Renewed until {{ bill.renewed_until|date:"M j, Y H:i" }}. Any existing pause remains in effect.
+    {% else %}This statement has been cancelled. No payment is due.{% endif %}
+  </div>
+</section>
+{% if payments %}
+<section class="card org-panel mb-3">
+  <div class="org-heading"><h2>Payment history</h2></div>
+  {% for payment in payments %}
+  <div class="border-top p-4">
+    <strong>{{ payment.get_method_display }} · <span class="text-break">{{ payment.reference }}</span></strong>
+    <div class="org-sub">{{ payment.created_at|date:"M j, Y H:i" }}</div>
+    {% if payment.verified_key %}Verified {{ payment.reviewed_at|date:"M j, Y H:i" }}
+    {% elif payment.rejection %}<p class="text-danger text-break">Rejected · {{ payment.rejection }}</p>{% else %}Under review{% endif %}
+    {% if payment.has_proof %}<a class="btn btn-outline-primary btn-sm ms-2 d-print-none" target="_blank" rel="noopener" href="{% url 'core:statement_proof' payment.pk %}">View proof</a>{% endif %}
+    {% if admin and not payment.reviewed_at and bill.status == "review" %}
+      <form method="post" class="mt-3 d-print-none">{% csrf_token %}<input type="hidden" name="payment" value="{{ payment.pk }}">
+        <label class="d-block mb-2"><input type="checkbox" name="verified" class="form-check-input" required> I verified the amount and reference in the receiving account.</label>
+        <button class="btn btn-primary" name="operation" value="approve">Approve and renew</button>
+      </form>
+      <form method="post" class="mt-3 d-print-none">{% csrf_token %}<input type="hidden" name="payment" value="{{ payment.pk }}">
+        <label for="reason">Reason for rejection</label><input class="form-control mb-2" name="reason" id="reason" maxlength="250" required>
+        <button class="btn btn-outline-danger" name="operation" value="reject">Reject proof</button>
+      </form>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+{% if bill.status == "open" %}
+<section class="card org-panel d-print-none">
+  <div class="org-heading"><h2>{% if admin %}Record a verified payment{% else %}Submit payment proof{% endif %}</h2></div>
+  <form method="post" enctype="multipart/form-data" class="px-4 pb-4">
+    {% csrf_token %}<input type="hidden" name="operation" value="submit">{{ form.as_p }}
+    <button class="btn btn-primary" type="submit">{% if admin %}Record payment and renew{% else %}Submit for verification{% endif %}</button>
+  </form>
+  {% if admin %}
+  <form method="post" class="border-top p-3" data-confirm="Cancel this statement? The current subscription will not change.">
+    {% csrf_token %}<input type="hidden" name="operation" value="void"><button class="btn btn-outline-danger" type="submit">Cancel statement</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

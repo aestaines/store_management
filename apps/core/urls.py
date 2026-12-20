@@ -1,10 +1,15 @@
 from django.urls import path
 
-from . import subscriptions, views
+from . import billing, subscriptions, views
 
 app_name = "core"
 
 urlpatterns = [
+    path("my-subscription/", billing.dashboard, name="my_subscription"),
+    path("subscriptions/billing/", billing.dashboard, name="subscription_billing"),
+    path("subscriptions/<int:pk>/issue/", billing.issue, name="subscription_issue"),
+    path("statements/<int:pk>/", billing.statement, name="statement"),
+    path("statement-proofs/<int:pk>/", billing.proof, name="statement_proof"),
     path("subscriptions/", subscriptions.index, name="subscriptions"),
     path("subscriptions/setup/", subscriptions.initialize, name="subscription_setup"),
     path("subscriptions/plans/", subscriptions.plans, name="subscription_plans"),

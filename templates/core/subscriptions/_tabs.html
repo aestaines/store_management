@@ -1,6 +1,7 @@
 <nav class="nav nav-tabs mb-3" aria-label="Subscription management">
-  <a class="nav-link {% if not plans_tab %}active{% endif %}" href="{% url 'core:subscriptions' %}"><i aria-hidden="true" class="fa-solid fa-building me-2"></i>Businesses</a>
+  <a class="nav-link {% if not plans_tab and not billing_tab %}active{% endif %}" href="{% url 'core:subscriptions' %}"><i aria-hidden="true" class="fa-solid fa-building me-2"></i>Businesses</a>
   <a class="nav-link {% if plans_tab %}active{% endif %}" href="{% url 'core:subscription_plans' %}"><i aria-hidden="true" class="fa-solid fa-layer-group me-2"></i>Plans</a>
+  <a class="nav-link {% if billing_tab %}active{% endif %}" href="{% url 'core:subscription_billing' %}"><i class="fa-solid fa-receipt me-2"></i>Billing</a>
 </nav>
 {% if not initialized %}
 <section class="card org-panel mb-3">

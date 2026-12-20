@@ -1,4 +1,5 @@
 """Platform-only administration of module plans. No live user grants."""
+from decimal import Decimal
 from functools import wraps
 
 from django import forms
@@ -112,12 +113,23 @@ def _labels(keys, catalog):
 
 
 class PlanForm(forms.Form):
+    price = forms.DecimalField(required=False, min_value=Decimal("0.01"), max_digits=12, decimal_places=2,
+                               label="Price per cycle (PHP)", widget=forms.NumberInput(attrs={"class": "form-control"}))
+    cycle = forms.ChoiceField(required=False, label="Billing cycle", widget=forms.Select(attrs={"class": "form-select"}),
+                               choices=[("", "Unpriced"), *SubscriptionPlan._meta.get_field("cycle").choices])
+
     code = forms.RegexField(r"^[a-z][a-z0-9_-]{0,49}\Z", max_length=50, label="Plan code",
                             widget=forms.TextInput(attrs={"class": "form-control", "placeholder": "retail-basic"}),
                             error_messages={"invalid": "Start with a lowercase letter. Use lowercase letters, numbers, - or _."})
     version = forms.IntegerField(min_value=1, max_value=2147483647, initial=1, label="Revision",
                                  widget=forms.NumberInput(attrs={"class": "form-control"}))
     modules = forms.MultipleChoiceField(widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}))
+
+    def clean(self):
+        values = super().clean()
+        if bool(values.get("price")) != bool(values.get("cycle")):
+            raise forms.ValidationError("Choose both a price and a billing cycle, or leave both blank.")
+        return values
 
 
 @platform_only
@@ -133,13 +145,14 @@ def publish(request):
         chosen = set(data["modules"])
         keys = set().union(*(required_modules(k, catalog) for k in chosen))
         spec = {"code": data["code"], "version": data["version"]}
-        proposal = {**spec, "modules": sorted(keys)}
+        proposal = {**spec, "modules": sorted(keys), "cycle": data["cycle"],
+                    "price": str(data["price"]) if data["price"] else None}
         if SubscriptionPlan.objects.filter(**spec).exists():
             form.add_error("version", "That revision already exists. Publish a new revision to change modules.")
         else:
             token = _review(request, form, proposal)
             if token is None:
-                plan, created = SubscriptionPlan.objects.get_or_create(**spec)
+                plan, created = SubscriptionPlan.objects.get_or_create(**spec, defaults={"price": data["price"], "cycle": data["cycle"]})
                 if created:
                     plan.modules.set(sorted(keys))
                     record(Action.CONFIG, "core", request=request, instance=plan, new=proposal,
@@ -189,7 +202,8 @@ def manage(request, pk):
     raw = selection.get("plan", str(sub.plan_id) if sub else "")
     selected = int(raw) if raw.isascii() and raw.isdigit() and len(raw) < 19 else None
     plan = plans.select_for_update().filter(pk=selected).first() if posting else plans.filter(pk=selected).first()
-    context = {"business": business, "sub": sub, "plans": plans.order_by("code", "-version"),
+    outstanding = sub.billingstatement_set.filter(status__in=["open", "review"]).first() if sub else None
+    context = {"outstanding": outstanding, "business": business, "sub": sub, "plans": plans.order_by("code", "-version"),
                "plan": plan, "title": business.registered_name, "zone": timezone.get_current_timezone_name()}
     template = "core/subscriptions/manage.html"
     if not plan:
@@ -213,13 +227,16 @@ def manage(request, pk):
         data = form.cleaned_data
         now = timezone.now()
         end = data["ends_at"]
-        if end and end <= max(now, sub.starts_at if sub else now):
+        if outstanding and (sub.plan_id != plan.pk or sub.ends_at != end):
+            form.add_error(None, "Resolve the outstanding statement before changing its plan or end date.")
+        elif end and end <= max(now, sub.starts_at if sub else now):
             form.add_error("ends_at", "Choose a future end after the subscription starts, or leave it blank.")
         else:
             suspended = set(data["suspended"])
             blocked = {k for k in keys if required_modules(k, catalog) & suspended}
             proposal = {"business": pk, "name": business.registered_name, "before": before,
-                        "plan": plan.pk, "code": plan.code, "version": plan.version, "modules": sorted(keys), "removed": removed,
+                        "plan": plan.pk, "code": plan.code, "version": plan.version,
+                        "terms": plan.terms, "modules": sorted(keys), "removed": removed,
                         "state": data["state"], "end": end.isoformat() if end else None,
                         "suspended": sorted(suspended), "blocked": sorted(blocked), "reason": data["reason"]}
             token = _review(request, form, proposal)

@@ -17,7 +17,7 @@
   <div class="table-responsive"><table class="table org-table table-hover align-middle">
     <thead><tr><th>Plan</th><th>Revision</th><th>Included modules</th><th>Status</th></tr></thead>
     <tbody>{% for plan in page_obj %}
-      <tr><td><strong>{{ plan.code }}</strong></td><td>v{{ plan.version }}</td>
+      <tr><td><strong>{{ plan.code }}</strong><div class="org-sub text-nowrap">{{ plan.terms }}</div></td><td>v{{ plan.version }}</td>
       <td>{% for module in plan.modules.all %}<span class="org-pill my-1">{{ module.definition.label|default:module.key }}</span> {% endfor %}</td>
       <td>{% if plan.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td></tr>
       {% empty %}<tr><td colspan="4" class="text-center text-muted">No plans published yet.</td></tr>{% endfor %}

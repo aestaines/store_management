@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 
@@ -29,6 +30,13 @@ class SubscriptionPlan(models.Model):
 
     code = models.SlugField(max_length=50)
     version = models.PositiveIntegerField()
+    price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    cycle = models.CharField(max_length=8, blank=True, choices=[("monthly", "Monthly"), ("annual", "Annual")])
+
+    @property
+    def terms(self):
+        return f"₱{self.price:,.2f} · {self.get_cycle_display()}" if self.price else "Unpriced"
+
     modules = models.ManyToManyField(RegisteredModule, related_name="plans")
     is_active = models.BooleanField(default=True)
 
@@ -36,6 +44,11 @@ class SubscriptionPlan(models.Model):
         default_permissions = ()
         constraints = [
             models.UniqueConstraint(fields=["code", "version"], name="core_unique_plan_revision"),
+            models.CheckConstraint(
+                condition=(models.Q(price__isnull=True, cycle="") |
+                           models.Q(price__isnull=False, price__gt=0, cycle__in=["monthly", "annual"])),
+                name="core_plan_price_cycle",
+            ),
             models.CheckConstraint(condition=models.Q(version__gte=1), name="core_plan_version_positive"),
         ]
 
@@ -83,3 +96,39 @@ class BranchRoleAssignment(TimeStampedModel):
         constraints = [
             models.UniqueConstraint(fields=["member", "branch", "role"], name="core_member_branch_role"),
         ]
+
+
+class BillingStatement(TimeStampedModel):
+    subscription = models.ForeignKey(BusinessSubscription, on_delete=models.PROTECT)
+    plan = models.ForeignKey(SubscriptionPlan, on_delete=models.PROTECT)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    cycle = models.CharField(max_length=8)
+    due = models.DateField()
+    instructions = models.TextField()
+    previous_end = models.DateTimeField()
+    renewed_until = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=8, default="open", choices=[
+        ("open", "Awaiting payment"), ("review", "Under review"), ("paid", "Paid"), ("void", "Cancelled"),
+    ])
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.CheckConstraint(condition=models.Q(amount__gt=0), name="core_positive_bill")]
+
+
+class SubscriptionPayment(TimeStampedModel):
+    statement = models.ForeignKey(BillingStatement, on_delete=models.PROTECT, related_name="payments")
+    method = models.CharField(max_length=10, choices=[
+        ("gcash", "GCash"), ("maya", "Maya"), ("bank", "Bank transfer"), ("cash", "Cash"),
+    ])
+    reference = models.CharField(max_length=80)
+    submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    proof = models.BinaryField(null=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True)
+    reviewed_at = models.DateTimeField(null=True)
+    rejection = models.CharField(max_length=250, blank=True)
+    # Only verified payments reserve a reference. Rejected submissions can be corrected.
+    verified_key = models.CharField(max_length=92, unique=True, null=True)
+
+    class Meta:
+        default_permissions = ()
