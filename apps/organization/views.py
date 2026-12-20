@@ -171,11 +171,28 @@ def appointment(request, business_id, membership_id):
     history = services.assignment_history(actor=request.user, business_entity=entity, membership_id=member.pk, kind="position").select_related("position", "unit")
     current = list(history.filter(ended_at__isnull=True)[:2])
     eligible = member.lifecycle_status in ("pending", "active") and len(current) <= 1
+
+    class CodedChoice(forms.ModelChoiceField):
+        def label_from_instance(self, obj):
+            return f"{obj} · {obj.code}"
+
     class AppointmentForm(forms.Form):
-        position = forms.ModelChoiceField(queryset=JobPosition.objects.filter(business_entity=entity, is_active=True), widget=forms.Select(attrs={"class":"form-select"}))
-        unit = forms.ModelChoiceField(queryset=OrganizationUnit.objects.filter(business_entity=entity, is_active=True), required=False, widget=forms.Select(attrs={"class":"form-select"}))
+        position = CodedChoice(
+            label="Job position", empty_label="Select a job position",
+            queryset=JobPosition.objects.filter(business_entity=entity, is_active=True).order_by("title", "code"),
+            widget=forms.Select(attrs={"class": "form-select"}),
+        )
+        unit = CodedChoice(
+            label="Organization unit", required=False, empty_label="No unit assigned",
+            queryset=OrganizationUnit.objects.filter(business_entity=entity, is_active=True).order_by("name", "code"),
+            widget=forms.Select(attrs={"class": "form-select"}),
+        )
         expected = forms.IntegerField(required=False, widget=forms.HiddenInput)
-    form = AppointmentForm(request.POST if request.method == "POST" else None, initial={"expected":current[0].pk if current else None})
+
+    initial = {}
+    if current:
+        initial.update(expected=current[0].pk, position=current[0].position_id, unit=current[0].unit_id)
+    form = AppointmentForm(request.POST if request.method == "POST" else None, initial=initial)
     if request.method == "POST":
         if not eligible:
             raise PermissionDenied
@@ -193,7 +210,20 @@ def appointment(request, business_id, membership_id):
             else:
                 messages.success(request, "Official position saved.")
                 return redirect("organization:appointment", business_id=entity.pk, membership_id=member.pk)
-    return render(request, "organization/appointment.html", {"entity":entity,"member":member,"history":history,"form":form,"eligible":eligible,"current":current})
+
+    # Filter the display only. Replacement always checks the actual current appointment.
+    q = request.GET.get("q", "").strip()[:150]
+    status = request.GET.get("status", "")
+    if q:
+        history = history.filter(Q(position__title__icontains=q) | Q(position__code__icontains=q)
+                                 | Q(unit__name__icontains=q) | Q(unit__code__icontains=q))
+    if status in ("current", "ended"):
+        history = history.filter(ended_at__isnull=status == "current")
+    return render(request, "organization/appointment.html", {
+        "entity": entity, "member": member, "form": form, "eligible": eligible,
+        "current": current[0] if len(current) == 1 else None, "q": q, "status": status,
+        **listing_pagination(request, history),
+    })
 
 
 @login_required

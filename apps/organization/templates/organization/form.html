@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block heading %}{% if item %}Edit{% else %}Add{% endif %} organization record{% endblock %}
 {% block content %}
 <a href="{% url 'organization:overview' entity.pk %}?tab={{ tab }}">Back to organization management</a>
@@ -10,3 +11,4 @@
 <div><button class="btn btn-primary">Save</button> <a class="btn btn-outline-secondary" href="{% url 'organization:overview' entity.pk %}?tab={{ tab }}">Cancel</a></div>
 </form>
 {% endblock %}
+{% block extra_js %}<script src="{% static 'js/searchable-select.js' %}"></script>{% endblock %}

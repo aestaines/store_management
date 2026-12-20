@@ -1,21 +1,13 @@
-<div class="input-group input-group-sm mb-1" hidden data-option-filter>
-<span class="input-group-text"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></span>
-<input type="search" class="form-control" aria-label="Filter {{ field.label }} options" placeholder="Search {{ field.label|lower }}..." autocomplete="off">
+<div class="dropdown org-picker" data-searchable-select>
+  {{ field }}
+  <button type="button" class="form-select text-start" hidden data-bs-toggle="dropdown"
+          data-bs-auto-close="outside" aria-expanded="false" aria-controls="{{ field.id_for_label }}_menu"></button>
+  <div id="{{ field.id_for_label }}_menu" class="dropdown-menu w-100 p-2 shadow-sm">
+    <div class="org-search mb-2">
+      <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+      <input type="search" class="form-control" aria-label="Search {{ field.label|lower }}" placeholder="Search {{ field.label|lower }}…" autocomplete="off">
+    </div>
+    <div class="org-picker-options"></div>
+    <div class="small text-muted p-2" role="status" hidden>No matches found.</div>
+  </div>
 </div>
-{{ field }}
-<script>
-(function(){
- const select=document.currentScript.previousElementSibling;
- const root=select.previousElementSibling;
- if(select.tagName!=="SELECT" || !root.hasAttribute("data-option-filter")) return;
- const input=root.querySelector("input");
- const options=Array.from(select.options);
- root.hidden=false;
- input.addEventListener("input",()=>{
-   const value=select.value, query=input.value.trim().toLowerCase();
-   select.replaceChildren(...options.filter(o=>!o.value || o.value===value || o.textContent.toLowerCase().includes(query)));
-   select.value=value;
- });
- input.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();select.focus();}});
-})();
-</script>

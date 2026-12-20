@@ -766,3 +766,12 @@ html[data-palette][data-bs-theme="dark"] .main .btn-primary {
   background:var(--brand); border-color:var(--brand); color:#fff;
 }
 html[data-palette][data-bs-theme="dark"] .main .btn-primary:hover { background:var(--brand-2); }
+
+.appointment-editor { padding:0 var(--pad) var(--pad); }
+.appointment-editor .form-select { min-height:2.75rem; border-radius:.55rem; }
+.org-picker .form-select,.org-picker .dropdown-item { overflow-wrap:anywhere; }
+.org-picker .dropdown-menu { border-color:var(--line); border-radius:.75rem; min-width:0; }
+.org-picker-options { max-height:min(36vh,16rem); overflow-y:auto; overscroll-behavior:contain; }
+.org-picker-options .dropdown-item { padding:.65rem .8rem; font-size:.9rem; }
+.org-picker-options .dropdown-item[aria-current] { color:var(--ink-accent); background:var(--selection); font-weight:600; }
+.org-picker-options .dropdown-item:is(:hover,:focus) { background:var(--brand); color:white; }
