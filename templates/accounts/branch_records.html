@@ -2,7 +2,7 @@
 {% block title %}{{ module|title }} · {{ branch.name }}{% endblock %}
 {% block heading %}{{ module|title }} · {{ branch.name }}{% endblock %}
 {% block content %}
-<a href="{% url 'accounts:my_permissions' %}?branch={{ branch.pk }}">← My permissions</a>
+<a href="{% url 'accounts:my_permissions' %}?branch={{ branch.pk }}">← My access</a>
 <section class="card card-body mt-3">
   <h2 class="h5">{{ branch.name }} · {{ branch.code }}</h2>
   <p class="text-muted">Read only · {% if module == "catalog" %}Active variants with stock records at this branch{% elif module == "inventory" %}Stock levels by location and lot{% else %}Sales transactions{% endif %}</p>

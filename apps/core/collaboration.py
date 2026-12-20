@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 """Internal correspondence. Broadcasts grant delivery only, never tenant access."""
 from django import forms
 from django.contrib import messages
@@ -123,10 +124,25 @@ def location(business, folder, pk=None):
     return base + (f"?item={pk}" if pk else "")
 
 
-def compose(request, ctx, item, people):
+def compose(request, ctx, item, people, stack, *, source=None, mode=None):
     business = ctx["business"]
     mail = InternalMail(sender=request.user, business=business)
     initial = {}
+    originals = []
+    forwarded = []
+    if source:
+        initial = mail_content.quoted_message(source, mode)
+        if mode == "reply":
+            targets = (source.recipients.values("pk") if source.sender_id == request.user.pk
+                       else [source.sender_id])
+            initial["recipients"] = list(people.filter(pk__in=targets).values_list("pk", flat=True))
+            ctx["missing_target"] = not initial["recipients"]
+        else:
+            originals = list(source.attachments.all())
+            selected = set(request.POST.getlist("forward_file"))
+            if selected - {str(f.pk) for f in originals}:
+                raise PermissionDenied
+            forwarded = [f for f in originals if request.method == "GET" or str(f.pk) in selected]
     if item:
         mail = get_object_or_404(InternalMail.objects.select_for_update(), pk=item, sender=request.user,
                                  business=business, folder__in=["drafts", "outbox"])
@@ -144,14 +160,16 @@ def compose(request, ctx, item, people):
                 ids = [int(v) for v in values if str(v).isascii() and str(v).isdecimal() and len(str(v)) <= 18]
                 fields.append((form[name], people.filter(pk__in=ids)))
         return render(request, "core/messages.html", {
-            **ctx, "form": form, "recipient_fields": fields, "accept": chat_files.ACCEPT,
+            **ctx, "mode": mode, "originals": originals, "forwarded": forwarded,
+            "form": form, "recipient_fields": fields, "accept": chat_files.ACCEPT,
             "files": mail.attachments.all() if mail.pk else [],
             "editor_html": mail_content.sanitize(str(form["rich_body"].value() or "")[:100000]),
         })
 
     if form.is_valid():
         try:
-            removed, uploads = mail_content.validate_attachments(mail, request)
+            removed, uploads = mail_content.validate_attachments(mail, request, forwarded)
+            uploads.extend(mail_content.open_copies(forwarded, stack))
         except ValidationError as exc:
             form.add_error(None, exc)
             return display()
@@ -329,8 +347,21 @@ def workspace(request, business_id=None, folder="inbox"):
         if business:
             allowed |= Q(mail_id__in=inbox_rows(user, business, enabled).values("mail_id"))
         return mail_content.download(get_object_or_404(MailAttachment, allowed, pk=item))
-    if folder == "compose":
-        return compose(request, ctx, item, people)
+    if folder in ("compose", "reply", "forward"):
+        source = mode = None
+        if folder != "compose":
+            if not enabled or not item:
+                raise Http404
+            # Repeat authorization on POST, including when saving drafts.
+            source = get_object_or_404(
+                InternalMail.objects.select_related("sender").filter(
+                    Q(sender=user) | Q(deliveries__recipient=user, deliveries__business=business)
+                ).distinct(), pk=item, business=business, folder="sent",
+            )
+            mode, item = folder, None
+            ctx["folder"] = "compose"
+        with ExitStack() as stack:
+            return compose(request, ctx, item, people, stack, source=source, mode=mode)
     if enabled and folder in ("chat", "new-chat"):
         return chat(request, ctx, item, people)
     if folder == "inbox" and business:

@@ -11,3 +11,17 @@ Attach up to five files totaling 25 MB. Images and documents are limited to 10 M
 ## Acceptance
 
 Check keyboard selection, duplicate prevention, revoked membership, private downloads, draft editing, platform broadcasts, old messages, responsive layout and light/dark themes. Full-page acceptance pending. Inline image embedding and reusable signatures are deferred. The native toolbar avoids a third-party editor dependency. Test editing commands in each supported browser.
+
+## Reply and forward
+
+![Mail reader and forward composer](mail-reply-forward.svg)
+
+Open an internal message in Inbox or Sent. Reply and Forward appear below the message and wrap on mobile. Both open an editable quote in the same business. The source stays intact. Prefix the subject once with Re: or Fwd: and keep its length within the subject limit.
+
+| Action | To | Attachments |
+| --- | --- | --- |
+| Reply from Inbox | Original sender if still eligible | None |
+| Reply from Sent | Original active To recipients | None |
+| Forward from either folder | Empty | Original files selected by default. Uncheck files to omit them. |
+
+Cc and Bcc always start empty. Quotes omit all original address lists. If no eligible reply target remains, choose an active member. Save a draft, queue or send as usual. Selected files are copied privately when saved and count toward the same five-file, 25 MB limit. Replies and forwards are independent messages. Platform announcements remain one-way. Verify draft privacy, unavailable source files, membership revocation, and mobile keyboard navigation.

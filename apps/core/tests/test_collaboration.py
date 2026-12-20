@@ -187,3 +187,94 @@ class CommunicationTests(TestCase):
             self.assertEqual(b"".join(result.streaming_content), b"Private notes")
             self.sub.suspended_modules.add(KEY)
             self.assertEqual(self.client.get(download).status_code, 404)
+
+    def test_reply_from_inbox_and_sent_never_copies_blind_recipients(self):
+        self.client.post(location(self.a, "compose"), dict(
+            self.data, recipients=[self.staff.pk], bcc=[self.admin.pk],
+            rich_body="<b>Agenda</b><script>unsafe()</script>",
+        ))
+        source = InternalMail.objects.get()
+        reply = location(self.a, "reply", source.pk)
+        forward = location(self.a, "forward", source.pk)
+        delivery = source.deliveries.get(recipient=self.staff)
+        for actor, reader, target in (
+            (self.owner, location(self.a, "sent", source.pk), self.staff),
+            (self.staff, location(self.a, "inbox", delivery.pk), self.owner),
+        ):
+            self.client.force_login(actor)
+            detail = self.client.get(reader)
+            self.assertContains(detail, reply)
+            self.assertContains(detail, forward)
+            response = self.client.get(reply)
+            self.assertContains(response, "Re: Planning")
+            self.assertContains(response, "<b>Agenda</b>")
+            self.assertNotContains(response, "unsafe()")
+            self.assertContains(response, f"@{target.username}")
+            self.assertNotContains(response, "@delegate")
+            self.assertNotContains(self.client.get(forward), 'name="recipients"')
+        self.assertEqual(InternalMail.objects.count(), 1)
+        self.assertRedirects(self.client.post(reply, dict(
+            self.data, recipients=[self.owner.pk], subject="Re: Planning", body="Confirmed",
+        )), location(self.a, "sent"))
+        sent = InternalMail.objects.exclude(pk=source.pk).get()
+        self.assertEqual(sent.deliveries.get().recipient, self.owner)
+        self.assertFalse(sent.bcc.exists())
+        source.refresh_from_db()
+        self.assertEqual(source.subject, "Planning")
+
+    def test_forward_copies_only_selected_files_into_private_draft(self):
+        from tempfile import TemporaryDirectory
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        with TemporaryDirectory() as root, self.settings(PRIVATE_MAIL_ROOT=root):
+            self.client.post(location(self.a, "compose"), dict(self.data, recipients=[self.staff.pk],
+                attachments=[SimpleUploadedFile("notes.txt", b"notes"), SimpleUploadedFile("omit.txt", b"omit")]))
+            source = InternalMail.objects.get()
+            file = source.attachments.get(filename="notes.txt")
+            self.client.force_login(self.staff)
+            forward = location(self.a, "forward", source.pk)
+            page = self.client.get(forward)
+            self.assertContains(page, "Fwd: Planning")
+            self.assertContains(page, "Forwarded message")
+            self.assertContains(page, 'name="forward_file"', count=2)
+            self.assertNotContains(page, "<script>bad()")
+            self.assertNotContains(self.client.get(location(self.a, "reply", source.pk)), 'name="forward_file"')
+            payload = dict(self.data, subject="Fwd: Planning", recipients=[self.admin.pk],
+                           action="drafts", forward_file=[file.pk])
+            self.assertEqual(self.client.post(forward, dict(payload, forward_file=["99999999"])).status_code, 403)
+            self.assertRedirects(self.client.post(forward, payload), location(self.a, "drafts"))
+            draft = InternalMail.objects.get(folder="drafts")
+            copy = draft.attachments.get()
+            self.assertNotEqual(copy.storage_key, file.storage_key)
+            self.assertEqual(copy.filename, "notes.txt")
+            self.assertEqual(source.attachments.count(), 2)
+            self.client.force_login(self.admin)
+            self.assertEqual(self.client.get(location(self.a, "attachment", copy.pk)).status_code, 404)
+            self.client.force_login(self.staff)
+            self.assertRedirects(self.client.post(location(self.a, "compose", draft.pk),
+                dict(self.data, subject=draft.subject, recipients=[self.admin.pk])), location(self.a, "sent"))
+            self.client.force_login(self.admin)
+            self.assertEqual(self.client.get(location(self.a, "attachment", file.pk)).status_code, 404)
+            result = self.client.get(location(self.a, "attachment", copy.pk))
+            self.assertEqual(b"".join(result.streaming_content), b"notes")
+
+    def test_reply_forward_recheck_source_access_on_get_and_post(self):
+        self.client.post(location(self.a, "compose"), dict(self.data, recipients=[self.staff.pk]))
+        source = InternalMail.objects.get()
+        self.client.post(location(self.a, "compose"), dict(self.data, action="drafts"))
+        draft = InternalMail.objects.get(folder="drafts")
+        for mode in ("reply", "forward"):
+            self.client.force_login(self.owner)
+            self.assertEqual(self.client.get(location(self.a, mode, draft.pk)).status_code, 404)
+            url = location(self.a, mode, source.pk)
+            self.client.force_login(self.admin)
+            self.assertEqual(self.client.get(url).status_code, 404)
+            self.assertEqual(self.client.post(url, self.data).status_code, 404)
+            self.client.force_login(self.foreign)
+            self.assertEqual(self.client.get(url).status_code, 404)
+            self.client.force_login(self.staff)
+            self.assertEqual(self.client.get(url).status_code, 200)
+            self.sub.suspended_modules.add(KEY)
+            self.assertEqual(self.client.post(url, self.data).status_code, 403)
+            self.sub.suspended_modules.remove(KEY)
+        self.assertEqual(InternalMail.objects.count(), 2)

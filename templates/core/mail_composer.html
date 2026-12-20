@@ -1,6 +1,10 @@
 <form id="mail-composer" method="post" enctype="multipart/form-data" data-people="{% url 'core:messages' scope 'people' %}">
   {% csrf_token %}
-  <h2 class="h5 mb-3">Internal mail</h2>
+  <h2 class="h5 mb-3">{% if mode == "reply" %}Reply{% elif mode == "forward" %}Forward{% else %}Internal mail{% endif %}</h2>
+  {% if mode %}
+  <p class="small text-muted">Review recipients and the quoted message before sending. Cc and Bcc start empty.</p>
+  {% if missing_target %}<p class="alert alert-warning">No original recipient is available. Choose an active business member.</p>{% endif %}
+  {% endif %}
   {% if form.errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}{{ form.rich_body.errors }}Review the highlighted fields and reselect any new files.</div>{% endif %}
   {% for field, selected in recipient_fields %}
   <div class="mail-address" data-field="{{ field.name }}">
@@ -42,6 +46,14 @@
     <div class="mt-3 text-end"><button type="button" class="btn btn-light" data-cancel>Cancel</button>
     <button type="button" class="btn btn-primary" data-link>Insert link</button></div>
   </dialog>
+  {% if originals %}
+  <fieldset class="mb-3">
+    <legend class="fs-6">Include original attachments</legend>
+    {% for file in originals %}
+      <label class="d-block mb-2 text-break"><input type="checkbox" name="forward_file" value="{{ file.pk }}" {% if file in forwarded %}checked{% endif %}> {{ file.filename }} · {{ file.size|filesizeformat }}</label>
+    {% endfor %}
+  </fieldset>
+  {% endif %}
   {% for file in files %}
   <div class="mb-2 text-break">
     <a href="{% url 'core:messages' scope 'attachment' %}?item={{ file.pk }}">{{ file.filename }}</a> · {{ file.size|filesizeformat }}

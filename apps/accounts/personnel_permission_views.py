@@ -107,8 +107,7 @@ def summary(request, member, owner=False):
 def my_permissions(request):
     member = validated_personnel_membership(request.user)
     context = summary(request, member)
-    current = dict(member.permission_overrides.values_list("code", "decision"))
-    context["groups"] = permission_rows(member, current)
+    context.pop("cards")
     return render(request, "accounts/my_permissions.html", context)
 
 
