@@ -27,6 +27,7 @@ urlpatterns = [
     path("subscriptions/", subscriptions.index, name="subscriptions"),
     path("subscriptions/setup/", subscriptions.initialize, name="subscription_setup"),
     path("subscriptions/plans/", subscriptions.plans, name="subscription_plans"),
+    path("subscriptions/plans/<int:pk>/presentation/", subscriptions.presentation, name="subscription_presentation"),
     path("subscriptions/plans/<int:pk>/edit/", subscriptions.publish, name="subscription_edit"),
     path("subscriptions/plans/<int:pk>/delete/", subscriptions.delete_plan, name="subscription_delete"),
     path("subscriptions/plans/new/", subscriptions.publish, name="subscription_publish"),
