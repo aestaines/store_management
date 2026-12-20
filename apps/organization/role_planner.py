@@ -104,11 +104,21 @@ def planner(request, business_id, position_id):
             "inactive": "The subscription or its plan is inactive. Ask the platform administrator to check its status.",
             "outside_term": "The subscription is outside its active dates. Ask the platform administrator to review the dates.",
         }.get(reason, "Ask the platform administrator to check the module registry and the retail modules enabled for this business.")
+    sections = {}
+    unavailable = []
+    for module, title in (("pos", "Point of sale (POS)"), ("catalog", "Catalog"),
+                          ("inventory", "Inventory"), ("sales", "Sales")):
+        actions = [(key, label, key in selected, False) for key, label in LABELS.items()
+                   if key.startswith(f"aes.retail.{module}.") and key in available]
+        if actions:
+            sections[title] = actions
+        else:
+            unavailable.append(title)
     return render(request, "organization/role_planner.html", {
         "entity": entity, "position": position, "planning": True, "roles": roles, "setup_hint": setup_hint,
         "revision": revision, "error": error, "current": current, "name": name,
         "presets": [(key, key.replace("_", " ").title()) for key in templates],
         "examples": [(key.replace("_", " ").title(), [LABELS[action] for action in actions])
                      for key, actions in TEMPLATES.items()] if not available else [],
-        "choices": [(key, label, key in selected) for key, label in LABELS.items() if key in available],
+        "sections": sections, "unavailable": unavailable,
     })

@@ -45,3 +45,22 @@ class RolePermissionTests(RoleTestCase):
         self.assertEqual(self.owner.role_name, roles.OWNER)
         self.assertEqual(self.superuser.role_name, roles.SUPER_ADMIN)
         self.assertEqual(self.accountant.role_name, roles.ACCOUNTANT)
+
+
+    def test_permission_sections_cover_each_declared_permission_once(self):
+        grouped = [code for section in roles.PERMISSION_SECTIONS.values() for code in section]
+        self.assertCountEqual(grouped, roles.ALL_CODENAMES)
+
+    def test_owner_editor_keeps_user_management_required(self):
+        from django.urls import reverse
+
+        self.client.force_login(self.superuser)
+        group = Group.objects.get(name=roles.OWNER)
+        url = reverse("accounts:role_edit", args=[group.pk])
+        response = self.client.get(url)
+        self.assertContains(response, 'role="switch"', count=len(roles.ALL_CODENAMES))
+        self.assertContains(response, "Point of sale (POS)")
+        self.assertContains(response, "(Required)")
+        selected = group.permissions.get(codename="use_pos")
+        self.assertContains(self.client.post(url, {"permissions": [selected.pk]}), "must keep")
+        self.assertTrue(group.permissions.filter(codename="manage_users").exists())

@@ -1,0 +1,61 @@
+.permission-editor [hidden] { display:none!important }
+.permission-editor details {
+  margin-block:.65rem;
+  border:1px solid var(--line,var(--bs-border-color,#ccc));
+  border-radius:.85rem;
+  overflow:hidden;
+}
+.permission-editor summary {
+  background:var(--bs-tertiary-bg);
+  padding:.9rem 1rem;
+  cursor:pointer;
+}
+.permission-editor summary span { float:right; margin-left:.5rem }
+.permission-editor label {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:.8rem;
+  padding:.8rem 1rem;
+  margin:0;
+  border-top:1px solid var(--line,var(--bs-border-color,#ccc));
+  cursor:pointer;
+  font-size:.92rem;
+}
+.permission-editor input[role=switch] {
+  appearance:none;
+  flex:none;
+  width:2.65rem;
+  height:1.5rem;
+  border-radius:2rem;
+  background:#687382;
+  padding:.2rem;
+  cursor:pointer;
+}
+.permission-editor input[role=switch]::before {
+  content:"";
+  display:block;
+  background:white;
+  width:1.1rem;
+  height:1.1rem;
+  border-radius:50%;
+}
+.permission-editor input[role=switch]:checked { background:var(--primary,var(--bs-primary,#215ad7)) }
+.permission-editor input[role=switch]:checked::before { transform:translateX(1.15rem) }
+.permission-editor input:disabled { opacity:.65; cursor:default }
+.permission-editor :focus-visible { outline:2px solid currentColor; outline-offset:2px }
+.permission-editor summary:focus-visible { outline-offset:-3px }
+.permission-editor dialog {
+  color:inherit;
+  background:var(--bs-body-bg,Canvas);
+  border:none;
+  border-radius:1rem;
+  padding:1.5rem;
+  width:min(32rem,94vw);
+  max-height:85dvh;
+}
+.permission-editor dialog::backdrop { background:rgb(0 0 0 / .5) }
+@media (forced-colors:active) {
+  .permission-editor input[role=switch] { appearance:auto }
+  .permission-editor input[role=switch]::before { display:none }
+}

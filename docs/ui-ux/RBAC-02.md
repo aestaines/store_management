@@ -18,3 +18,16 @@ Subscription, active business membership, branch assignment, explicit capability
 
 ## Acceptance
 Verify desktop/mobile, all themes, keyboard operation, selection counts, filtering without lost selections, unavailable actions, tampered POSTs, review and audit, no implicit grant. Capture actual screenshots after implementation; manual acceptance pending.
+
+## Implementation checkpoint · RBAC-03
+
+The [wireframe](role-permissions-wireframe.svg) covers two entry points with different effects.
+
+| Entry point | Scope | Review before saving |
+| --- | --- | --- |
+| Roles & permissions → Edit | Platform superuser, existing global groups | Added and removed permissions plus the number of users in the group. Store Owner user management stays required. |
+| Job position → Role planner → Create a role | Business owner, eligible reviewed actions | Selected actions for the new recommendation. No personnel or branch grants. |
+
+Search matches a module or action. Collapsing or filtering preserves checked values. Counts include hidden selections. Bulk buttons disappear when a filter hides any rows in the module. Reset restores saved permissions in the live editor or the initially rendered choices in the planner. Space toggles a focused switch. Escape closes review without submitting. With JavaScript disabled the native form submits directly and server validation still applies.
+
+The global editor retains its existing save and audit rules. It has no branch breakdown or concurrent-edit protection. Signed revisions remain specific to position recommendations. Validate all palettes and dark mode on the complete pages during acceptance. Keep future module actions out of defaults until reviewed.

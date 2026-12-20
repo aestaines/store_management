@@ -45,7 +45,7 @@
         <div class="border-top text-center p-4">
           <i class="fa-solid fa-user-shield fs-3 text-primary mb-3" aria-hidden="true"></i>
           <h3 class="h6">No business roles yet</h3>
-          <p class="small text-muted mb-0">{% if choices %}Choose a template or start blank, then select Create and recommend. You can reuse the role for other positions in {{ entity.registered_name }}.
+          <p class="small text-muted mb-0">{% if sections %}Choose a template or start blank, then select Create and recommend. You can reuse the role for other positions in {{ entity.registered_name }}.
             {% else %}The examples show how roles work. You can create roles when modules are available.{% endif %}</p>
         </div>
         {% endif %}
@@ -53,9 +53,9 @@
     </div>
     <div class="col-xl-5">
       <section class="card org-panel">
-        <div class="org-heading"><div>{% if choices %}<h2>Create a role</h2><p>Choose a starting point, then adjust the actions for this business.</p>
+        <div class="org-heading"><div>{% if sections %}<h2>Create a role</h2><p>Choose a starting point, then adjust the actions for this business.</p>
           {% else %}<h2>Role examples</h2><p>Preview only</p>{% endif %}</div></div>
-        {% if choices %}
+        {% if sections %}
         <div class="org-toolbar">
           {% for key, label in presets %}<a class="btn btn-sm btn-outline-primary" href="?template={{ key }}">{{ label }}</a>{% endfor %}
           <a class="btn btn-link" href="{{ request.path }}">Start blank</a>
@@ -66,14 +66,10 @@
           <input type="hidden" name="operation" value="create">
           <label class="form-label fw-semibold" for="role-name">Role name</label>
           <input class="form-control mb-3" name="name" id="role-name" value="{{ name }}" maxlength="100" required>
-          <fieldset>
-            <legend class="fs-6 fw-semibold">Included actions</legend>
-            {% for key, label, checked in choices %}
-            <label class="d-flex align-items-center gap-2 py-2 border-top">
-              <input type="checkbox" name="actions" class="form-check-input m-0" value="{{ key }}" {% if checked %}checked{% endif %}>{{ label }}
-            </label>
-            {% endfor %}
-          </fieldset>
+          {% include "partials/permission_switches.html" with field="actions" %}
+          {% if unavailable %}
+          <p class="small text-muted mt-2">Unavailable under this business’s current module setup · {{ unavailable|join:", " }}</p>
+          {% endif %}
           <button class="btn btn-primary w-100 mt-3"><i class="fa-solid fa-plus me-2"></i>Create and recommend</button>
         </form>
         {% else %}
