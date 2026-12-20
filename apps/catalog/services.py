@@ -130,7 +130,7 @@ def find_variant_by_code(code, *, active_only=True):
     return qs.filter(sku__iexact=code).first()
 
 
-def search_variants(text, *, field="all", limit=10, active_only=True):
+def search_variants(text, *, field="all", limit=10, active_only=True, warehouse=None):
     """Search sellable variants across all fields or one selected product field."""
     text = (text or "").strip()
     qs = ProductVariant.objects.select_related(
@@ -139,6 +139,8 @@ def search_variants(text, *, field="all", limit=10, active_only=True):
     ).prefetch_related("barcodes")
     if active_only:
         qs = qs.filter(is_active=True, product__is_active=True)
+    if warehouse is not None:
+        qs = qs.filter(stock_levels__warehouse=warehouse).distinct()
     if len(text) < 2:
         return qs.none()
 

@@ -118,6 +118,9 @@ def replace_staff_overrides(*, actor, business_entity, membership_id, overrides,
     if not changed <= editable:
         raise PermissionDenied("An override exceeds your delegated authority.")
     if previous != overrides:
+        from apps.core.models import CashierApproval
+        if changed.intersection({"use_pos", "view_dashboard", "apply_discounts"}):
+            CashierApproval.objects.filter(member=member).delete()
         member.permission_overrides.all().delete()
         PersonnelPermissionOverride.objects.bulk_create([
             PersonnelPermissionOverride(membership=member, code=code, decision=decision)

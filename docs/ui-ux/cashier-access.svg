@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" font-family="Arial,sans-serif" font-size="15" fill="#173251">
+<title>Owner reviews primary branch permissions. Employee dashboard shows personal transactions.</title>
+<rect width="900" height="330" rx="18" fill="#edf2f8"/>
+<rect x="18" y="18" width="480" height="294" rx="14" fill="white"/>
+<text x="43" y="56" font-size="20" font-weight="bold">Cashier access · Main (primary)</text>
+<text x="43" y="84">User · Sales counter</text>
+<path d="M43 101H472 M43 146H472 M43 191H472" stroke="#d7e0ea"/>
+<text x="43" y="130">Dashboard</text><text x="43" y="175">POS checkout</text><text x="43" y="220">Manual discounts</text>
+<g fill="#436489"><text x="285" y="130">Ready for owner review</text><text x="285" y="175">Ready for owner review</text><text x="285" y="220">Requires active POS checkout</text></g>
+<rect x="43" y="247" width="236" height="40" rx="7" fill="#2056af"/>
+<text x="64" y="272" fill="white">Apply saved cashier access</text>
+<rect x="516" y="18" width="366" height="294" rx="14" fill="#172439"/>
+<g fill="white"><text x="540" y="56" font-size="20" font-weight="bold">Dashboard</text>
+<text x="540" y="86">Main · MAIN</text><text x="540" y="120" font-weight="bold">My transactions today · 1</text>
+<text x="540" y="165" fill="#b9d4ff">My access　　Open POS →</text>
+<text x="540" y="222">Recent transactions</text><text x="540" y="262">MAIN-00000001　 9:30 AM　 ₱125.00</text></g></svg>

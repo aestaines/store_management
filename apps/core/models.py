@@ -324,3 +324,12 @@ class MailAttachment(models.Model):
     class Meta:
         default_permissions = ()
         ordering = ["pk"]
+
+
+class CashierApproval(TimeStampedModel):
+    """Owner-confirmed access for a single primary assignment and appointment."""
+    member = models.OneToOneField("accounts.BusinessEntityStaffMembership", on_delete=models.CASCADE)
+    snapshot = models.JSONField(default=dict)
+
+    class Meta:
+        default_permissions = ()

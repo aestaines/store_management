@@ -23,7 +23,7 @@ from django.views.decorators.http import require_POST
 from apps.catalog.models import ProductVariant
 from apps.catalog.services import ConversionError, conversion_factor, find_variant_by_code, search_variants
 from apps.core.crud import render_list
-from apps.core.decorators import access_any, access_required
+from apps.core.decorators import access_any, access_required, cashier_or_legacy
 from apps.core.scope import scope_store
 from apps.core.tables import Column, choice_filter, format_qty
 from apps.core.utils import day_start, next_day_start, parse_date
@@ -112,13 +112,31 @@ def _load_variants():
     return ProductVariant.objects.select_related("product", "product__base_unit", "product__selling_unit", "product__purchase_unit")
 
 
-def parse_cart(data):
+def can_discount(request):
+    if hasattr(request, "cashier_access"):
+        return "apply_discounts" in request.cashier_access
+    return request.user.has_perm("accounts.apply_discounts")
+
+
+def staff_cart(request, data, warehouse):
+    if not hasattr(request, "cashier_access"):
+        return parse_cart(data)
+    if data.get("customer_id") or data.get("hold_id"):
+        raise SaleError("This terminal supports new walk-in sales only.")
+    return parse_cart(data, warehouse=warehouse)
+
+
+def parse_cart(data, warehouse=None):
     items = data.get("items") or []
     lines = []
+    variants = _load_variants()
+    if warehouse is not None:
+        variants = variants.filter(stock_levels__warehouse=warehouse, is_active=True,
+                                   product__is_active=True).distinct()
     for it in items:
         try:
             qty = Decimal(str(it.get("quantity")))
-            variant = _load_variants().get(pk=int(it.get("variant_id")))
+            variant = variants.get(pk=int(it.get("variant_id")))
         except (InvalidOperation, TypeError, ValueError, ProductVariant.DoesNotExist):
             raise SaleError("The cart contains an item that could not be found.")
         lines.append({"variant": variant, "quantity": qty})
@@ -126,7 +144,7 @@ def parse_cart(data):
 
 
 # ================================================================== POS terminal
-@access_required(USE_POS)
+@cashier_or_legacy(access_required(USE_POS))
 def pos(request):
     store, warehouse = pos_location(request.user)
     if store is None or warehouse is None:
@@ -135,6 +153,8 @@ def pos(request):
                "discount_value": "", "hold_id": None, "hold_label": ""}
     
     hold_id = request.GET.get("hold")
+    if hold_id and hasattr(request, "cashier_access"):
+        raise Http404
     if hold_id:
         hold = get_object_or_404(SuspendedSale.objects.select_related("customer"), pk=hold_id, store=store)
         variants = {v.pk: v for v in _load_variants().filter(pk__in=[c["variant_id"] for c in hold.cart])}
@@ -157,7 +177,7 @@ def pos(request):
                  "terminalHeartbeat": reverse("sales:api_terminal_heartbeat"),
                  "terminalRelease": reverse("sales:api_terminal_release")},
         "currency": store.currency_symbol, "vatRate": str(store.vat_rate), "includeTax": store.prices_include_tax,
-        "canDiscount": request.user.has_perm("accounts.apply_discounts"),
+        "canDiscount": can_discount(request),
         "requireDigitalPaymentProof": store.require_digital_payment_proof,
         "initial": initial,
         "methods": [[v, l] for v, l in Payment.Method.choices],
@@ -169,28 +189,30 @@ def pos(request):
                                               "held_count": SuspendedSale.objects.filter(store=store, cashier=request.user).count()})
 
 
-@access_required(USE_POS)
+@cashier_or_legacy(access_required(USE_POS))
 def api_lookup(request):
     store, warehouse = pos_location(request.user)
     if warehouse is None:
         return JsonResponse({"error": "No sales location is set up."}, status=400)
     code = request.GET.get("code", "").strip()
     variant = find_variant_by_code(code)
-    if variant is None:
+    if variant is None or (hasattr(request, "cashier_access") and
+                           not variant.stock_levels.filter(warehouse=warehouse).exists()):
         return JsonResponse({"error": f"No product found for '{code}'."}, status=404)
     return JsonResponse(variant_json(variant, store, warehouse))
 
 
-@access_required(USE_POS)
+@cashier_or_legacy(access_required(USE_POS))
 def api_search(request):
     store, warehouse = pos_location(request.user)
     if warehouse is None:
         return JsonResponse({"results": []})
     field = request.GET.get("field", "all").strip().lower()
+    scope = {"warehouse": warehouse} if hasattr(request, "cashier_access") else {}
     return JsonResponse({
         "results": [
             variant_json(v, store, warehouse)
-            for v in search_variants(request.GET.get("q", ""), field=field, limit=10)
+            for v in search_variants(request.GET.get("q", ""), field=field, limit=10, **scope)
         ]
     })
 
@@ -239,7 +261,7 @@ def validate_payment_proof_image(upload):
         raise ValueError("The uploaded file is not a valid supported image.")
 
 
-@access_required(USE_POS)
+@cashier_or_legacy(access_required(USE_POS))
 @require_POST
 def api_payment_proof_upload(request):
     store, warehouse = pos_location(request.user)
@@ -346,7 +368,7 @@ def api_payment_proof_upload(request):
     )
 
 
-@access_required(USE_POS)
+@cashier_or_legacy(access_required(USE_POS))
 @require_POST
 def api_preview(request):
     store, warehouse = pos_location(request.user)
@@ -358,6 +380,8 @@ def api_preview(request):
             raise SaleError("No sales location is set up.")
 
         customer = None
+        if hasattr(request, "cashier_access") and data.get("customer_id"):
+            raise SaleError("Only walk-in sales are available.")
         if data.get("customer_id"):
             customer = Customer.objects.filter(
                 pk=data["customer_id"]
@@ -368,12 +392,10 @@ def api_preview(request):
 
         discount_value = Decimal(str(data.get("discount_value") or 0))
 
-        if discount_value > 0 and not request.user.has_perm(
-            "accounts.apply_discounts"
-        ):
+        if discount_value > 0 and not can_discount(request):
             raise SaleError("You are not allowed to give discounts.")
 
-        lines = parse_cart(data)
+        lines = staff_cart(request, data, warehouse)
 
         prepared, totals = services.prepare_lines(
             store=store,
@@ -426,7 +448,7 @@ def api_preview(request):
         )
 
 
-@access_required(USE_POS)
+@cashier_or_legacy(access_required(USE_POS))
 @require_POST
 def api_checkout(request):
     store, warehouse = pos_location(request.user)
@@ -444,18 +466,20 @@ def api_checkout(request):
         if warehouse is None:
             raise SaleError("No sales location is set up.")
         customer = None
+        if hasattr(request, "cashier_access") and data.get("customer_id"):
+            raise SaleError("Only walk-in sales are available.")
         if data.get("customer_id"):
             customer = Customer.objects.filter(pk=data["customer_id"]).first()
             if customer is None:
                 raise SaleError("The selected customer was not found.")
         sale, created = services.checkout(
-            user=request.user, store=store, warehouse=warehouse, lines=parse_cart(data), payments=data.get("payments") or [],
+            user=request.user, store=store, warehouse=warehouse, lines=staff_cart(request, data, warehouse), payments=data.get("payments") or [],
             idempotency_key=key, customer=customer, price_type=data.get("price_type", "retail"),
             discount_type=data.get("discount_type", ""), discount_value=data.get("discount_value") or 0,
-            hold_id=data.get("hold_id"), can_discount=request.user.has_perm("accounts.apply_discounts"), request=request,
+            hold_id=data.get("hold_id"), can_discount=can_discount(request), request=request,
             terminal=terminal, terminal_session_key=request.session.session_key,
             terminal_token=request.session.get("pos_terminal_token"))
-    except (SaleError, StockError) as exc:
+    except (SaleError, StockError, InvalidOperation) as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     return JsonResponse({"ok": True, "number": sale.number, "duplicate": not created,
                          "receipt_url": reverse("sales:receipt", args=[sale.pk]) + "?print=1"})
@@ -887,13 +911,18 @@ def sale_detail(request, pk):
     })
 
 
-@access_any(VIEW_SALES, USE_POS)
+@cashier_or_legacy(access_any(VIEW_SALES, USE_POS))
 def receipt(request, pk):
     sale = get_object_or_404(
         visible_sales(request.user).select_related("store", "store__business_entity"),
         pk=pk,
     )
     store = sale.store
+    if hasattr(request, "cashier_access") and (
+        sale.cashier_id != request.user.pk or store.pk != request.user.store_id
+        or sale.warehouse.store_id != store.pk or sale.customer_id
+    ):
+        raise Http404
     entity = store.business_entity
     items = list(sale.items.select_related("variant__product"))
     total_quantity = sum((item.quantity for item in items), Decimal("0"))

@@ -12,16 +12,23 @@
   </nav>
   <h3 class="h6 mt-4 mb-3">Available tools</h3>
   <div class="list-group list-group-flush">
+    {% if "view_dashboard" in cashier_tools %}
+    <a class="list-group-item list-group-item-action py-3" href="{% url 'dashboard:index' %}">Dashboard →</a>
+    {% endif %}
+    {% if "use_pos" in cashier_tools %}
+    <a class="list-group-item list-group-item-action py-3" href="{% url 'sales:pos' %}">POS Terminal →</a>
+    {% endif %}
     {% for module, label in reads.items %}
     <a class="list-group-item list-group-item-action d-flex align-items-center justify-content-between py-3 px-0" href="{% url 'accounts:branch_records' module %}?branch={{ branch.pk }}">
       <span>{{ label }}</span><span class="text-primary">Open →</span>
     </a>
-    {% empty %}
+    {% endfor %}
+    {% if not reads and not cashier_tools %}
     <div class="bg-body-tertiary rounded p-3">
       <strong>No tools available here</strong>
       <p class="text-muted mb-0">{% if branches|length > 1 %}Try another assigned branch or contact your business administrator.{% else %}Contact your business administrator if you need access.{% endif %}</p>
     </div>
-    {% endfor %}
+    {% endif %}
   </div>
 </section>
 {% endblock %}

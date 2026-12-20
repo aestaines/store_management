@@ -9,8 +9,8 @@
 <input type="hidden" name="version" value="{{ version }}">
 <section class="card card-body">
   <h2 class="h5">Individual permissions</h2>
-  <p>Inherit follows the personnel template. Allow saves an exception for this business. Deny also blocks a matching approved branch view. Allow alone does not open a module.</p>
-  <p class="small text-muted">Saved configuration shows the last saved values. Save changes to refresh the result.</p>
+  <p>Inherit follows the personnel template. Allow saves an exception for this business. Deny also blocks a matching approved branch view. For Dashboard, POS and manual discounts, save changes and then choose Apply saved cashier access on the primary branch.</p>
+  <p class="small text-muted">Saved configuration shows preferences. Only Live actions and approved branch views are connected. Other settings remain configuration only.</p>
   {% for group in groups %}
   <details class="border-top py-3" open>
     <summary class="fw-semibold">{{ group.label }}</summary>

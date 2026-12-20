@@ -123,6 +123,9 @@ def assign_user_to_store(user, store, *, make_primary=False):
         ).exists()
     )
     if make_primary or not current_primary_is_valid:
+        if locked_user.store_id and locked_user.store_id != selected_store.pk:
+            from apps.core.models import CashierApproval
+            CashierApproval.objects.filter(member__user=locked_user).delete()
         locked_user.store = selected_store
         locked_user.save(update_fields=["store"])
     user.store_id = locked_user.store_id
@@ -144,6 +147,9 @@ def set_primary_store(user, store):
     ).select_related("store").first()
     if assignment is None:
         raise ValidationError("The selected store is not an active assignment for this user.")
+    if locked_user.store_id and locked_user.store_id != assignment.store_id:
+        from apps.core.models import CashierApproval
+        CashierApproval.objects.filter(member__user=locked_user).delete()
     locked_user.store = assignment.store
     locked_user.save(update_fields=["store"])
     user.store_id = locked_user.store_id

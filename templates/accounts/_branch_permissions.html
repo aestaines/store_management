@@ -49,13 +49,36 @@
     {% endif %}
   </div>
   {% empty %}<p>No roles assigned or recommended for this branch.</p>{% endfor %}
+  {% if cashier %}
+  <section class="border rounded p-3 mb-3">
+    <h3 class="h6">Cashier access · {{ cashier.branch.name }} (primary)</h3>
+    <p class="small text-muted">Review saved choices before enabling checkout. Applies only to {{ member.user.display_name }} at this branch. POS supports walk-in sales and the cashier’s own receipts.</p>
+    {% for label, reason in cashier.rows %}
+    <div class="d-flex flex-wrap gap-2 justify-content-between py-2 border-top">
+      <strong>{{ label }}</strong>
+      {% if reason %}<span class="small text-muted">{{ reason }}</span>{% else %}<span class="badge text-bg-success">Live</span>{% endif %}
+    </div>
+    {% endfor %}
+    <form method="post" class="mt-2 d-flex flex-wrap gap-2">
+      {% csrf_token %}
+      <input type="hidden" name="cashier_review" value="{{ cashier.token }}">
+      {% if cashier.snapshot.codes and not cashier.confirmed %}
+      <button class="btn btn-primary" name="action" value="apply_cashier">Apply saved cashier access</button>
+      {% endif %}
+      {% if cashier.saved %}
+      <button class="btn btn-outline-danger" name="action" value="revoke_cashier">Revoke cashier access</button>
+      {% endif %}
+    </form>
+    {% if cashier.confirmed %}<small>Owner approval saved. Only actions marked Live are available.</small>{% endif %}
+  </section>
+  {% elif owner %}<p class="small">Cashier access requires an activated User and a valid primary branch. Select the primary branch to review it.</p>{% endif %}
   <div class="rounded bg-body-tertiary p-3">
-    <h3 class="h6">Available now</h3>
+    <h3 class="h6">Read-only branch views</h3>
     {% for module, label in reads.items %}
       {% if destination %}<span class="badge text-bg-success">{{ label }}</span>
       {% else %}<a class="btn btn-sm btn-primary" href="{% url 'accounts:branch_records' module %}?branch={{ branch.pk }}">{{ label }}</a>{% endif %}
-    {% empty %}<div>No branch views enabled.</div>{% endfor %}
-    <p class="mb-0 mt-2 small text-muted">Only approved read-only product, stock and sales views are connected. Plan, branch setup and individual denials can limit access. POS checkout and other actions remain unavailable here.</p>
+    {% empty %}<div>No read-only views enabled.</div>{% endfor %}
+    <p class="mb-0 mt-2 small text-muted">Product, stock and sales views require a separate approved branch role.</p>
   </div>
 </section>
 {% endif %}
