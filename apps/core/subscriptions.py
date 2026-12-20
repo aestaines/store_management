@@ -322,3 +322,34 @@ def manage(request, pk):
                 return redirect("core:subscriptions")
             context.update(token=token, blocked=_labels(blocked, catalog), enabled=_labels(keys - blocked, catalog))
     return render(request, template, context)
+
+
+class PresentationForm(forms.ModelForm):
+    class Meta:
+        model = SubscriptionPlan
+        fields = ("display_name", "description", "display_order", "marketing_label", "is_featured")
+        widgets = {
+            "display_name": forms.TextInput(attrs={"class": "form-control"}),
+            "description": forms.Textarea(attrs={"class": "form-control", "rows": 4}),
+            "display_order": forms.NumberInput(attrs={"class": "form-control"}),
+            "marketing_label": forms.TextInput(attrs={"class": "form-control"}),
+            "is_featured": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        }
+
+
+@platform_only
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def presentation(request, pk):
+    plan = get_object_or_404(SubscriptionPlan.objects.select_for_update(), pk=pk)
+    fields = PresentationForm.Meta.fields
+    before = {key: getattr(plan, key) for key in fields}
+    form = PresentationForm(request.POST if request.method == "POST" else None, instance=plan)
+    if form.is_valid():
+        plan.save(update_fields=fields)
+        record(Action.UPDATE, "core", request=request, instance=plan, old=before,
+               new={key: getattr(plan, key) for key in fields},
+               message="Updated subscription plan presentation.")
+        messages.success(request, "Plan presentation updated. Subscription terms are unchanged.")
+        return redirect("core:subscription_plans")
+    return render(request, "core/subscriptions/presentation.html", {"form": form, "plan": plan})
