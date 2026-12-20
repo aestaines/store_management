@@ -50,6 +50,10 @@ def get_product_deletion_checks(products):
         for product_id in product_ids
     }
 
+    for pk in Product.objects.filter(pk__in=product_ids, promotions__isnull=False).values_list("pk", flat=True).distinct():
+        checks[pk].reasons.append("The product belongs to a promotion.")
+        checks[pk].can_delete = False
+
     # Map every variant to its owning product.
     variants = ProductVariant.objects.filter(
         product_id__in=product_ids

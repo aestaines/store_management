@@ -77,6 +77,11 @@ def render_list(request, queryset, **kwargs):
     if per_page not in allowed_page_sizes:
         per_page = default_per_page
 
+    from .lifecycle import annotate_usage
+    if any(a.get("url", "").endswith("_toggle") for a in kwargs.get("actions", [])):
+        queryset = annotate_usage(queryset)
+    if any(a.get("url", "").endswith(("_delete", ":delete")) for a in kwargs.get("actions", [])):
+        queryset = annotate_usage(queryset, deleting=True)
     page_obj, querystring = paginate(
         request,
         queryset,
@@ -106,6 +111,9 @@ def delete_with_audit(request, obj, *, module, label, fields=()):
     """Delete an object unless something still protects it. Returns True when deleted."""
     from django.db.models import ProtectedError, RestrictedError
 
+    from .lifecycle import blocked
+    if blocked(request, obj, deleting=True):
+        return False
     text = str(obj)
     old = audit.snapshot(obj, fields) if fields else {}
     try:

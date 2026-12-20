@@ -1,10 +1,12 @@
 from django.urls import path
 
-from . import acquisition, directory, notices, billing, subscriptions, views
+from . import collaboration, acquisition, directory, notices, billing, subscriptions, views
 
 app_name = "core"
 
 urlpatterns = [
+    path("messages/", collaboration.workspace, name="communications"),
+    path("messages/<int:business_id>/<slug:folder>/", collaboration.workspace, name="messages"),
     path("subscriptions/applications/", directory.manage, name="applications"),
     path("subscriptions/applications/new/", directory.edit, name="application_new"),
     path("subscriptions/applications/<int:pk>/", directory.edit, name="application_edit"),

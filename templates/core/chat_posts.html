@@ -1,0 +1,8 @@
+{% for post in posts %}
+<div class="d-flex mb-2 {% if post.author_id == user.pk %}justify-content-end{% endif %}">
+  <div class="rounded p-2 text-break {% if post.author_id == user.pk %}bg-primary-subtle{% else %}bg-body-tertiary{% endif %}" style="max-width:85%">
+    <small class="text-muted">{{ post.author.display_name }} · {{ post.created_at|date:"M j, H:i" }}</small>
+    <div>{{ post.body|linebreaksbr }}</div>
+  </div>
+</div>
+{% empty %}<p class="text-muted text-center p-3">Start the conversation.</p>{% endfor %}

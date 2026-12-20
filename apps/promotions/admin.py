@@ -1,4 +1,5 @@
 from django.contrib import admin
+from apps.core.master_admin import MasterDataAdmin
 
 # Register your models here.
 
@@ -6,7 +7,7 @@ from .models import Promotion
 
 
 @admin.register(Promotion)
-class PromotionAdmin(admin.ModelAdmin):
+class PromotionAdmin(MasterDataAdmin):
     list_display = (
         "name",
         "discount_type",

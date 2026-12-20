@@ -58,6 +58,9 @@ def customer_edit(request, pk):
 def customer_toggle(request, pk):
     customer = get_object_or_404(Customer, pk=pk)
     old = {"is_active": customer.is_active}
+    from apps.core.lifecycle import blocked
+    if blocked(request, customer):
+        return redirect("customers:customer_list")
     customer.is_active = not customer.is_active
     customer.save(update_fields=["is_active", "updated_at"])
     audit.record(audit.Action.UPDATE, "customers", request=request, instance=customer, old=old,

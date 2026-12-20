@@ -60,6 +60,9 @@ def supplier_edit(request, pk):
 def supplier_toggle(request, pk):
     supplier = get_object_or_404(Supplier, pk=pk)
     old = {"is_active": supplier.is_active}
+    from apps.core.lifecycle import blocked
+    if blocked(request, supplier):
+        return redirect("suppliers:supplier_detail", pk=pk)
     supplier.is_active = not supplier.is_active
     supplier.save(update_fields=["is_active", "updated_at"])
     audit.record(audit.Action.UPDATE, "suppliers", request=request, instance=supplier, old=old,

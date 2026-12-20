@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% load static ui %}
+{% block title %}Mail and chat{% endblock %}
+{% block heading %}Mail and chat{% endblock %}
+{% block content %}
+{% if not folder %}
+<h2 class="h5">Choose a business</h2>
+<p class="text-muted">Each business has a separate inbox and private conversations.</p>
+<div class="row g-3">
+{% for entity in businesses %}
+<div class="col-md-6 col-xl-4"><a class="card card-body text-decoration-none" href="{% url 'core:messages' entity.pk 'inbox' %}">
+  <small class="text-muted">{{ entity.code }}</small><strong>{{ entity.registered_name }} →</strong>
+</a></div>
+{% empty %}<p>No active business membership.</p>{% endfor %}
+</div>
+{% else %}
+<section class="card overflow-hidden">
+<div class="row g-0">
+<aside class="col-md-3 p-3 bg-body-tertiary">
+  {% if business %}
+    <strong>{{ business.registered_name }}</strong>
+    <a class="small d-block mb-3" href="{% url 'core:communications' %}">Switch business</a>
+  {% else %}<h2 class="h6">Platform announcements</h2>{% endif %}
+  {% if enabled or not business %}<a class="btn btn-primary w-100 mb-3" href="{% url 'core:messages' scope 'compose' %}"><i class="fa-solid fa-pen me-2"></i>Compose</a>{% endif %}
+  <nav class="nav nav-pills flex-md-column gap-1" aria-label="Mail folders">
+  {% if business %}<a class="nav-link {% if folder == 'inbox' %}active{% endif %}" href="{% url 'core:messages' scope 'inbox' %}">Inbox</a>{% endif %}
+  {% if enabled or not business %}
+    <a class="nav-link {% if folder == 'drafts' %}active{% endif %}" href="{% url 'core:messages' scope 'drafts' %}">Drafts</a>
+    <a class="nav-link {% if folder == 'outbox' %}active{% endif %}" href="{% url 'core:messages' scope 'outbox' %}">Outbox</a>
+    <a class="nav-link {% if folder == 'sent' %}active{% endif %}" href="{% url 'core:messages' scope 'sent' %}">Sent</a>
+  {% endif %}
+  {% if enabled %}<a class="nav-link {% if folder == 'chat' %}active{% endif %}" href="{% url 'core:messages' scope 'chat' %}">Chats</a>{% endif %}
+  </nav>
+</aside>
+<div class="col-md-9 p-3 p-lg-4">
+{% if form %}
+<h2 class="h5 mb-3">{% if folder == 'compose' %}Internal mail{% else %}Start a conversation{% endif %}</h2>
+<form method="post">{% csrf_token %}
+  {{ form.non_field_errors }}
+  {% for field in form %}
+    <div class="mb-3">
+      <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {% if field.name == "recipients" %}
+        <input type="search" id="find-people" class="form-control mb-2" placeholder="Find by name or username" aria-label="Find recipients">
+        <div class="border rounded p-2 overflow-auto" style="max-height:12rem" id="people">
+          {% for choice in field %}<label class="d-block p-1">{{ choice.tag }} {{ choice.choice_label }}</label>
+          {% empty %}<small>No other active members in this business.</small>{% endfor %}
+        </div>
+      {% elif field.name == "body" %}
+        <div class="btn-group mb-2 d-block" aria-label="Format selected text">
+          <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" data-wrap="**">Bold</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary fst-italic" data-wrap="~~">Italic</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary text-decoration-underline" data-wrap="__">Underline</button>
+        </div>
+        {{ field }}
+      {% else %}{{ field }}{% endif %}
+      <div class="form-text">{{ field.help_text }}</div>{{ field.errors }}
+    </div>
+  {% endfor %}
+  {% if folder == "compose" %}
+    {% if not business %}<label class="d-block mb-3"><input type="checkbox" name="confirm" value="yes"> I confirm the selected platform audience for delivery.</label>{% endif %}
+    <div class="d-flex gap-2 flex-wrap">
+      <button class="btn btn-primary" name="action" value="send">Send now</button>
+      <button class="btn btn-outline-primary" name="action" value="drafts">Save draft</button>
+      <button class="btn btn-outline-secondary" name="action" value="outbox">Move to outbox</button>
+    </div>
+    <p class="form-text">Outbox holds mail until you open it and choose Send now. Messages stay inside AESBizNiz.</p>
+  {% else %}<button class="btn btn-primary">Start chat</button>{% endif %}
+</form>
+{% elif room %}
+<h2 class="h5">{{ room.title|default:"Direct chat" }}</h2>
+<p class="text-muted small">{% for person in room.members.all %}{{ person.display_name }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+{% if older %}<a class="btn btn-link" href="?item={{ room.pk }}&amp;before={{ older }}">Older messages</a>{% endif %}
+{% if historical %}<a href="?item={{ room.pk }}">Return to live chat</a>{% endif %}
+<div id="{% if historical %}past-posts{% else %}chat-stream{% endif %}" class="overflow-auto p-2 border rounded" style="height:45vh">{% include "core/chat_posts.html" %}</div>
+{% if not historical %}<div role="status" id="chat-status" class="small text-muted">Latest 100 messages · Refreshes every five seconds</div>
+<form method="post" id="chat-form" class="d-flex gap-2 mt-2">{% csrf_token %}
+  <textarea class="form-control" name="body" aria-label="Message" placeholder="Write a message" rows="2" maxlength="4000" required></textarea>
+  <button class="btn btn-primary" name="action" value="post">Send</button>
+</form>
+{% endif %}
+{% elif mail %}
+<a href="?page={{ page_obj.number }}">← {{ folder|title }}</a>
+<article class="border rounded mt-3 overflow-hidden text-break">
+  <div class="p-3 {% if mail.style == 'notice' %}bg-primary text-white{% elif mail.style == 'letter' %}bg-primary-subtle{% else %}bg-body-tertiary{% endif %}">
+    <small>AESBizNiz · {% if mail.business_id %}{{ business.registered_name }}{% else %}Platform announcement{% endif %}</small>
+    <h2 class="h4">{{ mail.subject }}</h2>
+    <small>{{ mail.sender.display_name }} · {{ mail.sent_at }}</small>
+    {% if not delivery %}<div class="small">To {% if business %}{% for recipient in mail.recipients.all %}{{ recipient.display_name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}{{ mail.audience }} · {{ mail.deliveries.count }} business inboxes{% endif %}</div>{% endif %}
+  </div>
+  <div class="{% if mail.style == 'brief' %}p-2{% else %}p-4 lh-lg{% endif %}">{{ mail.body|mail_text }}</div>
+</article>
+{% if delivery %}<form method="post" class="mt-3">{% csrf_token %}<button class="btn btn-outline-secondary" name="action" value="unread">Mark unread</button></form>{% endif %}
+{% else %}
+{% if folder == "chat" %}<a class="btn btn-outline-primary float-end" href="{% url 'core:messages' scope 'new-chat' %}">New chat</a>{% endif %}
+<h2 class="h5 mb-3">{{ folder|title }}</h2>
+{% if business and not enabled %}<p class="text-muted">Platform announcements only. Internal mail and chat require an active Mail and chat subscription.</p>{% endif %}
+{% if folder == 'outbox' %}<p class="small text-muted">Open a queued message to review and send it.</p>{% endif %}
+<div class="list-group list-group-flush">
+{% for row in page_obj %}
+{% if folder == 'chat' %}
+<a class="list-group-item list-group-item-action py-3" href="?item={{ row.room_id }}">
+  {% if row.unread %}<span class="badge bg-primary">New</span>{% endif %}
+  <strong>{% if row.room.title %}{{ row.room.title }}{% else %}{% for person in row.room.members.all %}{% if person != user %}{{ person.display_name }}{% endif %}{% endfor %}{% endif %}</strong>
+  <small class="text-muted float-end">{{ row.room.updated_at|timesince }} ago</small>
+</a>
+{% elif folder == "inbox" %}
+<form method="post" action="?item={{ row.pk }}&amp;page={{ page_obj.number }}">{% csrf_token %}
+<button class="list-group-item list-group-item-action py-3 text-break">
+  {% if not row.read_at %}<span class="badge bg-primary">New</span>{% endif %}
+  <strong>{{ row.mail.subject }}</strong><small class="d-block text-muted">{{ row.mail.sender.display_name }} · {{ row.mail.sent_at }}</small>
+</button></form>
+{% else %}
+<a class="list-group-item list-group-item-action py-3 text-break" href="{% if folder != 'sent' %}{% url 'core:messages' scope 'compose' %}{% endif %}?item={{ row.pk }}&amp;page={{ page_obj.number }}">
+  <strong>{{ row.subject|default:"Untitled draft" }}</strong>
+  <small class="d-block text-muted">{{ row.updated_at }} · {{ row.body|truncatechars:75 }}</small>
+</a>
+{% endif %}
+{% empty %}<p class="text-muted py-4">Nothing here yet.</p>{% endfor %}
+</div>
+{% include "partials/_pagination.html" %}
+{% endif %}
+</div></div>
+</section>
+{% endif %}
+{% endblock %}
+{% block extra_js %}<script src="{% static 'js/collaboration.js' %}"></script>{% endblock %}

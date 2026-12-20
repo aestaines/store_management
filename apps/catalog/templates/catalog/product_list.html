@@ -566,6 +566,7 @@
             {% if can_manage_products %}
               <td class="text-center">
                 <input type="checkbox" class="form-check-input product-row-checkbox"
+                       {% if obj.is_active and obj.usage_reason %}disabled title="{{ obj.usage_reason }}"{% endif %}
                        name="product_ids" value="{{ obj.pk }}" form="productBulkForm"
                        aria-label="Select {{ obj.name }}">
               </td>
@@ -667,7 +668,7 @@
       const selectAll = document.getElementById("selectAllProducts");
       // Product checkboxes are outside the form in the table, but are associated
       // with it through their HTML form attribute. Query the document, not the form.
-      const rows = [...document.querySelectorAll(".product-row-checkbox[form='productBulkForm']")];
+      const rows = [...document.querySelectorAll(".product-row-checkbox[form='productBulkForm']:not(:disabled)")];
       const count = document.getElementById("selectedProductCount");
       const actionInput = document.getElementById("bulkProductAction");
       const confirmModalElement = document.getElementById("bulkProductConfirmModal");

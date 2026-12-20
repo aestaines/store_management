@@ -10,7 +10,8 @@
   {% if can_manage %}<div class="d-flex gap-2">
     <a class="btn btn-primary" href="{% url 'catalog:product_edit' product.pk %}"><i class="fa-solid fa-pen me-1"></i>Edit</a>
     <form method="post" action="{% url 'catalog:product_toggle' product.pk %}" data-confirm="{% if product.is_active %}Archive this product? It will no longer be sold at the POS.{% else %}Restore this product?{% endif %}">{% csrf_token %}
-      <button class="btn btn-outline-secondary" type="submit"><i class="fa-solid {% if product.is_active %}fa-box-archive{% else %}fa-box-open{% endif %} me-1"></i>{% if product.is_active %}Archive{% else %}Restore{% endif %}</button></form></div>{% endif %}
+      {% usage_blocker product as blocker %}
+      <button {% if blocker %}disabled title="{{ blocker }}"{% endif %} class="btn btn-outline-secondary" type="submit"><i class="fa-solid {% if product.is_active %}fa-box-archive{% else %}fa-box-open{% endif %} me-1"></i>{% if product.is_active %}Archive{% else %}Restore{% endif %}</button></form></div>{% endif %}
 </div>
 
 <div class="row g-3 mb-3">
@@ -55,7 +56,7 @@
         <a class="btn btn-sm btn-outline-secondary" href="{% url 'catalog:variant_label' v.pk %}" target="_blank" title="Print barcode label"><i class="fa-solid fa-print"></i></a>
         {% if can_manage %}<a class="btn btn-sm btn-outline-primary" href="{% url 'catalog:barcode_create' v.pk %}" title="Add barcode"><i class="fa-solid fa-barcode"></i></a>
         <a class="btn btn-sm btn-outline-primary" href="{% url 'catalog:variant_edit' v.pk %}" title="Edit"><i class="fa-solid fa-pen"></i></a>
-        {% if not v.is_default %}<form method="post" action="{% url 'catalog:variant_toggle' v.pk %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-outline-secondary" type="submit" title="Activate / deactivate"><i class="fa-solid fa-toggle-on"></i></button></form>{% endif %}{% endif %}</td></tr>
+        {% if not v.is_default %}<form method="post" action="{% url 'catalog:variant_toggle' v.pk %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-outline-secondary" type="submit" {% if v.is_active and v.usage_reason %}disabled title="{{ v.usage_reason }}"{% else %}title="Activate / deactivate"{% endif %}><i class="fa-solid fa-toggle-on"></i></button></form>{% endif %}{% endif %}</td></tr>
     {% endfor %}
   </table></div></div>
 
