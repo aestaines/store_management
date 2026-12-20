@@ -10,6 +10,7 @@
       <input type="hidden" name="confirm" value="{{ token }}">
       <div class="org-heading"><div><h2>{{ form.code.value }} · v{{ form.version.value }}</h2><p>{% if editing %}Updating {{ editing.code }} · v{{ editing.version }}. No businesses use this revision.{% else %}Publishing makes this revision available for enrollment. No businesses will be changed.{% endif %}</p></div></div>
       <div class="px-4 pb-3">
+        <p>{{ form.display_name.value|default:form.code.value }}</p><p>{{ form.description.value }}</p>
         <p>{% if form.price.value %}₱{{ form.price.value }} · {{ form.cycle.value|capfirst }}{% else %}Unpriced{% endif %}</p>
         {% for label in included %}<span class="org-pill mb-2">{{ label }}</span> {% endfor %}
         {% if added %}<p class="mt-2">Required modules added automatically · {{ added|join:", " }}</p>{% endif %}
@@ -22,6 +23,8 @@
           <div class="col-md-8">{{ form.code.label_tag }}{{ form.code }}{{ form.code.errors }}</div>
           <div class="col-md-4">{{ form.version.label_tag }}{{ form.version }}{{ form.version.errors }}</div>
         </div>
+        <div class="mt-3">{{ form.display_name.label_tag }}{{ form.display_name }}{{ form.display_name.errors }}<p class="small text-muted">Leave blank to use a readable version of the code.</p></div>
+        <div class="mt-3">{{ form.description.label_tag }}{{ form.description }}{{ form.description.errors }}</div>
         <div class="row g-3 mt-1">
           <div class="col-md-6">{{ form.price.label_tag }}{{ form.price }}{{ form.price.errors }}</div>
           <div class="col-md-6">{{ form.cycle.label_tag }}{{ form.cycle }}{{ form.cycle.errors }}</div>

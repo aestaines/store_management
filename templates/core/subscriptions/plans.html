@@ -17,7 +17,7 @@
   <div class="table-responsive"><table class="table org-table table-hover align-middle">
     <thead><tr><th>Plan</th><th>Revision</th><th>Included modules</th><th>Status</th><th>Public pricing</th><th class="text-end">Actions</th></tr></thead>
     <tbody>{% for plan in page_obj %}
-      <tr><td><strong>{{ plan.code }}</strong><div class="org-sub text-nowrap">{{ plan.terms }}</div></td><td>v{{ plan.version }}</td>
+      <tr><td><strong>{{ plan.public_name }}</strong><div class="org-sub">{{ plan.code }}</div><div class="org-sub text-nowrap">{{ plan.terms }}</div></td><td>v{{ plan.version }}</td>
       <td>{% for module in plan.modules.all %}<span class="org-pill my-1">{{ module.definition.label|default:module.key }}</span> {% endfor %}</td>
       <td>{% if plan.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
       <td>
@@ -28,6 +28,7 @@
         </form>{% else %}Private{% endif %}
       </td>
       <td class="text-end text-nowrap">
+        <a class="btn org-icon" href="{% url 'core:subscription_presentation' plan.pk %}" title="Edit presentation" aria-label="Edit presentation for {{ plan.public_name }}"><i class="fa-solid fa-palette" aria-hidden="true"></i></a>
         {% if plan.pk in protected %}
           <span class="org-pill" title="Hide public listings before editing. Used plans remain protected."><i class="fa-solid fa-lock" aria-hidden="true"></i>Protected</span>
         {% else %}

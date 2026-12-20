@@ -105,3 +105,6 @@ h1{font-size:43px}
 h1,.feature,.lead,.split>div{overflow-wrap:anywhere;min-width:0}
 @media(max-width:940px){.filters{grid-template-columns:1fr 1fr}.filters input[type=search]{grid-column:1/-1}}
 @media(max-width:540px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.showcase{padding:14px}.showcase .bar{gap:4px;font-size:14px}nav a{font-size:12px}.filters{grid-template-columns:minmax(0,1fr)}}
+
+/* Subscription presentation */
+.grid article.featured-plan { outline: 2px solid currentColor; outline-offset: -2px; }
