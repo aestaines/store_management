@@ -1,0 +1,118 @@
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.accounts.models import User
+from apps.audit_logs.models import AuditLog
+from apps.core.entitlements import module_status
+from apps.core.functional_roles import planning_actions
+from apps.core.models import BusinessSubscription, RegisteredModule, SubscriptionPlan
+from apps.core.navigation import build_navigation
+from apps.stores.models import BusinessEntity
+
+POS = "aes.retail.pos"
+CAT = "aes.retail.catalog"
+
+
+class SubscriptionTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser("admin", "admin@example.test", "test")
+        cls.a = BusinessEntity.objects.create(code="HM", registered_name="Harbor Market")
+        cls.b = BusinessEntity.objects.create(code="CT", registered_name="Cedar Trading")
+        cls.setup_url = reverse("core:subscription_setup")
+        cls.publish_url = reverse("core:subscription_publish")
+        cls.index = reverse("core:subscriptions")
+        cls.manage = reverse("core:subscription_manage", args=[cls.a.pk])
+
+    def setUp(self):
+        self.client.force_login(self.admin)
+
+    def confirm(self, url, data):
+        response = self.client.post(url, data)
+        self.assertTrue(response.context["token"])
+        return self.client.post(url, {**data, "confirm": response.context["token"]})
+
+    def publish(self, version=1, modules=(POS,)):
+        self.client.post(self.setup_url)
+        data = {"code": "retail", "version": version, "modules": modules}
+        self.assertRedirects(self.confirm(self.publish_url, data), reverse("core:subscription_plans"))
+        return SubscriptionPlan.objects.get(code="retail", version=version)
+
+    def enroll(self, plan, business, **changes):
+        data = {"plan": plan.pk, "state": "active", "reason": "Initial setup", **changes}
+        self.assertRedirects(self.confirm(reverse("core:subscription_manage", args=[business.pk]), data), self.index)
+
+    def test_only_platform_admin_can_view_or_write(self):
+        owner = User.objects.create_user(username="owner", email="o@example.test")
+        self.client.force_login(owner)
+        self.assertNotIn(self.index, [link.get("href") for link in build_navigation(owner, "")])
+        for url in (self.index, reverse("core:subscription_plans"), self.publish_url, self.manage, self.setup_url):
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.assertEqual(self.client.post(url).status_code, 403)
+        self.assertFalse(RegisteredModule.objects.exists())
+
+    def test_fresh_setup_revision_dependencies_and_protected_modules(self):
+        self.assertContains(self.client.get(self.index), "Initialize registry")
+        self.assertEqual(self.client.get(self.setup_url).status_code, 405)
+        plan = self.publish()
+        self.assertEqual(set(plan.modules.values_list("pk", flat=True)),
+                         {POS, CAT, "aes.retail.sales", "aes.retail.inventory"})
+        self.assertFalse(BusinessSubscription.objects.exists())
+        for key in ("aes.platform.users", "unknown"):
+            result = self.client.post(self.publish_url, {"code": "new", "version": 2, "modules": [key]})
+            self.assertIn("modules", result.context["form"].errors)
+        conflict = self.client.post(self.publish_url, {"code": "retail", "version": 1, "modules": [CAT]})
+        self.assertIn("version", conflict.context["form"].errors)
+        self.assertEqual(plan.modules.count(), 4)
+        RegisteredModule.objects.filter(pk=POS).update(available=False)
+        self.client.post(self.setup_url)
+        self.assertFalse(RegisteredModule.objects.get(pk=POS).available)
+        self.assertContains(self.client.get(self.manage, {"plan": plan.pk}), "unavailable modules")
+
+    def test_suspension_revision_switch_and_renewal_are_business_specific(self):
+        plan = self.publish()
+        for business in (self.a, self.b):
+            self.enroll(plan, business)
+        self.assertIn(POS + ".open", planning_actions(self.a.pk))
+        self.enroll(plan, self.a, suspended=[CAT])
+        self.assertEqual(module_status(business_id=self.a.pk, key=POS).reason, "suspended")
+        self.assertTrue(module_status(business_id=self.b.pk, key=POS).entitled)
+        replacement = self.publish(2, ["aes.retail.customers"])
+        self.enroll(replacement, self.a)
+        self.assertEqual(BusinessSubscription.objects.get(business=self.b).plan, plan)
+        self.assertEqual(module_status(business_id=self.a.pk, key=POS).reason, "outside_plan")
+        restored = self.client.get(self.manage, {"plan": plan.pk})
+        self.assertIn(CAT, restored.context["form"]["suspended"].value())
+        self.enroll(plan, self.a, state="paused")
+        self.assertFalse(planning_actions(self.a.pk))
+        self.assertNotContains(self.client.get(self.index, {"status": "Paused"}), self.b.registered_name)
+        end = timezone.localtime() + timedelta(days=30)
+        self.enroll(plan, self.a, ends_at=end.strftime("%Y-%m-%dT%H:%M"))
+        self.assertIn(POS + ".open", planning_actions(self.a.pk))
+        self.assertTrue(AuditLog.objects.filter(user=self.admin, message="Initial setup").exists())
+
+    def test_review_rejects_replay_tampering_and_cross_business_posts(self):
+        plan = self.publish()
+        data = {"plan": plan.pk, "state": "active", "reason": "Review"}
+        token = self.client.post(self.manage, data).context["token"]
+        data["confirm"] = token
+        self.client.post(reverse("core:subscription_manage", args=[self.b.pk]), data)
+        self.client.post(self.manage, dict(data, state="paused"))
+        self.assertFalse(BusinessSubscription.objects.exists())
+        self.assertEqual(self.client.post(self.manage, data).status_code, 302)
+        self.assertContains(self.client.post(self.manage, data), "review expired or changed")
+
+    def test_invalid_terms_suspensions_and_audit_failure(self):
+        plan = self.publish(modules=[CAT, "aes.platform.help"])
+        data = {"plan": plan.pk, "state": "active", "reason": "Review"}
+        for field, value in (("ends_at", "2000-01-01T00:00"), ("suspended", [POS]),
+                             ("suspended", ["aes.platform.help"]), ("reason", "")):
+            response = self.client.post(self.manage, {**data, field: value})
+            self.assertIn(field, response.context["form"].errors)
+        with patch("apps.core.subscriptions.record", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            self.confirm(self.manage, data)
+        self.assertFalse(BusinessSubscription.objects.exists())

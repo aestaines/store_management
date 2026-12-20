@@ -26,8 +26,31 @@ Suspension and resumption require a reason and preview by default. Append `--app
 
 ## Operational boundaries
 
-Terms include the start and exclude the end. The initial command starts immediately with no end date. No billing, automatic renewal, plan replacement, historical subscription ledger or commercial tiers are implemented. Plan module sets are fixed through the provisioning command. Do not edit them through the ORM. Availability also requires synchronized, code-matching definitions. A registry update can require resynchronization.
+Terms include the start and exclude the end. The initial command starts immediately with no end date and never replaces an existing enrollment. Billing, automatic renewal, a historical subscription ledger and predefined commercial tiers are outside this phase. Plan module sets are fixed through the provisioning command. Do not edit them through the ORM. Availability also requires synchronized, code-matching definitions. A registry update can require resynchronization.
 
 Organization setup can start without personnel. For POS, select an active branch belonging to the business, an active default warehouse, an active terminal and an operator with that active primary assignment. Business membership, capabilities, resource checks and transaction rules remain separate.
 
 Before enforcement compare current access against proposed results on a protected populated copy. Review every difference and decide downgrade, in-flight transaction and retention policies. Preserve tenant records and audit history. Reversing core 0002 removes subscription data. Restore from a tested backup if rollback is necessary.
+
+## Platform subscription management
+
+The operator commands above remain available. The platform interface also supports switching revisions, setting an end date, renewal and pausing a business. This phase controls the role planner. It does not collect payments, enforce plan limits on legacy routes or grant staff permissions.
+
+### First business
+
+1. Sign in as an active platform super administrator and open Administration → Subscriptions. A new installation offers **Initialize registry**. It registers the shipped definitions once. If an existing registry is outdated, use the reviewed deployment sync procedure in [EF-C](EF-C_REGISTRY.md).
+2. Open Plans → New plan. For a trial, use code `retail-basic` and revision `1`. Select POS Terminal, Purchases and Reports. Review the required additions of Sales, Inventory, Catalog and Suppliers. Publish after checking the complete list. This example is a module package with no price or default billing period.
+3. In Businesses, find the active business by name or code, choose Enroll, select a plan revision and click Load plan. Leave individual suspensions unchecked for normal enrollment. Choose Active and optionally specify an end date in the displayed time zone. Enter a reason and review the affected modules. Confirm to apply. The signed review expires after 15 minutes.
+4. Sign in as the primary business owner. Open Organization Management → Job Positions → Plan roles. Cashier, Stock Viewer and Sales Viewer should now be offered for active positions. The owner still needs to create or select the recommendations. The platform administrator never acquires an owner recommendation through enrollment.
+5. Check a second business under its own login. Publishing a plan and enrolling the first business must leave the second unchanged.
+
+### Changes and renewal
+
+- Publish a new revision before changing a shared package. Switching a business preserves its start time and changes only its own plan reference. Review the removed modules. Existing roles and transaction history are retained.
+- A checked suspension applies only to this business. Suspending Catalog also blocks its dependents. Uncheck to resume. A suspension is remembered when a module leaves and later returns to the plan. Help cannot be suspended individually.
+- To pause all planned access, change the state to Paused and record the reason. To resume or renew, choose Active and set a future end or clear it for an open-ended term. A past end requires renewal before reactivation. Scheduled starts remain in force.
+- Review entries are scoped to the operator and business. Changes to plan selection, dates, suspensions or the subscription after review require a fresh review. Confirmed changes and the operator's reason are recorded in the audit log.
+
+### Release sequence
+
+Publish only trusted module definitions. Check business eligibility, staff capability, branch scope and resource ownership at each backend entry point before using the plan to drive live menus. Pilot the product-to-purchase-to-sale-to-report cycle with two independent businesses. Add prices, invoicing, payment reconciliation and renewal reminders after agreeing on commercial terms. Never infer payment or a staff grant from an active plan.

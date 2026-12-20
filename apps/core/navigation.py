@@ -81,6 +81,8 @@ NAVIGATION = [
          "perms": [], "organization_admin": True, "match": ["organization:"]},
         {"label": "Business Users", "icon": "fa-users", "url": "accounts:business_user_list",
          "perms": [], "business_admin": True, "match": ["accounts:business_user", "accounts:personnel", "stores:business_administrator"]},
+        {"label": "Subscriptions", "icon": "fa-layer-group", "url": "core:subscriptions",
+         "perms": [], "platform_only": True, "match": ["core:subscription"]},
         {"label": "Platform Users", "icon": "fa-users", "url": "accounts:user_list", "platform_only": True,
          "perms": [P + "view_users"], "match": ["accounts:user"]},
         {"label": "Platform Roles & permissions", "icon": "fa-user-shield", "url": "accounts:role_list", "platform_only": True,

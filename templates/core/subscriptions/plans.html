@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Subscription plans{% endblock %}
+{% block heading %}Subscription plans{% endblock %}
+{% block content %}
+{% include "core/subscriptions/_tabs.html" with plans_tab=True %}
+<section class="card org-panel">
+  <div class="org-heading">
+    <div><h2>Plan revisions <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
+    <p>Publish a new revision to change modules. Each business keeps its existing revision until you switch it.</p></div>
+    {% if initialized %}<a class="btn btn-primary" href="{% url 'core:subscription_publish' %}"><i aria-hidden="true" class="fa-solid fa-plus me-2"></i>New plan</a>{% endif %}
+  </div>
+  <form method="get" class="org-toolbar">
+    <input type="hidden" name="per_page" value="{{ per_page }}">
+    <div class="org-search"><i aria-hidden="true" class="fa-solid fa-magnifying-glass"></i><input type="search" class="form-control" name="q" value="{{ q }}" aria-label="Search plan code" placeholder="Search plan code"></div>
+    {% include "partials/_filter_actions.html" %}
+  </form>
+  <div class="table-responsive"><table class="table org-table table-hover align-middle">
+    <thead><tr><th>Plan</th><th>Revision</th><th>Included modules</th><th>Status</th></tr></thead>
+    <tbody>{% for plan in page_obj %}
+      <tr><td><strong>{{ plan.code }}</strong></td><td>v{{ plan.version }}</td>
+      <td>{% for module in plan.modules.all %}<span class="org-pill my-1">{{ module.definition.label|default:module.key }}</span> {% endfor %}</td>
+      <td>{% if plan.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="4" class="text-center text-muted">No plans published yet.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% include "partials/_pagination.html" %}
+</section>
+{% endblock %}
