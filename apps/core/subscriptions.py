@@ -107,6 +107,7 @@ def _protected(ids):
 def _plan_snapshot(plan):
     return {"id": plan.pk, "code": plan.code, "version": plan.version, "active": plan.is_active,
             "price": str(plan.price) if plan.price else None, "cycle": plan.cycle,
+            "display_name": plan.display_name, "description": plan.description,
             "modules": sorted(plan.modules.values_list("pk", flat=True))}
 
 
@@ -116,7 +117,7 @@ def plans(request):
     q = request.GET.get("q", "").strip()[:50]
     rows = SubscriptionPlan.objects.prefetch_related("modules").order_by("code", "-version")
     if q:
-        rows = rows.filter(code__icontains=q)
+        rows = rows.filter(Q(code__icontains=q) | Q(display_name__icontains=q))
     pagination = listing_pagination(request, rows)
     protected = _protected([plan.pk for plan in pagination["page_obj"]])
     return render(request, "core/subscriptions/plans.html", {
@@ -135,6 +136,8 @@ def _labels(keys, catalog):
 
 
 class PlanForm(forms.Form):
+    display_name = forms.CharField(max_length=120, required=False, widget=forms.TextInput(attrs={"class": "form-control"}))
+    description = forms.CharField(max_length=1000, required=False, widget=forms.Textarea(attrs={"class": "form-control", "rows": 3}))
     price = forms.DecimalField(required=False, min_value=Decimal("0.01"), max_digits=12, decimal_places=2,
                                label="Price per cycle (PHP)", widget=forms.NumberInput(attrs={"class": "form-control"}))
     cycle = forms.ChoiceField(required=False, label="Billing cycle", widget=forms.Select(attrs={"class": "form-select"}),
@@ -176,7 +179,8 @@ def publish(request, pk=None):
         keys = set().union(*(required_modules(k, catalog) for k in chosen))
         spec = {"code": data["code"], "version": data["version"]}
         proposal = {**spec, "modules": sorted(keys), "cycle": data["cycle"],
-                    "price": str(data["price"]) if data["price"] else None}
+                    "price": str(data["price"]) if data["price"] else None,
+                    "display_name": data["display_name"], "description": data["description"]}
         if current:
             proposal["before"] = before
         if SubscriptionPlan.objects.filter(**spec).exclude(pk=pk).exists():
@@ -187,6 +191,7 @@ def publish(request, pk=None):
                 plan = current or SubscriptionPlan()
                 plan.code, plan.version = spec["code"], spec["version"]
                 plan.price, plan.cycle = data["price"], data["cycle"]
+                plan.display_name, plan.description = data["display_name"], data["description"]
                 try:
                     with transaction.atomic():
                         plan.save()
@@ -347,7 +352,7 @@ def presentation(request, pk):
     form = PresentationForm(request.POST if request.method == "POST" else None, instance=plan)
     if form.is_valid():
         plan.save(update_fields=fields)
-        record(Action.UPDATE, "core", request=request, instance=plan, old=before,
+        record(Action.CONFIG, "core", request=request, instance=plan, old=before,
                new={key: getattr(plan, key) for key in fields},
                message="Updated subscription plan presentation.")
         messages.success(request, "Plan presentation updated. Subscription terms are unchanged.")
