@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Subscriptions{% endblock %}
+{% block heading %}Subscriptions{% endblock %}
+{% block heading_detail %}Manage module plans for each business{% endblock %}
+{% block content %}
+{% include "core/subscriptions/_tabs.html" %}
+<section class="card org-panel">
+  <div class="org-heading">
+    <div><h2>Business subscriptions <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
+    <p>Active businesses only. Plans control role planning. Staff permissions and billing remain separate.</p></div>
+    {% if initialized %}<a class="btn btn-primary" href="{% url 'core:subscription_publish' %}"><i aria-hidden="true" class="fa-solid fa-plus me-2"></i>New plan</a>{% endif %}
+  </div>
+  <form class="org-toolbar" method="get">
+    <input type="hidden" name="per_page" value="{{ per_page }}">
+    <div class="org-search"><i aria-hidden="true" class="fa-solid fa-magnifying-glass"></i><input type="search" name="q" value="{{ q }}" class="form-control" placeholder="Search business or plan code" aria-label="Search businesses"></div>
+    <select class="form-select" name="status" aria-label="Subscription status"><option value="">All statuses</option>
+      {% for label in statuses %}<option {% if status == label %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {% include "partials/_filter_actions.html" %}
+  </form>
+  <div class="table-responsive"><table class="table org-table table-hover align-middle">
+    <thead><tr><th>Business</th><th class="d-none d-sm-table-cell">Plan</th><th class="d-none d-lg-table-cell">Starts</th><th class="d-none d-md-table-cell">Ends</th><th>Status</th><th class="text-end"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+      {% for b in page_obj %}{% with sub=b.businesssubscription %}
+      <tr>
+        <td><strong>{{ b.registered_name }}</strong><div class="org-sub">{{ b.code }}</div>
+          {% if sub %}<div class="org-sub d-sm-none">{{ sub.plan.code }} · v{{ sub.plan.version }}</div>{% endif %}</td>
+        <td class="d-none d-sm-table-cell">{% if sub %}{{ sub.plan.code }} · v{{ sub.plan.version }}{% else %}—{% endif %}</td>
+        <td class="d-none d-lg-table-cell">{{ sub.starts_at|date:"M j, Y"|default:"—" }}</td>
+        <td class="d-none d-md-table-cell">{% if sub %}{{ sub.ends_at|date:"M j, Y H:i"|default:"Open-ended" }}{% else %}—{% endif %}</td>
+        <td>{% if not sub %}<span class="org-pill is-inactive">Unenrolled</span>
+        {% elif not sub.is_active or not sub.plan.is_active %}<span class="org-pill is-pending">Paused</span>
+        {% elif sub.starts_at > now %}<span class="org-pill">Scheduled</span>
+        {% elif sub.ends_at and sub.ends_at <= now %}<span class="org-pill is-inactive">Expired</span>
+        {% else %}<span class="org-pill is-active">Active</span>{% endif %}</td>
+        <td class="text-end">{% if has_plans %}<a class="btn org-icon" title="{% if sub %}Manage{% else %}Enroll{% endif %}" aria-label="{% if sub %}Manage{% else %}Enroll{% endif %} {{ b.registered_name }}" href="{% url 'core:subscription_manage' b.pk %}"><i aria-hidden="true" class="fa-solid {% if sub %}fa-sliders{% else %}fa-plus{% endif %}"></i></a>{% else %}—{% endif %}</td>
+      </tr>
+      {% endwith %}{% empty %}<tr><td colspan="6" class="text-center text-muted">No matching active businesses.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% include "partials/_pagination.html" %}
+</section>
+{% endblock %}

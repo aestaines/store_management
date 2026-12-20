@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}New subscription plan{% endblock %}
+{% block heading %}{% if token %}Review plan{% else %}New subscription plan{% endif %}{% endblock %}
+{% block content %}
+<section class="card org-panel">
+  <form method="post">
+    {% csrf_token %}
+    {% if token %}
+      {% for field in form %}{{ field.as_hidden }}{% endfor %}
+      <input type="hidden" name="confirm" value="{{ token }}">
+      <div class="org-heading"><div><h2>{{ form.code.value }} · v{{ form.version.value }}</h2><p>Publishing makes this revision available for enrollment. No businesses will be changed.</p></div></div>
+      <div class="px-4 pb-3">
+        {% for label in included %}<span class="org-pill mb-2">{{ label }}</span> {% endfor %}
+        {% if added %}<p class="mt-2">Required modules added automatically · {{ added|join:", " }}</p>{% endif %}
+      </div>
+    {% else %}
+      <div class="org-heading"><div><h2>Plan details</h2><p>Use the same code and a higher revision when updating a package.</p></div></div>
+      <div class="px-4 pb-3">
+        {{ form.non_field_errors }}
+        <div class="row g-3">
+          <div class="col-md-8">{{ form.code.label_tag }}{{ form.code }}{{ form.code.errors }}</div>
+          <div class="col-md-4">{{ form.version.label_tag }}{{ form.version }}{{ form.version.errors }}</div>
+        </div>
+        <fieldset class="mt-4"><legend class="h6 fw-semibold">Included modules</legend>
+          <p class="text-muted small">Select POS Terminal to include its required Sales, Inventory and Catalog modules. Add Purchases for receiving stock and Reports for business summaries.</p>
+          {{ form.modules.errors }}
+          <div class="row g-2">
+            {% for option in form.modules %}<div class="col-sm-6 col-xl-4"><label class="d-flex align-items-center gap-2 border rounded-3 p-3">{{ option.tag }}{{ option.choice_label }}</label></div>
+            {% empty %}<p>No available modules. Check the registry before publishing.</p>{% endfor %}
+          </div>
+        </fieldset>
+      </div>
+    {% endif %}
+    <footer class="org-toolbar border-top justify-content-end">
+      <a class="btn btn-outline-secondary" href="{% url 'core:subscription_plans' %}">Cancel</a>
+      <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="fa-solid fa-check me-2"></i>{% if token %}Publish plan{% else %}Review plan{% endif %}</button>
+    </footer>
+  </form>
+</section>
+{% endblock %}

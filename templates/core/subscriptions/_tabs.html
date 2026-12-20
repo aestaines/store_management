@@ -1,0 +1,14 @@
+<nav class="nav nav-tabs mb-3" aria-label="Subscription management">
+  <a class="nav-link {% if not plans_tab %}active{% endif %}" href="{% url 'core:subscriptions' %}"><i aria-hidden="true" class="fa-solid fa-building me-2"></i>Businesses</a>
+  <a class="nav-link {% if plans_tab %}active{% endif %}" href="{% url 'core:subscription_plans' %}"><i aria-hidden="true" class="fa-solid fa-layer-group me-2"></i>Plans</a>
+</nav>
+{% if not initialized %}
+<section class="card org-panel mb-3">
+  <div class="org-heading">
+    <div><h2>Set up the module registry</h2><p>Register the modules shipped with this installation. This does not enroll businesses or change staff permissions.</p></div>
+    <form method="post" action="{% url 'core:subscription_setup' %}">{% csrf_token %}
+      <button class="btn btn-primary"><i aria-hidden="true" class="fa-solid fa-cubes me-2"></i>Initialize registry</button>
+    </form>
+  </div>
+</section>
+{% endif %}

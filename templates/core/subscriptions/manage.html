@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Subscription · {{ business.registered_name }}{% endblock %}
+{% block heading %}{{ business.registered_name }}{% endblock %}
+{% block heading_detail %}{{ business.code }} · Business subscription{% endblock %}
+{% block content %}
+<section class="card org-panel">
+  <div class="org-heading"><div>
+    <h2>{% if token %}Review subscription{% elif sub %}Manage subscription{% else %}Enroll business{% endif %}</h2>
+    <p>{% if sub %}Current plan · {{ sub.plan.code }} v{{ sub.plan.version }} · {{ sub.is_active|yesno:"Enabled,Paused" }} · Start {{ sub.starts_at|date:"M j, Y H:i" }} · {% if sub.ends_at %}Ends {{ sub.ends_at|date:"M j, Y H:i" }}{% else %}No end date{% endif %}{% else %}This business has no subscription.{% endif %}</p>
+  </div></div>
+  {% if not token %}
+    <form class="org-toolbar" method="get">
+      <label for="choosePlan" class="fw-semibold">Plan revision</label>
+      <select class="form-select" name="plan" id="choosePlan" required>
+        <option value="">Choose a plan</option>
+        {% for item in plans %}<option value="{{ item.pk }}" {% if item.pk == plan.pk %}selected{% endif %}>{{ item.code }} · v{{ item.version }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-outline-primary"><i aria-hidden="true" class="fa-solid fa-layer-group me-2"></i>Load plan</button>
+    </form>
+    {% if unavailable %}<div class="alert alert-warning mx-4">This plan has unavailable modules or missing dependencies. Review the registry or choose another plan.</div>{% endif %}
+  {% endif %}
+  {% if form %}
+  <form method="post">
+    {% csrf_token %}<input type="hidden" name="plan" value="{{ plan.pk }}">
+    <div class="px-4 pb-3">
+      <h3 class="h6 fw-semibold">{{ plan.code }} · v{{ plan.version }}</h3>
+      {% if token %}
+        {% for field in form %}{{ field.as_hidden }}{% endfor %}
+        <input type="hidden" name="confirm" value="{{ token }}">
+        <p>{{ form.state.value|capfirst }} · {% if sub %}Original start retained{% else %}Starts on confirmation{% endif %} · {% if form.cleaned_data.ends_at %}Ends {{ form.cleaned_data.ends_at|date:"M j, Y H:i" }} ({{ zone }}){% else %}No end date{% endif %}</p>
+        <p>Included when active · {{ enabled|join:", "|default:"None" }}</p>
+        {% if blocked %}<p class="alert alert-warning">Suspended modules and their dependents · {{ blocked|join:", " }}</p>{% endif %}
+        {% if removed %}<p class="alert alert-warning">Removed from this business · {{ removed|join:", " }}</p>{% endif %}
+        <p>Reason · {{ form.reason.value }}</p>
+        <p class="small text-muted">This change affects role planning for this business only. It does not collect payment or change staff permissions.</p>
+      {% else %}
+        {% for label in included %}<span class="org-pill mb-2">{{ label }}</span> {% endfor %}
+        {{ form.non_field_errors }}
+        <div class="row g-3 my-1">
+          <div class="col-md-4">{{ form.state.label_tag }}{{ form.state }}{{ form.state.errors }}</div>
+          <div class="col-md-8">{{ form.ends_at.label_tag }}{{ form.ends_at }}{{ form.ends_at.errors }}<small class="text-muted">{{ zone }} · Leave blank for an open-ended subscription.</small></div>
+        </div>
+        <fieldset class="my-4"><legend class="h6 fw-semibold">Suspend individual modules (optional)</legend>
+          <p class="small text-muted">Checked modules and their dependents will be unavailable for this business. Uncheck to resume.</p>
+          {{ form.suspended.errors }}
+          <div class="row g-2">
+            {% for option in form.suspended %}<div class="col-sm-6 col-xl-4"><label class="d-flex align-items-center gap-2 border rounded-3 p-2">{{ option.tag }}{{ option.choice_label }}</label></div>
+            {% empty %}<p>Help is always available.</p>{% endfor %}
+          </div>
+        </fieldset>
+        {{ form.reason.label_tag }}{{ form.reason }}{{ form.reason.errors }}
+      {% endif %}
+    </div>
+    <footer class="org-toolbar border-top justify-content-end">
+      <a class="btn btn-outline-secondary" href="{% url 'core:subscriptions' %}">Cancel</a>
+      <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="fa-solid fa-check me-2"></i>{% if token %}Confirm subscription{% else %}Review subscription{% endif %}</button>
+    </footer>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}
