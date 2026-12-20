@@ -1,0 +1,46 @@
+{% if user.is_superuser %}
+<a class="btn btn-light btn-sm" href="{% url 'core:communications' %}" aria-label="Platform mail" title="Platform mail"><i class="fa-regular fa-envelope"></i></a>
+{% elif shortcuts.choose %}
+<a class="btn btn-light btn-sm" href="{% url 'core:communications' %}" aria-label="Choose a business for mail and chat" title="Choose a business for mail and chat"><i class="fa-regular fa-envelope"></i></a>
+{% elif shortcuts.business %}
+{% with org=shortcuts.business %}
+<details class="workspace-pop">
+  <summary class="btn btn-light btn-sm position-relative" aria-label="Mail ({{ shortcuts.mail_count }} unread)" title="Mail">
+    <i class="fa-regular fa-envelope"></i>
+    {% if shortcuts.mail_count %}<span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">{{ shortcuts.mail_count }}</span>{% endif %}
+  </summary>
+  <div class="workspace-panel shadow">
+    <div class="p-3 border-bottom"><strong>Inbox</strong><div class="small text-muted text-truncate">{{ org.registered_name }}</div></div>
+    {% for delivery in shortcuts.deliveries %}
+    <a class="d-block p-3 border-bottom text-truncate" href="{% url 'core:messages' org.pk 'inbox' %}?item={{ delivery.pk }}">
+      <small class="d-block text-muted">{{ delivery.mail.sender.display_name }}</small>{{ delivery.mail.subject|default:"No subject" }}
+    </a>
+    {% empty %}<p class="p-3 mb-0 text-muted">No unread mail.</p>{% endfor %}
+    <div class="d-flex justify-content-between p-3 border-top">
+      <a href="{% url 'core:messages' org.pk 'inbox' %}">Open inbox</a>
+      {% if shortcuts.enabled %}<a href="{% url 'core:messages' org.pk 'compose' %}">Compose</a>{% endif %}
+    </div>
+  </div>
+</details>
+{% if shortcuts.enabled %}
+<details class="workspace-pop">
+  <summary class="btn btn-light btn-sm position-relative" aria-label="Chat ({{ shortcuts.chat_count }} unread conversation{{ shortcuts.chat_count|pluralize }})" title="Chat">
+    <i class="fa-regular fa-comments"></i>
+    {% if shortcuts.chat_count %}<span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">{{ shortcuts.chat_count }}</span>{% endif %}
+  </summary>
+  <div class="workspace-panel shadow">
+    <div class="p-3 border-bottom"><strong>Chat</strong><div class="small text-muted text-truncate">{{ org.registered_name }}</div></div>
+    {% for entry in shortcuts.rooms %}
+    <a class="d-block p-3 border-bottom text-truncate" href="{% url 'core:messages' org.pk 'chat' %}?item={{ entry.room_id }}">
+      {% if entry.room.title %}{{ entry.room.title }}{% else %}{% for member in entry.room.members.all %}{% if member.pk != user.pk %}{{ member.display_name }} {% endif %}{% endfor %}{% endif %}
+    </a>
+    {% empty %}<p class="p-3 mb-0 text-muted">No unread conversations.</p>{% endfor %}
+    <div class="d-flex justify-content-between p-3 border-top">
+      <a href="{% url 'core:messages' org.pk 'chat' %}">Open chat</a>
+      <a href="{% url 'core:messages' org.pk 'new-chat' %}">New chat</a>
+    </div>
+  </div>
+</details>
+{% endif %}
+{% endwith %}
+{% endif %}
