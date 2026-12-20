@@ -21,3 +21,13 @@ Core 0004 adds an empty link table between positions and roles. A verified owner
 The staff membership deactivation service closes all active role assignments for that membership. The business branch and legacy store assignment removal services close assignments for that person at the removed branch. Removal and audit writes share a transaction. Restoring the account or branch through those workflows requires explicit owner reassignment before those roles can appear in the preview again. Subscription suspension is temporary and does not erase assignments.
 
 Before enforcement, finish mapping legacy overrides, delegated grant limits, role change impact review and account paths outside these services. Direct database edits and simple active-flag toggles bypass removal hooks. Reconcile dormant assignments on a populated copy before cutover. Verify direct endpoint parity. The pilot has no live permission matrix or automatic role conversion.
+
+## Owner role planner
+
+Sign in as the primary owner. Open Organization Management → Job Positions and select the shield icon (Plan roles) beside an active position. The page shows examples if the registry and subscription are unavailable. For an isolated test business follow the [subscription rehearsal](EF-D_SUBSCRIPTIONS.md) first. No business is automatically enrolled.
+
+1. Select Cashier, Stock Viewer or Sales Viewer when available, or start blank. Adjust the name and actions. Create and recommend saves a reusable role and links it to this position in one transaction.
+2. To reuse a business role, check it in the recommendations table and save. To remove a recommendation, uncheck it and confirm removal. The role remains available for other positions.
+3. If a plan or role changes while the page is open, reload and review the current recommendations. Remove unavailable recommendations before adding new ones.
+
+Only the current verified primary owner may use this screen. The planner does not assign people to branches, grant POS access, change navigation or replace account restrictions. A branch assignment and a separate access review are still required.

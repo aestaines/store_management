@@ -12,7 +12,7 @@ from apps.accounts.models import PersonnelPhoto
 from django.urls import reverse
 from . import services
 from apps.core.utils import listing_pagination
-from apps.accounts.business_access import business_entities_for_user
+from apps.accounts.business_access import business_administration_role, business_entities_for_user
 from apps.accounts.business_permission_service import has_business_permission
 from .models import OrganizationUnitType, OrganizationUnit, JobPosition, PersonnelPositionAssignment
 
@@ -64,7 +64,10 @@ def overview(request, business_id):
     if tab == "positions":
         rows = rows.annotate(personnel_count=Count("personnelpositionassignment", filter=Q(personnelpositionassignment__ended_at__isnull=True, personnelpositionassignment__membership__business_entity=entity)))
     pagination = listing_pagination(request, rows.order_by(field, "pk"))
-    return render(request, "organization/overview.html", {"entity": entity, "tab": tab, **pagination, "q": query, "status": status})
+    return render(request, "organization/overview.html", {
+        "entity": entity, "tab": tab, **pagination, "q": query, "status": status,
+        "can_plan_roles": tab == "positions" and business_administration_role(request.user, entity) == "owner",
+    })
 
 
 def _scope(request, business_id):
