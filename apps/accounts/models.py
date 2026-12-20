@@ -162,6 +162,7 @@ class BusinessEntityMembership(models.Model):
 
 class BusinessEntityStaffMembership(models.Model):
     """Explicit personnel association; not an administrative membership."""
+    PERSONNEL = "Personnel"
 
     business_entity = models.ForeignKey(
         "stores.BusinessEntity", on_delete=models.PROTECT, related_name="staff_memberships",
@@ -171,7 +172,7 @@ class BusinessEntityStaffMembership(models.Model):
         User, on_delete=models.PROTECT, related_name="created_staff_memberships",
     )
     employee_id = models.CharField(max_length=50, null=True, blank=True)
-    role = models.CharField(max_length=40, choices=[["Store Manager","Store Manager"],["Cashier","Cashier"],["Inventory Staff","Inventory Staff"],["Purchasing Staff","Purchasing Staff"],["Accountant / Finance Staff","Accountant / Finance Staff"]])
+    role = models.CharField(max_length=40, default=PERSONNEL, choices=[[PERSONNEL, PERSONNEL], ["Store Manager","Store Manager"],["Cashier","Cashier"],["Inventory Staff","Inventory Staff"],["Purchasing Staff","Purchasing Staff"],["Accountant / Finance Staff","Accountant / Finance Staff"]])
     invitation_last_sent_at = models.DateTimeField(null=True, blank=True, editable=False)
     restricted_login = models.BooleanField(default=False, editable=False)
     lifecycle_status = models.CharField(max_length=10, choices=[("pending", "Pending"), ("active", "Active"), ("inactive", "Inactive")], default="active")
@@ -183,7 +184,7 @@ class BusinessEntityStaffMembership(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["business_entity", "user"], name="uniq_business_staff_member"),
             models.UniqueConstraint(fields=["business_entity", "employee_id"], name="uniq_business_employee_id"),
-            models.CheckConstraint(condition=models.Q(role__in=["Store Manager","Cashier","Inventory Staff","Purchasing Staff","Accountant / Finance Staff"]), name="biz_staff_valid_role"),
+            models.CheckConstraint(condition=models.Q(role__in=["Personnel", "Store Manager","Cashier","Inventory Staff","Purchasing Staff","Accountant / Finance Staff"]), name="biz_staff_valid_role"),
         ]
         indexes = [
             models.Index(fields=["user", "is_active"], name="biz_staff_user_active_idx"),

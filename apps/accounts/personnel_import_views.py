@@ -87,7 +87,7 @@ def template(request):
         raise PermissionDenied
     response = HttpResponse(content_type="text/csv")
     response["Content-Disposition"] = 'attachment; filename="personnel-template.csv"'
-    csv.writer(response).writerow(COLUMNS)
+    csv.writer(response).writerow([column for column in COLUMNS if column != "role"])
     return response
 
 

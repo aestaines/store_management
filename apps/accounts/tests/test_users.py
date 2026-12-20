@@ -25,11 +25,11 @@ def user_data(**overrides):
 class UserManagementTests(RoleTestCase):
     def test_platform_creates_user_with_role_and_audit_entry(self):
         self.client.force_login(self.superuser)
-        resp = self.client.post(reverse("accounts:user_create"), user_data())
+        resp = self.client.post(reverse("accounts:user_create"), user_data(role=roles.BUSINESS_OWNER))
         self.assertRedirects(resp, reverse("accounts:user_list"))
         user = User.objects.get(username="newbie")
         self.assertEqual(user.email, "newbie@example.com")
-        self.assertEqual(user.role_name, roles.CASHIER)
+        self.assertEqual(user.role_name, roles.BUSINESS_OWNER)
         self.assertTrue(user.check_password(GOOD_PASSWORD))
         self.assertFalse(user.is_superuser)
         self.assertTrue(AuditLog.objects.filter(action="create", module="accounts", record_id=str(user.pk)).exists())

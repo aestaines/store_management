@@ -3,13 +3,14 @@ from django.shortcuts import render
 from django.urls import reverse
 from .staff_branch_access import assign_staff_branch
 from django.db import transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Subquery
+from apps.organization.models import JobPosition, PersonnelPositionAssignment
 from .models import PersonnelPhoto, PersonnelInvitation
 from django.utils import timezone
 from .personnel_photos import update_photo
 from apps.core.decorators import access_required
 from apps.core.utils import listing_pagination
-from .business_access import business_entities_for_user, can_manage_business_administrators
+from .business_access import business_entities_for_user
 from .staff_permissions import editable_override_codes
 from .models import BusinessEntityStaffMembership
 from .personnel import personnel_for_user
@@ -26,10 +27,22 @@ def personnel_list(request):
     if entity and (not entity.isdecimal() or not entities.filter(pk=entity).exists()):
         raise PermissionDenied
     q = request.GET.get("q", "").strip()
-    role = request.GET.get("role", "")
+    positions = JobPosition.objects.filter(business_entity__in=entities, is_active=True)
+    if entity:
+        positions = positions.filter(business_entity_id=entity)
+    position = request.GET.get("position", "")
+    current = PersonnelPositionAssignment.objects.filter(
+        membership_id=OuterRef("pk"), ended_at__isnull=True,
+        position__business_entity_id=OuterRef("business_entity_id"), position__is_active=True,
+    )
     status = request.GET.get("status", "")
     qs = personnel_for_user(request.user, business_entity_id=int(entity) if entity else None,
-                            search=q, role=role, status=status)
+                            search=q, status=status)
+    if position:
+        if not position.isdecimal() or len(position) > 19 or not positions.filter(pk=position).exists():
+            raise PermissionDenied
+        qs = qs.filter(Exists(current.filter(position_id=position)))
+    qs = qs.annotate(position_title=Subquery(current.values("position__title")[:1]))
     qs = qs.annotate(has_photo=Exists(PersonnelPhoto.objects.filter(membership_id=OuterRef("pk"))))
     qs = qs.annotate(invited=Exists(PersonnelInvitation.objects.filter(membership_id=OuterRef("pk"), expires_at__gt=timezone.now())),
                      invitation_expired=Exists(PersonnelInvitation.objects.filter(membership_id=OuterRef("pk"), expires_at__lte=timezone.now())))
@@ -53,8 +66,8 @@ def personnel_list(request):
         "can_add_personnel": manageable.exists(),
         "can_bulk": any(has_business_permission(request.user, e, "staff_access.manage") for e in manageable),
         **pagination, "entities": entities,
-        "business": entity, "q": q, "role": role, "status": status,
-        "roles": BusinessEntityStaffMembership._meta.get_field("role").choices,
+        "business": entity, "q": q, "position": position, "status": status,
+        "positions": positions.select_related("business_entity").order_by("title", "pk"),
     })
 
 
@@ -83,7 +96,7 @@ def personnel_create(request):
                 data = dict(form.cleaned_data)
                 photo = data.pop("photo", None)
                 branch = data.pop("primary_branch", None)
-                membership = provision_staff_account(actor=request.user, **data)
+                membership = provision_staff_account(actor=request.user, role=BusinessEntityStaffMembership.PERSONNEL, **data)
                 if branch:
                     assign_staff_branch(actor=request.user, business_entity=membership.business_entity,
                                         user=membership.user, store=branch, make_primary=True)
@@ -104,7 +117,6 @@ def personnel_edit(request, pk):
     from django.shortcuts import get_object_or_404, redirect
     from .personnel_forms import PersonnelEditForm
     from .personnel_edit import change_employee_id
-    from .staff_access import change_staff_role
 
     if not request.user.is_active:
         raise PermissionDenied
@@ -116,18 +128,14 @@ def personnel_edit(request, pk):
         return HttpResponseNotAllowed(["GET", "POST"])
     form = PersonnelEditForm(request.POST if request.method == "POST" else None,
                              files=request.FILES if request.method == "POST" else None,
-                             initial={"employee_id": membership.employee_id, "role": membership.role})
-    can_change_role = can_manage_business_administrators(request.user, membership.business_entity) and membership.lifecycle_status != "inactive"
+                             initial={"employee_id": membership.employee_id})
     if request.method == "POST" and form.is_valid():
-        if form.cleaned_data.get("role") and form.cleaned_data["role"] != membership.role and not can_change_role:
+        if request.POST.get("role") not in (None, "", membership.role):
             raise PermissionDenied
         try:
             with transaction.atomic():
                 change_employee_id(actor=request.user, business_entity=membership.business_entity,
                                    user=membership.user, employee_id=form.cleaned_data["employee_id"])
-                if form.cleaned_data.get("role") and form.cleaned_data["role"] != membership.role:
-                    change_staff_role(actor=request.user, business_entity=membership.business_entity,
-                                      user=membership.user, role=form.cleaned_data["role"])
                 update_photo(actor=request.user, membership=membership, content=form.cleaned_data.get("photo"),
                              remove=form.cleaned_data.get("remove_photo", False))
         except ValidationError as exc:
@@ -135,7 +143,7 @@ def personnel_edit(request, pk):
         else:
             messages.success(request, "Personnel updated.")
             return redirect("accounts:personnel_list")
-    return render(request, "accounts/personnel_edit.html", {"form": form, "membership": membership, "can_change_role": can_change_role, "has_photo": PersonnelPhoto.objects.filter(membership=membership).exists()})
+    return render(request, "accounts/personnel_edit.html", {"form": form, "membership": membership, "has_photo": PersonnelPhoto.objects.filter(membership=membership).exists()})
 
 
 @access_required()

@@ -11,6 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.audit_logs import services as audit
 from apps.core.decorators import access_required
 from apps.accounts import roles
+from .business_choices import initial_options
 from .setup_scope import SetupScope, owned_businesses, regulatory_entities
 
 from .forms import (
@@ -113,6 +114,9 @@ def business_entity_create(request):
         return redirect(_settings_url("business"))
     return render(request, "form_page.html", {
         "form": form, "title": "Add registered business entity",
+        "subtitle": ("Before verifying this business, provide the registered taxpayer name, TIN, "
+                     "VAT or non-VAT registration type, registered address and supporting document reference. "
+                     "You can save first and complete verification later."),
         "back_url": _settings_url("business"), "submit_label": "Create business entity",
     })
 
@@ -141,8 +145,9 @@ def store_create(request):
         _save_registration_document(request, obj, form.cleaned_data.get("registration_document_file"))
         messages.success(request, f"Store '{obj.name}' was created. Add a warehouse for it next.")
         return redirect(_settings_url("branches"))
+    initial_options(form)
     return render(request, "stores/store_form.html", {
-        "form": form, "title": "Add store / branch", "back_url": _settings_url("branches"),
+        "form": form, "title": "Add store / branch", "search_business": True, "back_url": _settings_url("branches"),
         "submit_label": "Create store", "form_sections": _store_form_sections(form),
     })
 
@@ -157,8 +162,10 @@ def store_edit(request, pk):
         _save_registration_document(request, store, form.cleaned_data.get("registration_document_file"))
         messages.success(request, "Store / branch settings were saved.")
         return redirect(_settings_url("branches"))
+    if request.user.is_superuser:
+        initial_options(form)
     return render(request, "stores/store_form.html", {
-        "form": form, "title": f"Edit store / branch: {store.name}", "back_url": _settings_url("branches"),
+        "form": form, "search_business": request.user.is_superuser, "title": f"Edit store / branch: {store.name}", "back_url": _settings_url("branches"),
         "submit_label": "Save changes", "form_sections": _store_form_sections(form),
     })
 
@@ -559,7 +566,7 @@ def business_entity_assign_owner(request, pk):
             queryset=eligible_owner_users(),
             label="Primary owner",
             widget=forms.HiddenInput(),
-            help_text="Only existing active Store Owner accounts are eligible.",
+            help_text="Select an active Business Owner account.",
         )
 
     form = OwnerForm(request.POST if request.method == "POST" else None)
@@ -760,7 +767,7 @@ def administrator_user_options(request, pk):
 
 def eligible_owner_users():
     from django.contrib.auth import get_user_model
-    return get_user_model().objects.filter(is_active=True, is_superuser=False, groups__name=roles.OWNER).distinct().order_by("username")
+    return get_user_model().objects.filter(is_active=True, is_superuser=False, groups__name__in=[roles.OWNER, roles.BUSINESS_OWNER]).distinct().order_by("username")
 
 
 @access_required("accounts.manage_settings")

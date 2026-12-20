@@ -1,0 +1,79 @@
+<script>
+(() => {
+  const business = document.getElementById("id_business_entity");
+  if (!business) return;
+  const owner = "{{ mode }}" === "owner";
+  const branch = owner && document.getElementById("id_store");
+  const role = owner && document.getElementById("id_role");
+  const search = document.createElement("input");
+  search.type = "search";
+  search.className = "form-control mb-2";
+  search.placeholder = "Search business name or code";
+  search.setAttribute("aria-label", search.placeholder);
+  search.autocomplete = "off";
+  const status = document.createElement("div");
+  status.className = "form-text";
+  status.setAttribute("role", "status");
+  business.before(search);
+  business.after(status);
+  const endpoint = "{% url 'stores:business_options' %}?mode={{ mode }}";
+  async function options(params) {
+    const response = await fetch(endpoint + "&" + new URLSearchParams(params));
+    if (!response.ok) throw new Error();
+    return response.json();
+  }
+  let timer, revision = 0;
+  search.addEventListener("keydown", e => {
+    if (e.key === "Enter") e.preventDefault();
+  });
+  search.addEventListener("input", () => {
+    clearTimeout(timer);
+    const version = ++revision;
+    timer = setTimeout(async () => {
+      try {
+        const data = await options({q: search.value});
+        if (version !== revision) return;
+        const selected = business.selectedOptions[0];
+        const keep = business.value;
+        business.replaceChildren(new Option("Select business", ""));
+        if (keep) business.add(selected);
+        for (const [id, label] of data.results) {
+          if (String(id) !== keep) business.add(new Option(label, id));
+        }
+        business.value = keep;
+        status.textContent = data.more ? "Showing 25 matches. Refine your search." :
+          data.results.length ? "Select a business from the list." : "No matching businesses.";
+      } catch {
+        if (version === revision) status.textContent = "Could not load businesses. Try again.";
+      }
+    }, 250);
+  });
+  if (!owner) return;
+  async function loadBranches() {
+    const id = business.value;
+    branch.replaceChildren(new Option("Assign later", ""));
+    branch.disabled = true;
+    if (!id) return;
+    try {
+      const data = await options({branches: id});
+      if (business.value !== id) return;
+      branch.replaceChildren(new Option("Assign later", ""));
+      for (const [pk, label] of data.results) branch.add(new Option(label, pk));
+      branch.disabled = false;
+    } catch {
+      if (business.value === id) status.textContent = "Could not load branches. Select the business again.";
+    }
+  }
+  business.addEventListener("change", loadBranches);
+  function syncRole() {
+    const platform = role.value === "Super Administrator";
+    business.closest(".mb-3").hidden = platform;
+    branch.closest(".mb-3").hidden = platform;
+    if (platform) business.value = "";
+    branch.disabled = !business.value;
+    if (!business.value) branch.value = "";
+  }
+  role.addEventListener("change", syncRole);
+  syncRole();
+})();
+</script>

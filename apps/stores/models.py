@@ -113,7 +113,12 @@ class BusinessEntity(TimeStampedModel):
 
 class Store(TimeStampedModel):
     name = models.CharField(max_length=150)
-    code = models.CharField(max_length=20, unique=True)
+    code = models.CharField(max_length=20)
+    # NULL tenant IDs do not participate in composite uniqueness on MySQL.
+    unassigned_code = models.GeneratedField(
+        expression=models.Case(models.When(business_entity__isnull=True, then=models.F("code"))),
+        output_field=models.CharField(max_length=20), db_persist=True, unique=True, null=True,
+    )
     business_entity = models.ForeignKey(
         BusinessEntity,
         null=True,
@@ -205,6 +210,7 @@ class Store(TimeStampedModel):
     class Meta:
         ordering = ["-is_default", "name"]
         constraints = [
+            models.UniqueConstraint(fields=["business_entity", "code"], name="uniq_store_code_per_business"),
             models.UniqueConstraint(
                 fields=["business_entity", "branch_code"],
                 name="uniq_branch_code_per_business_entity",

@@ -15,12 +15,12 @@ class OwnerRoleGuardTests(TestCase):
         group, _ = Group.objects.get_or_create(name=roles.OWNER)
         owner.groups.add(group)
         actor.groups.add(group)
-        self.assertNotIn(roles.OWNER, dict(UserForm(actor=actor).fields["role"].choices))
+        self.assertNotIn(roles.BUSINESS_OWNER, dict(UserForm(actor=actor).fields["role"].choices))
         request = RequestFactory().get("/")
         request.user = actor
         with self.assertRaises(PermissionDenied):
             _guard_target(request, owner)
         root = User.objects.create_superuser(username="root", email="root@example.com", password="test")
-        self.assertIn(roles.OWNER, dict(UserForm(actor=root).fields["role"].choices))
+        self.assertIn(roles.BUSINESS_OWNER, dict(UserForm(actor=root).fields["role"].choices))
         request.user = root
         _guard_target(request, owner)

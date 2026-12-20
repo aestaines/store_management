@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db.models import Q
 
 from apps.core.forms import BootstrapFormMixin
-from apps.stores.models import Store
+from apps.stores.models import BusinessEntity, Store
 
 from . import roles
 from .services import apply_role, module_permissions
@@ -50,11 +50,15 @@ class ProfileForm(_UniqueEmailMixin, BootstrapFormMixin, forms.ModelForm):
 
 
 class UserForm(_UniqueEmailMixin, BootstrapFormMixin, forms.ModelForm):
-    role = forms.ChoiceField(choices=[])
+    role = forms.ChoiceField(label="Login role", choices=[])
+    business_entity = forms.ModelChoiceField(
+        queryset=BusinessEntity.objects.none(), required=False, label="Business entity",
+        empty_label="Assign later", help_text="Only active businesses without an owner are available.",
+    )
     password1 = forms.CharField(label="Password", required=False, widget=forms.PasswordInput(render_value=False))
     password2 = forms.CharField(label="Confirm password", required=False, widget=forms.PasswordInput(render_value=False))
 
-    field_order = ["username", "first_name", "last_name", "email", "phone", "store", "role",
+    field_order = ["username", "first_name", "last_name", "email", "phone", "role", "business_entity", "store",
                    "is_active", "password1", "password2"]
 
     class Meta:
@@ -65,13 +69,33 @@ class UserForm(_UniqueEmailMixin, BootstrapFormMixin, forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.actor = actor
         self.fields["email"].required = True
-        self.fields["role"].choices = [
-            (r, r) for r in roles.ROLE_NAMES if r not in (roles.SUPER_ADMIN, roles.OWNER) or actor.is_superuser
-        ]
-        self.fields["role"].initial = self.instance.role_name if self.instance.pk else roles.CASHIER
-        self.fields["store"].queryset = Store.objects.filter(
-            Q(is_active=True) | Q(pk=self.instance.store_id)
-        )
+        if not self.instance.pk:
+            self.fields["role"].choices = [(r, r) for r in (roles.BUSINESS_OWNER, roles.SUPER_ADMIN)
+                                          if actor.is_superuser]
+            self.fields["role"].initial = roles.BUSINESS_OWNER
+            entities = BusinessEntity.objects.filter(is_active=True, primary_owner__isnull=True)
+            self.fields["business_entity"].queryset = entities
+            self.fields["business_entity"].label_from_instance = lambda e: f"{e.registered_name} ({e.code})"
+            selected = str(self.data.get("business_entity", ""))
+            branches = Store.objects.none()
+            if selected.isascii() and selected.isdecimal() and len(selected) <= 19:
+                branches = Store.objects.filter(business_entity__in=entities.filter(pk=selected), is_active=True)
+            self.fields["store"].queryset = branches
+            self.fields["store"].label = "Primary branch"
+            self.fields["store"].help_text = "Optional. Select the business first."
+        else:
+            del self.fields["business_entity"]
+            current = self.instance.role_name
+            if current in (roles.BUSINESS_OWNER, roles.SUPER_ADMIN) or current not in roles.ROLE_NAMES:
+                self.fields["role"].choices = [(current, current)]
+                self.fields["role"].disabled = True
+                self.fields["store"].disabled = True
+                self.fields["store"].queryset = Store.objects.filter(pk=self.instance.store_id)
+            else:
+                # Preserve legacy account maintenance without offering these jobs to new logins.
+                self.fields["role"].choices = [(r, r) for r in roles.ROLE_NAMES if r != roles.SUPER_ADMIN]
+                self.fields["store"].queryset = Store.objects.filter(Q(is_active=True) | Q(pk=self.instance.store_id))
+            self.fields["role"].initial = current
         if self.instance.pk:
             self.fields["password1"].help_text = "Leave blank to keep the current password."
         else:
@@ -79,6 +103,9 @@ class UserForm(_UniqueEmailMixin, BootstrapFormMixin, forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        if not self.instance.pk and data.get("business_entity"):
+            if data.get("role") != roles.BUSINESS_OWNER or not data.get("is_active"):
+                self.add_error("business_entity", "Only active business owners can be assigned a business.")
         p1, p2 = data.get("password1"), data.get("password2")
         if not self.instance.pk and not p1:
             self.add_error("password1", "A password is required for new users.")
@@ -98,12 +125,26 @@ class UserForm(_UniqueEmailMixin, BootstrapFormMixin, forms.ModelForm):
         return data
 
     def save(self, commit=True):
+        creating = not self.instance.pk
         user = super().save(commit=False)
         password = self.cleaned_data.get("password1")
         if password:
             user.set_password(password)
         user.save()
-        apply_role(user, self.cleaned_data["role"])
+        if not self.fields["role"].disabled:
+            apply_role(user, self.cleaned_data["role"])
+        if creating and self.cleaned_data.get("business_entity"):
+            from .business_access import claim_existing_business_entity
+            from .store_access import assign_user_to_store
+            entity = self.cleaned_data["business_entity"]
+            claim_existing_business_entity(actor=self.actor, business_entity=entity, owner=user)
+            if user.store_id:
+                branch = Store.objects.select_for_update().filter(
+                    pk=user.store_id, business_entity=entity, is_active=True
+                ).first()
+                if not branch:
+                    raise ValidationError("The selected branch is no longer available.")
+                assign_user_to_store(user, branch, make_primary=True)
         return user
 
 

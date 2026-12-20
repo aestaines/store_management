@@ -5,6 +5,12 @@
 <div class="card mb-3"><div class="card-body">
 <h5>{{ member.user.display_name }}</h5>
 <div class="text-muted">{{ member.business_entity.registered_name }} · {{ member.role }}</div>
+<div class="mt-2">Job position · {{ appointment.position.title|default:"Unassigned" }}</div>
+{% if suggestions %}
+<p class="mt-2 mb-1">Suggested roles for the primary branch</p>
+{% for suggestion in suggestions %}<span class="badge text-bg-secondary">{{ suggestion.name }}</span> {% endfor %}
+<p class="form-text">Suggestions require separate approval and grant no access.</p>
+{% endif %}
 <p class="mb-0 mt-2">Inherit follows the role default. Allow and Deny override that default for this business only. These settings do not enable operational access.</p>
 </div></div>
 <form method="post">

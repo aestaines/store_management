@@ -223,6 +223,11 @@ class StoreForm(BootstrapFormMixin, forms.ModelForm):
     def clean(self):
         cleaned = super().clean()
         entity = cleaned.get("business_entity")
+        code = cleaned.get("code")
+        if code and "business_entity" in cleaned and Store.objects.filter(
+            business_entity=entity, code__iexact=code
+        ).exclude(pk=self.instance.pk).exists():
+            self.add_error("code", "This store code is already used in this business.")
         if cleaned.get("is_head_office") and not entity:
             self.add_error("business_entity", "Assign a registered business entity before marking this as its head office.")
         if cleaned.get("receipt_policy_enabled") and not (cleaned.get("receipt_policy_text") or "").strip():
