@@ -25,7 +25,8 @@ class PopulatedUpgradeTests(TransactionTestCase):
         plan = executor.migration_plan(before)
         self.assertEqual(
             [(m.app_label, m.name) for m, backwards in plan],
-            [("core", "0012_subscription_presentation"), ("core", "0011_chat_media"), ("core", "0010_collaboration"), ("core", "0009_workspace_notifications"), ("core", "0008_application_directory"),
+            [("core", "0013_rich_mail"), ("core", "0012_subscription_presentation"),
+             ("core", "0011_chat_media"), ("core", "0010_collaboration"), ("core", "0009_workspace_notifications"), ("core", "0008_application_directory"),
              ("core", "0007_public_plans_requests_and_billing_notices"), ("core", "0006_payment_attachments"), ("core", "0005_subscription_billing"), ("core", "0004_position_role_recommendations"), ("core", "0003_scoped_roles"),
              ("core", "0002_business_subscriptions"), ("core", "0001_initial")],
             "Review the rehearsal scope when changing core dependencies.",
@@ -65,9 +66,32 @@ class PopulatedUpgradeTests(TransactionTestCase):
             baseline = snapshot()
             counts = foundation_counts()
             self.assertFalse(any(counts["findings"].values()))
+
+            # Insert a pre-editor message using the historical schema.
+            previous = [("core", "0012_subscription_presentation")]
+            upgrade = MigrationExecutor(connection)
+            upgrade.migrate(previous)
+            historical = upgrade.loader.project_state(previous).apps
+            old_mail = historical.get_model("core", "InternalMail").objects.create(
+                business_id=business.pk, sender_id=owner.pk, subject="Legacy mail",
+                body="**Original** message", folder="sent",
+            )
+            old_mail.recipients.add(staff.pk)
+            historical.get_model("core", "MailDelivery").objects.create(
+                mail_id=old_mail.pk, business_id=business.pk, recipient_id=staff.pk,
+            )
         finally:
             MigrationExecutor(connection).migrate(original)
 
+        from apps.core.models import InternalMail
+
+        upgraded = InternalMail.objects.get(pk=old_mail.pk)
+        self.assertEqual(upgraded.body, "**Original** message")
+        self.assertEqual(upgraded.rich_body, "")
+        self.assertEqual(upgraded.recipients.get().pk, staff.pk)
+        self.assertEqual(upgraded.deliveries.get().recipient_id, staff.pk)
+        for relation in (upgraded.cc, upgraded.bcc, upgraded.attachments):
+            self.assertFalse(relation.exists())
         self.assertEqual(snapshot(), baseline)
         self.assertFalse(RegisteredModule.objects.exists())
         synchronize(dry_run=False)
