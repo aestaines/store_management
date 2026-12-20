@@ -21,7 +21,7 @@ def manage(request, pk):
         raise PermissionDenied
     query = request.GET.copy()
     for key in list(query):
-        if key not in ("q", "business", "role", "status", "page", "per_page"):
+        if key not in ("q", "business", "position", "role", "status", "page", "per_page"):
             del query[key]
     destination = reverse("accounts:personnel_list")
     if query:
@@ -50,6 +50,17 @@ def manage(request, pk):
         else:
             messages.success(request, "Personnel permission configuration saved.")
             return redirect(destination)
+    from apps.organization.models import PersonnelPositionAssignment
+    from apps.core.functional_roles import suggested_roles
+    appointment = PersonnelPositionAssignment.objects.filter(
+        membership=member, ended_at__isnull=True, position__is_active=True,
+        position__business_entity=member.business_entity,
+    ).select_related("position").first()
+    suggestions = ()
+    if (appointment and member.user.store_id and member.is_active and not request.user.is_superuser
+            and member.business_entity.primary_owner_id == request.user.pk):
+        suggestions = suggested_roles(actor=request.user, business_id=member.business_entity_id,
+                                      member_id=member.pk, branch_id=member.user.store_id)
     defaults = ROLE_PERMISSIONS.get(member.role, ())
     rows = [{"code": code, "label": label, "default": code in defaults,
              "decision": current.get(code, "inherit"), "editable": code in editable}
@@ -66,4 +77,4 @@ def manage(request, pk):
     if remaining:
         groups.append({"label": "Other permissions", "rows": remaining})
     return render(request, "accounts/personnel_permissions.html",
-                  {"member": member, "groups": groups, "destination": destination, "full_reset": editable == ELIGIBLE_CODES, "version": configuration_version(member.role, current)})
+                  {"member": member, "appointment": appointment, "suggestions": suggestions, "groups": groups, "destination": destination, "full_reset": editable == ELIGIBLE_CODES, "version": configuration_version(member.role, current)})

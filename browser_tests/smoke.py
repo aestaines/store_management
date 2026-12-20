@@ -255,3 +255,32 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         "organization:position_personnel", args=[entity.pk, position.pk]))
             finally:
                 browser.close()
+
+    def test_search_business_and_select_owner_branch(self):
+        from apps.stores.models import BusinessEntity, Store
+
+        for i in range(30):
+            entity = BusinessEntity.objects.create(code=f"R{i}", registered_name=f"Retail {i:02}")
+        branch = Store.objects.create(code="MAIN", name="Main branch", business_entity=entity)
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=os.environ.get("BROWSER_HEADED") != "1")
+            try:
+                with self.traced_page(browser, "business-search", 1280, 900) as page:
+                    page.goto(self.live_server_url + reverse("accounts:login"))
+                    page.get_by_label("Username").fill("browseradmin")
+                    page.get_by_label("Password", exact=True).fill("Browser-Test-Only!42")
+                    page.get_by_role("button", name="Log in").click()
+                    expect(page.get_by_role("heading", name="Dashboard")).to_be_visible()
+                    for route in ("accounts:user_create", "stores:store_create"):
+                        page.goto(self.live_server_url + reverse(route))
+                        business = page.locator("#id_business_entity")
+                        expect(business.locator("option")).to_have_count(26)
+                        page.get_by_placeholder("Search business name or code").fill("Retail 29")
+                        business.select_option(str(entity.pk))
+                        if route == "accounts:user_create":
+                            page.locator("#id_store").select_option(str(branch.pk))
+                            page.locator("#id_role").select_option("Super Administrator")
+                            expect(page.locator("#id_store")).to_be_hidden()
+                            expect(business).to_have_value("")
+            finally:
+                browser.close()

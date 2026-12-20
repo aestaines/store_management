@@ -55,7 +55,7 @@ def _xlsx_rows(sheet):
 def _parse_rows(rows):
     rows = iter(rows)
     header = [str(v or "").strip().lower() for v in next(rows, [])]
-    if len(header) > 32 or len(set(header)) != len(header) or not set(COLUMNS).issubset(header):
+    if len(header) > 32 or len(set(header)) != len(header) or not (set(COLUMNS) - {"role"}).issubset(header):
         raise ValidationError("Use the personnel import template with unique required column headers.")
     allowed_extra = {"original_row", "error_code", "error_notes", "suggested_action", "admin_notes"}
     if set(header) - set(COLUMNS) - allowed_extra:
@@ -76,6 +76,7 @@ def _parse_rows(rows):
             if len(value) > 500 or value.startswith("="):
                 raise ValidationError(f"Row {number} contains an unsupported cell value.")
             values[key] = value
+        values.setdefault("role", "Personnel")
         result.append({"original_row": number, **values})
     if not result:
         raise ValidationError("The file contains no personnel rows.")

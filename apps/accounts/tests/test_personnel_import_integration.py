@@ -94,9 +94,14 @@ class ImportIntegrationTests(TestCase):
         member.save()
         user.is_active = True
         user.save()
+        self.assertEqual(member.role, "Personnel")
+        with self.assertRaises(PermissionDenied):
+            require_personnel_permission(user, "use_pos", store=self.branch)
+        grant = PersonnelPermissionOverride.objects.create(membership=member, code="use_pos", decision="allow")
         self.assertEqual(require_personnel_permission(user, "use_pos", store=self.branch), member)
         with self.assertRaises(PermissionDenied):
             require_personnel_permission(user, "use_pos", store=self.foreign_branch)
-        PersonnelPermissionOverride.objects.create(membership=member, code="use_pos", decision="deny")
+        grant.decision = "deny"
+        grant.save()
         with self.assertRaises(PermissionDenied):
             require_personnel_permission(user, "use_pos", store=self.branch)

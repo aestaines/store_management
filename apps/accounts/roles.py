@@ -5,7 +5,8 @@ unmanaged `Access` model (no database table). `seed_roles` creates the groups.
 """
 
 SUPER_ADMIN = "Super Administrator"
-OWNER = "Store Owner"
+OWNER = "Store Owner"  # legacy operational group
+BUSINESS_OWNER = "Business Owner"  # identity only, never seeded with global grants
 MANAGER = "Store Manager"
 CASHIER = "Cashier"
 INVENTORY = "Inventory Staff"

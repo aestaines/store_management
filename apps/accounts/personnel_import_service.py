@@ -21,9 +21,10 @@ def _identity_keys(row):
 def _validate(entity, row):
     employee_id = validate_new_employee_id(entity, row["employee_id"])
     roles = {value.casefold(): value for value, _ in BusinessEntityStaffMembership._meta.get_field("role").choices}
-    role = roles.get(row["role"].casefold())
-    if role is None:
+    # Accept legacy spreadsheets without importing their permission defaults.
+    if row.get("role") and row["role"].casefold() not in roles:
         raise ValidationError("Choose a permitted staff role.")
+    role = BusinessEntityStaffMembership.PERSONNEL
     username = User.normalize_username(row["username"].strip())
     email = row["email"].strip().lower()
     target = User(username=username, email=email, first_name=row["first_name"],

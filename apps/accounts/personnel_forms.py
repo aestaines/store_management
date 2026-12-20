@@ -2,7 +2,6 @@ from django import forms
 from django.core.exceptions import PermissionDenied
 from apps.stores.models import Store
 from .personnel_photos import normalize_photo
-from .models import BusinessEntityStaffMembership
 from .business_access import business_entities_for_user
 from .business_permission_service import has_business_permission
 
@@ -41,7 +40,6 @@ class PersonnelProvisionForm(forms.Form):
     email = forms.EmailField()
     first_name = forms.CharField(max_length=150, required=False)
     last_name = forms.CharField(max_length=150, required=False)
-    role = forms.ChoiceField(choices=BusinessEntityStaffMembership._meta.get_field("role").choices)
 
     def __init__(self, *args, actor, selected="", **kwargs):
         super().__init__(*args, **kwargs)
@@ -68,7 +66,6 @@ class PersonnelProvisionForm(forms.Form):
 
 
 class PersonnelEditForm(forms.Form):
-    role = forms.ChoiceField(required=False, choices=BusinessEntityStaffMembership._meta.get_field("role").choices, widget=forms.Select(attrs={"class": "form-select"}))
     photo = forms.FileField(required=False, widget=forms.ClearableFileInput(attrs={"class": "form-control", "accept": "image/jpeg,image/png,image/webp"}))
     remove_photo = forms.BooleanField(required=False)
 

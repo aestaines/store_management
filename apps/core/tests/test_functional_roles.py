@@ -5,6 +5,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
+from django.urls import reverse
 
 from apps.accounts.business_access import create_business_entity
 from apps.accounts.models import (
@@ -141,6 +142,20 @@ class FunctionalRoleTests(TestCase):
             actor=self.owner, business_id=self.biz.pk, position_id=position.pk,
             role_ids=[role.pk for role in roles],
         )
+
+    def test_personnel_review_shows_position_recommendations_without_grants(self):
+        position, role = self.position(), self.role()
+        self.recommend(position, [role])
+        PersonnelPositionAssignment.objects.create(membership=self.member, position=position)
+        self.staff.store = self.branch
+        self.staff.save(update_fields=["store"])
+        self.client.force_login(self.owner)
+        page = self.client.get(reverse("accounts:personnel_permissions", args=[self.member.pk]))
+        self.assertEqual(page.context["suggestions"], (role,))
+        self.assertContains(page, "Suggested roles for the primary branch")
+        listing = self.client.get(reverse("accounts:personnel_list"), {"position": position.pk})
+        self.assertEqual(listing.context["page_obj"][0].position_title, position.title)
+        self.assertFalse(BranchRoleAssignment.objects.exists())
 
     def test_title_suggestions_never_grant_or_revoke_roles(self):
         position, role, extra = self.position(), self.role(), self.role("stock_viewer")

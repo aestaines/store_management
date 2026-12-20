@@ -1,10 +1,11 @@
 from django.urls import path
 
-from . import views
+from . import views, business_choices
 
 app_name = "stores"
 
 urlpatterns = [
+    path("business-options/", business_choices.options, name="business_options"),
     path("business-entities/<int:pk>/owner-user-options/", views.owner_user_options, name="owner_user_options"),
     path("business-entities/<int:pk>/administrators/user-options/", views.administrator_user_options, name="administrator_user_options"),
     path("business-entities/<int:pk>/administrators/<int:membership_pk>/permissions/", views.business_administrator_permissions, name="business_administrator_permissions"),

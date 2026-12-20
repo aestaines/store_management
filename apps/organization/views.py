@@ -47,6 +47,8 @@ def overview(request, business_id):
         raise PermissionDenied
     tab = request.GET.get("tab", "units")
     models = {"units": (OrganizationUnit, "name"), "types": (OrganizationUnitType, "name"), "positions": (JobPosition, "title")}
+    if tab == "personnel":
+        return personnel(request, business_id)
     if tab not in models:
         tab = "units"
     model, field = models[tab]
@@ -148,7 +150,7 @@ def personnel(request, business_id):
         rows = rows.filter(Q(employee_id__icontains=q) | Q(user__username__icontains=q) |
                            Q(user__first_name__icontains=q) | Q(user__last_name__icontains=q))
     pagination = listing_pagination(request, rows.order_by("user__last_name", "user__first_name", "pk"))
-    return render(request, "organization/personnel.html", {"entity": entity, **pagination, "q": q})
+    return render(request, "organization/overview.html", {"tab": "personnel", "entity": entity, **pagination, "q": q})
 
 
 @login_required

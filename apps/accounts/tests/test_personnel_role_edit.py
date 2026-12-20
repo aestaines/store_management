@@ -6,7 +6,7 @@ from apps.accounts.staff_onboarding import provision_staff_account
 
 
 class PersonnelRoleEditTests(TestCase):
-    def test_pending_role_edit_preserves_disabled_identity(self):
+    def test_legacy_role_cannot_be_changed_by_personnel_edit(self):
         U = get_user_model()
         owner = U.objects.create_user(username="owner", email="owner@example.com")
         other = U.objects.create_user(username="other", email="other@example.com")
@@ -17,14 +17,14 @@ class PersonnelRoleEditTests(TestCase):
         self.client.force_login(other)
         self.assertEqual(self.client.post(url, {"employee_id": "E1", "role": "Store Manager"}).status_code, 404)
         self.client.force_login(owner)
-        self.assertEqual(self.client.post(url, {"employee_id": "E1", "role": "Store Manager"}).status_code, 302)
+        self.assertEqual(self.client.post(url, {"employee_id": "E1", "role": "Store Manager"}).status_code, 403)
         m.refresh_from_db()
         m.user.refresh_from_db()
-        self.assertEqual(m.role, "Store Manager")
+        self.assertEqual(m.role, "Cashier")
         self.assertFalse(m.is_active)
         self.assertFalse(m.user.is_active)
         self.assertFalse(m.user.has_usable_password())
         self.assertFalse(m.user.groups.exists())
-        self.assertEqual(self.client.post(url, {"employee_id": "E1", "role": "Super Administrator"}).status_code, 200)
+        self.assertEqual(self.client.post(url, {"employee_id": "E1", "role": "Super Administrator"}).status_code, 403)
         m.refresh_from_db()
-        self.assertEqual(m.role, "Store Manager")
+        self.assertEqual(m.role, "Cashier")

@@ -2,7 +2,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.models import Group
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
@@ -47,6 +47,8 @@ class LoginView(auth_views.LoginView):
             from .business_access import business_entities_for_user
             if business_entities_for_user(user).exists():
                 return reverse("accounts:business_user_list")
+            if user.groups.filter(name=roles.BUSINESS_OWNER).exists():
+                return reverse("accounts:profile")
         return super().get_default_redirect_url()
 
 
@@ -176,7 +178,7 @@ def _guard_target(request, target):
     if BusinessEntityStaffMembership.objects.filter(user_id=target.pk).exists():
         raise PermissionDenied("Manage personnel through Personnel Management.")
     if not request.user.is_superuser and (
-        target.is_superuser or target.groups.filter(name=roles.OWNER).exists()
+        target.is_superuser or target.groups.filter(name__in=[roles.OWNER, roles.BUSINESS_OWNER]).exists()
     ):
         raise PermissionDenied
 
@@ -194,7 +196,7 @@ def user_list(request):
                        | Q(last_name__icontains=q) | Q(email__icontains=q))
     if role == roles.SUPER_ADMIN:
         qs = qs.filter(is_superuser=True)
-    elif role in roles.ROLE_NAMES:
+    elif role in [roles.BUSINESS_OWNER, *roles.ROLE_NAMES]:
         qs = qs.filter(groups__name=role, is_superuser=False)
     if status == "active":
         qs = qs.filter(is_active=True)
@@ -205,7 +207,7 @@ def user_list(request):
     for account in page_obj.object_list:
         account.business_titles = titles[account.pk]
     return render(request, "accounts/user_list.html", {
-        "page_obj": page_obj, "querystring": querystring, "roles": roles.ROLE_NAMES,
+        "page_obj": page_obj, "querystring": querystring, "roles": [roles.BUSINESS_OWNER, *roles.ROLE_NAMES],
         "q": q, "role": role, "status": status,
     })
 
@@ -216,14 +218,21 @@ def user_create(request):
         raise PermissionDenied
     form = UserForm(request.POST or None, actor=request.user)
     if request.method == "POST" and form.is_valid():
-        with transaction.atomic():
-            user = form.save()
-            audit.record(Action.CREATE, "accounts", request=request, instance=user,
-                         new=user_snapshot(user), message=f"User '{user.username}' created")
-        messages.success(request, f"User '{user.username}' was created.")
-        return redirect("accounts:user_list")
+        try:
+            with transaction.atomic():
+                user = form.save()
+                audit.record(Action.CREATE, "accounts", request=request, instance=user,
+                             new=user_snapshot(user), message=f"User '{user.username}' created")
+        except ValidationError as exc:
+            form.add_error(None, exc.messages)
+        else:
+            messages.success(request, f"User '{user.username}' was created.")
+            return redirect("accounts:user_list")
+    from apps.stores.business_choices import initial_options
+    initial_options(form)
     return render(request, "form_page.html", {
-        "form": form, "title": "Add user", "back_url": reverse("accounts:user_list"),
+        "form": form, "title": "Add platform user", "owner_setup": True,
+        "subtitle": "Create an owner or platform administrator here. Use Business Users to invite business administrators and add personnel.", "back_url": reverse("accounts:user_list"),
         "submit_label": "Create user",
     })
 

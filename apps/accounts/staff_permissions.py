@@ -14,7 +14,7 @@ from .business_permission_service import has_business_permission
 from .models import (PersonnelPermissionOverride, BusinessEntityStaffMembership,
                      BusinessEntityMembership, User)
 
-STAFF_ROLES = (MANAGER, CASHIER, INVENTORY, PURCHASING, ACCOUNTANT)
+STAFF_ROLES = (BusinessEntityStaffMembership.PERSONNEL, MANAGER, CASHIER, INVENTORY, PURCHASING, ACCOUNTANT)
 # Explicitly exclude administrative and regulatory capabilities.
 ELIGIBLE_CODES = frozenset({
     "view_dashboard", "use_pos", "apply_discounts", "view_products",
@@ -50,7 +50,7 @@ def configured_permissions(membership):
     """Return configured permissions, including for pending staff, for review only."""
     if membership.role not in STAFF_ROLES:
         return frozenset()
-    result = set(ROLE_PERMISSIONS[membership.role]) & ELIGIBLE_CODES
+    result = set(ROLE_PERMISSIONS.get(membership.role, ())) & ELIGIBLE_CODES
     for code, decision in membership.permission_overrides.values_list("code", "decision"):
         if code not in ELIGIBLE_CODES:
             continue
