@@ -149,6 +149,8 @@ def accept_personnel_invitation(*, code, password, confirmation):
     member.lifecycle_status = "active"
     member.is_active = True
     member.save(update_fields=["restricted_login", "lifecycle_status", "is_active", "updated_at"])
+    from apps.core.notices import personnel_activated
+    personnel_activated(member)
     user.set_password(password)
     user.is_active = True
     user.save(update_fields=["password", "is_active"])

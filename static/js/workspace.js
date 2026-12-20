@@ -1,0 +1,50 @@
+(() => {
+  const panels = document.querySelectorAll('.workspace-pop');
+  document.addEventListener('click', e => {
+    for (const panel of panels) if (!panel.contains(e.target)) panel.open = false;
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') for (const panel of panels) if (panel.open) {
+      panel.open = false;
+      panel.querySelector('summary').focus();
+    }
+  });
+  const search = document.querySelector('.workspace-switch input[type=search]');
+  if (!search) return;
+  const root = search.closest('details');
+  const list = root.querySelector('#branch-results');
+  const status = root.querySelector('[role=status]');
+  let revision = 0, timer;
+  function refresh() {
+    const request = ++revision;
+    clearTimeout(timer);
+    list.replaceChildren();
+    status.textContent = 'Loading branches…';
+    timer = setTimeout(async () => {
+      try {
+        const response = await fetch(list.dataset.url + '?' + new URLSearchParams({q: search.value}));
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (request !== revision) return;
+        for (const row of data.results) {
+          const button = document.createElement('button');
+          button.name = 'branch';
+          button.value = row.id;
+          button.className = 'btn text-start d-block w-100 text-wrap text-break mb-1 ' +
+            (button.value === list.dataset.current ? 'btn-primary' : 'btn-light');
+          const business = document.createElement('small');
+          business.className = 'd-block';
+          business.textContent = row.business;
+          button.append(business, row.branch);
+          list.append(button);
+        }
+        status.textContent = data.more ? 'First 25 matches. Refine your search.' :
+          data.results.length ? '' : 'No matching branches.';
+      } catch {
+        if (request === revision) status.textContent = 'Unable to load branches. Try searching again.';
+      }
+    }, 180);
+  }
+  root.addEventListener('toggle', () => { if (root.open) { search.focus(); refresh(); } });
+  search.addEventListener('input', refresh);
+})();

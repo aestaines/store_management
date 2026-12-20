@@ -1,0 +1,13 @@
+<article class="border-bottom p-3 text-wrap">
+  <div class="d-flex align-items-center gap-2 small text-muted">
+    {{ note.module|title }} · {{ note.created_at|timesince }} ago
+    {% if not note.read_at %}<span class="badge text-bg-primary">Unread</span>{% endif %}
+  </div>
+  <strong>{{ note.title }}</strong>
+  <div class="small text-break">{{ note.message|linebreaksbr }}</div>
+  <form method="post" class="d-flex gap-2 mt-2 flex-wrap" action="{% url 'core:open_notice' note.pk %}">{% csrf_token %}
+    <button class="btn btn-sm btn-outline-primary">{% if note.statement_id %}View statement{% elif note.module == "subscription" %}View subscription{% else %}View personnel{% endif %}</button>
+    {% if note.read_at %}<button class="btn btn-sm btn-light" formaction="{% url 'core:notice_unread' note.pk %}">Mark unread</button>
+    {% else %}<button class="btn btn-sm btn-light" formaction="{% url 'core:notice_read' note.pk %}">Mark read</button>{% endif %}
+  </form>
+</article>

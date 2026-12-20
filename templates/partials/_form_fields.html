@@ -11,7 +11,9 @@
     <div class="form-check form-switch">{{ f }} <label class="form-check-label" for="{{ f.id_for_label }}">{{ f.label }}</label></div>
   {% else %}
     <label class="form-label fw-semibold" for="{{ f.id_for_label }}">{{ f.label }}{% if f.field.required %} <span class="text-danger">*</span>{% endif %}</label>
-    {{ f }}
+    {% if form.branch_parents != None and f.name == "business_entity" or form.branch_parents != None and f.name == "store" %}
+      {% include "organization/searchable_select.html" with field=f %}
+    {% else %}{{ f }}{% endif %}
   {% endif %}
   {% if f.help_text %}<div class="form-text">{{ f.help_text }}</div>{% endif %}
   {% for e in f.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}

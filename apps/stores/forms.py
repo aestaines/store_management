@@ -235,7 +235,17 @@ class StoreForm(BootstrapFormMixin, forms.ModelForm):
         return cleaned
 
 
-class WarehouseForm(BootstrapFormMixin, forms.ModelForm):
+class BranchSetupForm(BootstrapFormMixin, forms.ModelForm):
+    def clean(self):
+        data = super().clean()
+        store = data.get("store")
+        if store and "business_entity" in self.fields:
+            if str(store.business_entity_id or "legacy") != data.get("business_entity"):
+                self.add_error("store", "Choose a branch belonging to the selected business.")
+        return data
+
+
+class WarehouseForm(BranchSetupForm):
     class Meta:
         model = Warehouse
         fields = WAREHOUSE_FIELDS
@@ -250,7 +260,7 @@ class WarehouseForm(BootstrapFormMixin, forms.ModelForm):
         return self.cleaned_data["code"].strip().upper()
 
 
-class POSTerminalForm(BootstrapFormMixin, forms.ModelForm):
+class POSTerminalForm(BranchSetupForm):
     class Meta:
         model = POSTerminal
         fields = [
@@ -367,3 +377,54 @@ class RegulatoryApprovalForm(BootstrapFormMixin, forms.ModelForm):
         if commit:
             instance.save()
         return instance
+
+
+def setup_hierarchy(form, scope, selected):
+    """Use the scoped store field for both presentation and server-side validation."""
+    from .business_choices import label
+    if isinstance(form.instance, Store):
+        field = form.fields["business_entity"]
+        field.label = "Registered business"
+        field.label_from_instance = label
+        if not form.instance.pk and field.queryset.exists():
+            field.required = True
+        if selected and not form.instance.pk and field.queryset.filter(pk=selected.business_entity_id).exists():
+            form.initial["business_entity"] = selected.business_entity_id
+        return form
+
+    field = form.fields["store"]
+    field.label = "Store / branch"
+    field.empty_label = "Select a branch"
+    field.label_from_instance = lambda row: f"{row.name} ({row.code}) · {row.business_entity.registered_name if row.business_entity_id else 'Unassigned'}"
+    parent = form.instance.store if form.instance.pk else selected
+    entities = scope.entities.filter(is_active=True)
+    if form.instance.pk:
+        entities = scope.entities.filter(pk=parent.business_entity_id)
+        field.queryset = field.queryset.filter(pk=parent.pk)
+    stores = field.queryset.filter(business_entity__in=entities)
+    if scope.platform:
+        stores = stores | field.queryset.filter(business_entity=None)
+    stores = stores.select_related("business_entity").order_by("name", "pk")
+    options = [(str(b.pk), label(b)) for b in entities.order_by("registered_name", "pk")]
+    form.branch_parents = {str(pk): str(business or "legacy") for pk, business in
+                           stores.values_list("pk", "business_entity_id")}
+    if "legacy" in form.branch_parents.values():
+        options.append(("legacy", "Unassigned legacy branches"))
+    if parent and str(parent.pk) not in form.branch_parents:
+        parent = None
+    initial = str(parent.business_entity_id or "legacy") if parent else ""
+    if not initial and len(options) == 1:
+        initial = options[0][0]
+    form.fields["business_entity"] = forms.ChoiceField(
+        label="Registered business", choices=[("", "Select a business"), *options],
+        initial=initial, widget=forms.Select(attrs={"class": "form-select"}))
+    if parent:
+        form.initial["store"] = parent.pk
+    field.queryset = stores
+    form.order_fields(["business_entity", "store"])
+    if form.is_bound:
+        # Old unregistered installations submitted just a store ID.
+        if "business_entity" not in form.data and options == [("legacy", "Unassigned legacy branches")]:
+            form.data = form.data.copy()
+            form.data["business_entity"] = "legacy"
+    return form

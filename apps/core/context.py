@@ -22,13 +22,24 @@ def app_context(request):
     ctx = {"APP_NAME": settings.APP_NAME}
     user = getattr(request, "user", None)
     if user is not None and user.is_authenticated:
+        from apps.accounts.personnel_middleware import is_restricted_personnel
+        from apps.stores.models import BusinessEntity
         from apps.stores.selectors import get_active_store
+
+        ctx["restricted_workspace"] = cache(lambda: is_restricted_personnel(user))
 
         match = getattr(request, "resolver_match", None)
         current = ""
         if match and match.url_name:
             current = f"{match.namespace}:{match.url_name}" if match.namespace else match.url_name
-        from .notices import unread
+        from .notices import unread, preview
+        from apps.stores.workspace import choices, current as workspace_branch
+        ctx["branch_choices"] = cache(lambda: choices(user).exists())
+        ctx["workspace_branch"] = workspace_branch(request)
+        ctx["notice_preview"] = cache(lambda: preview(user))
+        if user.is_superuser:
+            from .models import RegistrationRequest
+            ctx["pending_requests"] = cache(lambda: RegistrationRequest.objects.filter(status="new").count())
         ctx["unread_notifications"] = cache(lambda: unread(user))
         ctx["nav"] = build_navigation(user, current)
         ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)
@@ -44,5 +55,6 @@ def app_context(request):
         ctx["my_business_roles"] = my_business_roles
         store = get_active_store(user)
         ctx["active_store"] = store
+        ctx["legacy_store"] = cache(lambda: store if store and not BusinessEntity.objects.exists() else None)
         ctx["CURRENCY"] = store.currency_symbol if store else "₱"
     return ctx

@@ -314,6 +314,10 @@ def manage(request, pk):
                 record(Action.CONFIG, "core", request=request, instance=sub, old=before,
                        new={**_snapshot(sub), "business_id": pk, "code": plan.code, "version": plan.version,
                             "modules": sorted(keys)}, message=data["reason"])
+                from .notices import notify_business
+                notify_business(business, "subscription", "Subscription updated",
+                                f"{business.registered_name} · {plan.code} v{plan.version} · {data['state']}. "
+                                "Review your plan, renewal date and available modules.")
                 messages.success(request, "Subscription saved for " + business.registered_name + ".")
                 return redirect("core:subscriptions")
             context.update(token=token, blocked=_labels(blocked, catalog), enabled=_labels(keys - blocked, catalog))

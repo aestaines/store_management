@@ -1,10 +1,12 @@
 from django.urls import path
 
-from . import views, business_choices
+from . import views, business_choices, workspace
 
 app_name = "stores"
 
 urlpatterns = [
+    path("workspace/search/", workspace.search, name="workspace_search"),
+    path("workspace/", workspace.switch, name="workspace_switch"),
     path("business-options/", business_choices.options, name="business_options"),
     path("business-entities/<int:pk>/owner-user-options/", views.owner_user_options, name="owner_user_options"),
     path("business-entities/<int:pk>/administrators/user-options/", views.administrator_user_options, name="administrator_user_options"),

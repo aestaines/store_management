@@ -37,7 +37,7 @@ SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 USE_HTTPS = env_bool("USE_HTTPS", False)
 
-APP_NAME = "Store Management System"
+APP_NAME = "AESBizNiz ERP"
 
 INSTALLED_APPS = [
     "django.contrib.admin",

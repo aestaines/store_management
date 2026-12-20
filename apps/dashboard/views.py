@@ -2,24 +2,27 @@ import datetime as dt
 from collections import defaultdict
 from decimal import Decimal
 
-from django.db.models import Sum, Q
-
-from apps.promotions.models import Promotion
 from django.contrib.auth import get_user_model
-from django.db.models import Sum
+from django.db.models import F, Q, Sum
 from django.shortcuts import render
 from django.utils import timezone
 
+from apps.accounts.tenant_access import tenant_stores
 from apps.catalog.models import Category, Product
 from apps.core.decorators import access_required
+from apps.core.entitlements import module_status
+from apps.core.models import BillingStatement, BusinessSubscription, RegistrationRequest
 from apps.core.scope import scoped_store_id
 from apps.core.utils import day_start, next_day_start
 from apps.customers.models import Customer
-from apps.inventory.models import StockMovement
+from apps.expenses.models import Expense
+from apps.inventory.models import StockLevel, StockMovement
 from apps.inventory.selectors import expiring_levels, inventory_valuation, stock_status_counts
-from apps.sales.models import SaleItem
-from apps.sales.views import visible_sales
-from apps.stores.models import Store, Warehouse
+from apps.promotions.models import Promotion
+from apps.sales.models import Sale, SaleItem
+from apps.sales.views import sees_all_sales, visible_sales
+from apps.stores.models import BusinessEntity, Store, Warehouse
+from apps.stores.workspace import current
 from apps.suppliers.models import Supplier
 
 User = get_user_model()
@@ -34,16 +37,51 @@ def _total(qs):
 def index(request):
     user = request.user
     today = timezone.localdate()
-    store_id = scoped_store_id(user)
-    ctx = {"can_sales": user.has_perm("accounts.view_sales"), "can_inventory": user.has_perm("accounts.view_inventory")}
+    if user.is_superuser:
+        now = timezone.now()
+        active = BusinessSubscription.objects.filter(
+            business__is_active=True, is_active=True, plan__is_active=True, starts_at__lte=now,
+        ).filter(Q(ends_at=None) | Q(ends_at__gt=now))
+        return render(request, "dashboard/index.html", {"platform_cards": [
+            ("Active businesses", BusinessEntity.objects.filter(is_active=True).count(), "stores:settings"),
+            ("Current subscriptions", active.count(), "core:subscriptions"),
+            ("New registrations", RegistrationRequest.objects.filter(status="new").count(), "core:requests"),
+            ("Payments to review", BillingStatement.objects.filter(status="review").count(), "core:subscription_billing"),
+        ]})
 
+    legacy = not BusinessEntity.objects.exists()
+    branch = current(request)
+    operational = bool(branch and tenant_stores(user).filter(pk=branch.pk).exists())
+    store_id = scoped_store_id(user) if legacy else getattr(branch, "pk", None)
+
+    def enabled(module, permission):
+        return user.has_perm("accounts." + permission) and (legacy or (
+            operational and module_status(business_id=branch.business_entity_id, branch_id=branch.pk,
+                                          operator_id=user.pk, key="aes.retail." + module).ready
+        ))
+
+    ctx = {"legacy": legacy, "operational": operational, "can_pos": enabled("pos", "use_pos"),
+           "can_sales": enabled("sales", "view_sales"), "can_inventory": enabled("inventory", "view_inventory")}
+    if operational:
+        ctx["CURRENCY"] = branch.currency_symbol
+        if enabled("expenses", "manage_expenses"):
+            expenses = Expense.objects.filter(store=branch, expense_date__range=(today.replace(day=1), today))
+            ctx["expenses_month"] = expenses.aggregate(total=Sum("amount"))["total"] or ZERO
+            ctx["expense_categories"] = (expenses.values("category__name")
+                                         .annotate(total=Sum("amount")).order_by("-total", "category__name")[:5])
     if ctx["can_sales"]:
-        sales = visible_sales(user)
+        if legacy:
+            sales = visible_sales(user)
+        else:
+            sales = Sale.objects.select_related("cashier", "customer", "store").filter(store=branch)
+            if not sees_all_sales(user):
+                sales = sales.filter(cashier=user)
         today_qs = sales.filter(created_at__gte=day_start(today), created_at__lt=next_day_start(today))
         month_qs = sales.filter(created_at__gte=day_start(today.replace(day=1)), created_at__lt=next_day_start(today))
         ctx.update(sales_today=_total(today_qs), transactions_today=today_qs.count(), sales_month=_total(month_qs),
                    recent_sales=sales[:8])
 
+        ctx["average_ticket"] = ctx["sales_today"] / (ctx["transactions_today"] or 1)
         days = [today - dt.timedelta(days=i) for i in range(13, -1, -1)]
         per_day = defaultdict(lambda: ZERO)
         for created, total in sales.filter(created_at__gte=day_start(days[0]), created_at__lt=next_day_start(today)).values_list("created_at", "total"):
@@ -56,27 +94,37 @@ def index(request):
         by_cat = items.values("variant__product__category__name").annotate(net=Sum("net_amount")).order_by("-net")[:8]
         ctx["category_chart"] = {"labels": [r["variant__product__category__name"] for r in by_cat], "values": [float(r["net"]) for r in by_cat]}
 
-    ctx["total_products"] = Product.objects.filter(is_active=True).count()
-    ctx["total_categories"] = Category.objects.filter(is_active=True).count()
-    if user.has_perm("accounts.manage_customers"):
-        ctx["total_customers"] = Customer.objects.filter(is_active=True).count()
-    if user.has_perm("accounts.manage_suppliers"):
-        ctx["total_suppliers"] = Supplier.objects.filter(is_active=True).count()
+    if legacy:
+        ctx["total_products"] = Product.objects.filter(is_active=True).count()
+        ctx["total_categories"] = Category.objects.filter(is_active=True).count()
+        if user.has_perm("accounts.manage_customers"):
+            ctx["total_customers"] = Customer.objects.filter(is_active=True).count()
+        if user.has_perm("accounts.manage_suppliers"):
+            ctx["total_suppliers"] = Supplier.objects.filter(is_active=True).count()
 
     if ctx["can_inventory"]:
-        ctx["stock_status"] = stock_status_counts()
+        if legacy:
+            ctx["stock_status"] = stock_status_counts()
+        else:
+            levels = (StockLevel.objects.filter(warehouse__store=branch, variant__product__is_active=True)
+                      .order_by().values("variant__product_id", "variant__product__reorder_level")
+                      .annotate(total=Sum("quantity")))
+            ctx["stock_status"] = {
+                "low": levels.filter(total__gt=0, total__lte=F("variant__product__reorder_level")).count(),
+                "out": levels.filter(total__lte=0).count(),
+            }
         ctx["expiring_count"] = expiring_levels(30, store_id).count()
-        ctx["recent_movements"] = StockMovement.objects.select_related("variant", "variant__product", "variant__product__base_unit", "warehouse")[:8]
+        movements = StockMovement.objects.select_related("variant", "variant__product", "variant__product__base_unit", "warehouse")
+        ctx["recent_movements"] = (movements.filter(warehouse__store_id=store_id) if store_id else movements)[:8]
         if user.has_perm("accounts.view_cost_price"):
             ctx["valuation"] = inventory_valuation(store_id=store_id)
 
-    if user.has_perm("accounts.manage_users"):
+    if legacy and user.has_perm("accounts.manage_users"):
         ctx["system"] = {"active_users": User.objects.filter(is_active=True).count(),
                          "stores": Store.objects.filter(is_active=True).count(),
                          "warehouses": Warehouse.objects.filter(is_active=True).count()}
-        
-        # Promotions
-    if user.has_perm("accounts.view_products"):
+
+    if legacy and user.has_perm("accounts.view_products"):
         promotions = Promotion.objects.all()
 
         if store_id:
@@ -91,5 +139,5 @@ def index(request):
             starts_on__lte=today,
             ends_on__gte=today,
         ).count()
-        
+
     return render(request, "dashboard/index.html", ctx)

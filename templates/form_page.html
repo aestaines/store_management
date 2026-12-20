@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% load static %}
 {% block title %}{{ title }}{% endblock %}
 {% block heading %}{{ title }}{% endblock %}
 {% block content %}
@@ -41,6 +41,10 @@
             </div>
           {% endif %}
 
+          {% if form.branch_parents != None %}
+            {{ form.branch_parents|json_script:"branch-parents" }}
+            <script defer src="{% static 'js/searchable-select.js' %}?v=2"></script>
+          {% endif %}
           {% include "partials/_form_fields.html" %}
       <button class="btn btn-primary" type="submit"><i class="fa-solid fa-check me-1"></i>{{ submit_label|default:"Save" }}</button>
       <a href="{{ back_url }}" class="btn btn-light">Cancel</a>
