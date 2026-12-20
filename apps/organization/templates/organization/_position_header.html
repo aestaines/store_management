@@ -1,0 +1,29 @@
+<nav class="org-path" aria-label="Breadcrumb">
+  <a href="{% url 'organization:overview' entity.pk %}?tab=positions"><i class="fa-solid fa-briefcase me-2"></i>Job Positions</a>
+  <i class="fa-solid fa-chevron-right"></i>
+  {% if form %}
+    <a href="{% url 'organization:position_personnel' entity.pk position.pk %}">{{ position.title }}</a>
+    <i class="fa-solid fa-chevron-right"></i>
+    <span aria-current="page">{% if token %}Review assignments{% else %}Assign personnel{% endif %}</span>
+  {% else %}<span aria-current="page">{{ position.title }}</span>{% endif %}
+</nav>
+<header class="org-banner">
+  <div class="org-identity">
+    <i class="fa-solid fa-people-group org-mark" aria-hidden="true"></i>
+    <div>
+      <div class="org-eyebrow">{{ entity.registered_name }}</div>
+      <h1>{{ position.title }}</h1>
+      <div class="org-meta"><i class="fa-solid fa-briefcase"></i> {{ position.code }} <span>·</span> Job position</div>
+    </div>
+  </div>
+  {% if token %}
+    <div><div class="org-eyebrow">Organization unit</div>{{ unit.name|default:"No unit assigned" }}</div>
+  {% elif form %}
+    <div class="org-target">
+      <label class="form-label" for="{{ form.unit.id_for_label }}"><i class="fa-solid fa-sitemap me-2"></i>Organization unit <span class="opacity-75">(optional)</span></label>
+      {{ form.unit }}{{ form.unit.errors }}
+    </div>
+  {% elif position.is_active %}
+    <a class="btn btn-light" href="{% url 'organization:bulk_position' entity.pk position.pk %}"><i class="fa-solid fa-user-plus me-2"></i>Assign personnel</a>
+  {% endif %}
+</header>

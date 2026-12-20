@@ -214,6 +214,32 @@ class BulkPositionViewTests(TestCase):
         self.assertIn("personnel", invalid.context["form"].errors)
         self.assertNotContains(invalid, "Confirm assignments")
 
+    def test_status_position_and_page_filters(self):
+        from apps.accounts.staff_onboarding import provision_staff_account
+        from apps.organization.models import JobPosition
+        from apps.organization.services import assign_position
+
+        args = dict(actor=self.owner, business_entity=self.member.business_entity)
+        target = JobPosition.objects.get(business_entity=self.member.business_entity)
+        other = create_position(**args, code="support", title="Support")
+        assign_position(**args, membership_id=self.member.pk, position_id=other.pk)
+        for i in range(11):
+            person = provision_staff_account(**args, username=f"worker{i}", email=f"worker{i}@example.com",
+                                            employee_id=f"W{i}", role="Personnel")
+        assign_position(**args, membership_id=person.pk, position_id=target.pk)
+
+        def results(**filters):
+            return self.client.get(self.url, {"options": "1", **filters}).json()
+
+        self.assertEqual(results(status="active")["count"], 0)
+        self.assertEqual(results(assignment="free", status="pending")["count"], 10)
+        self.assertEqual(results(assignment="other")["results"][0]["position"], "Support")
+        self.assertEqual(results(assignment="same")["results"][0]["id"], str(person.pk))
+        page = results(page=2, per_page=10)
+        self.assertEqual((page["start"], page["end"], page["count"]), (11, 12, 12))
+        self.assertEqual(results(per_page=25)["pages"], 1)
+        self.assertEqual(results(per_page=999)["end"], 10)
+
     def test_review_then_confirm_and_reject_stale_replay(self):
         from apps.organization.models import PersonnelPositionAssignment
         appointments = PersonnelPositionAssignment.objects.filter(membership=self.member)

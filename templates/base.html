@@ -15,7 +15,7 @@
 <aside class="sidebar" id="sidebar">
   <a class="brand" href="{% url 'dashboard:index' %}">
     <span class="brand-icon"><i class="fa-solid fa-store"></i></span>
-    <span class="brand-text">{{ active_store.name|default:APP_NAME }}</span>
+    <span class="brand-text">AESBizNiz <small>ERP</small></span>
   </a>
   <nav class="nav flex-column pb-3">
     {% for item in nav %}
@@ -33,6 +33,7 @@
 <div class="main" id="main">
   <header class="topbar">
     <button class="btn btn-light btn-sm" id="sidebarToggle" type="button" aria-label="Toggle menu"><i class="fa-solid fa-bars"></i></button>
+    {% if request.resolver_match.view_name != 'sales:pos' %}<strong class="d-md-none me-auto">AESBizNiz</strong>{% endif %}
     <div class="topbar-store-context me-auto d-none d-md-flex align-items-center gap-2">
       <span class="topbar-store-icon"><i class="fa-solid fa-store"></i></span>
       <span class="lh-sm">
@@ -46,7 +47,7 @@
       <span class="visually-hidden" role="status"></span>
     </form>
     <div class="dropdown">
-      <button class="btn btn-light d-flex align-items-center gap-2" data-bs-toggle="dropdown" type="button" aria-expanded="false">
+      <button class="btn btn-light d-flex align-items-center gap-2" aria-label="Account menu" data-bs-toggle="dropdown" type="button" aria-expanded="false">
         {% load account_photos %}{% has_account_photo user as navbar_has_photo %}{% if navbar_has_photo %}<img src="{% url 'accounts:profile_photo' %}" width="32" height="32" class="rounded-circle object-fit-cover" alt="">{% else %}<i class="fa-solid fa-circle-user fa-lg text-secondary"></i>{% endif %}
         <span class="text-start lh-sm d-none d-sm-block">
           <span class="d-block fw-semibold small">{{ user.display_name }}</span>

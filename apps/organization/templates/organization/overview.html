@@ -1,34 +1,51 @@
 {% extends "base.html" %}
+{% block title %}Organization Management · {{ entity.registered_name }}{% endblock %}
 {% block content %}
-<a href="{% url 'organization:index' %}">Organization Management</a>
-<h1 class="h3 my-3">{{ entity.registered_name }}</h1>
+<div class="org-workspace">
+<nav class="org-path" aria-label="Breadcrumb">
+<a href="{% url 'organization:index' %}"><i class="fa-solid fa-sitemap me-2"></i>Organization Management</a></nav>
+<h1 class="h3 page-title my-3">{{ entity.registered_name }}</h1>
 <nav class="nav nav-tabs mb-3" aria-label="Organization sections">
 <a class="nav-link {% if tab == 'units' %}active{% endif %}" href="?tab=units">Organization Structure</a>
 <a class="nav-link {% if tab == 'types' %}active{% endif %}" href="?tab=types">Unit Types</a>
 <a class="nav-link {% if tab == 'positions' %}active{% endif %}" href="?tab=positions">Job Positions</a>
 <a class="nav-link {% if tab == 'personnel' %}active{% endif %}" href="?tab=personnel">Personnel Assignments</a>
 </nav>
+<section class="card org-panel">
+<div class="org-heading">
+  <h2>{% if tab == 'positions' %}Job Positions{% elif tab == 'personnel' %}Personnel Assignments{% elif tab == 'types' %}Unit Types{% else %}Organization Structure{% endif %} <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
+  {% if tab != 'personnel' %}<a class="btn btn-primary" href="{% url 'organization:metadata_create' entity.pk tab %}"><i class="fa-solid fa-plus me-2"></i>{% if tab == 'positions' %}Add position{% elif tab == 'types' %}Add unit type{% else %}Add unit{% endif %}</a>{% endif %}
+</div>
+<form method="get" class="org-toolbar" role="search">
+  <input type="hidden" name="tab" value="{{ tab }}">
+  <input type="hidden" name="per_page" value="{{ per_page }}">
+  <div class="org-search"><i class="fa-solid fa-magnifying-glass"></i>
+    <input class="form-control" type="search" name="q" value="{{ q }}" maxlength="150" placeholder="{% if tab == 'personnel' %}Search name or employee ID{% elif tab == 'positions' %}Search job positions{% else %}Search organization records{% endif %}" aria-label="{% if tab == 'personnel' %}Search personnel{% else %}Search organization records{% endif %}">
+  </div>
+  <select name="status" class="form-select" aria-label="Status">
+    <option value="">All statuses</option>
+    <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
+    {% if tab == 'personnel' %}<option value="pending" {% if status == 'pending' %}selected{% endif %}>Pending</option>{% endif %}
+    <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option>
+  </select>
+  <button class="btn btn-primary org-icon" aria-label="Search" title="Search"><i class="fa-solid fa-magnifying-glass"></i></button>
+  {% if q or status %}<a class="btn org-icon" href="?tab={{ tab }}&per_page={{ per_page }}" title="Reset filters" aria-label="Reset filters"><i class="fa-solid fa-rotate-left"></i></a>{% endif %}
+</form>
 {% if tab == 'personnel' %}
 {% include "organization/personnel.html" %}
 {% else %}
-<a class="btn btn-primary mb-3" href="{% url 'organization:metadata_create' entity.pk tab %}">Add record</a>
-<form method="get" class="d-flex gap-2 mb-3">
-<input type="hidden" name="tab" value="{{ tab }}">
-<input type="hidden" name="per_page" value="{{ per_page }}">
-<input class="form-control" name="q" value="{{ q }}" placeholder="Search" aria-label="Search organization records">
-<button class="btn btn-outline-primary">Search</button>
-</form>
-<div class="table-responsive"><table class="table align-middle">
+<div class="table-responsive"><table class="table org-table table-hover align-middle">
 <thead><tr><th>Name</th>{% if tab != 'types' %}<th>Code</th>{% endif %}{% if tab == 'units' %}<th>Type</th><th>Parent</th>{% endif %}{% if tab == 'positions' %}<th>Personnel</th>{% endif %}<th>Status</th><th>Actions</th></tr></thead>
 <tbody>{% for item in page_obj %}
 <tr><td>{% if tab == 'positions' %}{{ item.title }}{% else %}{{ item.name }}{% endif %}</td>
 {% if tab != 'types' %}<td>{{ item.code }}</td>{% endif %}
 {% if tab == 'units' %}<td>{{ item.unit_type.name }}</td><td>{{ item.parent.name|default:"—" }}</td>{% endif %}
-{% if tab == 'positions' %}<td><a href="{% url 'organization:position_personnel' entity.pk item.pk %}" aria-label="View personnel for {{ item.title }}">{{ item.personnel_count }} · View</a></td>{% endif %}
-<td>{% if item.is_active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td><td><a class="btn btn-sm btn-outline-primary" aria-label="Edit record" href="{% url 'organization:metadata_edit' entity.pk tab item.pk %}"><i class="fa-solid fa-pen"></i></a>
-<button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#status-{{ item.pk }}">{% if item.is_active %}Deactivate{% else %}Reactivate{% endif %}</button>
+{% if tab == 'positions' %}<td><a class="btn btn-sm btn-outline-primary" title="View personnel" href="{% url 'organization:position_personnel' entity.pk item.pk %}" aria-label="View personnel for {{ item.title }}"><i class="fa-solid fa-users me-2"></i>{{ item.personnel_count }}</a></td>{% endif %}
+<td>{% if item.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td><td class="text-nowrap"><a class="btn org-icon" title="Edit record" aria-label="Edit record" href="{% url 'organization:metadata_edit' entity.pk tab item.pk %}"><i class="fa-solid fa-pen"></i></a>
+<button type="button" class="btn org-icon" data-bs-toggle="modal" data-bs-target="#status-{{ item.pk }}" title="{% if item.is_active %}Deactivate{% else %}Reactivate{% endif %}" aria-label="{% if item.is_active %}Deactivate{% else %}Reactivate{% endif %} {{ item }}"><i class="fa-solid fa-power-off"></i></button>
 <div class="modal fade" id="status-{{ item.pk }}" tabindex="-1" aria-label="Confirm status change"><div class="modal-dialog"><div class="modal-content"><form method="post" action="{% url 'organization:metadata_status' entity.pk tab item.pk %}">{% csrf_token %}<div class="modal-header"><h2 class="modal-title h5">Confirm status change</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">Change this record's status? Historical records will be retained.</div><div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" name="status" value="{% if item.is_active %}inactive{% else %}active{% endif %}">Confirm</button></div></form></div></div></div></td></tr>
 {% empty %}<tr><td colspan="{% if tab == 'units' %}6{% elif tab == 'positions' %}5{% else %}3{% endif %}" class="text-muted">No records found.</td></tr>{% endfor %}</tbody></table></div>
-{% include "partials/_pagination.html" %}
 {% endif %}
+<div class="px-3 pb-3">{% include "partials/_pagination.html" %}</div>
+</section></div>
 {% endblock %}

@@ -56,12 +56,15 @@ def overview(request, business_id):
     query = request.GET.get("q", "").strip()[:150]
     if query:
         rows = rows.filter(**{field+"__icontains": query})
+    status = request.GET.get("status", "")
+    if status in ("active", "inactive"):
+        rows = rows.filter(is_active=status == "active")
     if tab == "units":
         rows = rows.select_related("parent", "unit_type")
     if tab == "positions":
         rows = rows.annotate(personnel_count=Count("personnelpositionassignment", filter=Q(personnelpositionassignment__ended_at__isnull=True, personnelpositionassignment__membership__business_entity=entity)))
     pagination = listing_pagination(request, rows.order_by(field, "pk"))
-    return render(request, "organization/overview.html", {"entity": entity, "tab": tab, **pagination, "q": query})
+    return render(request, "organization/overview.html", {"entity": entity, "tab": tab, **pagination, "q": query, "status": status})
 
 
 def _scope(request, business_id):
@@ -149,8 +152,11 @@ def personnel(request, business_id):
     if q:
         rows = rows.filter(Q(employee_id__icontains=q) | Q(user__username__icontains=q) |
                            Q(user__first_name__icontains=q) | Q(user__last_name__icontains=q))
+    status = request.GET.get("status", "")
+    if status in ("active", "pending", "inactive"):
+        rows = rows.filter(lifecycle_status=status)
     pagination = listing_pagination(request, rows.order_by("user__last_name", "user__first_name", "pk"))
-    return render(request, "organization/overview.html", {"tab": "personnel", "entity": entity, **pagination, "q": q})
+    return render(request, "organization/overview.html", {"tab": "personnel", "entity": entity, "status": status, **pagination, "q": q})
 
 
 @login_required
@@ -256,15 +262,19 @@ def position_personnel(request, business_id, position_id):
     q = request.GET.get("q", "").strip()[:150]
     rows = PersonnelPositionAssignment.objects.filter(
         position=position, membership__business_entity=entity, ended_at__isnull=True,
-    ).select_related("membership__user", "unit")
+    ).filter(Q(unit__isnull=True) | Q(unit__business_entity=entity)).select_related("membership__user", "unit")
     if q:
         rows = rows.filter(Q(membership__employee_id__icontains=q) |
                            Q(membership__user__username__icontains=q) |
                            Q(membership__user__first_name__icontains=q) |
                            Q(membership__user__last_name__icontains=q))
+    status = request.GET.get("status", "")
+    if status in ("active", "pending", "inactive"):
+        rows = rows.filter(membership__lifecycle_status=status)
+    rows = rows.annotate(has_photo=Exists(PersonnelPhoto.objects.filter(membership_id=OuterRef("membership_id"))))
     pagination = listing_pagination(request, rows.order_by("membership__user__last_name", "membership__user__first_name", "pk"))
     return render(request, "organization/position_personnel.html", {
-        "entity": entity, "position": position, "q": q, **pagination,
+        "entity": entity, "position": position, "q": q, "status": status, **pagination,
     })
 
 
@@ -285,20 +295,44 @@ def bulk_position(request, business_id, position_id):
         return {"id": str(member.pk), "label": label}
 
     if request.method == "GET" and "options" in request.GET:
-        matches = members
+        current = PersonnelPositionAssignment.objects.filter(
+            membership_id=OuterRef("pk"), ended_at__isnull=True, position__business_entity=entity,
+        ).filter(Q(unit__isnull=True) | Q(unit__business_entity=entity))
+        matches = members.annotate(
+            has_photo=Exists(PersonnelPhoto.objects.filter(membership_id=OuterRef("pk"))),
+            current_title=current.values("position__title")[:1],
+            current_unit=current.values("unit__name")[:1],
+        )
+        status = request.GET.get("status")
+        if status in ("active", "pending"):
+            matches = matches.filter(lifecycle_status=status)
+        assignment = request.GET.get("assignment")
+        if assignment == "free":
+            matches = matches.filter(~Exists(current))
+        elif assignment == "same":
+            matches = matches.filter(Exists(current.filter(position=position)))
+        elif assignment == "other":
+            matches = matches.filter(Exists(current.exclude(position=position)))
         for term in request.GET.get("q", "")[:150].split()[:8]:
             matches = matches.filter(
                 Q(user__first_name__icontains=term) | Q(user__last_name__icontains=term)
                 | Q(user__username__icontains=term) | Q(employee_id__icontains=term)
             )
-        page = Paginator(matches, 25).get_page(request.GET.get("page"))
+        pagination = listing_pagination(request, matches)
+        page = pagination["page_obj"]
         return JsonResponse({
-            "results": [member_option(m) for m in page],
-            "page": page.number, "pages": page.paginator.num_pages,
+            "results": [dict(member_option(m), name=m.user.display_name, username=m.user.username,
+                             employee=m.employee_id, status=m.lifecycle_status, position=m.current_title,
+                             unit=m.current_unit, photo=reverse("accounts:personnel_photo", args=[m.pk])
+                             if m.has_photo else None) for m in page],
+            "page": page.number, "pages": page.paginator.num_pages, "range": pagination["page_range"],
+            "count": page.paginator.count, "start": page.start_index(), "end": page.end_index(),
         })
 
     class BatchForm(forms.Form):
-        unit = forms.ModelChoiceField(queryset=units, required=False)
+        unit = forms.ModelChoiceField(queryset=units, required=False, label="Organization unit",
+                                      empty_label="No unit assigned",
+                                      widget=forms.Select(attrs={"class": "form-select"}))
         personnel = forms.ModelMultipleChoiceField(queryset=members)
     salt = "organization.bulk-position.v1"
     form = BatchForm(request.POST if request.method == "POST" else None)
@@ -329,7 +363,8 @@ def bulk_position(request, business_id, position_id):
                 for appointment in PersonnelPositionAssignment.objects.filter(
                     membership__in=selected, ended_at__isnull=True
                 ).select_related("position", "unit"):
-                    if appointment.membership_id in current:
+                    if (appointment.membership_id in current or appointment.position.business_entity_id != entity.pk
+                            or (appointment.unit_id and appointment.unit.business_entity_id != entity.pk)):
                         form.add_error(None, "Current appointments require reconciliation.")
                         break
                     current[appointment.membership_id] = appointment
