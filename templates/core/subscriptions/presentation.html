@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Edit plan presentation{% endblock %}
+{% block heading %}Edit plan presentation{% endblock %}
+{% block content %}
+<section class="card org-panel">
+<div class="org-heading"><div><h2>{{ plan.public_name }}</h2><p>{{ plan.code }} · v{{ plan.version }} — subscription terms remain unchanged.</p></div></div>
+<form method="post">{% csrf_token %}
+<div class="px-4 pb-3">{{ form.non_field_errors }}
+{% for field in form %}<div class="mb-3">{{ field.label_tag }} {{ field }} {{ field.errors }}</div>{% endfor %}
+<p class="text-muted">Public visibility is managed separately on the plans list.</p></div>
+<footer class="org-toolbar border-top justify-content-end"><a class="btn btn-outline-secondary" href="{% url 'core:subscription_plans' %}">Cancel</a><button class="btn btn-primary" type="submit">Save presentation</button></footer>
+</form></section>
+{% endblock %}
