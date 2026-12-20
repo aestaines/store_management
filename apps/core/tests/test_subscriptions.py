@@ -46,6 +46,33 @@ class SubscriptionTests(TestCase):
         data = {"plan": plan.pk, "state": "active", "reason": "Initial setup", **changes}
         self.assertRedirects(self.confirm(reverse("core:subscription_manage", args=[business.pk]), data), self.index)
 
+    def test_presentation_preserves_used_plan_terms(self):
+        plan = self.publish()
+        self.enroll(plan, self.a)
+        url = reverse("core:subscription_presentation", args=[plan.pk])
+        modules = set(plan.modules.values_list("pk", flat=True))
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertRedirects(self.client.post(url, {
+            "display_name": "POS Professional", "description": "Retail operations",
+            "display_order": 2, "marketing_label": "Popular", "is_featured": "on",
+            "code": "tampered", "price": "999", "version": 99,
+        }), reverse("core:subscription_plans"))
+        plan.refresh_from_db()
+        self.assertEqual(plan.public_name, "POS Professional")
+        self.assertEqual(plan.code, "retail")
+        self.assertEqual(plan.version, 1)
+        self.assertIsNone(plan.price)
+        self.assertEqual(set(plan.modules.values_list("pk", flat=True)), modules)
+        self.assertEqual(BusinessSubscription.objects.get(business=self.a).plan_id, plan.pk)
+        self.assertTrue(AuditLog.objects.filter(user=self.admin, message="Updated subscription plan presentation.").exists())
+        user = User.objects.create_user(username="presentation-user", email="presentation@example.test")
+        self.client.force_login(user)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.post(url, {"display_name": "Unauthorized"}).status_code, 403)
+
+    def test_public_name_fallback(self):
+        self.assertEqual(SubscriptionPlan(code="pos_pro").public_name, "POS Pro")
+
     def test_only_platform_admin_can_view_or_write(self):
         owner = User.objects.create_user(username="owner", email="o@example.test")
         self.client.force_login(owner)
