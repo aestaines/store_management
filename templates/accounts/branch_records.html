@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ module|title }} · {{ branch.name }}{% endblock %}
+{% block heading %}{{ module|title }} · {{ branch.name }}{% endblock %}
+{% block content %}
+<a href="{% url 'accounts:my_permissions' %}?branch={{ branch.pk }}">← My permissions</a>
+<section class="card card-body mt-3">
+  <h2 class="h5">{{ branch.name }} · {{ branch.code }}</h2>
+  <p class="text-muted">Read only · {% if module == "catalog" %}Active variants with stock records at this branch{% elif module == "inventory" %}Stock levels by location and lot{% else %}Sales transactions{% endif %}</p>
+  <div class="table-responsive">
+  <table class="table align-middle">
+    <thead><tr>
+    {% if module == "sales" %}<th>Number</th><th>Date</th><th>Status</th><th>Total</th>
+    {% elif module == "inventory" %}<th>SKU</th><th>Product</th><th>Location</th><th>Quantity</th>
+    {% else %}<th>SKU</th><th>Product</th><th>Variant</th><th>Price</th>{% endif %}
+    </tr></thead>
+    <tbody>{% for row in page_obj %}<tr>
+    {% if module == "sales" %}<td>{{ row.number|default:"—" }}</td><td>{{ row.created_at }}</td><td>{{ row.status|title }}</td><td>{{ row.total|floatformat:"2g" }}</td>
+    {% elif module == "inventory" %}<td>{{ row.variant__sku }}</td><td>{{ row.variant__product__name }}</td><td>{{ row.warehouse__name }}</td><td>{{ row.quantity|floatformat:"-3g" }}</td>
+    {% else %}<td>{{ row.sku }}</td><td>{{ row.product__name }}</td><td>{{ row.name }}</td><td>{{ row.selling_price|floatformat:"2g" }}</td>{% endif %}
+    </tr>{% empty %}<tr><td colspan="4">No records for this branch.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% include "partials/_pagination.html" %}
+</section>
+{% endblock %}

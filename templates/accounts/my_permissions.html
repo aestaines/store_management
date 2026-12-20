@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}My permissions{% endblock %}
+{% block heading %}My permissions{% endblock %}
+{% block content %}
+{% include "accounts/_branch_permissions.html" %}
+<section class="card card-body">
+  <h2 class="h5">Saved configuration</h2>
+  <p>These settings cover the business. Check Available now for the views you can open at this branch.</p>
+  {% for group in groups %}
+  <details class="border-top py-2">
+    <summary class="fw-semibold">{{ group.label }}</summary>
+    {% for row in group.rows %}
+    <div class="d-flex gap-2 justify-content-between align-items-center py-2">
+      <span>{{ row.label }}</span>
+      <span>{{ row.decision|title }} · {% if row.configured %}On{% else %}Off{% endif %}</span>
+    </div>
+    {% endfor %}
+  </details>
+  {% endfor %}
+</section>
+{% endblock %}

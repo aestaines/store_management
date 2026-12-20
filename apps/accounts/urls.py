@@ -10,6 +10,8 @@ from . import personnel_permission_views, appearance_views, personnel_import_vie
 app_name = "accounts"
 
 urlpatterns = [
+    path("my-permissions/", personnel_permission_views.my_permissions, name="my_permissions"),
+    path("my-permissions/<slug:module>/", personnel_permission_views.branch_records, name="branch_records"),
     path('personnel/bulk-invitations/', personnel_bulk_invitation_views.manage, name='personnel_bulk_invitations'),
     path('personnel/import/', personnel_import_views.manage, name='personnel_import'),
     path('personnel/import/template/', personnel_import_views.template, name='personnel_import_template'),

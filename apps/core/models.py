@@ -99,6 +99,7 @@ class BusinessRole(TimeStampedModel):
 
 
 class BranchRoleAssignment(TimeStampedModel):
+    approval = models.JSONField(default=dict, blank=True)
     role = models.ForeignKey(BusinessRole, on_delete=models.PROTECT)
     member = models.ForeignKey("accounts.BusinessEntityStaffMembership", on_delete=models.PROTECT)
     branch = models.ForeignKey("stores.Store", on_delete=models.PROTECT)

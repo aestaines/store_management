@@ -7,6 +7,8 @@ from django.urls import reverse
 P = "accounts."
 
 NAVIGATION = [
+    {"label": "My permissions", "icon": "fa-user-shield", "url": "accounts:my_permissions",
+     "perms": [], "match": ["accounts:my_permissions", "accounts:branch_records"]},
     {"label": "Dashboard", "icon": "fa-gauge-high", "url": "dashboard:index",
      "perms": [P + "view_dashboard"], "match": ["dashboard:"]},
     {"label": "POS Terminal", "icon": "fa-cash-register", "url": "sales:pos",
@@ -102,6 +104,9 @@ NAVIGATION = [
 
 
 def _allowed(user, item):
+    if item["url"] == "accounts:my_permissions":
+        from apps.accounts.personnel_middleware import is_restricted_personnel
+        return is_restricted_personnel(user)
     if item["url"] == "core:communications":
         from .collaboration import businesses
         return user.is_authenticated and (user.is_superuser or businesses(user).exists())

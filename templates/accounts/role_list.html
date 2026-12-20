@@ -3,13 +3,20 @@
 {% block heading %}Roles &amp; permissions{% endblock %}
 {% block content %}
 
-<p class="text-muted">These roles apply across businesses. Edit a role to review its permissions by module.</p>
+<p class="text-muted">These seven platform groups apply to legacy accounts. Job positions and business roles are managed separately under Organization. Personnel can review their configuration under My permissions.</p>
+{% if missing %}
+<form method="post" class="alert alert-info d-flex flex-wrap gap-2 align-items-center justify-content-between">
+  {% csrf_token %}
+  <span>{{ missing|length }} role{{ missing|pluralize }} missing. Existing groups and assignments will stay unchanged.</span>
+  <button class="btn btn-primary btn-sm" name="action" value="initialize">Create missing roles</button>
+</form>
+{% endif %}
 <div class="card"><div class="table-responsive"><table class="table mb-0 align-middle">
   <thead><tr><th>Role</th><th>Users</th><th>Permissions</th><th></th></tr></thead>
   {% for g in groups %}
-  <tr><td class="fw-semibold">{{ g.name }}</td><td>{{ g.user_count }}</td>
+  <tr><td class="fw-semibold">{{ g.name }}</td>{% if not g.pk %}<td colspan="3" class="text-muted">Not initialized</td>{% else %}<td>{{ g.user_count }}</td>
     <td>{% if g.name == "Super Administrator" %}All (always){% else %}{{ g.perm_count }} of {{ total_perms }}{% endif %}</td>
-    <td class="text-end">{% if g.name != "Super Administrator" %}<a class="btn btn-sm btn-outline-primary" href="{% url 'accounts:role_edit' g.pk %}"><i class="fa-solid fa-pen me-1"></i>Edit</a>{% endif %}</td></tr>
+    <td class="text-end">{% if g.name != "Super Administrator" %}<a class="btn btn-sm btn-outline-primary" href="{% url 'accounts:role_edit' g.pk %}"><i class="fa-solid fa-pen me-1"></i>Edit</a>{% endif %}</td>{% endif %}</tr>
   {% empty %}<tr><td colspan="4" class="text-muted p-3">No roles found. Run: python manage.py seed_roles</td></tr>{% endfor %}
 </table></div></div>
 {% endblock %}

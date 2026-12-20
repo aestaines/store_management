@@ -25,7 +25,7 @@ class PopulatedUpgradeTests(TransactionTestCase):
         plan = executor.migration_plan(before)
         self.assertEqual(
             [(m.app_label, m.name) for m, backwards in plan],
-            [("core", "0013_rich_mail"), ("core", "0012_subscription_presentation"),
+            [("core", "0014_branch_role_approval"), ("core", "0013_rich_mail"), ("core", "0012_subscription_presentation"),
              ("core", "0011_chat_media"), ("core", "0010_collaboration"), ("core", "0009_workspace_notifications"), ("core", "0008_application_directory"),
              ("core", "0007_public_plans_requests_and_billing_notices"), ("core", "0006_payment_attachments"), ("core", "0005_subscription_billing"), ("core", "0004_position_role_recommendations"), ("core", "0003_scoped_roles"),
              ("core", "0002_business_subscriptions"), ("core", "0001_initial")],
@@ -103,3 +103,4 @@ class PopulatedUpgradeTests(TransactionTestCase):
             self.assertFalse(preview_actions(**scope))
             self.assertFalse(module_status(business_id=scope["business_id"], key="aes.retail.pos").entitled)
         self.assertEqual(snapshot(), baseline)
+

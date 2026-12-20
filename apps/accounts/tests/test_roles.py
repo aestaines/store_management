@@ -64,3 +64,20 @@ class RolePermissionTests(RoleTestCase):
         selected = group.permissions.get(codename="use_pos")
         self.assertContains(self.client.post(url, {"permissions": [selected.pk]}), "must keep")
         self.assertTrue(group.permissions.filter(codename="manage_users").exists())
+
+
+    def test_missing_roles_are_listed_and_initialized_without_reset(self):
+        from django.urls import reverse
+
+        self.client.force_login(self.superuser)
+        Group.objects.filter(name=roles.ACCOUNTANT).delete()
+        cashier = Group.objects.get(name=roles.CASHIER)
+        cashier.permissions.clear()
+        url = reverse("accounts:role_list")
+        page = self.client.get(url)
+        self.assertContains(page, roles.ACCOUNTANT)
+        self.assertContains(page, "Not initialized")
+        self.assertFalse(Group.objects.filter(name=roles.ACCOUNTANT).exists())
+        self.assertRedirects(self.client.post(url, {"action": "initialize"}), url)
+        self.assertTrue(Group.objects.get(name=roles.ACCOUNTANT).permissions.exists())
+        self.assertFalse(cashier.permissions.exists())

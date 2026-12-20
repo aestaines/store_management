@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Edit personnel{% endblock %}
 {% block heading %}Edit personnel{% endblock %}
+{% block heading_actions %}
+{% if membership.can_manage_permissions %}
+<a class="btn btn-outline-primary" href="{% url 'accounts:personnel_permissions' membership.pk %}?{{ request.GET.urlencode }}">Manage permissions</a>
+{% endif %}
+{% endblock %}
 {% block content %}
 
 <div class="card card-body mb-3">

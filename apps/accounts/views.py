@@ -296,11 +296,25 @@ def user_toggle_active(request, pk):
 def role_list(request):
     if not request.user.is_active or not request.user.is_superuser:
         raise PermissionDenied
+    if request.method == "POST":
+        from django.core.management import call_command, CommandError
+        if request.POST.get("action") != "initialize":
+            raise PermissionDenied
+        try:
+            with transaction.atomic():
+                call_command("seed_roles", verbosity=0)
+        except CommandError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Missing platform roles created. Existing permissions were preserved.")
+        return redirect("accounts:role_list")
     groups = Group.objects.filter(name__in=roles.ROLE_NAMES).annotate(
         user_count=Count("user", distinct=True), perm_count=Count("permissions", distinct=True)
     )
-    ordered = sorted(groups, key=lambda g: roles.ROLE_NAMES.index(g.name))
-    return render(request, "accounts/role_list.html", {"groups": ordered, "total_perms": len(roles.ALL_CODENAMES)})
+    by_name = {group.name: group for group in groups}
+    missing = [name for name in roles.ROLE_NAMES if name not in by_name]
+    ordered = [by_name.get(name, {"name": name}) for name in roles.ROLE_NAMES]
+    return render(request, "accounts/role_list.html", {"groups": ordered, "missing": missing, "total_perms": len(roles.ALL_CODENAMES)})
 
 
 @access_required("accounts.manage_users")
