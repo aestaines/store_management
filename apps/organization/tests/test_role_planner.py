@@ -69,6 +69,13 @@ class PlannerTests(TestCase):
             self.assertEqual(self.client.get(self.url).status_code, 403)
             self.assertEqual(self.client.post(self.url, {}).status_code, 403)
 
+    def test_unenrolled_business_explains_setup_and_displays_examples(self):
+        position = JobPosition.objects.create(business_entity=self.other, code="CS", title="Counter")
+        response = self.client.get(reverse("organization:position_roles", args=[self.other.pk, position.pk]))
+        self.assertContains(response, "This business has no module subscription")
+        self.assertContains(response, "Hold a sale")
+        self.assertNotContains(response, 'name="operation"')
+
     def test_subscription_changes_and_invalid_actions_fail_closed(self):
         data = self.create_data()
         self.assertContains(self.client.post(self.url, dict(data, actions=["aes.retail.pos.refund"])),

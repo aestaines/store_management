@@ -1,13 +1,100 @@
 {% extends "base.html" %}
-{% block heading %}{{ member.user.get_full_name|default:member.user.username }}{% endblock %}
+{% load static %}
+{% block title %}Manage appointment · {{ member.user.display_name }}{% endblock %}
+{% block workspace_header %}{% endblock %}
 {% block content %}
-<a href="{% url 'organization:personnel' entity.pk %}">Personnel Assignments</a>
+<div class="org-workspace">
+  <nav class="org-path" aria-label="Breadcrumb">
+    <a href="{% url 'organization:overview' entity.pk %}?tab=positions"><i class="fa-solid fa-briefcase me-2"></i>Job Positions</a>
+    <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+    {% if current %}
+      <a href="{% url 'organization:position_personnel' entity.pk current.position_id %}">{{ current.position.title }}</a>
+    {% else %}
+      <a href="{% url 'organization:personnel' entity.pk %}">Personnel Assignments</a>
+    {% endif %}
+    <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+    <span aria-current="page">Manage appointment</span>
+  </nav>
+  <header class="org-banner">
+    <div class="org-identity">
+      <i class="fa-solid fa-user-tie org-mark" aria-hidden="true"></i>
+      <div>
+        <div class="org-eyebrow">{{ entity.registered_name }}</div>
+        <h1>{{ member.user.display_name }}</h1>
+        <div class="org-meta flex-wrap"><i class="fa-solid fa-id-badge"></i>{{ member.employee_id|default:member.user.username }} · {{ member.lifecycle_status|capfirst }}</div>
+      </div>
+    </div>
+    <a class="btn btn-light" href="{% url 'organization:reporting' entity.pk member.pk %}"><i class="fa-solid fa-sitemap me-2"></i>Reporting relationships</a>
+  </header>
 
-<p>{{ member.employee_id }} · {{ entity.registered_name }}</p>
-<a class="btn btn-outline-primary mb-3" href="{% url 'organization:reporting' entity.pk member.pk %}">Reporting relationships</a>
-<h2 class="h5">Official position history</h2>
-<div class="table-responsive"><table class="table"><thead><tr><th>Position</th><th>Unit</th><th>From</th><th>Until</th><th>Status</th></tr></thead><tbody>
-{% for link in history %}<tr><td>{{ link.position.title }}</td><td>{{ link.unit.name|default:"—" }}</td><td>{{ link.created_at|date:"M d, Y H:i" }}</td><td>{{ link.ended_at|date:"M d, Y H:i"|default:"Present" }}</td><td>{% if link.ended_at %}<span class="badge text-bg-secondary">Ended</span>{% else %}<span class="badge text-bg-success">Current</span>{% endif %}</td></tr>{% empty %}<tr><td colspan="5">No appointments yet.</td></tr>{% endfor %}
-</tbody></table></div>
-{% if eligible %}<form method="post" class="card card-body">{% csrf_token %}<h2 class="h5">{% if current %}Promotion or transfer{% else %}Assign official position{% endif %}</h2><p class="text-muted">Changes take effect immediately and do not change system roles.</p>{{ form.non_field_errors }}{{ form.expected }}{% for field in form.visible_fields %}<div class="mb-3">{{ field.label_tag }}{% include "organization/searchable_select.html" %}{{ field.errors }}</div>{% endfor %}<div><button class="btn btn-primary">Save appointment</button></div></form>{% else %}<p class="text-muted">Appointments cannot be changed until personnel status or existing assignments are reconciled.</p>{% endif %}
+  <section class="card org-panel mb-4">
+    <div class="org-heading">
+      <div>
+        <h2>{% if not eligible %}Appointment details{% elif current %}Promotion or transfer{% else %}Assign official position{% endif %}</h2>
+        {% if current %}<p>Current appointment · <strong>{{ current.position.title }}</strong> · {{ current.unit.name|default:"No unit assigned" }} · Since {{ current.created_at|date:"M j, Y" }}</p>{% endif %}
+      </div>
+      <a href="{% url 'organization:personnel' entity.pk %}" class="small text-decoration-none"><i class="fa-solid fa-users me-2"></i>Personnel Assignments</a>
+    </div>
+    {% if eligible %}
+    <form method="post" class="appointment-editor">
+      {% csrf_token %}{{ form.expected }}
+      {% if form.non_field_errors or form.expected.errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}{{ form.expected.errors }}</div>{% endif %}
+      <div class="row g-3">
+        {% for field in form.visible_fields %}
+        <div class="col-md-6">
+          <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}{% if not field.field.required %} <span class="text-muted fw-normal">(optional)</span>{% endif %}</label>
+          {% include "organization/searchable_select.html" %}
+          {{ field.errors }}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mt-3">
+        <span class="small text-muted"><i class="fa-solid fa-circle-info me-2"></i>Changes take effect immediately. System roles stay the same.</span>
+        <button class="btn btn-primary" type="submit"><i class="fa-solid fa-check me-2"></i>Save appointment</button>
+      </div>
+    </form>
+    {% else %}<p class="px-4 text-muted">Appointments cannot be changed until personnel status or existing assignments are reconciled.</p>{% endif %}
+  </section>
+
+  <section class="card org-panel" id="history">
+    <div class="org-heading">
+      <h2>Official position history <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
+      <span class="small text-muted"><i class="fa-solid fa-arrow-down-wide-short me-2"></i>Newest first</span>
+    </div>
+    <form class="org-toolbar" method="get" action="#history" role="search">
+      <input type="hidden" name="per_page" value="{{ per_page }}">
+      <div class="org-search">
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" class="form-control" name="q" maxlength="150" aria-label="Search appointment history" placeholder="Search position, unit or code" value="{{ q }}">
+      </div>
+      <select name="status" class="form-select" aria-label="Appointment status">
+        <option value="">All statuses</option>
+        <option value="current" {% if status == 'current' %}selected{% endif %}>Current</option>
+        <option value="ended" {% if status == 'ended' %}selected{% endif %}>Ended</option>
+      </select>
+      <button class="btn btn-primary org-icon" title="Apply filters" aria-label="Apply filters"><i class="fa-solid fa-filter"></i></button>
+      <a class="btn org-icon" title="Clear filters" aria-label="Clear filters" href="?per_page={{ per_page }}#history"><i class="fa-solid fa-rotate-left"></i></a>
+    </form>
+    <div class="table-responsive">
+      <table class="table org-table table-hover align-middle">
+        <thead><tr><th>Position</th><th>Unit</th><th>From</th><th>Until</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for link in page_obj %}
+          <tr>
+            <td><strong>{{ link.position.title }}</strong><div class="org-sub">{{ link.position.code }}</div></td>
+            <td>{{ link.unit.name|default:"—" }}{% if link.unit %}<div class="org-sub">{{ link.unit.code }}</div>{% endif %}</td>
+            <td class="text-nowrap">{{ link.created_at|date:"M j, Y" }}<div class="org-sub">{{ link.created_at|date:"H:i" }}</div></td>
+            <td class="text-nowrap">{% if link.ended_at %}{{ link.ended_at|date:"M j, Y" }}<div class="org-sub">{{ link.ended_at|date:"H:i" }}</div>{% else %}Present{% endif %}</td>
+            <td>{% if link.ended_at %}<span class="org-pill is-inactive">Ended</span>{% else %}<span class="org-pill is-active">Current</span>{% endif %}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5" class="text-center text-muted py-4">{% if q or status %}No appointments match these filters.{% else %}No appointments yet.{% endif %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "partials/_pagination.html" with page_anchor="history" %}
+  </section>
+</div>
 {% endblock %}
+{% block extra_js %}<script src="{% static 'js/searchable-select.js' %}"></script>{% endblock %}

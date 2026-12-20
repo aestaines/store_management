@@ -9,6 +9,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from apps.accounts.business_access import business_administration_role
+from apps.core.entitlements import module_status
 from apps.core.functional_roles import TEMPLATES, planning_actions, save_role, set_position_recommendations
 from apps.core.models import BusinessRole
 from apps.stores.models import BusinessEntity
@@ -95,8 +96,16 @@ def planner(request, business_id, position_id):
         actions = role.actions if isinstance(role.actions, list) else []
         role.labels = [label for key, label in LABELS.items() if key in actions and key in available]
         role.eligible = bool(actions) and len(role.labels) == len(actions)
+    setup_hint = ""
+    if not available:
+        reason = module_status(business_id=entity.pk, key="aes.retail.catalog").reason
+        setup_hint = {
+            "no_subscription": "This business has no module subscription. Ask the platform administrator to enroll it in a plan.",
+            "inactive": "The subscription or its plan is inactive. Ask the platform administrator to check its status.",
+            "outside_term": "The subscription is outside its active dates. Ask the platform administrator to review the dates.",
+        }.get(reason, "Ask the platform administrator to check the module registry and the retail modules enabled for this business.")
     return render(request, "organization/role_planner.html", {
-        "entity": entity, "position": position, "planning": True, "roles": roles,
+        "entity": entity, "position": position, "planning": True, "roles": roles, "setup_hint": setup_hint,
         "revision": revision, "error": error, "current": current, "name": name,
         "presets": [(key, key.replace("_", " ").title()) for key in templates],
         "examples": [(key.replace("_", " ").title(), [LABELS[action] for action in actions])

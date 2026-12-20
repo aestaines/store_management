@@ -45,7 +45,8 @@
         <div class="border-top text-center p-4">
           <i class="fa-solid fa-user-shield fs-3 text-primary mb-3" aria-hidden="true"></i>
           <h3 class="h6">No business roles yet</h3>
-          <p class="small text-muted mb-0">Roles you create here can be reused for other positions in {{ entity.registered_name }}.</p>
+          <p class="small text-muted mb-0">{% if choices %}Choose a template or start blank, then select Create and recommend. You can reuse the role for other positions in {{ entity.registered_name }}.
+            {% else %}The examples show how roles work. You can create roles when modules are available.{% endif %}</p>
         </div>
         {% endif %}
       </section>
@@ -81,7 +82,7 @@
           <dt>{{ title }}</dt><dd class="small text-muted">{{ actions|join:", " }}</dd>
           {% endfor %}
         </dl>
-        <div class="mx-4 mb-4 alert alert-secondary">No actions are available. Ask your platform administrator to check the business subscription and enabled modules.</div>
+        <div class="mx-4 mb-4 alert alert-secondary">No actions are available. {{ setup_hint }}</div>
         {% endif %}
       </section>
     </div>
