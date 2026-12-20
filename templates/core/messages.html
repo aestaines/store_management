@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load static ui %}
+{% block page_styles %}{% if room %}<link rel="stylesheet" href="{% static 'css/chat.css' %}">{% endif %}{% endblock %}
 {% block title %}Mail and chat{% endblock %}
 {% block heading %}Mail and chat{% endblock %}
 {% block content %}
@@ -16,7 +17,7 @@
 {% else %}
 <section class="card overflow-hidden">
 <div class="row g-0">
-<aside class="col-md-3 p-3 bg-body-tertiary">
+<aside class="col-md-3 p-3 bg-body-tertiary {% if room %}d-none d-md-block{% endif %}">
   {% if business %}
     <strong>{{ business.registered_name }}</strong>
     <a class="small d-block mb-3" href="{% url 'core:communications' %}">Switch business</a>
@@ -68,17 +69,7 @@
   {% else %}<button class="btn btn-primary">Start chat</button>{% endif %}
 </form>
 {% elif room %}
-<h2 class="h5">{{ room.title|default:"Direct chat" }}</h2>
-<p class="text-muted small">{% for person in room.members.all %}{{ person.display_name }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
-{% if older %}<a class="btn btn-link" href="?item={{ room.pk }}&amp;before={{ older }}">Older messages</a>{% endif %}
-{% if historical %}<a href="?item={{ room.pk }}">Return to live chat</a>{% endif %}
-<div id="{% if historical %}past-posts{% else %}chat-stream{% endif %}" class="overflow-auto p-2 border rounded" style="height:45vh">{% include "core/chat_posts.html" %}</div>
-{% if not historical %}<div role="status" id="chat-status" class="small text-muted">Latest 100 messages · Refreshes every five seconds</div>
-<form method="post" id="chat-form" class="d-flex gap-2 mt-2">{% csrf_token %}
-  <textarea class="form-control" name="body" aria-label="Message" placeholder="Write a message" rows="2" maxlength="4000" required></textarea>
-  <button class="btn btn-primary" name="action" value="post">Send</button>
-</form>
-{% endif %}
+{% include "core/chat_room.html" %}
 {% elif mail %}
 <a href="?page={{ page_obj.number }}">← {{ folder|title }}</a>
 <article class="border rounded mt-3 overflow-hidden text-break">
@@ -124,4 +115,4 @@
 </section>
 {% endif %}
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/collaboration.js' %}"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/collaboration.js' %}?v=2"></script>{% endblock %}

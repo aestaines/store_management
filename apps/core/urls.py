@@ -5,6 +5,7 @@ from . import collaboration, acquisition, directory, notices, billing, subscript
 app_name = "core"
 
 urlpatterns = [
+    path("chat/files/<int:pk>/", collaboration.chat_file, name="chat_file"),
     path("messages/", collaboration.workspace, name="communications"),
     path("messages/<int:business_id>/<slug:folder>/", collaboration.workspace, name="messages"),
     path("subscriptions/applications/", directory.manage, name="applications"),

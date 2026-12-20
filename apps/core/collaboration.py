@@ -2,10 +2,10 @@
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Q
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -13,9 +13,10 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 from apps.accounts.models import BusinessEntityMembership, BusinessEntityStaffMembership, User
 from apps.stores.models import BusinessEntity
+from . import chat_files
 from .entitlements import module_status
 from .forms import BootstrapFormMixin
-from .models import ChatParticipant, ChatPost, Conversation, InternalMail, MailDelivery
+from .models import ChatAttachment, ChatParticipant, ChatPost, ChatReaction, Conversation, InternalMail, MailDelivery
 from .utils import listing_pagination
 
 KEY = "aes.platform.collaboration"
@@ -139,6 +140,42 @@ def compose(request, ctx, item, people):
     return render(request, "core/messages.html", {**ctx, "form": form})
 
 
+REACTIONS = ("👍", "❤️", "😂", "😮", "😢", "😡", "🎉", "🙏")
+EMOJI = REACTIONS + tuple("😀😄😁😊😍🥰😘😎🤣😅🤔😬😭🥹🙌👏🤝👋👌💪💯✅❌🔥⭐💡📣📌📦☕")
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "HEAD"])
+def chat_file(request, pk):
+    if request.user.is_superuser or pk >= 2**63:
+        raise Http404
+    attachment = get_object_or_404(ChatAttachment.objects.select_related("post__room"),
+                                   pk=pk, post__room__members=request.user,
+                                   post__room__business__in=businesses(request.user))
+    if not module_status(business_id=attachment.post.room.business_id, key=KEY).ready:
+        raise PermissionDenied
+    return chat_files.serve(request, attachment)
+
+
+def react(request, room):
+    emoji = request.POST.get("emoji")
+    value = request.POST.get("post", "")
+    if emoji not in REACTIONS or not value.isascii() or not value.isdecimal() or len(value) > 18:
+        raise Http404
+    post = get_object_or_404(room.posts.select_for_update(), pk=value)
+    reaction, created = ChatReaction.objects.get_or_create(post=post, user=request.user, defaults={"emoji": emoji})
+    if not created:
+        if reaction.emoji == emoji:
+            reaction.delete()
+        else:
+            reaction.emoji = emoji
+            reaction.save(update_fields=["emoji"])
+    if request.headers.get("X-Chat") == "react":
+        return HttpResponse(status=204)
+    return redirect(request.get_full_path())
+
+
 def chat(request, ctx, item, people):
     user, business = request.user, ctx["business"]
     if ctx["folder"] == "new-chat":
@@ -163,19 +200,29 @@ def chat(request, ctx, item, people):
         return render(request, "core/messages.html", {**ctx, **listing_pagination(request, rooms)})
     member = get_object_or_404(rooms, room_id=item)
     room = member.room
+    ctx.update(accept=chat_files.ACCEPT, emoji_choices=EMOJI, reaction_choices=REACTIONS)
+    action = request.POST.get("action") if request.method == "POST" else None
     if request.method == "POST":
-        if request.POST.get("action") == "post":
+        if action in ("post", "react") and room.direct_pair and not people.filter(pk__in=room.members.values("pk")).exists():
+            raise PermissionDenied
+        if action == "react":
+            return react(request, room)
+        if action == "post":
             body = request.POST.get("body", "").strip()
-            if not 1 <= len(body) <= 4000:
-                raise Http404
-            if room.direct_pair and not people.filter(pk__in=room.members.values("pk")).exists():
-                raise PermissionDenied
-            ChatPost.objects.create(room=room, author=user, body=body)
-            room.save(update_fields=["updated_at"])
-            return redirect(location(business, "chat", item))
-        if request.POST.get("action") != "seen":
+            try:
+                uploads = chat_files.validate_files(request.FILES.getlist("attachments"))
+                if len(body) > 4000 or not (body or uploads):
+                    raise ValidationError("Write a message up to 4,000 characters or attach a file.")
+            except ValidationError as exc:
+                ctx.update(chat_error=exc.messages[0], draft=body[:4000])
+            else:
+                post = ChatPost.objects.create(room=room, author=user, body=body)
+                room.save(update_fields=["updated_at"])
+                chat_files.store_files(post, uploads)
+                return redirect(location(business, "chat", item))
+        elif action != "seen":
             raise Http404
-    history = room.posts.select_related("author").order_by("-pk")
+    history = room.posts.select_related("author").prefetch_related("attachments", "reactions").order_by("-pk")
     before = request.GET.get("before", "")
     if before:
         if not before.isascii() or not before.isdecimal() or len(before) > 18 or request.method != "GET":
@@ -186,10 +233,16 @@ def chat(request, ctx, item, people):
         posts.pop()
         ctx["older"] = posts[-1].pk
     ctx["historical"] = bool(before)
-    if posts and request.method == "POST":
+    for post in posts:
+        post.counts = {}
+        for reaction in post.reactions.all():
+            post.counts[reaction.emoji] = post.counts.get(reaction.emoji, 0) + 1
+            if reaction.user_id == user.pk:
+                post.mine = reaction.emoji
+    if posts and action == "seen":
         ChatParticipant.objects.filter(pk=member.pk, last_seen__lt=posts[0].pk).update(last_seen=posts[0].pk)
     ctx.update(room=room, posts=reversed(posts))
-    return render(request, "core/chat_posts.html" if request.method == "POST" else "core/messages.html", ctx)
+    return render(request, "core/chat_posts.html" if action == "seen" else "core/messages.html", ctx)
 
 
 @login_required

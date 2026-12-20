@@ -270,3 +270,29 @@ class ChatPost(models.Model):
     class Meta:
         default_permissions = ()
         indexes = [models.Index(fields=["room", "id"])]
+
+
+class ChatAttachment(models.Model):
+    post = models.ForeignKey(ChatPost, on_delete=models.CASCADE, related_name="attachments")
+    storage_key = models.CharField(max_length=100, unique=True)
+    filename = models.CharField(max_length=200)
+    media_type = models.CharField(max_length=100)
+    size = models.PositiveIntegerField()
+
+    class Meta:
+        default_permissions = ()
+        ordering = ["pk"]
+
+    @property
+    def kind(self):
+        return self.media_type.split("/")[0]
+
+
+class ChatReaction(models.Model):
+    post = models.ForeignKey(ChatPost, on_delete=models.CASCADE, related_name="reactions")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    emoji = models.CharField(max_length=16)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=["post", "user"], name="one_chat_reaction_per_person")]
