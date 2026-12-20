@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}{% if admin %}Subscription billing{% else %}My Subscription{% endif %}{% endblock %}
+{% block heading %}{% if admin %}Subscription billing{% else %}My Subscription{% endif %}{% endblock %}
+{% block heading_detail %}Manual payments · Philippine pesos{% endblock %}
+{% block content %}
+{% if admin %}
+  {% include "core/subscriptions/_tabs.html" with billing_tab=True initialized=True %}
+{% else %}
+  {% for business in businesses %}{% with sub=business.businesssubscription %}
+    <section class="card org-panel mb-3">
+      <div class="org-heading">
+        <div><h2>{{ business.registered_name }}</h2>
+        {% if sub %}<p>{{ sub.plan.code }} · v{{ sub.plan.version }} · {{ sub.plan.terms }}</p>
+          <p>End date · {{ sub.ends_at|date:"M j, Y H:i"|default:"Open-ended" }}</p>
+        {% else %}<p>No subscription yet. Contact your platform administrator to enroll.</p>{% endif %}
+        </div>
+        {% if sub %}
+          {% if not sub.is_active or not sub.plan.is_active %}<span class="org-pill is-inactive">Paused</span>
+          {% elif sub.starts_at > now %}<span class="org-pill">Scheduled</span>
+          {% elif sub.ends_at and sub.ends_at <= now %}<span class="org-pill is-inactive">Expired</span>
+          {% elif sub.ends_at and sub.ends_at <= soon %}<span class="org-pill is-pending">Expires within 7 days</span>
+          {% else %}<span class="org-pill is-active">Active</span>{% endif %}
+        {% endif %}
+      </div>
+      {% if sub %}<div class="px-4 pb-3">
+        <div class="small fw-semibold mb-2">Plan modules</div>
+        {% for m in sub.plan.modules.all %}<span class="org-pill mb-1">{{ m.definition.label }}{% if m in sub.suspended_modules.all %} · Suspended{% endif %}</span> {% endfor %}
+        <div class="org-sub">Availability also depends on required modules and staff permissions.</div>
+      </div>{% endif %}
+    </section>
+  {% endwith %}{% endfor %}
+{% endif %}
+<div class="row g-3 mb-3">
+  <div class="col-md-4"><div class="card p-3"><span class="small text-muted">Outstanding · includes pending review</span><strong class="fs-4">₱{{ outstanding|floatformat:"2g" }}</strong></div></div>
+  <div class="col-md-4"><div class="card p-3"><span class="small text-muted">Verified this month</span><strong class="fs-4">₱{{ month|floatformat:"2g" }}</strong></div></div>
+  <div class="col-md-4"><div class="card p-3"><span class="small text-muted">Verified all time</span><strong class="fs-4">₱{{ collected|floatformat:"2g" }}</strong></div></div>
+</div>
+<section class="card org-panel">
+  <div class="org-heading"><div><h2>Billing statements <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
+    <p>{% if admin %}Issue a renewal from Businesses → Manage. Open a statement to record or verify payment.{% else %}Open a statement for transfer instructions, payment proof and history.{% endif %} Totals above cover all statuses matching your search.</p></div>
+  </div>
+  <form method="get" class="org-toolbar">
+    <input type="hidden" name="per_page" value="{{ per_page }}">
+    <div class="org-search"><i class="fa-solid fa-magnifying-glass"></i><input class="form-control" name="q" value="{{ q }}" placeholder="Search business or plan code" aria-label="Search billing statements"></div>
+    <select class="form-select" name="status" aria-label="Statement status">
+      <option value="">All statuses</option>
+      {% for key,label in statuses.items %}<option value="{{ key }}" {% if key == status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {% include "partials/_filter_actions.html" %}
+  </form>
+  <div class="table-responsive"><table class="table org-table table-hover align-middle">
+    <thead><tr><th>Statement</th><th>Due</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody>{% for bill in page_obj %}
+    <tr>
+      <td><a href="{% url 'core:statement' bill.pk %}" class="fw-semibold">#{{ bill.pk }} · {{ bill.subscription.business.registered_name }}</a><div class="org-sub">{{ bill.plan.code }} · v{{ bill.plan.version }}</div></td>
+      <td class="text-nowrap">{{ bill.due|date:"M j, Y" }}{% if bill.status == "open" and bill.due < today %}<div class="small text-danger">Overdue</div>{% endif %}</td>
+      <td>₱{{ bill.amount|floatformat:"2g" }}</td>
+      <td><span class="org-pill {% if bill.status == 'paid' %}is-active{% elif bill.status == 'void' %}is-inactive{% else %}is-pending{% endif %}">{{ bill.get_status_display }}</span></td>
+      <td><a class="btn org-icon" href="{% url 'core:statement' bill.pk %}" aria-label="Open statement {{ bill.pk }}" title="Open statement"><i class="fa-solid fa-file-invoice-dollar"></i></a></td>
+    </tr>
+    {% empty %}<tr><td colspan="5" class="text-center text-muted">No matching statements.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% include "partials/_pagination.html" %}
+</section>
+{% endblock %}

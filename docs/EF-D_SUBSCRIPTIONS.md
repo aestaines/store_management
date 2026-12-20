@@ -26,7 +26,7 @@ Suspension and resumption require a reason and preview by default. Append `--app
 
 ## Operational boundaries
 
-Terms include the start and exclude the end. The initial command starts immediately with no end date and never replaces an existing enrollment. Billing, automatic renewal, a historical subscription ledger and predefined commercial tiers are outside this phase. Plan module sets are fixed through the provisioning command. Do not edit them through the ORM. Availability also requires synchronized, code-matching definitions. A registry update can require resynchronization.
+Terms include the start and exclude the end. The initial command starts immediately with no end date and never replaces an existing enrollment. The initial enrollment command does not issue statements. See [manual subscription billing](SUBSCRIPTION_BILLING.md) for priced revisions and verified renewals. Plan module sets are fixed through the provisioning command. Do not edit them through the ORM. Availability also requires synchronized, code-matching definitions. A registry update can require resynchronization.
 
 Organization setup can start without personnel. For POS, select an active branch belonging to the business, an active default warehouse, an active terminal and an operator with that active primary assignment. Business membership, capabilities, resource checks and transaction rules remain separate.
 
@@ -53,4 +53,4 @@ The operator commands above remain available. The platform interface also suppor
 
 ### Release sequence
 
-Publish only trusted module definitions. Check business eligibility, staff capability, branch scope and resource ownership at each backend entry point before using the plan to drive live menus. Pilot the product-to-purchase-to-sale-to-report cycle with two independent businesses. Add prices, invoicing, payment reconciliation and renewal reminders after agreeing on commercial terms. Never infer payment or a staff grant from an active plan.
+Publish only trusted module definitions. Check business eligibility, staff capability, branch scope and resource ownership at each backend entry point before using the plan to drive live menus. Pilot the product-to-purchase-to-sale-to-report cycle with two independent businesses. Use the manual renewal workflow only after agreeing on commercial terms. Never infer payment or a staff grant from an active plan.

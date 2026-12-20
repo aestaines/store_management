@@ -10,6 +10,7 @@
       <input type="hidden" name="confirm" value="{{ token }}">
       <div class="org-heading"><div><h2>{{ form.code.value }} · v{{ form.version.value }}</h2><p>Publishing makes this revision available for enrollment. No businesses will be changed.</p></div></div>
       <div class="px-4 pb-3">
+        <p>{% if form.price.value %}₱{{ form.price.value }} · {{ form.cycle.value|capfirst }}{% else %}Unpriced{% endif %}</p>
         {% for label in included %}<span class="org-pill mb-2">{{ label }}</span> {% endfor %}
         {% if added %}<p class="mt-2">Required modules added automatically · {{ added|join:", " }}</p>{% endif %}
       </div>
@@ -21,6 +22,11 @@
           <div class="col-md-8">{{ form.code.label_tag }}{{ form.code }}{{ form.code.errors }}</div>
           <div class="col-md-4">{{ form.version.label_tag }}{{ form.version }}{{ form.version.errors }}</div>
         </div>
+        <div class="row g-3 mt-1">
+          <div class="col-md-6">{{ form.price.label_tag }}{{ form.price }}{{ form.price.errors }}</div>
+          <div class="col-md-6">{{ form.cycle.label_tag }}{{ form.cycle }}{{ form.cycle.errors }}</div>
+        </div>
+        <p class="small text-muted mt-2">Leave both blank for an unpriced plan. Publish another revision to change prices.</p>
         <fieldset class="mt-4"><legend class="h6 fw-semibold">Included modules</legend>
           <p class="text-muted small">Select POS Terminal to include its required Sales, Inventory and Catalog modules. Add Purchases for receiving stock and Reports for business summaries.</p>
           {{ form.modules.errors }}
