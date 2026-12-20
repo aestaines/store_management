@@ -1,13 +1,16 @@
 {% extends "public/base.html" %}
-{% block title %}Register your store{% endblock %}
+{% block title %}{% if product %}{{ product.action }} · {{ product.name }}{% else %}Register your business{% endif %}{% endblock %}
 {% block content %}
 <section class="hero"><div class="wrap split">
-<div><span class="tag">Store registration</span><h1>Tell us about <em>your store.</em></h1>
+<div>{% if product %}<span class="tag">{{ product.get_release_display }}</span><h1>{{ product.name }}</h1>
+<p class="lead">{{ product.action }} for your business. We’ll use your email to follow up about this app. This request does not activate a subscription or guarantee a release date.</p>
+<a href="{% url 'application' product.slug %}">← Back to application</a>
+{% else %}<span class="tag">Business registration</span><h1>Tell us about <em>your business.</em></h1>
 <p class="lead">We’ll contact you by email to verify your business and agree on pricing before setting up your owner account.</p>
 <p>No payment is collected here. Please leave out passwords, bank details and identification numbers.</p>
-<a href="{% url 'pricing' %}">Review plans →</a></div>
+<a href="{% url 'pricing' %}">Review plans →</a>{% endif %}</div>
 <form method="post" class="terminal">{% csrf_token %}
 {{ form.non_field_errors }}
 {% for field in form %}<div class="field">{{ field.errors }}{% if field.name == 'consent' %}<label>{{ field }} {{ field.label }}</label>{% else %}{{ field.label_tag }}{{ field }}{% endif %}</div>{% endfor %}
-<button class="btn">Send registration request →</button></form></div></section>
+<button class="btn">{% if product %}{{ product.action }}{% else %}Send registration request{% endif %} →</button></form></div></section>
 {% endblock %}

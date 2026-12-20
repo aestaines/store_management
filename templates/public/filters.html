@@ -1,0 +1,4 @@
+<select class="form-select" name="category" aria-label="Category"><option value="">All categories</option>
+{% for key,label in categories %}<option value="{{ key }}" {% if category == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+<select class="form-select" name="release" aria-label="Availability"><option value="">All stages</option>
+{% for key,label in releases %}<option value="{{ key }}" {% if release == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>

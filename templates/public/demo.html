@@ -1,0 +1,24 @@
+{% load static %}
+<section class="wrap split" id="demo"><div><span class="tag">Retail preview</span><h2>Try a sample checkout</h2>
+<p class="lead">Add an item, complete a sale and watch stock change. This example runs in your browser. No real transactions are created.</p>
+<a href="{% url 'features' %}">Explore the retail workflow →</a></div>
+<div class="stage">
+<div class="terminal">
+<div class="bar"><strong>Corner Market</strong><span class="demo">● &nbsp; Interactive demo</span></div>
+<div class="bar line"><b>Sample checkout</b><button id="reset">Reset ↺</button></div>
+<div class="products">
+<button data-price="85" data-name="Coffee" data-stock="16">
+<svg viewBox="0 0 100 92" aria-hidden="true"><rect width="100" height="92" fill="#fce4c9"/><ellipse cx="51" cy="77" rx="28" ry="5" fill="#e8bd97"/><path fill="#763d2d" d="M31 13h38l-3 8 6 54H28l6-54Z"/><path fill="#a85435" d="M31 14h38v6H31zm2 10h29l3 47H29Z"/><path fill="#ffe6b8" d="M32 32h31l1 26H30Z"/><ellipse cx="47" cy="45" rx="7" ry="10" transform="rotate(30 47 45)" fill="#743828"/><path d="M52 36q-10 6-5 10t-6 8" fill="none" stroke="#ffe6b8" stroke-width="2"/></svg>
+<b>Coffee</b>₱85 <span>+</span></button>
+<button data-price="65" data-name="Milk" data-stock="24">
+<svg viewBox="0 0 100 92" aria-hidden="true"><rect width="100" height="92" fill="#d5eaff"/><ellipse cx="52" cy="77" rx="25" ry="5" fill="#adceef"/><path fill="white" d="M31 29 39 17h27l5 12v44l-12 4H31Z"/><path fill="#6393e7" d="M39 12h27v6H39zM31 29h28l8-11H39ZM31 49q8-9 16 0t12 0v28H31Z"/><path fill="#2350bb" d="m59 29 8-11 4 11v44l-12 4Z"/><path fill="white" d="M45 54q-12 15 0 15t0-15"/></svg>
+<b>Milk</b>₱65 <span>+</span></button>
+<button data-price="55" data-name="Bread" data-stock="12">
+<svg viewBox="0 0 100 92" aria-hidden="true"><rect width="100" height="92" fill="#dbf3e9"/><ellipse cx="50" cy="70" rx="35" ry="6" fill="#b5dfcf"/><g transform="rotate(-20 50 48)"><rect x="14" y="29" width="72" height="40" rx="19" fill="#c47530"/><rect x="14" y="25" width="72" height="38" rx="19" fill="#f2aa48"/><path d="m31 29 6 14m8-15 6 14m8-14 6 14" stroke="#ffe0a0" stroke-width="6" stroke-linecap="round"/></g></svg>
+<b>Bread</b>₱55 <span>+</span></button>
+</div>
+<div id="cart" aria-live="polite"><p>Tap a product to add it.</p></div>
+<button id="sale" class="btn">Complete sample sale</button>
+<div id="stock">Stock · Coffee 16 / Milk 24 / Bread 12</div>
+</div></div></div></section>
+<script src="{% static 'js/sample-sale.js' %}"></script>

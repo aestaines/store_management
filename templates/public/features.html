@@ -1,7 +1,7 @@
 {% extends "public/base.html" %}
 {% block title %}Store features{% endblock %}
 {% block content %}
-<section class="wrap section"><span class="tag">Product tour</span><h1>Run the counter.<br><em>Track the stockroom.</em></h1>
+<section class="wrap section"><span class="tag">Retail product tour</span><h1>Run the counter.<br><em>Track the stockroom.</em></h1>
 <p class="lead">Start with the daily work of a minimart or grocery. Choose a plan that includes the tools your team needs.</p>
 {% include "public/steps.html" %}
 <div class="grid">
@@ -9,5 +9,5 @@
 <article><span class="num">05</span><h3>Move between locations</h3><p>Record a transfer from storage to the sales floor. Use physical counts to reconcile the stock at each location.</p></article>
 <article><span class="num">06</span><h3>Review the day</h3><p>Check sales, purchases and expenses. Export reports for your bookkeeper and review results by store.</p></article>
 </div>
-<div class="actions"><a class="btn" href="{% url 'pricing' %}">Compare plans →</a><a href="{% url 'home' %}#sale">Try sample checkout</a></div></section>
+<div class="actions"><a class="btn" href="{% url 'pricing' %}">Compare plans →</a><a href="{% url 'applications' %}">Explore applications</a></div></section>
 {% endblock %}

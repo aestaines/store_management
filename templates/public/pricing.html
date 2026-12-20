@@ -1,16 +1,16 @@
 {% extends "public/base.html" %}
 {% block title %}Plans and pricing{% endblock %}
 {% block content %}
-<section class="wrap section"><span class="tag">Plans &amp; pricing</span><h1>Choose your <em>store plan.</em></h1>
-<p class="lead">Select a package or tell us about your store. We’ll confirm the modules, price in Philippine pesos and billing period with you before setup.</p>
+<section class="wrap section"><span class="tag">Plans &amp; pricing</span><h1>Choose your <em>business plan.</em></h1>
+<p class="lead">Select a package or tell us about your business. We’ll confirm the modules, price in Philippine pesos and billing period with you before setup.</p>
 <div class="grid">{% for plan in plans %}
 <article><span class="tag">Revision {{ plan.version }}</span><h3>{{ plan.code }}</h3><strong>{{ plan.terms }}</strong>
 <ul>{% for module in plan.modules.all %}<li>{{ module.definition.label|default:module.key }}</li>{% endfor %}</ul>
 <a class="btn" href="{% url 'register' %}?plan={{ plan.pk }}">Request this plan →</a></article>
-{% empty %}<article class="wide"><h3>Get a quote for your store</h3><p>Tell us how many branches you run. We’ll contact you to discuss your checkout, inventory and reporting needs.</p>
+{% empty %}<article class="wide"><h3>Get a quote for your business</h3><p>Tell us how many branches you run. We’ll contact you to discuss the applications your team needs.</p>
 <a class="btn" href="{% url 'register' %}">Request pricing →</a></article>{% endfor %}</div>
 <h2 id="faq">Before you subscribe</h2>
-<details open><summary>How do I get an account?</summary><p>Send a store registration request. Our team will contact you to verify the business, confirm the plan and arrange your owner account.</p></details>
+<details open><summary>How do I get an account?</summary><p>Send a business registration request. Our team will contact you to verify the business, confirm the plan and arrange your owner account.</p></details>
 <details><summary>When do I pay?</summary><p>There’s no charge to submit a request. We agree on terms before enrollment. For renewals, sign in and open My Subscription for your statement and payment instructions.</p></details>
 <details><summary>How do I know my renewal went through?</summary><p>Submitting proof starts a review. When payment is verified, your notification includes the new end date. If the proof is rejected, open the statement to see how to correct it.</p></details>
 </section>{% endblock %}

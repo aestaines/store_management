@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Application directory{% endblock %}
+{% block heading %}Application directory{% endblock %}
+{% block content %}
+{% include "core/subscriptions/_tabs.html" with applications_tab=True %}
+<section class="card org-panel">
+  <div class="org-heading"><div><h2>Website listings <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
+  <p>Manage public descriptions and release stages. Website listings grant no system access.</p></div>
+  <div class="d-flex gap-2"><a class="btn btn-outline-primary" href="{% url 'applications' %}">View website</a>
+  <a class="btn btn-primary" href="{% url 'core:application_new' %}"><i class="fa-solid fa-plus"></i> Add application</a></div></div>
+  <form method="get" class="org-toolbar">
+    <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Find an application" aria-label="Search applications">
+    {% include "public/filters.html" %}{% include "partials/_filter_actions.html" %}
+  </form>
+  <div class="table-responsive"><table class="table org-table table-hover align-middle">
+  <thead><tr><th>Order</th><th>Application</th><th>Stage</th><th>Website</th><th>Requests</th><th>Actions</th></tr></thead>
+  <tbody>{% for item in page_obj %}<tr>
+  <td>{{ item.position }}</td><td><strong>{{ item.name }}</strong><div class="org-sub">{{ item.get_category_display }}</div></td>
+  <td>{{ item.get_release_display }}</td><td>{% if item.visible %}<span class="org-pill is-active">{% if item.featured %}Featured{% else %}Listed{% endif %}</span>{% else %}Hidden{% endif %}</td>
+  <td><a class="org-count" href="{% url 'core:requests' %}?application={{ item.slug }}">{{ item.interest }}</a></td>
+  <td class="text-nowrap"><a class="btn org-icon" title="Edit listing" aria-label="Edit {{ item.name }}" href="{% url 'core:application_edit' item.pk %}"><i class="fa-solid fa-pen"></i></a>
+  {% if item.visible %}<a class="btn org-icon" title="View page" aria-label="View {{ item.name }}" href="{% url 'application' item.slug %}"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>{% endif %}</td>
+  </tr>{% empty %}<tr><td colspan="6" class="text-center p-4">No matching applications.</td></tr>{% endfor %}</tbody></table></div>
+  {% include "partials/_pagination.html" %}
+</section>
+{% endblock %}

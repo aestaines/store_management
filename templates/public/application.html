@@ -1,0 +1,16 @@
+{% extends "public/base.html" %}
+{% block title %}{{ product.name }} · {{ product.get_release_display }}{% endblock %}
+{% block content %}
+<section class="hero"><div class="wrap split">
+<div><a href="{% url 'applications' %}">← All applications</a>
+<h1>{{ product.name }}</h1><span class="badge {{ product.release }}">{{ product.get_release_display }}</span>
+<p class="lead">{{ product.summary }}</p>
+<a class="btn" href="{% url 'application_request' product.slug %}">{{ product.action }} →</a>
+{% if product.release == 'available' %}<a class="btn alt" href="{% url 'pricing' %}">See pricing</a>
+{% else %}<p class="small">Requests are free. Access and release dates are subject to confirmation.</p>{% endif %}</div>
+<div class="terminal">{% include "public/icon.html" with item=product %}<h2>{% if product.release == 'planned' or product.release == 'soon' %}Planned features{% else %}Key features{% endif %}</h2>
+{% for feature in product.features.splitlines %}{% if feature %}<p class="feature">{{ feature }}</p>{% endif %}{% endfor %}</div>
+</div></section>
+{% if product.slug == 'pos' %}{% include "public/demo.html" %}{% endif %}
+{% if related %}<section class="wrap section"><h2>More in {{ product.get_category_display }}</h2>{% include "public/cards.html" with products=related %}</section>{% endif %}
+{% endblock %}

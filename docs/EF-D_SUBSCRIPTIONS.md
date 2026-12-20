@@ -70,3 +70,18 @@ Visitors can try a local sample checkout at `/`, explore `/features/`, compare o
 A consented submission saves contact details, branch count and the requested terms for follow-up. The bell counts new requests for platform super administrators. Open **Subscriptions → Registration requests** to search and filter requests, contact the owner separately, mark Contacted and close after review. Verify the contact and ownership independently before using Add business and the normal enrollment process. Requests do not create logins, business records or subscriptions. The new-request count clears as requests leave New.
 
 Use a shared Django cache and correctly configured client IP handling on multi-worker deployments. The form limits submissions to ten attempts per remote address in ten minutes. Set an appropriate retention period for contact information and review stored requests regularly. Closing a request retains it.
+
+### Public ERP application directory
+
+Migration core 0008 seeds 23 marketing pages at `/applications/`. Point of Sale, Inventory, Purchasing and Business Reports start in Beta. Other pages describe planned products. These are initial editorial choices. Review all listings before advertising them. The marketing catalog is separate from the operational module registry, plans and permissions.
+
+As a platform super administrator open **Subscriptions → Applications**. Add a listing or use the pencil to edit the name, summary, features (one per line), icon, category, release stage and display order. Public URL slugs are permanent. Clear **Publish on website** to remove a page from the directory, related results and direct access while retaining inquiries. The first six visible featured listings appear on the homepage, ordered by display order then name. The sample checkout belongs to the seeded `pos` listing and disappears from the homepage when that listing is hidden.
+
+| Published stage | Visitor action |
+| --- | --- |
+| Available | Request subscription |
+| Beta | Request early access |
+| Coming soon | Join waitlist |
+| Planned | Express interest |
+
+All four actions capture consented requests for manual follow-up. No action takes payment, grants access or schedules launch emails. The bell includes new inquiries. Click the request count on an application to see all matching records in **Registration requests**, including closed requests. Counts reflect request records, not unique businesses. The original app name and requested action remain on each record after changes to a listing. The normal plan registration form remains available separately.

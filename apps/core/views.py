@@ -5,7 +5,10 @@ from django.shortcuts import redirect, render
 def home(request):
     if request.user.is_authenticated:
         return redirect("dashboard:index")
-    return render(request, "landing.html")
+    from .models import MarketApplication
+
+    products = MarketApplication.objects.filter(visible=True, featured=True)[:6]
+    return render(request, "landing.html", {"products": products, "show_demo": MarketApplication.objects.filter(visible=True, slug="pos").exists()})
 
 
 @login_required

@@ -81,3 +81,27 @@ h1{font-size:43px}
 .actions{gap:9px}
 .section{padding:42px 0}
 }
+.showcase{padding:26px;background:linear-gradient(132deg,#102664,#204ec6 72%,#497fff);border-radius:26px;box-shadow:0 20px 50px #13399726;color:white}
+.showcase .bar a{font-size:14px;color:white}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:20px}
+.tiles a,.appcard{color:var(--ink);display:flex;flex-direction:column;padding:17px 8px;align-items:center;justify-content:space-between;gap:12px;border-radius:15px;background:white;text-align:center;font-size:14px;line-height:1.3;overflow-wrap:anywhere}
+.appicon{width:52px;height:52px;background:#e3ebff;color:#1f52de;padding:12px;border-radius:16px}
+.appicon.people{background:#f2e9ff;color:#7138bc}
+.appicon.supply{background:#ccf5ed;color:#006853}
+.appicon.commerce{background:#ffeed6;color:#a54a0b}
+.appicon.finance,.appicon.wallet{background:#d8f7e2;color:#166837}
+.appicon.operations{background:#ffe6f0;color:#af2354}
+.badge{font-size:12px;display:inline-block;font-weight:650;border-radius:18px;background:#edf1f7;color:#485874;padding:5px 10px}
+.available{background:#dcf8eb;color:#00654b}
+.beta{background:#e4edff;color:#1e48c3}
+.soon{background:#fff2d0;color:#875108}
+.appcard{border:1px solid var(--line);padding:26px;text-align:left;align-items:stretch;font-size:16px;gap:0}
+.appcard p{font-weight:400;line-height:1.6;margin:0 0 22px}
+.appcard>span{margin-top:auto;color:var(--blue)}
+.tiles a:hover,.appcard:hover{text-decoration:none;box-shadow:0 6px 20px #12349c24;outline:2px solid #94baff}
+.filters{display:grid;grid-template-columns:2fr 1.6fr 1fr auto auto;align-items:center;gap:14px}
+.filters select,.filters input[type=search]{min-width:0;margin:0}
+.feature{border-top:1px solid var(--line);padding-top:14px}
+h1,.feature,.lead,.split>div{overflow-wrap:anywhere;min-width:0}
+@media(max-width:940px){.filters{grid-template-columns:1fr 1fr}.filters input[type=search]{grid-column:1/-1}}
+@media(max-width:540px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.showcase{padding:14px}.showcase .bar{gap:4px;font-size:14px}nav a{font-size:12px}.filters{grid-template-columns:minmax(0,1fr)}}
