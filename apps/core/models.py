@@ -29,7 +29,19 @@ class SubscriptionPlan(models.Model):
     """One revision. Publish a new revision to change the module set."""
 
     code = models.SlugField(max_length=50)
+    display_name = models.CharField(max_length=120, blank=True, default="")
+    description = models.TextField(max_length=1000, blank=True, default="")
+    display_order = models.PositiveIntegerField(default=0)
+    marketing_label = models.CharField(max_length=60, blank=True, default="")
+    is_featured = models.BooleanField(default=False)
     is_public = models.BooleanField(default=False)
+
+    @property
+    def public_name(self):
+        return self.display_name or " ".join(
+            word.upper() if word.lower() in {"pos", "erp", "hris"} else word.capitalize()
+            for word in self.code.replace("-", " ").replace("_", " ").split()
+        )
     version = models.PositiveIntegerField()
     price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     cycle = models.CharField(max_length=8, blank=True, choices=[("monthly", "Monthly"), ("annual", "Annual")])
