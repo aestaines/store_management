@@ -1,6 +1,6 @@
 {% extends "base.html" %}
-{% block title %}New subscription plan{% endblock %}
-{% block heading %}{% if token %}Review plan{% else %}New subscription plan{% endif %}{% endblock %}
+{% block title %}{{ title }}{% endblock %}
+{% block heading %}{% if token %}Review plan{% else %}{{ title }}{% endif %}{% endblock %}
 {% block content %}
 <section class="card org-panel">
   <form method="post">
@@ -8,14 +8,14 @@
     {% if token %}
       {% for field in form %}{{ field.as_hidden }}{% endfor %}
       <input type="hidden" name="confirm" value="{{ token }}">
-      <div class="org-heading"><div><h2>{{ form.code.value }} · v{{ form.version.value }}</h2><p>Publishing makes this revision available for enrollment. No businesses will be changed.</p></div></div>
+      <div class="org-heading"><div><h2>{{ form.code.value }} · v{{ form.version.value }}</h2><p>{% if editing %}Updating {{ editing.code }} · v{{ editing.version }}. No businesses use this revision.{% else %}Publishing makes this revision available for enrollment. No businesses will be changed.{% endif %}</p></div></div>
       <div class="px-4 pb-3">
         <p>{% if form.price.value %}₱{{ form.price.value }} · {{ form.cycle.value|capfirst }}{% else %}Unpriced{% endif %}</p>
         {% for label in included %}<span class="org-pill mb-2">{{ label }}</span> {% endfor %}
         {% if added %}<p class="mt-2">Required modules added automatically · {{ added|join:", " }}</p>{% endif %}
       </div>
     {% else %}
-      <div class="org-heading"><div><h2>Plan details</h2><p>Use the same code and a higher revision when updating a package.</p></div></div>
+      <div class="org-heading"><div><h2>Plan details</h2><p>{% if editing %}Editing unused revision {{ editing.code }} · v{{ editing.version }}{% else %}Use the same code and a higher revision when updating a package.{% endif %}</p></div></div>
       <div class="px-4 pb-3">
         {{ form.non_field_errors }}
         <div class="row g-3">
@@ -26,7 +26,7 @@
           <div class="col-md-6">{{ form.price.label_tag }}{{ form.price }}{{ form.price.errors }}</div>
           <div class="col-md-6">{{ form.cycle.label_tag }}{{ form.cycle }}{{ form.cycle.errors }}</div>
         </div>
-        <p class="small text-muted mt-2">Leave both blank for an unpriced plan. Publish another revision to change prices.</p>
+        <p class="small text-muted mt-2">Leave both blank for an unpriced plan.</p>
         <fieldset class="mt-4"><legend class="h6 fw-semibold">Included modules</legend>
           <p class="text-muted small">Select POS Terminal to include its required Sales, Inventory and Catalog modules. Add Purchases for receiving stock and Reports for business summaries.</p>
           {{ form.modules.errors }}
@@ -39,7 +39,7 @@
     {% endif %}
     <footer class="org-toolbar border-top justify-content-end">
       <a class="btn btn-outline-secondary" href="{% url 'core:subscription_plans' %}">Cancel</a>
-      <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="fa-solid fa-check me-2"></i>{% if token %}Publish plan{% else %}Review plan{% endif %}</button>
+      <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="fa-solid fa-check me-2"></i>{% if token and editing %}Save changes{% elif token %}Publish plan{% else %}Review plan{% endif %}</button>
     </footer>
   </form>
 </section>

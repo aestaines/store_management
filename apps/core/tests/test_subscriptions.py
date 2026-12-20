@@ -116,3 +116,51 @@ class SubscriptionTests(TestCase):
         with patch("apps.core.subscriptions.record", side_effect=RuntimeError), self.assertRaises(RuntimeError):
             self.confirm(self.manage, data)
         self.assertFalse(BusinessSubscription.objects.exists())
+
+    def test_unused_revision_edit_and_confirmed_delete(self):
+        plan = self.publish()
+        edit = reverse("core:subscription_edit", args=[plan.pk])
+        delete = reverse("core:subscription_delete", args=[plan.pk])
+        listing = reverse("core:subscription_plans")
+        self.assertContains(self.client.get(listing), edit)
+        old = self.client.get(delete).context["token"]
+        self.assertTrue(SubscriptionPlan.objects.filter(pk=plan.pk).exists())
+        data = {"code": "starter", "version": 3, "modules": [CAT], "price": "349.00", "cycle": "monthly"}
+        self.assertRedirects(self.confirm(edit, data), listing)
+        plan.refresh_from_db()
+        self.assertEqual((plan.code, plan.version, plan.price), ("starter", 3, 349))
+        self.assertEqual(list(plan.modules.values_list("pk", flat=True)), [CAT])
+        self.assertContains(self.client.post(delete, {"confirm": old}), "review expired or changed")
+        self.client.post(delete)
+        self.assertTrue(SubscriptionPlan.objects.filter(pk=plan.pk).exists())
+        token = self.client.get(delete).context["token"]
+        self.assertRedirects(self.client.post(delete, {"confirm": token}), listing)
+        self.assertFalse(SubscriptionPlan.objects.filter(pk=plan.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(action="delete", user=self.admin, old_values__code="starter").exists())
+
+    def test_protect_used_and_replaced_plans_even_after_review(self):
+        plan = self.publish()
+        delete = reverse("core:subscription_delete", args=[plan.pk])
+        edit = reverse("core:subscription_edit", args=[plan.pk])
+        token = self.client.get(delete).context["token"]
+        data = {"code": "changed", "version": 1, "modules": [CAT]}
+        data["confirm"] = self.client.post(edit, data).context["token"]
+        self.enroll(plan, self.a, state="paused")
+        self.client.post(edit, data)
+        self.client.post(delete, {"confirm": token})
+        plan.refresh_from_db()
+        self.assertEqual(plan.code, "retail")
+        replacement = self.publish(2)
+        self.enroll(replacement, self.a)
+        self.assertNotContains(self.client.get(reverse("core:subscription_plans")), edit)
+        self.assertRedirects(self.client.get(edit), reverse("core:subscription_plans"))
+        self.client.post(delete, {"confirm": token})
+        self.assertTrue(SubscriptionPlan.objects.filter(pk=plan.pk).exists())
+
+    def test_only_admin_maintains_unused_plans(self):
+        plan = self.publish()
+        self.client.force_login(User.objects.create_user(username="staff", email="staff@example.test"))
+        for name in ("subscription_edit", "subscription_delete"):
+            url = reverse("core:" + name, args=[plan.pk])
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.assertEqual(self.client.post(url, {}).status_code, 403)

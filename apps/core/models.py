@@ -132,3 +132,15 @@ class SubscriptionPayment(TimeStampedModel):
 
     class Meta:
         default_permissions = ()
+
+
+class PaymentAttachment(TimeStampedModel):
+    """Private supporting evidence retained with the verified subscription payment."""
+    payment = models.ForeignKey(SubscriptionPayment, related_name="attachments", on_delete=models.PROTECT)
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", on_delete=models.PROTECT)
+    filename = models.CharField(max_length=180)
+    media_type = models.CharField(max_length=100)
+    content = models.BinaryField()
+
+    class Meta:
+        default_permissions = ()

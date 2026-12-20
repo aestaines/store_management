@@ -3,14 +3,13 @@ import calendar
 from datetime import timedelta
 from io import BytesIO
 
-from PIL import Image, ImageOps
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Q, Sum, Value, When
-from django.http import HttpResponse
+from django.db.models import Prefetch, Case, Q, Sum, Value, When
+from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -18,7 +17,8 @@ from django.views.decorators.http import require_GET, require_http_methods
 
 from apps.accounts.business_access import business_entities_for_user
 from apps.audit_logs.services import Action, record
-from .models import BillingStatement, BusinessSubscription, SubscriptionPayment
+from .models import BillingStatement, BusinessSubscription, PaymentAttachment, SubscriptionPayment
+from .payment_files import admin_attachments, payment_image
 from .subscriptions import platform_only
 from .utils import listing_pagination
 
@@ -79,20 +79,7 @@ class PaymentForm(forms.Form):
             self.fields["method"].choices = [(k, v) for k, v in self.fields["method"].choices if k != "cash"]
 
     def clean_proof(self):
-        file = self.cleaned_data["proof"]
-        if file.size > 5 * 1024 * 1024:
-            raise ValidationError("The file exceeds 5 MB.")
-        try:
-            with Image.open(file) as img:
-                if img.format not in ("JPEG", "PNG", "WEBP") or img.width * img.height > 16000000:
-                    raise ValidationError("Choose a supported image up to 16 megapixels.")
-                image = ImageOps.exif_transpose(img).convert("RGB")
-                image.thumbnail((2400, 2400))
-                output = BytesIO()
-                image.save(output, "JPEG", quality=90)
-                return output.getvalue()
-        except (OSError, ValueError, Image.DecompressionBombError):
-            raise ValidationError("Select a valid payment image.")
+        return payment_image(self.cleaned_data["proof"])
 
 
 @login_required
@@ -176,7 +163,7 @@ def _settle(bill, sub, payment, user):
 
 
 @transaction.atomic
-def _process(request, pk, sub_id, payment_data):
+def _process(request, pk, sub_id, payment_data, attachments):
     sub = BusinessSubscription.objects.select_for_update().get(pk=sub_id)
     bill = get_object_or_404(_scope(request.user).select_for_update(), pk=pk, subscription=sub)
     admin = request.user.is_superuser
@@ -212,9 +199,13 @@ def _process(request, pk, sub_id, payment_data):
         bill.status = "void"
     else:
         raise ValidationError("This action is unavailable. Check the current statement status.")
+    if attachments and not (admin and payment and bill.status == "paid"):
+        raise PermissionDenied
+    for attachment in attachments:
+        PaymentAttachment.objects.create(payment=payment, uploaded_by=request.user, **attachment)
     bill.save()
     record(Action.CONFIG, "core", request=request, instance=bill, message="Subscription billing update.",
-           new={"business_id": sub.business_id, "status": bill.status, "operation": operation,
+           new={"business_id": sub.business_id, "attachments": len(attachments), "status": bill.status, "operation": operation,
                 "payment_id": payment.pk if payment else None, "amount": str(bill.amount),
                 "renewed_until": bill.renewed_until.isoformat() if bill.renewed_until else None})
 
@@ -230,18 +221,33 @@ def statement(request, pk):
                        admin=request.user.is_superuser)
     if posting and (not submitting or form.is_valid()):
         try:
-            _process(request, pk, bill.subscription_id, form.cleaned_data if submitting else {})
+            attachments = []
+            if request.user.is_superuser and request.POST.get("operation") in ("submit", "approve"):
+                attachments = admin_attachments(request.FILES)
+            _process(request, pk, bill.subscription_id, form.cleaned_data if submitting else {}, attachments)
         except ValidationError as exc:
             messages.error(request, " ".join(exc.messages))
         else:
             messages.success(request, "Statement updated.")
         return redirect("core:statement", pk)
+    payments = bill.payments.defer("proof").annotate(
+        has_proof=Case(When(proof__isnull=False, then=Value(True)), default=Value(False)),
+    ).order_by("-pk")
+    if request.user.is_superuser:
+        payments = payments.prefetch_related(Prefetch("attachments", queryset=PaymentAttachment.objects.defer("content")))
     return render(request, "core/subscriptions/statement.html", {
-        "bill": bill, "admin": request.user.is_superuser, "form": form,
-        "payments": bill.payments.defer("proof").annotate(
-            has_proof=Case(When(proof__isnull=False, then=Value(True)), default=Value(False)),
-        ).order_by("-pk"),
+        "bill": bill, "admin": request.user.is_superuser, "form": form, "payments": payments,
     })
+
+
+@platform_only
+@require_GET
+def payment_attachment(request, pk):
+    attachment = get_object_or_404(PaymentAttachment, pk=pk)
+    response = FileResponse(BytesIO(attachment.content), content_type=attachment.media_type,
+                            as_attachment=True, filename=attachment.filename)
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @login_required

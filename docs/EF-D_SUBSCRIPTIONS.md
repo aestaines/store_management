@@ -44,6 +44,12 @@ The operator commands above remain available. The platform interface also suppor
 4. Sign in as the primary business owner. Open Organization Management → Job Positions → Plan roles. Cashier, Stock Viewer and Sales Viewer should now be offered for active positions. The owner still needs to create or select the recommendations. The platform administrator never acquires an owner recommendation through enrollment.
 5. Check a second business under its own login. Publishing a plan and enrolling the first business must leave the second unchanged.
 
+### Maintaining unused plans
+
+As a platform super administrator, open **Subscriptions → Plans**. Use the pencil to edit an unused revision, review the modules and terms, then confirm. Use the trash icon to review and confirm permanent deletion of that revision. Both actions are audited.
+
+A **Protected** lock indicates an existing subscription (including paused or expired), a previous assignment recorded in subscription history, or a billing statement. Publish a new revision to change the package. The server rechecks usage on confirmation.
+
 ### Changes and renewal
 
 - Publish a new revision before changing a shared package. Switching a business preserves its start time and changes only its own plan reference. Review the removed modules. Existing roles and transaction history are retained.

@@ -25,7 +25,7 @@ class PopulatedUpgradeTests(TransactionTestCase):
         plan = executor.migration_plan(before)
         self.assertEqual(
             [(m.app_label, m.name) for m, backwards in plan],
-            [("core", "0005_subscription_billing"), ("core", "0004_position_role_recommendations"), ("core", "0003_scoped_roles"),
+            [("core", "0006_payment_attachments"), ("core", "0005_subscription_billing"), ("core", "0004_position_role_recommendations"), ("core", "0003_scoped_roles"),
              ("core", "0002_business_subscriptions"), ("core", "0001_initial")],
             "Review the rehearsal scope when changing core dependencies.",
         )

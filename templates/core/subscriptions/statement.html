@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Statement #{{ bill.pk }}{% endblock %}
 {% block workspace_header %}{% endblock %}
 {% block content %}
@@ -36,8 +37,14 @@
     {% if payment.verified_key %}Verified {{ payment.reviewed_at|date:"M j, Y H:i" }}
     {% elif payment.rejection %}<p class="text-danger text-break">Rejected · {{ payment.rejection }}</p>{% else %}Under review{% endif %}
     {% if payment.has_proof %}<a class="btn btn-outline-primary btn-sm ms-2 d-print-none" target="_blank" rel="noopener" href="{% url 'core:statement_proof' payment.pk %}">View proof</a>{% endif %}
+    {% if admin %}
+      {% for file in payment.attachments.all %}
+        <div class="mt-2 d-print-none"><a class="text-break" href="{% url 'core:payment_attachment' file.pk %}"><i class="fa-solid fa-paperclip me-2" aria-hidden="true"></i>{{ file.filename }}</a> <small class="text-muted">Admin only</small></div>
+      {% endfor %}
+    {% endif %}
     {% if admin and not payment.reviewed_at and bill.status == "review" %}
-      <form method="post" class="mt-3 d-print-none">{% csrf_token %}<input type="hidden" name="payment" value="{{ payment.pk }}">
+      <form method="post" enctype="multipart/form-data" class="mt-3 d-print-none">{% csrf_token %}<input type="hidden" name="payment" value="{{ payment.pk }}">
+        {% include "core/subscriptions/_attachments.html" %}
         <label class="d-block mb-2"><input type="checkbox" name="verified" class="form-check-input" required> I verified the amount and reference in the receiving account.</label>
         <button class="btn btn-primary" name="operation" value="approve">Approve and renew</button>
       </form>
@@ -55,6 +62,7 @@
   <div class="org-heading"><h2>{% if admin %}Record a verified payment{% else %}Submit payment proof{% endif %}</h2></div>
   <form method="post" enctype="multipart/form-data" class="px-4 pb-4">
     {% csrf_token %}<input type="hidden" name="operation" value="submit">{{ form.as_p }}
+    {% if admin %}{% include "core/subscriptions/_attachments.html" %}{% endif %}
     <button class="btn btn-primary" type="submit">{% if admin %}Record payment and renew{% else %}Submit for verification{% endif %}</button>
   </form>
   {% if admin %}
@@ -65,3 +73,4 @@
 </section>
 {% endif %}
 {% endblock %}
+{% block extra_js %}{% if admin %}<script src="{% static 'js/payment-attachments.js' %}"></script>{% endif %}{% endblock %}
