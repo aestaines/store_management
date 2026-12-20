@@ -216,3 +216,8 @@ def revoke_departing_roles(*, user_id, actor=None, branch_id=None, member_id=Non
                new=dict(active=False, role_id=row.role_id, branch_id=row.branch_id,
                         member_id=row.member_id, business_id=row.member.business_entity_id),
                message="Functional role revoked on personnel or branch removal.")
+
+
+def planning_actions(business_id):
+    """Reviewed actions available to a business for proposals, never live grants."""
+    return _eligible(business_id, tuple(REVIEWED))

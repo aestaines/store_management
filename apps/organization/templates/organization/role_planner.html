@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Role planner · {{ position.title }}{% endblock %}
+{% block workspace_header %}{% endblock %}
+{% block content %}
+<div class="org-workspace">
+  {% include "organization/_position_header.html" %}
+  {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+  <div class="row g-3">
+    <div class="col-xl-7">
+      <section class="card org-panel">
+        <div class="org-heading">
+          <div>
+            <h2>Recommended roles <span class="org-count">{{ current|length }}</span></h2>
+            <p>Plan what people in this position may need. These recommendations do not grant access or change branch assignments.</p>
+          </div>
+        </div>
+        {% if roles %}
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="revision" value="{{ revision }}">
+          <input type="hidden" name="operation" value="update">
+          <div class="table-responsive">
+            <table class="table org-table table-hover align-middle">
+              <thead><tr><th>Business role</th><th>Actions</th><th>Current status</th></tr></thead>
+              <tbody>
+                {% for role in roles %}
+                <tr>
+                  <td><label class="d-flex gap-2 align-items-center fw-semibold">
+                    <input class="form-check-input m-0 flex-shrink-0" type="checkbox" name="roles" value="{{ role.pk }}"
+                           {% if role.checked %}checked{% endif %} {% if not role.eligible and not role.recommended %}disabled{% endif %}>
+                    {{ role.name }}</label></td>
+                  <td>{{ role.labels|join:", " }}{% if not role.eligible %}<div class="text-muted small">Unavailable in this plan</div>{% endif %}</td>
+                  <td>{% if role.recommended %}<span class="org-pill is-active">Recommended</span>{% else %}<span class="org-pill">Optional</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <footer class="org-toolbar border-top">
+            {% if current %}<label class="d-flex align-items-center gap-2 small"><input type="checkbox" class="form-check-input m-0" name="confirm_removal" value="yes">Confirm removal of unchecked roles</label>{% endif %}
+            <button class="btn btn-primary ms-auto"><i class="fa-solid fa-check me-2"></i>Save recommendations</button>
+          </footer>
+        </form>
+        {% else %}
+        <div class="border-top text-center p-4">
+          <i class="fa-solid fa-user-shield fs-3 text-primary mb-3" aria-hidden="true"></i>
+          <h3 class="h6">No business roles yet</h3>
+          <p class="small text-muted mb-0">Roles you create here can be reused for other positions in {{ entity.registered_name }}.</p>
+        </div>
+        {% endif %}
+      </section>
+    </div>
+    <div class="col-xl-5">
+      <section class="card org-panel">
+        <div class="org-heading"><div>{% if choices %}<h2>Create a role</h2><p>Choose a starting point, then adjust the actions for this business.</p>
+          {% else %}<h2>Role examples</h2><p>Preview only</p>{% endif %}</div></div>
+        {% if choices %}
+        <div class="org-toolbar">
+          {% for key, label in presets %}<a class="btn btn-sm btn-outline-primary" href="?template={{ key }}">{{ label }}</a>{% endfor %}
+          <a class="btn btn-link" href="{{ request.path }}">Start blank</a>
+        </div>
+        <form class="px-4 pb-4" method="post">
+          {% csrf_token %}
+          <input type="hidden" name="revision" value="{{ revision }}">
+          <input type="hidden" name="operation" value="create">
+          <label class="form-label fw-semibold" for="role-name">Role name</label>
+          <input class="form-control mb-3" name="name" id="role-name" value="{{ name }}" maxlength="100" required>
+          <fieldset>
+            <legend class="fs-6 fw-semibold">Included actions</legend>
+            {% for key, label, checked in choices %}
+            <label class="d-flex align-items-center gap-2 py-2 border-top">
+              <input type="checkbox" name="actions" class="form-check-input m-0" value="{{ key }}" {% if checked %}checked{% endif %}>{{ label }}
+            </label>
+            {% endfor %}
+          </fieldset>
+          <button class="btn btn-primary w-100 mt-3"><i class="fa-solid fa-plus me-2"></i>Create and recommend</button>
+        </form>
+        {% else %}
+        <dl class="px-4">
+          {% for title, actions in examples %}
+          <dt>{{ title }}</dt><dd class="small text-muted">{{ actions|join:", " }}</dd>
+          {% endfor %}
+        </dl>
+        <div class="mx-4 mb-4 alert alert-secondary">No actions are available. Ask your platform administrator to check the business subscription and enabled modules.</div>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+</div>
+{% endblock %}
