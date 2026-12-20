@@ -18,7 +18,7 @@ class AcquisitionTests(TestCase):
 
     def test_explicit_listing_and_manual_setup(self):
         for url in ("/", "/features/", "/pricing/", "/register/"):
-            self.assertNotContains(self.client.get(url), "private-plan")
+            self.assertNotContains(self.client.get(url), "Private Plan")
         self.client.post("/register/", {**self.data, "plan": self.plan.pk})
         self.assertFalse(RegistrationRequest.objects.exists())
         self.client.force_login(self.admin)
@@ -26,7 +26,7 @@ class AcquisitionTests(TestCase):
         self.assertRedirects(self.client.get(reverse("core:subscription_edit", args=[self.plan.pk])),
                              reverse("core:subscription_plans"))
         self.client.logout()
-        self.assertContains(self.client.get("/pricing/"), "private-plan")
+        self.assertContains(self.client.get("/pricing/"), "Private Plan")
         for _ in range(2):
             self.assertRedirects(self.client.post("/register/", {**self.data, "plan": self.plan.pk}),
                                  "/register/received/")
@@ -46,7 +46,7 @@ class AcquisitionTests(TestCase):
         self.assertRedirects(self.client.post(update, {"status": "contacted"}), queue)
         self.assertNotContains(self.client.get(queue, {"status": "new"}), "Test Mart")
         self.client.post(self.visibility, {"visibility": "hide"})
-        self.assertNotContains(self.client.get("/pricing/"), "private-plan")
+        self.assertNotContains(self.client.get("/pricing/"), "Private Plan")
 
     def test_consent_and_throttling(self):
         for _ in range(10):
