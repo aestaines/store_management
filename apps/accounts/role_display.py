@@ -7,6 +7,11 @@ from .business_permissions import DELEGABLE_PERMISSIONS
 from .models import BusinessEntityMembership, BusinessEntityStaffMembership, BusinessPermissionGrant
 
 
+def staff_role_label(role):
+    """Keep the persisted membership code stable for imports and authorization."""
+    return "User" if role == BusinessEntityStaffMembership.PERSONNEL else role
+
+
 def business_roles_by_user(user_ids):
     """Fetch active titles per business in two queries for a whole page."""
     rows = defaultdict(list)
@@ -27,5 +32,5 @@ def business_roles_by_user(user_ids):
         })
     staff = BusinessEntityStaffMembership.objects.filter(**active, lifecycle_status="active")
     for user_id, name, role in staff.values_list("user_id", "business_entity__registered_name", "role"):
-        rows[user_id].append({"business": name, "title": role, "pending": False})
+        rows[user_id].append({"business": name, "title": staff_role_label(role), "pending": False})
     return rows

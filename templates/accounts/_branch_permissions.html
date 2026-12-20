@@ -1,10 +1,11 @@
+{% load staff_labels %}
 <section class="card card-body mb-3">
   <div class="d-flex flex-wrap gap-3 align-items-start justify-content-between">
     <div>
       <h2 class="h5">{{ member.user.display_name }}</h2>
       <div>{{ member.business_entity.registered_name }} · {{ member.get_lifecycle_status_display }}</div>
       <div class="text-muted">Job position · {{ appointment.position.title|default:"Unassigned" }}</div>
-      <div class="text-muted">Personnel template · {{ member.role }}</div>
+      <div class="text-muted">Staff role · {{ member.role|staff_role_label }}</div>
     </div>
     {% if owner and appointment %}
     <a class="btn btn-outline-primary" href="{% url 'organization:position_roles' member.business_entity_id appointment.position_id %}">Manage position roles</a>

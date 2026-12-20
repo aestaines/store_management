@@ -3,7 +3,7 @@
 {% block heading %}Import personnel{% endblock %}
 {% block content %}
 
-<p class="text-muted">Upload a CSV or XLSX file for one business. New accounts use Personnel. Legacy job labels do not grant permissions. Accounts remain pending and cannot sign in until activated.</p>
+<p class="text-muted">Upload a CSV or XLSX file for one business. New accounts have the User role. Legacy job labels do not grant permissions. Accounts remain pending and cannot sign in until activated.</p>
 <a class="btn btn-outline-secondary mb-3" href="{% url 'accounts:personnel_list' %}{% if entity %}?business={{ entity.pk }}{% endif %}">Back to personnel</a> <a class="btn btn-outline-secondary mb-3" href="{% url 'accounts:personnel_import_history' %}">Import history</a>
 {% for error in errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
 <div class="card mb-3"><div class="card-body">
@@ -20,7 +20,7 @@
 <div class="card"><div class="card-header">{{ entity.registered_name }} — {% if preview %}Preview{% else %}Import results{% endif %}</div>
 <div class="card-body"><p><span class="badge text-bg-success">{{ valid_count }} {% if preview %}valid{% else %}created{% endif %}</span> <span class="badge text-bg-danger">{{ invalid_count }} rejected</span></p>
 <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Row</th><th>Employee ID</th><th>Username</th><th>Email</th><th>Role</th><th>Result</th></tr></thead><tbody>
-{% for result in results %}<tr><td>{{ result.row.original_row }}</td><td>{{ result.row.employee_id }}</td><td>{{ result.row.username }}</td><td>{{ result.row.email }}</td><td>Personnel</td><td>{% if result.valid %}{% if preview %}Ready{% else %}Pending account created{% endif %}{% else %}{{ result.errors|join:"; " }}{% endif %}</td></tr>{% endfor %}
+{% for result in results %}<tr><td>{{ result.row.original_row }}</td><td>{{ result.row.employee_id }}</td><td>{{ result.row.username }}</td><td>{{ result.row.email }}</td><td>User</td><td>{% if result.valid %}{% if preview %}Ready{% else %}Pending account created{% endif %}{% else %}{{ result.errors|join:"; " }}{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
 {% if preview and valid_count %}<form method="post">{% csrf_token %}<input type="hidden" name="token" value="{{ token }}"><p class="small text-muted">Confirm to import valid rows only. All rows are revalidated before creation.</p><button class="btn btn-primary" name="action" value="confirm">Confirm import</button></form>{% endif %}
 {% if completed and invalid_count %}<a class="btn btn-outline-primary" href="{% url 'accounts:personnel_import_rejected' receipt.pk %}">Download rejected CSV</a> <a class="btn btn-outline-primary" href="{% url 'accounts:personnel_import_rejected' receipt.pk %}?format=xlsx">Download rejected XLSX</a>{% endif %}

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 850 370" font-family="Arial,sans-serif" font-size="15" fill="#18324a">
+<title>My access proposal showing available tools and an empty state</title>
+<rect width="850" height="370" rx="14" fill="#edf2f8"/>
+<rect x="20" y="20" width="470" height="330" rx="14" fill="white"/>
+<text x="46" y="58" font-size="22" font-weight="bold">My access</text>
+<text x="46" y="89">User · Sales associate</text>
+<rect x="46" y="112" width="120" height="36" rx="8" fill="#2259b0"/>
+<text x="62" y="135" fill="white">Main branch</text><text x="190" y="135">North branch</text>
+<text x="46" y="189" font-weight="bold">Available tools</text>
+<path d="M46 205H462 M46 260H462" stroke="#dbe4ee"/>
+<text x="46" y="239">View products</text><text x="46" y="296">View sales</text>
+<g fill="#2259b0"><text x="395" y="239">Open →</text><text x="395" y="296">Open →</text></g>
+<rect x="510" y="20" width="320" height="330" rx="14" fill="#17253a"/>
+<g fill="white"><text x="535" y="58" font-size="22" font-weight="bold">My access</text>
+<text x="535" y="89">User · Sales associate</text>
+<text x="535" y="135">North branch</text>
+<text x="535" y="191" font-weight="bold">No tools available here</text>
+<text x="535" y="228">Select another assigned branch</text>
+<text x="535" y="252">or contact your business</text>
+<text x="535" y="276">administrator.</text></g></svg>
