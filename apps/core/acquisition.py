@@ -16,11 +16,11 @@ from .utils import listing_pagination
 
 
 def offers():
-    return SubscriptionPlan.objects.filter(is_public=True, is_active=True, price__gt=0).order_by("price", "code", "-version")
+    return SubscriptionPlan.objects.filter(is_public=True, is_active=True, price__gt=0).order_by("display_order", "price", "code", "-version")
 
 
 def caption(plan):
-    return f"{plan.code} v{plan.version} · {plan.terms}"
+    return f"{plan.public_name} · {plan.terms}"
 
 
 class OfferChoice(forms.ModelChoiceField):
