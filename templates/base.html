@@ -42,6 +42,7 @@
       </span>
     </div>
     {% block topbar_extra %}{% endblock %}
+    <a class="btn btn-light btn-sm position-relative" href="{% url 'core:notifications' %}" aria-label="Notifications ({{ unread_notifications }} unread)" title="Notifications"><i class="fa-regular fa-bell"></i>{% if unread_notifications %}<span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">{{ unread_notifications }}</span>{% endif %}</a>
     <form id="appearanceToggle" action="{% url 'accounts:appearance' %}" method="post" data-no-loading>{% csrf_token %}
       <button type="button" class="btn btn-light btn-sm" aria-label="Switch display mode" title="Switch display mode"><i class="fa-solid fa-moon" aria-hidden="true"></i></button>
       <span class="visually-hidden" role="status"></span>

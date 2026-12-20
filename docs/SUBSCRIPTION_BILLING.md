@@ -29,4 +29,12 @@ Open My Subscription to see businesses for which you are the active primary owne
 - One verified method and reference pair can settle only one statement. Approval and direct recording extend the end date once by a calendar month or year from the later of verification and the previous end. The day is clamped to the last valid day in the target month, using the configured time zone. Pauses and module suspensions remain in force.
 - Owners only see records for their current businesses. Platform super administrators can review all subscription statements. Proofs are re-encoded as JPEG and held in the database behind an authenticated view. Include them in protected backup, capacity and retention planning.
 - Totals cover matching businesses and plan codes across all statement statuses. Outstanding includes pending proof. Collections are grouped by verification time, not bank settlement time. The statement and cash collection summary are operational records. No tax invoice or accounting journal is generated.
-- Payments are manual. No gateway, recurring debit, automatic statement generation, outbound email, SMS or changes to live staff permissions are included. Expiration notices appear on the owner dashboard.
+- Payments are manual. No gateway, recurring debit, automatic statement generation, SMS or changes to live staff permissions are included. Expiration notices appear on the owner dashboard.
+
+## Payment notifications
+
+Apply core 0007 before serving requests. Owners see a bell on signed-in pages. Submitting a proof creates a pending acknowledgement for the current authorized primary owner and a review alert for each active platform super administrator. Approval and direct recording send the owner a verified amount and new end date. Rejections direct the owner to the statement to see the reason and resubmit. Cancellation also alerts the owner. A verified term extension leaves any pause or suspension in force.
+
+The bell updates on page load. Opening a notification marks it read. Billing access is checked again when listing notices, opening the statement and sending mail. Notifications start with new events. They do not backfill old payments.
+
+Email uses the existing branded template and Django email backend. Configure SMTP, sender and `BILLING_SITE_URL` (the trusted public HTTPS origin, without a path) for deployment. Without that setting, links use the request origin. Console mode prints email locally. The application attempts delivery once after commit for recipients with an email address. Failures are logged and do not reverse payment. There is no retry worker. Messages exclude files, account instructions and transfer references.

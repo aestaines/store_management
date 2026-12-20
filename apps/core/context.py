@@ -28,6 +28,8 @@ def app_context(request):
         current = ""
         if match and match.url_name:
             current = f"{match.namespace}:{match.url_name}" if match.namespace else match.url_name
+        from .notices import unread
+        ctx["unread_notifications"] = cache(lambda: unread(user))
         ctx["nav"] = build_navigation(user, current)
         ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)
         ctx["workspace"]["page"] = current.split(":")[-1].replace("_", " ").capitalize()

@@ -13,5 +13,6 @@
   <input type="hidden" name="next" value="{{ next }}">
   <button class="btn btn-brand w-100 py-2" type="submit"><i class="fa-solid fa-right-to-bracket me-1"></i>Log in</button>
 </form>
+<div class="text-center mt-3 small">New to AESBizNiz? <a href="{% url 'register' %}">Register your store</a></div>
 <div class="text-center mt-3"><a href="{% url 'home' %}" class="small text-decoration-none"><i class="fa-solid fa-arrow-left me-1"></i>Back to home</a></div>
 {% endblock %}

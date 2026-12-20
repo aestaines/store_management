@@ -3,10 +3,15 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
-from apps.core import views as core_views
+from django.views.generic import TemplateView
+from apps.core import acquisition, views as core_views
 
 urlpatterns = [
     path("", core_views.home, name="home"),
+    path("features/", TemplateView.as_view(template_name="public/features.html"), name="features"),
+    path("pricing/", acquisition.pricing, name="pricing"),
+    path("register/", acquisition.register, name="register"),
+    path("register/received/", TemplateView.as_view(template_name="public/received.html"), name="registration_received"),
     path("admin/", admin.site.urls),
     path("core/", include("apps.core.urls")),
     path("organization/", include("apps.organization.urls")),

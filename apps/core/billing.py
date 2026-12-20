@@ -18,6 +18,7 @@ from django.views.decorators.http import require_GET, require_http_methods
 from apps.accounts.business_access import business_entities_for_user
 from apps.audit_logs.services import Action, record
 from .models import BillingStatement, BusinessSubscription, PaymentAttachment, SubscriptionPayment
+from .notices import notify
 from .payment_files import admin_attachments, payment_image
 from .subscriptions import platform_only
 from .utils import listing_pagination
@@ -208,6 +209,7 @@ def _process(request, pk, sub_id, payment_data, attachments):
            new={"business_id": sub.business_id, "attachments": len(attachments), "status": bill.status, "operation": operation,
                 "payment_id": payment.pk if payment else None, "amount": str(bill.amount),
                 "renewed_until": bill.renewed_until.isoformat() if bill.renewed_until else None})
+    notify(request, bill)
 
 
 @login_required

@@ -60,3 +60,13 @@ A **Protected** lock indicates an existing subscription (including paused or exp
 ### Release sequence
 
 Publish only trusted module definitions. Check business eligibility, staff capability, branch scope and resource ownership at each backend entry point before using the plan to drive live menus. Pilot the product-to-purchase-to-sale-to-report cycle with two independent businesses. Use the manual renewal workflow only after agreeing on commercial terms. Never infer payment or a staff grant from an active plan.
+
+### Public plans and store registration
+
+Core 0007 starts every plan as private. In **Subscriptions → Plans**, choose **List publicly** for an active, priced revision and confirm. Check the code, revision, price, period and module names first. **Hide** removes the offer from public pricing and registration. Hide unused listings before editing or deleting. Hiding has no effect on existing subscribers. Publish only packages that are ready to offer.
+
+Visitors can try a local sample checkout at `/`, explore `/features/`, compare offers at `/pricing/` and request setup at `/register/`. With no public offers, the pricing page invites a quote request. The sample checkout resets on reload and does not write sales or stock. No signup payment is taken.
+
+A consented submission saves contact details, branch count and the requested terms for follow-up. The bell counts new requests for platform super administrators. Open **Subscriptions → Registration requests** to search and filter requests, contact the owner separately, mark Contacted and close after review. Verify the contact and ownership independently before using Add business and the normal enrollment process. Requests do not create logins, business records or subscriptions. The new-request count clears as requests leave New.
+
+Use a shared Django cache and correctly configured client IP handling on multi-worker deployments. The form limits submissions to ten attempts per remote address in ten minutes. Set an appropriate retention period for contact information and review stored requests regularly. Closing a request retains it.

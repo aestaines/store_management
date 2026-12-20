@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Registration requests{% endblock %}
+{% block heading %}Registration requests{% endblock %}
+{% block content %}
+{% include "core/subscriptions/_tabs.html" with requests_tab=True %}
+<section class="card org-panel">
+  <div class="org-heading"><div><h2>Store inquiries <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
+    <p>Verify the owner and agree on terms before setting up a business. Updating a request does not create an account.</p></div>
+    <a class="btn btn-primary" href="{% url 'stores:business_entity_create' %}"><i class="fa-solid fa-plus"></i> Add business</a></div>
+  <form method="get" class="org-toolbar">
+    <input type="search" class="form-control" name="q" value="{{ q }}" placeholder="Business, contact or email" aria-label="Search requests">
+    <select class="form-select" name="status" aria-label="Request status"><option value="">All statuses</option>
+      {% for key,label in choices %}<option value="{{ key }}" {% if status == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    {% include "partials/_filter_actions.html" %}
+  </form>
+  <div class="table-responsive"><table class="table org-table table-hover align-middle">
+    <thead><tr><th>Received</th><th>Business</th><th>Contact</th><th>Plan requested</th><th>Status</th></tr></thead>
+    <tbody>{% for lead in page_obj %}<tr>
+      <td>{{ lead.created_at }}</td><td><strong>{{ lead.business }}</strong><div class="org-sub">{{ lead.branches }} branch{{ lead.branches|pluralize:"es" }}</div></td>
+      <td>{{ lead.contact }}<div class="org-sub">{{ lead.email }}</div></td><td>{{ lead.requested_terms|default:"Help me choose" }}</td>
+      <td><form method="post" class="d-flex gap-2" action="{% url 'core:update_request' lead.pk %}">{% csrf_token %}
+      <select class="form-select w-auto" name="status" aria-label="Status for {{ lead.business }}">{% for key,label in choices %}<option value="{{ key }}" {% if lead.status == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <button class="btn org-icon" aria-label="Save status" title="Save status"><i class="fa-solid fa-check"></i></button></form></td>
+    </tr>{% empty %}<tr><td colspan="5" class="text-center p-4">No matching requests.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% include "partials/_pagination.html" %}
+</section>
+{% endblock %}

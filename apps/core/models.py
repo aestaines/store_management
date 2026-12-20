@@ -29,6 +29,7 @@ class SubscriptionPlan(models.Model):
     """One revision. Publish a new revision to change the module set."""
 
     code = models.SlugField(max_length=50)
+    is_public = models.BooleanField(default=False)
     version = models.PositiveIntegerField()
     price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     cycle = models.CharField(max_length=8, blank=True, choices=[("monthly", "Monthly"), ("annual", "Annual")])
@@ -144,3 +145,31 @@ class PaymentAttachment(TimeStampedModel):
 
     class Meta:
         default_permissions = ()
+
+
+class BillingNotice(TimeStampedModel):
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    statement = models.ForeignKey(BillingStatement, on_delete=models.CASCADE)
+    platform = models.BooleanField(default=False)
+    title = models.CharField(max_length=100)
+    message = models.CharField(max_length=500)
+    read_at = models.DateTimeField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        indexes = [models.Index(fields=["recipient", "read_at"])]
+
+
+class RegistrationRequest(TimeStampedModel):
+    business = models.CharField(max_length=150)
+    contact = models.CharField(max_length=100)
+    email = models.EmailField()
+    branches = models.PositiveIntegerField()
+    requested_terms = models.CharField(max_length=180, blank=True)
+    status = models.CharField(max_length=12, default="new", choices=[
+        ("new", "New"), ("contacted", "Contacted"), ("closed", "Closed"),
+    ])
+
+    class Meta:
+        default_permissions = ()
+        indexes = [models.Index(fields=["status", "created_at"])]
