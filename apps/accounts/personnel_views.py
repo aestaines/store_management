@@ -143,6 +143,10 @@ def personnel_edit(request, pk):
         else:
             messages.success(request, "Personnel updated.")
             return redirect("accounts:personnel_list")
+    membership.can_manage_permissions = (
+        membership.lifecycle_status in ("pending", "active")
+        and bool(editable_override_codes(request.user, membership.business_entity))
+    )
     return render(request, "accounts/personnel_edit.html", {"form": form, "membership": membership, "has_photo": PersonnelPhoto.objects.filter(membership=membership).exists()})
 
 

@@ -1,10 +1,10 @@
-from django.test import SimpleTestCase
+from django.test import TestCase
 from unittest.mock import Mock
 
 from apps.accounts.staff_permissions import configured_permissions
 
 
-class ConfiguredPermissionTests(SimpleTestCase):
+class ConfiguredPermissionTests(TestCase):
     def test_inherit_allow_deny_and_excluded_codes(self):
         member = Mock(role="Cashier")
         member.permission_overrides.values_list.return_value = [
@@ -151,3 +151,27 @@ class StaffOverrideServiceTests(TestCase):
                 membership_id=self.member.pk, overrides={}, expected_version=version)
         self.assertEqual(dict(self.member.permission_overrides.values_list("code", "decision")),
                          {"view_sales": "deny"})
+
+    def test_saved_template_and_individual_override_are_shown_after_save(self):
+        from django.contrib.auth.models import Group, Permission
+        from django.urls import reverse
+        from apps.accounts.staff_permissions import ELIGIBLE_CODES
+
+        cashier, _ = Group.objects.get_or_create(name="Cashier")
+        cashier.permissions.set(Permission.objects.filter(content_type__app_label="accounts",
+                                                          codename="view_products"))
+        self.assertEqual(configured_permissions(self.member), {"view_products"})
+        self.client.force_login(self.owner)
+        url = reverse("accounts:personnel_permissions", args=[self.member.pk])
+        data = {code: "inherit" for code in ELIGIBLE_CODES}
+        data.update(action="save", version=self.client.get(url).context["version"],
+                    view_inventory="allow", view_products="deny")
+        response = self.client.post(url, data, follow=True)
+        self.assertRedirects(response, url)
+        self.assertEqual(configured_permissions(self.member), {"view_inventory"})
+        rows = {r["code"]: r for group in response.context["groups"] for r in group["rows"]}
+        self.assertTrue(rows["view_products"]["default"])
+        self.assertFalse(rows["view_products"]["configured"])
+        self.assertTrue(rows["view_inventory"]["configured"])
+        self.assertContains(response, "Saved · Allow")
+        self.assertContains(response, "Saved · Deny")

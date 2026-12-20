@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 458" font-family="Arial,sans-serif" font-size="15" fill="#173251">
+<rect width="950" height="458" rx="18" fill="#edf2f8"/>
+<rect x="20" y="20" width="570" height="418" rx="16" fill="white"/>
+<text x="44" y="55" font-size="20" font-weight="bold">Personnel permissions</text>
+<text x="44" y="85">Maria Cruz · Sales associate</text>
+<rect x="44" y="105" width="120" height="34" rx="8" fill="#215ac1"/>
+<text x="62" y="127" fill="white">Main branch</text><text x="187" y="127">North branch</text>
+<text x="44" y="175" font-weight="bold">Sales viewer · Needs approval</text>
+<text x="44" y="201">View sales</text>
+<rect x="45" y="222" width="15" height="15" rx="3" fill="none" stroke="#506687"/>
+<text x="70" y="235">Reviewed for Maria at Main branch</text>
+<rect x="410" y="211" width="145" height="36" rx="8" fill="#215ac1"/>
+<text x="437" y="234" fill="white">Approve role</text>
+<path d="M44 267H560" stroke="#cfdaea"/>
+<text x="44" y="302" font-weight="bold">Individual permissions</text>
+<text x="44" y="330">View sales transactions</text>
+<text x="44" y="353" fill="#54708d">Template · On　 Saved · Inherit</text>
+<rect x="326" y="318" width="77" height="34" rx="7" fill="#506687"/>
+<text x="341" y="340" fill="white">Inherit</text><text x="415" y="340">Allow　　 Deny</text>
+<text x="44" y="405" fill="#215ac1">Save permissions</text>
+<rect x="612" y="20" width="318" height="418" rx="16" fill="#192333"/>
+<g fill="white">
+<text x="637" y="55" font-size="20" font-weight="bold">My permissions</text>
+<text x="637" y="85">Maria Cruz · Sales associate</text>
+<text x="637" y="126">Main branch　　 North branch</text>
+<text x="637" y="175">Sales viewer · Approved</text>
+<rect x="633" y="196" width="275" height="100" rx="10" fill="#30435b"/>
+<text x="651" y="227" font-weight="bold">Available now</text>
+<text x="651" y="268" fill="#a3cdff">View sales →</text>
+<text x="637" y="341" font-weight="bold">Saved configuration</text>
+<text x="637" y="375">Sales　　 Inherit · On</text>
+</g></svg>

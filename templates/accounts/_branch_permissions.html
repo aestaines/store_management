@@ -1,0 +1,60 @@
+<section class="card card-body mb-3">
+  <div class="d-flex flex-wrap gap-3 align-items-start justify-content-between">
+    <div>
+      <h2 class="h5">{{ member.user.display_name }}</h2>
+      <div>{{ member.business_entity.registered_name }} · {{ member.get_lifecycle_status_display }}</div>
+      <div class="text-muted">Job position · {{ appointment.position.title|default:"Unassigned" }}</div>
+      <div class="text-muted">Personnel template · {{ member.role }}</div>
+    </div>
+    {% if owner and appointment %}
+    <a class="btn btn-outline-primary" href="{% url 'organization:position_roles' member.business_entity_id appointment.position_id %}">Manage position roles</a>
+    {% endif %}
+  </div>
+  {% if branches %}
+  <nav class="d-flex flex-wrap gap-2 mt-3" aria-label="Assigned branches">
+    {% for b in branches %}
+    <a class="btn btn-sm {% if branch.pk == b.pk %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{% querystring branch=b.pk %}">{{ b.name }} · {{ b.code }}</a>
+    {% endfor %}
+  </nav>
+  {% else %}<p class="mt-3 mb-0">Assign an active branch before approving a role.</p>{% endif %}
+  {% if not appointment %}<p class="mt-2 mb-0">Assign a job position in Organization to see its recommended roles.</p>{% endif %}
+</section>
+{% if branch %}
+<section class="card card-body mb-3">
+  <h2 class="h5">Branch permissions · {{ branch.name }}</h2>
+  <p class="small text-muted">A position recommends roles. The business owner approves each role per branch. Individual denials take precedence.</p>
+  {% for card in cards %}
+  <div class="border-top py-3">
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+      <strong>{{ card.role.name }}</strong>
+      {% if card.approved %}<span class="badge text-bg-primary">Approved</span>
+      {% elif card.suggested %}<span class="badge text-bg-secondary">Needs approval</span>
+      {% else %}<span class="badge text-bg-warning">No longer recommended</span>{% endif %}
+    </div>
+    <div class="my-2">{{ card.labels|join:" · " }}</div>
+    {% if owner %}
+    <form method="post" class="d-flex flex-wrap gap-2 align-items-center">
+      {% csrf_token %}
+      <input type="hidden" name="branch" value="{{ branch.pk }}">
+      <input type="hidden" name="review" value="{{ card.token }}">
+      {% if card.suggested and not card.approved %}
+        {% if member.restricted_login and member.is_active %}
+        <label class="small"><input type="checkbox" name="confirm" value="yes" required> I reviewed the actions for {{ member.user.display_name }} at {{ branch.name }}.</label>
+        <button name="action" value="approve" class="btn btn-sm btn-primary">Approve role</button>
+        {% else %}<span class="small text-muted">Requires an activated personnel account with an assigned primary branch.</span>{% endif %}
+      {% endif %}
+      {% if card.assigned %}<button name="action" value="revoke" class="btn btn-sm btn-outline-danger" formnovalidate>Revoke role</button>{% endif %}
+    </form>
+    {% endif %}
+  </div>
+  {% empty %}<p>No roles assigned or recommended for this branch.</p>{% endfor %}
+  <div class="rounded bg-body-tertiary p-3">
+    <h3 class="h6">Available now</h3>
+    {% for module, label in reads.items %}
+      {% if destination %}<span class="badge text-bg-success">{{ label }}</span>
+      {% else %}<a class="btn btn-sm btn-primary" href="{% url 'accounts:branch_records' module %}?branch={{ branch.pk }}">{{ label }}</a>{% endif %}
+    {% empty %}<div>No branch views enabled.</div>{% endfor %}
+    <p class="mb-0 mt-2 small text-muted">Only approved read-only product, stock and sales views are connected. Plan, branch setup and individual denials can limit access. POS checkout and other actions remain unavailable here.</p>
+  </div>
+</section>
+{% endif %}

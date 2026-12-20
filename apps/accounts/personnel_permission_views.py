@@ -4,13 +4,18 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 from apps.core.decorators import access_required
-from .business_access import can_manage_business_administrators
+from django.views.decorators.cache import never_cache
+from apps.core.utils import listing_pagination
+from .business_access import business_administration_role
+from .branch_permissions import appointment_for, branches_for, branch_review, decide, live_reads
+from .personnel_middleware import validated_personnel_membership
 from .personnel import personnel_for_user
-from .roles import MODULE_PERMISSIONS, ROLE_PERMISSIONS
-from .staff_permissions import ELIGIBLE_CODES, replace_staff_overrides, editable_override_codes, configuration_version
+from .roles import MODULE_PERMISSIONS, PERMISSION_SECTIONS
+from .staff_permissions import ELIGIBLE_CODES, replace_staff_overrides, editable_override_codes, configuration_version, role_defaults
 
 
 @access_required()
+@never_cache
 @require_http_methods(["GET", "POST"])
 def manage(request, pk):
     member = get_object_or_404(personnel_for_user(request.user), pk=pk)
@@ -30,6 +35,10 @@ def manage(request, pk):
     if request.method == "POST":
         try:
             action = request.POST.get("action")
+            if action in ("approve", "revoke"):
+                decide(request.user, member, request.POST)
+                messages.success(request, "Branch approval saved." if action == "approve" else "Branch role revoked.")
+                return redirect(request.get_full_path())
             if action == "reset":
                 desired = {code: decision for code, decision in current.items() if code not in editable}
             elif action == "save":
@@ -49,32 +58,85 @@ def manage(request, pk):
             messages.error(request, " ".join(exc.messages))
         else:
             messages.success(request, "Personnel permission configuration saved.")
-            return redirect(destination)
-    from apps.organization.models import PersonnelPositionAssignment
-    from apps.core.functional_roles import suggested_roles
-    appointment = PersonnelPositionAssignment.objects.filter(
-        membership=member, ended_at__isnull=True, position__is_active=True,
-        position__business_entity=member.business_entity,
-    ).select_related("position").first()
-    suggestions = ()
-    if (appointment and member.user.store_id and member.is_active and not request.user.is_superuser
-            and member.business_entity.primary_owner_id == request.user.pk):
-        suggestions = suggested_roles(actor=request.user, business_id=member.business_entity_id,
-                                      member_id=member.pk, branch_id=member.user.store_id)
-    defaults = ROLE_PERMISSIONS.get(member.role, ())
-    rows = [{"code": code, "label": label, "default": code in defaults,
-             "decision": current.get(code, "inherit"), "editable": code in editable}
-            for code, label in MODULE_PERMISSIONS if code in ELIGIBLE_CODES]
-    categories = [
-        ("Dashboard and reports", ("view_dashboard", "view_reports", "view_financial_reports")),
-        ("Sales and customers", ("use_pos", "apply_discounts", "manage_customers", "view_sales", "manage_sales_returns", "verify_payment_proofs")),
-        ("Catalog and inventory", ("view_products", "manage_products", "view_cost_price", "view_inventory", "manage_inventory")),
-        ("Purchasing and expenses", ("receive_stock", "manage_suppliers", "manage_purchases", "approve_purchases", "manage_expenses")),
-    ]
-    groups = [{"label": label, "rows": [row for row in rows if row["code"] in codes]}
-              for label, codes in categories]
-    remaining = [row for row in rows if not any(row["code"] in codes for _, codes in categories)]
-    if remaining:
-        groups.append({"label": "Other permissions", "rows": remaining})
-    return render(request, "accounts/personnel_permissions.html",
-                  {"member": member, "appointment": appointment, "suggestions": suggestions, "groups": groups, "destination": destination, "full_reset": editable == ELIGIBLE_CODES, "version": configuration_version(member.role, current)})
+            return redirect(destination if action == "reset" else request.get_full_path())
+    owner = business_administration_role(request.user, member.business_entity) == "owner"
+    return render(request, "accounts/personnel_permissions.html", {
+        **summary(request, member, owner), "destination": destination,
+        "groups": permission_rows(member, current, editable), "decisions": ("inherit", "allow", "deny"),
+        "full_reset": editable == ELIGIBLE_CODES, "version": configuration_version(member.role, current),
+    })
+
+
+def permission_rows(member, current, editable=()):
+    defaults = role_defaults(member.role)
+    labels = dict(MODULE_PERMISSIONS)
+    groups = []
+    for title, codes in PERMISSION_SECTIONS.items():
+        rows = []
+        for code in codes:
+            if code not in ELIGIBLE_CODES:
+                continue
+            decision = current.get(code, "inherit")
+            rows.append(dict(code=code, label=labels[code], default=code in defaults,
+                             decision=decision, editable=code in editable,
+                             configured=decision == "allow" or (decision == "inherit" and code in defaults)))
+        if rows:
+            groups.append({"label": title, "rows": rows})
+    return groups
+
+
+def summary(request, member, owner=False):
+    appointment = appointment_for(member)
+    branches = list(branches_for(member))
+    key = request.GET.get("branch")
+    if key is None:
+        branch = next((b for b in branches if b.pk == member.user.store_id), branches[0] if branches else None)
+    else:
+        branch = next((b for b in branches if str(b.pk) == key), None)
+        if not branch:
+            raise PermissionDenied
+    cards = branch_review(member, branch, appointment) if branch else []
+    reads = live_reads(member, branch, cards) if branch else {}
+    return dict(member=member, appointment=appointment, branches=branches, branch=branch,
+                cards=cards, reads=reads, owner=owner)
+
+
+@access_required()
+@never_cache
+@require_http_methods(["GET"])
+def my_permissions(request):
+    member = validated_personnel_membership(request.user)
+    context = summary(request, member)
+    current = dict(member.permission_overrides.values_list("code", "decision"))
+    context["groups"] = permission_rows(member, current)
+    return render(request, "accounts/my_permissions.html", context)
+
+
+@access_required()
+@never_cache
+@require_http_methods(["GET"])
+def branch_records(request, module):
+    from apps.catalog.models import ProductVariant
+    from apps.inventory.models import StockLevel
+    from apps.sales.models import Sale
+
+    member = validated_personnel_membership(request.user)
+    context = summary(request, member)
+    branch = context["branch"]
+    if not request.GET.get("branch") or module not in context["reads"]:
+        raise PermissionDenied
+    if module == "sales":
+        rows = Sale.objects.filter(store=branch, warehouse__store=branch).values(
+            "number", "created_at", "status", "total").order_by("-created_at", "-pk")
+    elif module == "inventory":
+        rows = StockLevel.objects.filter(warehouse__store=branch, warehouse__is_active=True).values(
+            "variant__sku", "variant__product__name", "warehouse__name", "quantity").order_by("variant__sku", "pk")
+    elif module == "catalog":
+        rows = ProductVariant.objects.filter(
+            stock_levels__warehouse__store=branch, stock_levels__warehouse__is_active=True, is_active=True,
+        ).values("sku", "product__name", "name", "selling_price").distinct().order_by("sku")
+    else:
+        raise PermissionDenied
+    return render(request, "accounts/branch_records.html", {
+        **listing_pagination(request, rows), "branch": branch, "module": module,
+    })

@@ -46,11 +46,25 @@ def editable_override_codes(actor, entity):
                      if has_business_permission(actor, entity, capability))
 
 
+def role_defaults(role):
+    """Saved platform template, including a deliberately empty group."""
+    from django.contrib.auth.models import Group
+
+    if role not in STAFF_ROLES or role not in ROLE_PERMISSIONS:
+        return frozenset()
+    group = Group.objects.filter(name=role).first()
+    if group is None:
+        return ELIGIBLE_CODES.intersection(ROLE_PERMISSIONS.get(role, ()))
+    return frozenset(group.permissions.filter(
+        content_type__app_label="accounts", content_type__model="access", codename__in=ELIGIBLE_CODES,
+    ).values_list("codename", flat=True))
+
+
 def configured_permissions(membership):
     """Return configured permissions, including for pending staff, for review only."""
     if membership.role not in STAFF_ROLES:
         return frozenset()
-    result = set(ROLE_PERMISSIONS.get(membership.role, ())) & ELIGIBLE_CODES
+    result = set(role_defaults(membership.role))
     for code, decision in membership.permission_overrides.values_list("code", "decision"):
         if code not in ELIGIBLE_CODES:
             continue
@@ -62,7 +76,7 @@ def configured_permissions(membership):
 
 
 def configuration_version(role, overrides):
-    return hashlib.sha256(json.dumps([role, overrides], sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([role, sorted(role_defaults(role)), overrides], sort_keys=True).encode()).hexdigest()
 
 
 @transaction.atomic

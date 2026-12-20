@@ -124,6 +124,7 @@ def set_assignment(*, actor, business_id, role_id, member_id, branch_id, active)
         return assignment
     if assignment is None:
         assignment = BranchRoleAssignment(role=role, member_id=member_id, branch_id=branch_id)
+    assignment.approval = {}
     assignment.is_active = active
     assignment.save()
     record(Action.PERMISSION_CHANGE, "core", user=actor, instance=assignment,
@@ -171,6 +172,12 @@ def set_position_recommendations(*, actor, business_id, position_id, role_ids):
     previous = sorted(position.recommended_roles.values_list("pk", flat=True))
     requested = [role.pk for role in roles]
     if previous != requested:
+        removed = set(previous) - set(requested)
+        if removed:
+            BranchRoleAssignment.objects.filter(
+                member__business_entity=business, role__business=business,
+                role_id__in=removed, approval__position=position.pk,
+            ).update(approval={})
         position.recommended_roles.set(roles)
         record(Action.CONFIG, "core", user=actor, instance=position,
                old={"role_ids": previous}, new={"business_id": business.pk, "role_ids": requested},
@@ -210,7 +217,8 @@ def revoke_departing_roles(*, user_id, actor=None, branch_id=None, member_id=Non
     ).order_by("pk")
     for row in rows:
         row.is_active = False
-        row.save(update_fields=["is_active", "updated_at"])
+        row.approval = {}
+        row.save(update_fields=["is_active", "updated_at", "approval"])
         record(Action.PERMISSION_CHANGE, "core", user=actor, username="store_access",
                instance=row, old={"active": True},
                new=dict(active=False, role_id=row.role_id, branch_id=row.branch_id,

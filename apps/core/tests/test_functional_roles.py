@@ -151,8 +151,9 @@ class FunctionalRoleTests(TestCase):
         self.staff.save(update_fields=["store"])
         self.client.force_login(self.owner)
         page = self.client.get(reverse("accounts:personnel_permissions", args=[self.member.pk]))
-        self.assertEqual(page.context["suggestions"], (role,))
-        self.assertContains(page, "Suggested roles for the primary branch")
+        self.assertEqual([card["role"] for card in page.context["cards"]], [role])
+        self.assertContains(page, "Needs approval")
+        self.assertFalse(page.context["reads"])
         listing = self.client.get(reverse("accounts:personnel_list"), {"position": position.pk})
         self.assertEqual(listing.context["page_obj"][0].position_title, position.title)
         self.assertFalse(BranchRoleAssignment.objects.exists())
@@ -234,3 +235,82 @@ class FunctionalRoleTests(TestCase):
                 deactivate_staff_branch(actor=self.owner, business_entity=self.biz,
                                         user=self.staff, store=self.branch)
         self.assertTrue(preview_actions(**self.scope))
+
+    def setup_approval(self):
+        UserStoreAssignment.objects.filter(user=self.staff, store=self.foreign).delete()
+        self.staff.store = self.branch
+        self.staff.save(update_fields=["store"])
+        self.member.restricted_login = True
+        self.member.save(update_fields=["restricted_login"])
+        self.title = self.position()
+        self.viewer = self.role("sales_viewer")
+        self.recommend(self.title, [self.viewer])
+        self.appointment = PersonnelPositionAssignment.objects.create(membership=self.member, position=self.title)
+        self.client.force_login(self.owner)
+        self.editor = reverse("accounts:personnel_permissions", args=[self.member.pk])
+        self.page = reverse("accounts:branch_records", args=["sales"])
+        card = self.client.get(self.editor).context["cards"][0]
+        self.approval = dict(action="approve", branch=self.branch.pk, review=card["token"], confirm="yes")
+
+    def test_owner_review_required_and_grants_only_branch_reads(self):
+        self.setup_approval()
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(self.page, {"branch": self.branch.pk}).status_code, 403)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.post(self.editor, dict(self.approval, confirm="")).status_code, 200)
+        self.assertFalse(BranchRoleAssignment.objects.exists())
+        self.assertRedirects(self.client.post(self.editor, self.approval), self.editor)
+        self.assertEqual(self.client.post(self.editor, self.approval).status_code, 200)
+        self.client.force_login(self.staff)
+        self.assertContains(self.client.get(reverse("accounts:my_permissions")), "View sales")
+        self.assertEqual(self.client.get(self.page, {"branch": self.branch.pk}).status_code, 200)
+        for branch in (self.second, self.foreign):
+            self.assertEqual(self.client.get(self.page, {"branch": branch.pk}).status_code, 403)
+        self.assertEqual(self.client.get(reverse("sales:pos")).status_code, 403)
+        self.assertFalse(self.staff.groups.exists())
+        PersonnelPermissionOverride.objects.create(membership=self.member, code="view_sales", decision="deny")
+        self.assertEqual(self.client.get(self.page, {"branch": self.branch.pk}).status_code, 403)
+        self.member.permission_overrides.all().delete()
+        BusinessSubscription.objects.get(business=self.biz).suspended_modules.add("aes.retail.sales")
+        self.assertEqual(self.client.get(self.page, {"branch": self.branch.pk}).status_code, 403)
+
+    def test_stale_reviews_and_legacy_assignments_do_not_open_data(self):
+        self.setup_approval()
+        self.assign(self.viewer)
+        self.assertFalse(self.client.get(self.editor).context["reads"])
+        self.assertEqual(self.client.post(self.editor, self.approval).status_code, 200)
+        self.assertFalse(BranchRoleAssignment.objects.get().approval)
+        self.approval["review"] = self.client.get(self.editor).context["cards"][0]["token"]
+        self.assertRedirects(self.client.post(self.editor, self.approval), self.editor)
+        self.recommend(self.title, [])
+        self.recommend(self.title, [self.viewer])
+        self.assertFalse(self.client.get(self.editor).context["reads"])
+
+    def test_owner_revoke_and_position_change_remove_access(self):
+        self.setup_approval()
+        self.assertRedirects(self.client.post(self.editor, self.approval), self.editor)
+        card = self.client.get(self.editor).context["cards"][0]
+        self.assertRedirects(self.client.post(self.editor, dict(self.approval, action="revoke",
+                                                               review=card["token"])), self.editor)
+        self.assertFalse(self.client.get(self.editor).context["reads"])
+        self.approval["review"] = self.client.get(self.editor).context["cards"][0]["token"]
+        self.assertRedirects(self.client.post(self.editor, self.approval), self.editor)
+        self.appointment.ended_at = timezone.now()
+        self.appointment.save()
+        self.assertFalse(self.client.get(self.editor).context["reads"])
+
+    def test_branch_sales_view_excludes_other_branches_and_businesses(self):
+        from apps.sales.models import Sale
+        from apps.stores.models import Warehouse
+
+        self.setup_approval()
+        for branch in (self.branch, self.second, self.foreign):
+            warehouse = Warehouse.objects.create(store=branch, name="Front", code=branch.code)
+            Sale.objects.create(number=f"SALE-{branch.code}-01", store=branch, warehouse=warehouse,
+                                subtotal=10, total=10)
+        self.assertRedirects(self.client.post(self.editor, self.approval), self.editor)
+        self.client.force_login(self.staff)
+        response = self.client.get(self.page, {"branch": self.branch.pk})
+        self.assertContains(response, "SALE-A-01")
+        self.assertNotContains(response, "SALE-A2-01")
+        self.assertNotContains(response, "SALE-B-01")
