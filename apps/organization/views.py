@@ -70,6 +70,7 @@ def overview(request, business_id):
     pagination = listing_pagination(request, rows.order_by(field, "pk"))
     return render(request, "organization/overview.html", {
         "entity": entity, "tab": tab, **pagination, "q": query, "status": status,
+        "can_edit_resource_capabilities": tab == "positions" and business_administration_role(request.user, entity) == "owner",
         "can_plan_roles": tab == "positions" and business_administration_role(request.user, entity) in ("owner", "administrator") and bool(editable_override_codes(request.user, entity)),
     })
 
