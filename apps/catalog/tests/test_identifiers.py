@@ -1,5 +1,6 @@
-from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.db import IntegrityError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TestCase, TransactionTestCase
 
 from apps.catalog.models import Product, ProductBarcode, ProductVariant
 from apps.catalog.services import find_variant_by_code, generate_internal_barcode, generate_sku
@@ -69,3 +70,41 @@ class IdentifierTests(TestCase):
             self.assertIn("name", duplicate.errors)
             with self.assertRaises(IntegrityError), transaction.atomic():
                 Supplier.objects.create(business_entity=owner, name=data["name"])
+
+
+class BusinessIdentifierMigrationTests(TransactionTestCase):
+    def test_owned_and_unassigned_rows_keep_original_values(self):
+        executor = MigrationExecutor(connection)
+        original = executor.loader.graph.leaf_nodes()
+        before = {"catalog": "0003_product_business_entity", "suppliers": "0002_supplier_business_entity"}
+        previous = [(app, before.get(app, name)) for app, name in original]
+        try:
+            executor.migrate(previous)
+            apps = executor.loader.project_state(previous).apps
+            owner = apps.get_model("stores", "BusinessEntity").objects.create(code="ABC", registered_name="ABC")
+            category = apps.get_model("catalog", "Category").objects.create(code="FOOD", name="Food")
+            unit = apps.get_model("catalog", "UnitOfMeasurement").objects.create(abbreviation="pc", name="Piece")
+            expected = []
+            for i, business in enumerate((None, owner)):
+                product = apps.get_model("catalog", "Product").objects.create(
+                    name=f"Item {i}", category=category, base_unit=unit, business_entity=business,
+                )
+                item = apps.get_model("catalog", "ProductVariant").objects.create(
+                    product=product, sku=f"TEST-{i}", selling_price=10,
+                )
+                barcode = apps.get_model("catalog", "ProductBarcode").objects.create(
+                    variant=item, code=f"00000{i}",
+                )
+                supplier = apps.get_model("suppliers", "Supplier").objects.create(
+                    name=f"Vendor {i}", business_entity=business,
+                )
+                expected.append((item, barcode, supplier, business.pk if business else 0))
+            MigrationExecutor(connection).migrate(original)
+            for item, barcode, supplier, key in expected:
+                for model, old, field in ((ProductVariant, item, "sku"), (ProductBarcode, barcode, "code"),
+                                          (Supplier, supplier, "name")):
+                    current = model.objects.get(pk=old.pk)
+                    self.assertEqual(current.business_key, key)
+                    self.assertEqual(getattr(current, field), getattr(old, field))
+        finally:
+            MigrationExecutor(connection).migrate(original)

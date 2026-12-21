@@ -93,8 +93,8 @@ class UnitConversion(TimeStampedModel):
 def _sync_product_keys(using, ids):
     for pk, owner in Product.objects.using(using).filter(pk__in=ids).values_list("pk", "business_entity_id"):
         key = owner or 0
-        ProductVariant.objects.using(using).filter(product_id=pk).exclude(business_key=key).update(business_key=key)
-        ProductBarcode.objects.using(using).filter(variant__product_id=pk).exclude(business_key=key).update(business_key=key)
+        ProductVariant._base_manager.using(using).filter(product_id=pk).exclude(business_key=key).update(business_key=key)
+        ProductBarcode._base_manager.using(using).filter(variant__product_id=pk).exclude(business_key=key).update(business_key=key)
 
 
 class ProductQuerySet(models.QuerySet):
@@ -110,7 +110,7 @@ class ProductQuerySet(models.QuerySet):
 
 class IdentifierQuerySet(models.QuerySet):
     def update(self, **kwargs):
-        if {"product", "product_id", "variant", "variant_id"}.intersection(kwargs):
+        if {"product", "product_id", "variant", "variant_id", "business_key"}.intersection(kwargs):
             raise ValueError("Save individual records when changing an identifier's parent.")
         return super().update(**kwargs)
 
@@ -241,7 +241,7 @@ class ProductVariant(TimeStampedModel):
 
     def save(self, *args, **kwargs):
         fields = kwargs.get("update_fields")
-        if fields and not {"product", "product_id"}.intersection(fields):
+        if fields and not {"product", "product_id", "business_key"}.intersection(fields):
             return super().save(*args, **kwargs)
         using = kwargs.get("using") or self._state.db or "default"
         with transaction.atomic(using=using):
@@ -251,7 +251,9 @@ class ProductVariant(TimeStampedModel):
             adding = self._state.adding
             super().save(*args, **kwargs)
             if not adding:
-                self.barcodes.using(using).exclude(business_key=self.business_key).update(business_key=self.business_key)
+                ProductBarcode._base_manager.using(using).filter(variant_id=self.pk).exclude(
+                    business_key=self.business_key
+                ).update(business_key=self.business_key)
 
     def __str__(self):
         return self.display_name
@@ -288,7 +290,7 @@ class ProductBarcode(TimeStampedModel):
 
     def save(self, *args, **kwargs):
         fields = kwargs.get("update_fields")
-        if fields and not {"variant", "variant_id"}.intersection(fields):
+        if fields and not {"variant", "variant_id", "business_key"}.intersection(fields):
             return super().save(*args, **kwargs)
         using = kwargs.get("using") or self._state.db or "default"
         with transaction.atomic(using=using):
