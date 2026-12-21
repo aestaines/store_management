@@ -25,7 +25,7 @@ class PopulatedUpgradeTests(TransactionTestCase):
         plan = executor.migration_plan(before)
         self.assertEqual(
             [(m.app_label, m.name) for m, backwards in plan],
-            [("core", "0020_resource_capability"), ("core", "0019_capability_action"), ("core", "0018_module_resource"), ("core", "0017_menu_item"), ("core", "0016_module_availability_and_sidebar"), ("core", "0015_cashier_approval"), ("core", "0014_branch_role_approval"), ("core", "0013_rich_mail"), ("core", "0012_subscription_presentation"),
+            [("organization", "0007_job_position_capability"), ("core", "0020_resource_capability"), ("core", "0019_capability_action"), ("core", "0018_module_resource"), ("core", "0017_menu_item"), ("core", "0016_module_availability_and_sidebar"), ("core", "0015_cashier_approval"), ("core", "0014_branch_role_approval"), ("core", "0013_rich_mail"), ("core", "0012_subscription_presentation"),
              ("core", "0011_chat_media"), ("core", "0010_collaboration"), ("core", "0009_workspace_notifications"), ("core", "0008_application_directory"),
              ("core", "0007_public_plans_requests_and_billing_notices"), ("core", "0006_payment_attachments"), ("core", "0005_subscription_billing"), ("core", "0004_position_role_recommendations"), ("core", "0003_scoped_roles"),
              ("core", "0002_business_subscriptions"), ("core", "0001_initial")],
@@ -93,6 +93,8 @@ class PopulatedUpgradeTests(TransactionTestCase):
         self.assertFalse(ModuleResource.objects.exists())
         self.assertFalse(CapabilityAction.objects.exists())
         self.assertFalse(ResourceCapability.objects.exists())
+        from apps.organization.models import JobPositionCapability
+        self.assertFalse(JobPositionCapability.objects.exists())
 
         upgraded = InternalMail.objects.get(pk=old_mail.pk)
         self.assertEqual(upgraded.body, "**Original** message")
