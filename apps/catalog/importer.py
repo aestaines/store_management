@@ -103,7 +103,7 @@ def import_products(uploaded, *, business_entity_id=None):
     return result
 
 
-def _apply_row(row, errors, business_entity_id):
+def _apply_row(row, errors, business_entity_id=None):
     name = _text(row, "name")
     if not name:
         errors.append("name is required")
