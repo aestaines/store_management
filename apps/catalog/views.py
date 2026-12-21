@@ -460,7 +460,9 @@ def _sort_product_queryset(request, queryset):
     sort_key = request.GET.get("sort", "name")
     direction = request.GET.get("direction", "asc")
 
-    if sort_key not in sort_options:
+    if sort_key not in sort_options or (
+        sort_key == "cost" and not request.user.has_perm("accounts.view_cost_price")
+    ):
         sort_key = "name"
 
     if direction not in ("asc", "desc"):
