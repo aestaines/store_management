@@ -17,14 +17,16 @@
       <input type="search" id="capability-search" class="form-control" placeholder="Search capabilities">
       <label for="capability-filter" class="form-label mt-2">Show resources</label>
       <select id="capability-filter" class="form-select"><option value="all">All resources</option><option value="selected">With selected actions</option></select>
-      <p id="capability-count" class="small text-body-secondary mt-2 mb-0" aria-live="polite"></p>
+      <div class="d-flex flex-wrap gap-2 mb-2"><button type="button" class="btn btn-sm btn-outline-primary" data-bulk="form" data-check="yes">Select all visible</button><button type="button" class="btn btn-sm btn-outline-secondary" data-bulk="form" data-check="no">Clear visible</button></div><p id="capability-count" class="small text-body-secondary mt-2 mb-0" aria-live="polite"></p>
     </div>
     {% for module in matrix %}
     <section class="card card-body mb-3" data-capability-module>
       <h2 class="h5 text-break" data-module-name>{{ module.key }}</h2>
+<div class="d-flex flex-wrap gap-2 mb-2"><button type="button" class="btn btn-sm btn-outline-primary" data-bulk="module" data-check="yes">Select all module</button><button type="button" class="btn btn-sm btn-outline-secondary" data-bulk="module" data-check="no">Clear module</button></div>
       {% for resource in module.resources %}
       <fieldset class="border rounded p-3 mb-2" data-capability-resource>
         <legend class="float-none w-auto fs-6 px-1">{{ resource.name }}</legend>
+<div class="d-flex flex-wrap gap-2 mb-2"><button type="button" class="btn btn-sm btn-outline-primary" data-bulk="resource" data-check="yes">Select all resource</button><button type="button" class="btn btn-sm btn-outline-secondary" data-bulk="resource" data-check="no">Clear resource</button></div>
         <div class="row g-2">
           {% for action in resource.actions %}
           <div class="col-12 col-sm-6 col-lg-4">
@@ -67,6 +69,17 @@
     }
     count.textContent = form.querySelectorAll('input[name="capabilities"]:checked').length + " selected (including hidden search results)";
   }
+  form.addEventListener("click", event => {
+    const button = event.target.closest("button[data-bulk]");
+    if (!button) return;
+    const scope = button.dataset.bulk;
+    const container = scope === "form" ? form : button.closest("[data-capability-" + scope + "]");
+    for (const input of container.querySelectorAll('input[name="capabilities"]')) {
+      if (input.closest("[data-capability-resource]").hidden || input.closest("[data-capability-module]").hidden) continue;
+      input.checked = button.dataset.check === "yes";
+    }
+    refresh();
+  });
   search.addEventListener("input", refresh);
   filter.addEventListener("change", refresh);
   form.addEventListener("change", refresh);
