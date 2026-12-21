@@ -4,7 +4,7 @@ from decimal import Decimal
 from django import forms
 
 from apps.core.forms import BootstrapFormMixin
-from apps.inventory.selectors import allowed_warehouses
+from .scope import PurchaseScope
 from apps.stores.models import Warehouse
 from apps.suppliers.models import Supplier
 
@@ -24,10 +24,12 @@ class OrderForm(BootstrapFormMixin, forms.Form):
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["warehouse"].queryset = allowed_warehouses(user)
+        scope = PurchaseScope(user)
+        self.fields["warehouse"].queryset = scope.warehouses.filter(is_active=True, store__is_active=True).select_related("store")
+        self.fields["supplier"].queryset = scope.suppliers.filter(is_active=True)
         # editing: keep a supplier that was deactivated since the draft was made
         if self.initial.get("supplier"):
-            self.fields["supplier"].queryset = Supplier.objects.filter(is_active=True) | Supplier.objects.filter(pk=self.initial["supplier"])
+            self.fields["supplier"].queryset = scope.suppliers.filter(is_active=True) | scope.suppliers.filter(pk=self.initial["supplier"])
 
     def clean_discount_amount(self):
         return self.cleaned_data.get("discount_amount") or Decimal("0")
@@ -51,4 +53,6 @@ class ReturnForm(BootstrapFormMixin, forms.Form):
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["warehouse"].queryset = allowed_warehouses(user)
+        scope = PurchaseScope(user)
+        self.fields["warehouse"].queryset = scope.warehouses.filter(is_active=True, store__is_active=True).select_related("store")
+        self.fields["supplier"].queryset = scope.suppliers

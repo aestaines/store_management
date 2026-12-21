@@ -6,7 +6,7 @@ from django.views.decorators.http import require_POST
 from apps.audit_logs import services as audit
 from apps.core.crud import apply_search, delete_with_audit, model_form_view, render_list, save_form_with_audit
 from apps.core.decorators import access_required
-from apps.core.scope import scope_store
+from apps.purchases.scope import PurchaseScope
 from apps.core.tables import Column, choice_filter
 
 from .forms import SUPPLIER_FIELDS, SupplierForm, SupplierProductForm
@@ -19,7 +19,8 @@ MANAGE = "accounts.manage_suppliers"
 def supplier_list(request):
     from apps.purchases.selectors import annotate_supplier_balance
 
-    qs = annotate_supplier_balance(Supplier.objects.all())
+    scope = PurchaseScope(request.user)
+    qs = annotate_supplier_balance(scope.suppliers, scope=scope)
     qs = apply_search(qs, request.GET.get("q"), ["name", "contact_person", "phone", "email"])
     status = request.GET.get("status")
     if status in ("active", "inactive"):
@@ -42,14 +43,15 @@ def supplier_list(request):
 
 @access_required(MANAGE)
 def supplier_create(request):
-    return model_form_view(request, SupplierForm, None, module="suppliers", fields=SUPPLIER_FIELDS, label="Supplier",
+    supplier = Supplier(business_entity_id=PurchaseScope(request.user).business_id)
+    return model_form_view(request, SupplierForm, supplier, module="suppliers", fields=SUPPLIER_FIELDS, label="Supplier",
                            success_url=lambda s: reverse("suppliers:supplier_detail", args=[s.pk]), title="Add supplier",
                            back_url=reverse("suppliers:supplier_list"))
 
 
 @access_required(MANAGE)
 def supplier_edit(request, pk):
-    supplier = get_object_or_404(Supplier, pk=pk)
+    supplier = get_object_or_404(PurchaseScope(request.user).suppliers, pk=pk)
     return model_form_view(request, SupplierForm, supplier, module="suppliers", fields=SUPPLIER_FIELDS, label="Supplier",
                            success_url=lambda s: reverse("suppliers:supplier_detail", args=[s.pk]),
                            title=f"Edit supplier: {supplier.name}", back_url=reverse("suppliers:supplier_detail", args=[pk]))
@@ -58,7 +60,7 @@ def supplier_edit(request, pk):
 @access_required(MANAGE)
 @require_POST
 def supplier_toggle(request, pk):
-    supplier = get_object_or_404(Supplier, pk=pk)
+    supplier = get_object_or_404(PurchaseScope(request.user).suppliers, pk=pk)
     old = {"is_active": supplier.is_active}
     from apps.core.lifecycle import blocked
     if blocked(request, supplier):
@@ -75,12 +77,13 @@ def supplier_toggle(request, pk):
 def supplier_detail(request, pk):
     from apps.purchases.selectors import supplier_balance
 
-    supplier = get_object_or_404(Supplier, pk=pk)
-    orders = scope_store(supplier.orders.select_related("warehouse"), request.user, "warehouse__store")[:25]
+    scope = PurchaseScope(request.user)
+    supplier = get_object_or_404(scope.suppliers, pk=pk)
+    orders = scope.orders().filter(supplier=supplier).select_related("warehouse")[:25]
     return render(request, "suppliers/supplier_detail.html", {
-        "supplier": supplier, "balance": supplier_balance(supplier), "orders": orders,
-        "payments": supplier.payments.select_related("purchase_order")[:15],
-        "catalog_items": supplier.catalog_items.select_related("variant", "variant__product", "variant__product__purchase_unit",
+        "supplier": supplier, "balance": supplier_balance(supplier, scope=scope), "orders": orders,
+        "payments": scope.payments().filter(supplier=supplier).select_related("purchase_order")[:15],
+        "catalog_items": supplier.catalog_items.filter(variant__in=scope.variants).select_related("variant", "variant__product", "variant__product__purchase_unit",
                                                                "variant__product__base_unit"),
         "can_pay": request.user.has_perm("accounts.manage_purchases"),
     })
@@ -88,7 +91,7 @@ def supplier_detail(request, pk):
 
 @access_required(MANAGE)
 def supplier_product_add(request, pk):
-    supplier = get_object_or_404(Supplier, pk=pk)
+    supplier = get_object_or_404(PurchaseScope(request.user).suppliers, pk=pk)
     form = SupplierProductForm(request.POST or None, supplier=supplier)
     if request.method == "POST" and form.is_valid():
         item = form.save()
@@ -104,7 +107,8 @@ def supplier_product_add(request, pk):
 @access_required(MANAGE)
 @require_POST
 def supplier_product_delete(request, pk):
-    item = get_object_or_404(SupplierProduct.objects.select_related("supplier"), pk=pk)
+    scope = PurchaseScope(request.user)
+    item = get_object_or_404(SupplierProduct, pk=pk, supplier__in=scope.suppliers, variant__in=scope.variants)
     supplier_id = item.supplier_id
     item.delete()
     messages.success(request, "Removed from the supplier's catalogue.")

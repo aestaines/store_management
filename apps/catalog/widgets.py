@@ -20,7 +20,8 @@ class VariantPickerWidget(forms.Widget):
         label = ""
         if value:
             try:
-                variant = ProductVariant.objects.select_related("product").filter(pk=value).first()
+                variants = getattr(self, "variant_queryset", ProductVariant.objects)
+                variant = variants.select_related("product").filter(pk=value).first()
             except (TypeError, ValueError):
                 variant = None
             if variant:

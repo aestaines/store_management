@@ -7,17 +7,15 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from apps.catalog.models import ProductVariant
 from apps.core.crud import render_list
 from apps.core.decorators import access_any, access_required
-from apps.core.scope import scope_store
+from .scope import PurchaseScope
 from apps.core.tables import Column, choice_filter
 from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines
-from apps.suppliers.models import Supplier
 
 from . import services
 from .forms import OrderForm, PaymentForm, ReturnForm
-from .models import GoodsReceipt, PurchaseOrder, PurchasePayment, PurchaseReturn
+from .models import PurchaseOrder, PurchasePayment
 from .services import PurchaseError
 
 MANAGE, APPROVE, RECEIVE = "accounts.manage_purchases", "accounts.approve_purchases", "accounts.receive_stock"
@@ -25,7 +23,7 @@ SEE = (MANAGE, RECEIVE)
 
 
 def _orders(user):
-    return scope_store(PurchaseOrder.objects.select_related("supplier", "warehouse"), user, "warehouse__store")
+    return PurchaseScope(user).orders().select_related("supplier", "warehouse")
 
 
 def _lines_json(items):
@@ -35,10 +33,11 @@ def _lines_json(items):
             for i in items]
 
 
-def _lines_from_post(post, names=("variant", "quantity", "unit_cost")):
+def _lines_from_post(post, user, names=("variant", "quantity", "unit_cost")):
     rows, lines = parse_lines(post, list(names)), []
+    variants = PurchaseScope(user).variants
     for row in rows:
-        variant = ProductVariant.objects.select_related("product", "product__base_unit", "product__purchase_unit").filter(
+        variant = variants.select_related("product", "product__base_unit", "product__purchase_unit").filter(
             pk=row["variant"] or 0, is_active=True).first()
         if variant is None:
             raise PurchaseError("A product on the order could not be found. Remove the line and add it again.")
@@ -69,7 +68,7 @@ def order_list(request):
         date_filters=True, date_from=request.GET.get("from", ""), date_to=request.GET.get("to", ""),
         create_url=reverse("purchases:order_create") if request.user.has_perm(MANAGE) else None, create_label="New purchase order",
         filters=[choice_filter(request, "status", "All statuses", PurchaseOrder.Status.choices),
-                 choice_filter(request, "supplier", "All suppliers", Supplier.objects.values_list("pk", "name"))],
+                 choice_filter(request, "supplier", "All suppliers", PurchaseScope(request.user).suppliers.values_list("pk", "name"))],
         columns=[Column("Order", "number", "link", link="purchases:order_detail"), Column("Supplier", "supplier.name"),
                  Column("Order date", "order_date", "date"), Column("Deliver to", "warehouse.name"),
                  Column("Total", "total", "money", "end"), Column("Status", "status", "status")],
@@ -89,7 +88,7 @@ def _order_form(request, po):
     initial_lines = _lines_json(po.items.select_related("variant", "variant__product", "unit")) if po else []
     if request.method == "POST":
         try:
-            lines = _lines_from_post(request.POST)
+            lines = _lines_from_post(request.POST, request.user)
             initial_lines = [{"id": l["variant"].pk, "name": l["variant"].display_name, "sku": l["variant"].sku,
                               "unit": l["variant"].product.unit_for_purchase.abbreviation,
                               "values": {"quantity": str(l["quantity"]), "unit_cost": str(l["unit_cost"])}} for l in lines]
@@ -125,7 +124,8 @@ def order_detail(request, pk):
     po = get_object_or_404(_orders(request.user), pk=pk)
     return render(request, "purchases/order_detail.html", {
         "po": po, "items": po.items.select_related("variant", "variant__product", "unit"),
-        "receipts": po.receipts.select_related("received_by"), "payments": po.payments.all(),
+        "receipts": po.receipts.filter(warehouse=po.warehouse).select_related("received_by"),
+        "payments": po.payments.filter(supplier=po.supplier),
         "returns": po.returns.all(), "can_manage": request.user.has_perm(MANAGE),
         "can_approve": request.user.has_perm(APPROVE), "can_receive": request.user.has_perm(RECEIVE),
     })
@@ -209,8 +209,7 @@ def order_receive(request, pk):
 
 @access_required(RECEIVE)
 def receipt_list(request):
-    qs = scope_store(GoodsReceipt.objects.select_related("purchase_order", "purchase_order__supplier", "warehouse", "received_by"),
-                     request.user, "warehouse__store")
+    qs = PurchaseScope(request.user).receipts().select_related("purchase_order", "purchase_order__supplier", "warehouse", "received_by")
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(Q(number__icontains=q) | Q(purchase_order__number__icontains=q) | Q(purchase_order__supplier__name__icontains=q))
@@ -226,10 +225,10 @@ def receipt_list(request):
 
 @access_required(RECEIVE)
 def receipt_detail(request, pk):
-    receipt = get_object_or_404(scope_store(GoodsReceipt.objects.select_related(
-        "purchase_order", "purchase_order__supplier", "warehouse", "received_by"), request.user, "warehouse__store"), pk=pk)
+    receipt = get_object_or_404(PurchaseScope(request.user).receipts().select_related(
+        "purchase_order", "purchase_order__supplier", "warehouse", "received_by"), pk=pk)
     return render(request, "purchases/receipt_detail.html", {
-        "receipt": receipt, "items": receipt.items.select_related("po_item", "po_item__variant", "po_item__variant__product", "po_item__unit")})
+        "receipt": receipt, "items": receipt.items.filter(po_item__purchase_order_id=receipt.purchase_order_id).select_related("po_item", "po_item__variant", "po_item__variant__product", "po_item__unit")})
 
 
 # ================================================================== supplier payments
@@ -240,10 +239,10 @@ def payment_create(request):
         po = get_object_or_404(_orders(request.user), pk=request.GET["po"])
         supplier = po.supplier
     else:
-        supplier = get_object_or_404(Supplier, pk=request.GET.get("supplier") or 0)
+        supplier = get_object_or_404(PurchaseScope(request.user).suppliers, pk=request.GET.get("supplier") or 0)
     from .selectors import supplier_balance
 
-    due = po.balance_due if po else supplier_balance(supplier)
+    due = po.balance_due if po else supplier_balance(supplier, scope=PurchaseScope(request.user))
     form = PaymentForm(request.POST or None, initial={"amount": due if due > 0 else ""})
     back = reverse("purchases:order_detail", args=[po.pk]) if po else reverse("suppliers:supplier_detail", args=[supplier.pk])
     if request.method == "POST" and form.is_valid():
@@ -267,7 +266,7 @@ def payment_create(request):
 # ================================================================== purchase returns
 @access_required(MANAGE)
 def return_list(request):
-    qs = scope_store(PurchaseReturn.objects.select_related("supplier", "warehouse", "created_by"), request.user, "warehouse__store")
+    qs = PurchaseScope(request.user).returns().select_related("supplier", "warehouse", "created_by")
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(Q(number__icontains=q) | Q(supplier__name__icontains=q) | Q(reason__icontains=q))
@@ -287,7 +286,7 @@ def return_create(request):
     initial_lines = []
     if request.method == "POST":
         try:
-            lines = _lines_from_post(request.POST)
+            lines = _lines_from_post(request.POST, request.user)
             initial_lines = [{"id": l["variant"].pk, "name": l["variant"].display_name, "sku": l["variant"].sku,
                               "unit": l["variant"].product.unit_for_purchase.abbreviation,
                               "values": {"quantity": str(l["quantity"]), "unit_cost": str(l["unit_cost"])}} for l in lines]
@@ -303,7 +302,6 @@ def return_create(request):
 
 @access_required(MANAGE)
 def return_detail(request, pk):
-    ret = get_object_or_404(scope_store(PurchaseReturn.objects.select_related("supplier", "warehouse", "created_by"),
-                                        request.user, "warehouse__store"), pk=pk)
+    ret = get_object_or_404(PurchaseScope(request.user).returns().select_related("supplier", "warehouse", "created_by"), pk=pk)
     return render(request, "purchases/return_detail.html", {
         "ret": ret, "items": ret.items.select_related("variant", "variant__product", "unit")})

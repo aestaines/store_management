@@ -26,6 +26,9 @@ class SupplierProductForm(BootstrapFormMixin, forms.ModelForm):
     def __init__(self, *args, supplier, **kwargs):
         super().__init__(*args, **kwargs)
         self.supplier = supplier
+        field = self.fields["variant"]
+        field.queryset = field.queryset.filter(product__business_entity_id=supplier.business_entity_id)
+        field.widget.variant_queryset = field.queryset
 
     def clean_variant(self):
         variant = self.cleaned_data["variant"]
