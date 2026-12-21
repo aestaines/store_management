@@ -65,8 +65,14 @@ def app_context(request):
                 href = reverse("accounts:branch_records", args=[module])
                 branch_links.append(dict(type="link", label=label, icon="fa-list", module_key=f"aes.retail.{module}",
                     href=f"{href}?branch={navigation_state['branch'].pk}", active=request.path == href))
+        from .effective_permissions import resolve_owner_module
+        branch = ctx["workspace_branch"]
+        owner_dashboard = bool(branch and resolve_owner_module(
+            actor=user, business_id=branch.business_entity_id,
+            module_key="aes.platform.dashboard", branch_id=branch.pk,
+        ).granted)
         ctx["nav"] = build_navigation(user, current, capabilities=getattr(request, "operational_access", ()),
-                                      branch_links=branch_links)
+                                      branch_links=branch_links, owner_dashboard=owner_dashboard)
         ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)
         ctx["workspace"]["page"] = current.split(":")[-1].replace("_", " ").capitalize()
 
