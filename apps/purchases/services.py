@@ -11,6 +11,7 @@ from apps.inventory import services as stock
 from apps.inventory.models import StockMovement
 from apps.inventory.services import StockError, q3
 
+from .scope import PurchaseScope
 from .models import (GoodsReceipt, GoodsReceiptItem, PurchaseOrder, PurchaseOrderItem, PurchasePayment, PurchaseReturn,
                      PurchaseReturnItem)
 
@@ -21,6 +22,25 @@ CENT = Decimal("0.01")
 
 class PurchaseError(Exception):
     """A purchasing action that is not allowed (shown to the user)."""
+
+
+def _locked(queryset, obj):
+    current = queryset.select_for_update().filter(pk=obj.pk).first()
+    if current is None:
+        raise PurchaseError("This record is unavailable for the current business or branch.")
+    return current
+
+
+def _purchase_inputs(access, supplier, warehouse, lines):
+    supplier = _locked(access.suppliers, supplier)
+    warehouse = _locked(access.warehouses.filter(is_active=True, store__is_active=True), warehouse)
+    ids = {line["variant"].pk for line in lines}
+    variants = access.variants.select_for_update().select_related(
+        "product", "product__base_unit", "product__purchase_unit",
+    ).in_bulk(ids)
+    if len(variants) != len(ids):
+        raise PurchaseError("A product is unavailable for the current business.")
+    return supplier, warehouse, variants
 
 
 def money(value):
@@ -58,10 +78,12 @@ def save_order(*, po=None, user, supplier, warehouse, order_date, expected_date,
     if not lines:
         raise PurchaseError("Add at least one product to the order.")
     with transaction.atomic():
+        access = PurchaseScope(user)
+        supplier, warehouse, variants = _purchase_inputs(access, supplier, warehouse, lines)
         if po is None:
             po = PurchaseOrder(created_by=user)
         else:
-            po = PurchaseOrder.objects.select_for_update().get(pk=po.pk)
+            po = _locked(access.orders(), po)
             if po.status != Status.DRAFT:
                 raise PurchaseError("Only draft orders can be edited.")
             po.items.all().delete()
@@ -73,7 +95,7 @@ def save_order(*, po=None, user, supplier, warehouse, order_date, expected_date,
             po.number = f"PO-{po.pk:06d}"
         seen = set()
         for line in lines:
-            variant = line["variant"]
+            variant = variants[line["variant"].pk]
             if variant.pk in seen:
                 raise PurchaseError(f"{variant.display_name} is listed twice. Combine the quantities on one line.")
             seen.add(variant.pk)
@@ -93,9 +115,9 @@ def save_order(*, po=None, user, supplier, warehouse, order_date, expected_date,
 
 
 # ------------------------------------------------------------------ status changes
-def _change_status(po, allowed_from, new_status, user, message, request=None, **extra):
+def _change_status(po, allowed_from, new_status, user, message, request=None, *, branch=None, **extra):
     with transaction.atomic():
-        po = PurchaseOrder.objects.select_for_update().get(pk=po.pk)
+        po = _locked(PurchaseScope(user, branch=branch).orders(), po)
         if po.status not in allowed_from:
             raise PurchaseError(f"This order is {po.get_status_display().lower()}, so that action is not available.")
         old = po.status
@@ -108,14 +130,14 @@ def _change_status(po, allowed_from, new_status, user, message, request=None, **
     return po
 
 
-def submit(po, user, request=None):
+def submit(po, user, request=None, *, branch=None):
     if not po.items.exists():
         raise PurchaseError("Add products before submitting.")
-    return _change_status(po, (Status.DRAFT,), Status.PENDING, user, f"{po.number} submitted for approval", request)
+    return _change_status(po, (Status.DRAFT,), Status.PENDING, user, f"{po.number} submitted for approval", request, branch=branch)
 
 
-def approve(po, user, request=None):
-    return _change_status(po, (Status.PENDING,), Status.APPROVED, user, f"{po.number} approved", request,
+def approve(po, user, request=None, *, branch=None):
+    return _change_status(po, (Status.PENDING,), Status.APPROVED, user, f"{po.number} approved", request, branch=branch,
                           approved_by=user, approved_at=timezone.now())
 
 
@@ -135,11 +157,14 @@ def cancel(po, user, request=None):
 def receive(po, user, lines, note="", request=None):
     """Receive goods. `lines`: dicts of item (PurchaseOrderItem), quantity, batch_number, expiry_date."""
     with transaction.atomic():
-        po = PurchaseOrder.objects.select_for_update().select_related("warehouse", "warehouse__store").get(pk=po.pk)
+        access = PurchaseScope(user)
+        po = _locked(access.orders().select_related("supplier", "warehouse", "warehouse__store"), po)
         if po.status not in (Status.APPROVED, Status.PARTIAL):
             raise PurchaseError("Only approved orders can receive goods.")
         items = {i.pk: i for i in po.items.select_for_update().select_related(
             "variant", "variant__product", "variant__product__base_unit", "unit")}
+        if any(item.variant.product.business_entity_id != access.business_id for item in items.values()):
+            raise PurchaseError("A product is unavailable for the current business.")
         receipt = GoodsReceipt.objects.create(purchase_order=po, warehouse=po.warehouse, received_by=user, note=note[:255])
         receipt.number = f"GRN-{receipt.pk:06d}"
         goods_value, received_lines = Decimal("0"), 0
@@ -199,14 +224,16 @@ def record_payment(*, supplier, user, amount, method, reference="", paid_on=None
     if amount <= 0:
         raise PurchaseError("The payment must be more than zero.")
     with transaction.atomic():
+        access = PurchaseScope(user)
+        supplier = _locked(access.suppliers, supplier)
         if purchase_order is not None:
-            purchase_order = PurchaseOrder.objects.select_for_update().get(pk=purchase_order.pk)
+            purchase_order = _locked(access.orders(), purchase_order)
             if purchase_order.supplier_id != supplier.pk:
                 raise PurchaseError("That order belongs to a different supplier.")
-            due = purchase_order.balance_due
+            due = min(purchase_order.balance_due, supplier_balance(supplier, scope=access))
             scope = purchase_order.number
         else:
-            due = supplier_balance(supplier)
+            due = supplier_balance(supplier, scope=access)
             scope = supplier.name
         if amount > due:
             raise PurchaseError(f"The payment of {amount:,.2f} is more than the {due:,.2f} currently owed on {scope}.")
@@ -225,12 +252,16 @@ def create_return(*, supplier, warehouse, lines, reason, user, purchase_order=No
     if not lines:
         raise PurchaseError("Add at least one product to return.")
     with transaction.atomic():
+        access = PurchaseScope(user)
+        supplier, warehouse, variants = _purchase_inputs(access, supplier, warehouse, lines)
+        if purchase_order is not None:
+            purchase_order = _locked(access.orders().filter(supplier=supplier), purchase_order)
         ret = PurchaseReturn.objects.create(supplier=supplier, warehouse=warehouse, purchase_order=purchase_order,
                                             reason=reason[:255], created_by=user)
         ret.number = f"PRT-{ret.pk:06d}"
         credit = Decimal("0")
         for line in lines:
-            variant = line["variant"]
+            variant = variants[line["variant"].pk]
             unit = variant.product.unit_for_purchase
             qty, cost = Decimal(line["quantity"]), Decimal(line["unit_cost"])
             _check_quantity(variant, unit, qty)

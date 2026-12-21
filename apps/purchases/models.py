@@ -61,15 +61,16 @@ class PurchaseOrder(TimeStampedModel):
 
     @property
     def received_total(self):
-        return _sum(self.receipts.all(), "total")
+        return _sum(self.receipts.filter(warehouse_id=self.warehouse_id), "total")
 
     @property
     def paid_total(self):
-        return _sum(self.payments.all(), "amount")
+        return _sum(self.payments.filter(supplier_id=self.supplier_id), "amount")
 
     @property
     def returned_total(self):
-        return _sum(self.returns.all(), "credit_amount")
+        return _sum(self.returns.filter(supplier_id=self.supplier_id,
+                                        warehouse__store__business_entity_id=self.supplier.business_entity_id), "credit_amount")
 
     @property
     def balance_due(self):
