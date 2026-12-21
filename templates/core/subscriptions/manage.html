@@ -44,14 +44,55 @@
           <div class="col-md-4">{{ form.state.label_tag }}{{ form.state }}{{ form.state.errors }}</div>
           <div class="col-md-8">{{ form.ends_at.label_tag }}{{ form.ends_at }}{{ form.ends_at.errors }}<small class="text-muted">{{ zone }} · Leave blank for an open-ended subscription.</small></div>
         </div>
-        <fieldset class="my-4"><legend class="h6 fw-semibold">Suspend individual modules (optional)</legend>
-          <p class="small text-muted">Checked modules and their dependents will be unavailable for this business. Uncheck to resume.</p>
+        <fieldset class="my-4" id="module-access">
+          <legend class="h6 fw-semibold">Included module access</legend>
+          <p class="small text-muted">Enabled modules are available subject to subscription status and dependencies. Suspend only when you intend to restrict access.</p>
           {{ form.suspended.errors }}
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <button type="button" class="btn btn-outline-primary btn-sm" id="enable-modules">Enable all</button>
+            <span id="module-access-count" class="small" aria-live="polite"></span>
+          </div>
+          <div id="all-suspended-warning" class="alert alert-warning d-none" role="alert">All configurable modules are suspended. This business will lose access to these modules and their dependents.</div>
           <div class="row g-2">
-            {% for option in form.suspended %}<div class="col-sm-6 col-xl-4"><label class="d-flex align-items-center gap-2 border rounded-3 p-2">{{ option.tag }}{{ option.choice_label }}</label></div>
+            {% for option in form.suspended %}
+            <div class="col-sm-6 col-xl-4">
+              <div class="border rounded-3 p-3 h-100" data-module-access>
+                <div class="fw-semibold mb-2">{{ option.choice_label }}</div>
+                <div class="form-check form-switch">
+                  <label class="form-check-label">{{ option.tag }} Suspend access</label>
+                </div>
+                <span class="small" data-module-status></span>
+              </div>
+            </div>
             {% empty %}<p>Help is always available.</p>{% endfor %}
           </div>
+          <noscript><p class="small">Checked switches suspend access; unchecked switches enable access.</p></noscript>
         </fieldset>
+        <script>
+        (() => {
+          const panel = document.getElementById("module-access");
+          const rows = [...panel.querySelectorAll("[data-module-access]")];
+          function refresh() {
+            let suspended = 0;
+            for (const row of rows) {
+              const input = row.querySelector("input");
+              const status = row.querySelector("[data-module-status]");
+              suspended += Number(input.checked);
+              status.textContent = input.checked ? "Suspended" : "Enabled";
+              status.className = "small " + (input.checked ? "text-warning" : "text-success");
+            }
+            document.getElementById("module-access-count").textContent =
+              (rows.length - suspended) + " enabled · " + suspended + " suspended";
+            document.getElementById("all-suspended-warning").classList.toggle("d-none", !rows.length || suspended !== rows.length);
+          }
+          panel.addEventListener("change", refresh);
+          document.getElementById("enable-modules").addEventListener("click", () => {
+            for (const row of rows) row.querySelector("input").checked = false;
+            refresh();
+          });
+          refresh();
+        })();
+        </script>
         {{ form.reason.label_tag }}{{ form.reason }}{{ form.reason.errors }}
       {% endif %}
     </div>
