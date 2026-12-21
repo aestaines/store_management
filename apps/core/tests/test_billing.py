@@ -270,3 +270,22 @@ class BillingTests(TestCase):
                                        "verified": "on", "reference": "receipt-1"})
         self.assertEqual(BillingNotice.objects.get(recipient=self.owner).title, "Payment verified")
         self.assertEqual(BillingStatement.objects.get().status, "paid")
+
+    def test_verified_renewal_preserves_explicit_module_suspension(self):
+        from apps.core.entitlements import module_status
+        key = "aes.retail.catalog"
+        self.sub.suspended_modules.add(key)
+        url = self.issue()
+        self.assertEqual(self.submit(url).status_code, 302)
+        payment = SubscriptionPayment.objects.get()
+        self.client.force_login(self.admin)
+        self.client.post(url, {"operation": "approve", "payment": payment.pk, "verified": "on"})
+        self.assertEqual(BillingStatement.objects.get().status, "paid")
+        expected = next_end(self.sub.ends_at, "monthly")
+        self.sub.refresh_from_db()
+        self.assertEqual(self.sub.ends_at, expected)
+        self.assertTrue(self.sub.is_active)
+        self.assertEqual(list(self.sub.suspended_modules.values_list("pk", flat=True)), [key])
+        status = module_status(business_id=self.business.pk, key=key)
+        self.assertFalse(status.entitled)
+        self.assertEqual(status.reason, "suspended")
