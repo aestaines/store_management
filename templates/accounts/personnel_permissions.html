@@ -4,26 +4,30 @@
 {% block content %}
 
 {% include "accounts/_branch_permissions.html" %}
+{% if secondary %}
+<p>Manage individual exceptions at <a href="{% querystring branch=primary.pk %}">{{ primary.name }} (primary)</a>.</p>
+{% else %}
 <form method="post">
 {% csrf_token %}
 <input type="hidden" name="version" value="{{ version }}">
 <section class="card card-body">
   <h2 class="h5">Individual permissions</h2>
-  <p>Inherit follows the personnel template. Allow saves an exception for this business. Deny also blocks a matching approved branch view. For Dashboard, POS and manual discounts, save changes and then choose Apply saved cashier access on the primary branch.</p>
-  <p class="small text-muted">Saved configuration shows preferences. Only Live actions and approved branch views are connected. Other settings remain configuration only.</p>
+  <p>Inherit follows the position. Saving applies individual Allow choices to the current primary branch and position. Deny blocks that action across assigned branches.</p>
+  <p class="small text-muted">Saved configuration is shown below. Check Effective permissions above for subscription and setup requirements. POS covers walk-in checkout and the operator’s own receipts.</p>
+  <button class="btn btn-primary align-self-start mb-3" name="action" value="save">Save permissions</button>
   {% for group in groups %}
   <details class="border-top py-3" open>
     <summary class="fw-semibold">{{ group.label }}</summary>
     {% for row in group.rows %}
     <div class="d-flex flex-wrap align-items-center gap-2 justify-content-between mt-3">
       <div>{{ row.label }}
-        <div class="small text-muted">Template · {% if row.default %}On{% else %}Off{% endif %}　 Saved · {{ row.decision|title }}
+        <div class="small text-muted">{% if not row.connected %}Configuration only · {% endif %}Position · {% if row.default %}On{% else %}Off{% endif %}　 Saved · {{ row.decision|title }}
           <span class="badge {% if row.configured %}text-bg-success{% else %}text-bg-secondary{% endif %}">{% if row.configured %}On{% else %}Off{% endif %}</span>
         </div>
       </div>
       <div class="btn-group btn-group-sm" role="group" aria-label="{{ row.label }}">
         {% for decision in decisions %}
-        <input class="btn-check" type="radio" name="{{ row.code }}" value="{{ decision }}" id="{{ row.code }}-{{ decision }}" {% if row.decision == decision %}checked{% endif %} {% if not row.editable %}disabled{% endif %}>
+        <input class="btn-check" type="radio" autocomplete="off" name="{{ row.code }}" value="{{ decision }}" id="{{ row.code }}-{{ decision }}" {% if row.decision == decision %}checked{% endif %} {% if not row.editable %}disabled{% endif %}>
         <label class="btn btn-outline-{% if decision == 'allow' %}success{% elif decision == 'deny' %}danger{% else %}secondary{% endif %}" for="{{ row.code }}-{{ decision }}">{{ decision|title }}</label>
         {% endfor %}
       </div>
@@ -32,7 +36,8 @@
   </details>
   {% endfor %}
 </section>
-<div class="d-flex flex-wrap gap-2 mt-3"><a class="btn btn-outline-secondary" href="{{ destination }}">Back</a><button class="btn btn-primary" name="action" value="save">Save permissions</button><button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#resetPermissions">{% if full_reset %}Reset to role defaults{% else %}Reset editable permissions{% endif %}</button></div>
-<div class="modal fade" id="resetPermissions" tabindex="-1" aria-labelledby="resetPermissionsTitle" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="resetPermissionsTitle">Reset permissions</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">Remove {% if full_reset %}all{% else %}only editable{% endif %} individual overrides for {{ member.user.display_name }} and restore the corresponding role defaults?</div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" name="action" value="reset">Confirm reset</button></div></div></div></div>
+<div class="d-flex flex-wrap gap-2 mt-3"><a class="btn btn-outline-secondary" href="{{ destination }}">Back</a><button class="btn btn-primary" name="action" value="save">Save permissions</button><button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#resetPermissions">{% if full_reset %}Reset to inherited permissions{% else %}Reset editable permissions{% endif %}</button></div>
+<div class="modal fade" id="resetPermissions" tabindex="-1" aria-labelledby="resetPermissionsTitle" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="resetPermissionsTitle">Reset permissions</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">Remove {% if full_reset %}all{% else %}only editable{% endif %} individual overrides for {{ member.user.display_name }} and restore the inherited permissions?</div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" name="action" value="reset">Confirm reset</button></div></div></div></div>
 </form>
+{% endif %}
 {% endblock %}

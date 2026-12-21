@@ -61,7 +61,8 @@
           <span class="d-block fw-semibold small">{{ user.display_name }}</span>
           <span class="d-block text-muted" style="font-size:.72rem">
             {% with role=user.role_name %}
-              {% if role != "No role" %}
+              {% if employment.appointment %}{{ employment.appointment.position.title }}
+              {% elif role != "No role" %}
                 {{ role }}
               {% elif my_business_roles %}
                 {{ my_business_roles.0.title }}{% if my_business_roles|length > 1 %} +{{ my_business_roles|length|add:"-1" }}{% endif %}

@@ -92,8 +92,9 @@ class UserForm(_UniqueEmailMixin, BootstrapFormMixin, forms.ModelForm):
                 self.fields["store"].disabled = True
                 self.fields["store"].queryset = Store.objects.filter(pk=self.instance.store_id)
             else:
-                # Preserve legacy account maintenance without offering these jobs to new logins.
-                self.fields["role"].choices = [(r, r) for r in roles.ROLE_NAMES if r != roles.SUPER_ADMIN]
+                # Preserve existing groups without allowing global job reassignment.
+                self.fields["role"].choices = [(current, roles.USER)]
+                self.fields["role"].disabled = True
                 self.fields["store"].queryset = Store.objects.filter(Q(is_active=True) | Q(pk=self.instance.store_id))
             self.fields["role"].initial = current
         if self.instance.pk:

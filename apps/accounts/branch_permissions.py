@@ -4,7 +4,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
 from apps.audit_logs.services import Action, record
-from apps.core.entitlements import module_status
 from apps.core.functional_roles import set_assignment
 from apps.core.models import BranchRoleAssignment
 from apps.organization.models import PersonnelPositionAssignment
@@ -96,32 +95,3 @@ def decide(actor, member, data):
         row.save(update_fields=["approval", "updated_at"])
         record(Action.PERMISSION_CHANGE, "accounts", user=actor, instance=row,
                new=row.approval, message="Owner approved a position role for this branch.")
-
-
-def live_reads(member, branch, cards):
-    """Only fresh, reviewed assignments for a valid restricted account can authorize reads."""
-    try:
-        if validated_personnel_membership(member.user).pk != member.pk:
-            return {}
-    except PermissionDenied:
-        return {}
-    if not branches_for(member).filter(pk=branch.pk).exists():
-        return {}
-    owner = member.business_entity.primary_owner
-    if not owner or business_administration_role(owner, member.business_entity) != "owner":
-        return {}
-    denied = set(member.permission_overrides.filter(decision="deny").values_list("code", flat=True))
-    allowed = {}
-    for card in cards:
-        if not card["approved"]:
-            continue
-        for action in card["role"].actions:
-            if action not in READ_ACTIONS:
-                continue
-            module, code, delegate = READ_ACTIONS[action]
-            if denied.intersection({code, "accounts." + code, action, delegate}):
-                continue
-            if module_status(business_id=member.business_entity_id, key="aes.retail." + module,
-                             branch_id=branch.pk, operator_id=member.user_id).ready:
-                allowed[module] = LABELS[action]
-    return allowed

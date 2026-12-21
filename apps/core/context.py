@@ -46,7 +46,24 @@ def app_context(request):
             from .models import RegistrationRequest
             ctx["pending_requests"] = cache(lambda: RegistrationRequest.objects.filter(status="new").count())
         ctx["unread_notifications"] = cache(lambda: unread(user))
-        ctx["nav"] = build_navigation(user, current, cashier=getattr(request, "cashier_access", ()))
+        ctx["nav"] = build_navigation(user, current, capabilities=getattr(request, "operational_access", ()))
+        state = getattr(request, "personnel_state", None)
+        if state:
+            from django.urls import reverse
+            ctx["employment"] = state
+            selected = request.GET.get("branch") if current in ("accounts:branch_records", "accounts:my_permissions") else None
+            navigation_state = state
+            if selected and selected != str(state["branch"].pk):
+                from apps.accounts.operational_access import resolve
+                from apps.accounts.personnel_middleware import validated_personnel_membership
+                from apps.accounts.branch_permissions import branches_for
+                member = validated_personnel_membership(user)
+                branch = next((b for b in branches_for(member) if str(b.pk) == selected), None)
+                navigation_state = resolve(member, branch) if branch else {"reads": {}}
+            for module, label in navigation_state["reads"].items():
+                href = reverse("accounts:branch_records", args=[module])
+                ctx["nav"].append(dict(type="link", label=label, icon="fa-list",
+                    href=f"{href}?branch={navigation_state['branch'].pk}", active=request.path == href))
         ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)
         ctx["workspace"]["page"] = current.split(":")[-1].replace("_", " ").capitalize()
 

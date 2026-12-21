@@ -7,12 +7,12 @@ from apps.core.decorators import access_required
 from django.views.decorators.cache import never_cache
 from apps.core.utils import listing_pagination
 from .business_access import business_administration_role
-from .cashier_access import apply_review, review
-from .branch_permissions import appointment_for, branches_for, branch_review, decide, live_reads
+from .operational_access import ACTIONS, edit_version, resolve
+from .branch_permissions import appointment_for, branches_for, branch_review, decide
 from .personnel_middleware import validated_personnel_membership
 from .personnel import personnel_for_user
 from .roles import MODULE_PERMISSIONS, PERMISSION_SECTIONS
-from .staff_permissions import ELIGIBLE_CODES, replace_staff_overrides, editable_override_codes, configuration_version, role_defaults
+from .staff_permissions import ELIGIBLE_CODES, replace_staff_overrides, editable_override_codes, role_defaults
 
 
 @access_required()
@@ -21,6 +21,8 @@ from .staff_permissions import ELIGIBLE_CODES, replace_staff_overrides, editable
 def manage(request, pk):
     member = get_object_or_404(personnel_for_user(request.user), pk=pk)
     editable = editable_override_codes(request.user, member.business_entity)
+    if member.restricted_login and member.is_active:
+        editable = editable.intersection(ACTIONS)
     if not editable:
         raise PermissionDenied
     if member.lifecycle_status not in ("pending", "active"):
@@ -36,14 +38,15 @@ def manage(request, pk):
     if request.method == "POST":
         try:
             action = request.POST.get("action")
-            if action in ("apply_cashier", "revoke_cashier"):
-                apply_review(request.user, member, request.POST.get("cashier_review"), action == "revoke_cashier")
-                messages.success(request, "Cashier access updated. Check the live status for each action.")
-                return redirect(request.get_full_path())
             if action in ("approve", "revoke"):
+                appointment = appointment_for(member)
+                if appointment and appointment.position.access_policy:
+                    raise PermissionDenied
                 decide(request.user, member, request.POST)
                 messages.success(request, "Branch approval saved." if action == "approve" else "Branch role revoked.")
                 return redirect(request.get_full_path())
+            if request.GET.get("branch") and request.GET["branch"] != str(member.user.store_id):
+                raise PermissionDenied
             if action == "reset":
                 desired = {code: decision for code, decision in current.items() if code not in editable}
             elif action == "save":
@@ -58,31 +61,36 @@ def manage(request, pk):
                 raise ValidationError("Invalid action.")
             replace_staff_overrides(actor=request.user, business_entity=member.business_entity,
                                     membership_id=member.pk, overrides=desired,
-                                    expected_version=request.POST.get('version', ''))
+                                    expected_version=request.POST.get("version", ""), publish=True)
         except ValidationError as exc:
             messages.error(request, " ".join(exc.messages))
         else:
             messages.success(request, "Personnel permission configuration saved.")
             return redirect(destination if action == "reset" else request.get_full_path())
     owner = business_administration_role(request.user, member.business_entity) == "owner"
+    context = summary(request, member, owner)
+    state = context["state"]
     return render(request, "accounts/personnel_permissions.html", {
-        **summary(request, member, owner), "destination": destination,
-        "groups": permission_rows(member, current, editable), "decisions": ("inherit", "allow", "deny"),
-        "full_reset": editable == ELIGIBLE_CODES, "version": configuration_version(member.role, current),
+        **context, "destination": destination, "primary": member.user.store,
+        "secondary": bool(context["branch"] and context["branch"].pk != member.user.store_id),
+        "groups": permission_rows(member, current, editable, state), "decisions": ("inherit", "allow", "deny"),
+        "full_reset": editable == ELIGIBLE_CODES, "version": edit_version(member, current, request.user),
     })
 
 
-def permission_rows(member, current, editable=()):
-    defaults = role_defaults(member.role)
+def permission_rows(member, current, editable=(), state=None):
+    defaults = state["inherited"] if state else (set() if member.restricted_login else role_defaults(member.role))
     labels = dict(MODULE_PERMISSIONS)
     groups = []
     for title, codes in PERMISSION_SECTIONS.items():
         rows = []
         for code in codes:
+            if member.restricted_login and member.is_active and code not in ACTIONS:
+                continue
             if code not in ELIGIBLE_CODES:
                 continue
             decision = current.get(code, "inherit")
-            rows.append(dict(code=code, label=labels[code], default=code in defaults,
+            rows.append(dict(code=code, label=labels[code], connected=code in ACTIONS, default=code in defaults,
                              decision=decision, editable=code in editable,
                              configured=decision == "allow" or (decision == "inherit" and code in defaults)))
         if rows:
@@ -101,15 +109,14 @@ def summary(request, member, owner=False):
         if not branch:
             raise PermissionDenied
     cards = branch_review(member, branch, appointment) if branch else []
-    reads = live_reads(member, branch, cards) if branch else {}
-    cashier = None
-    if owner and branch and branch.pk == member.user.store_id and member.restricted_login and member.is_active:
+    state = None
+    if branch:
         try:
-            cashier = review(member)
+            state = resolve(member, branch)
         except PermissionDenied:
             pass
-    return dict(member=member, appointment=appointment, branches=branches, branch=branch, cashier=cashier,
-                cards=cards, reads=reads, owner=owner)
+    return dict(member=member, appointment=appointment, branches=branches, branch=branch, state=state,
+                cards=cards, reads=state["reads"] if state else {}, owner=owner)
 
 
 @access_required()
@@ -120,7 +127,7 @@ def my_permissions(request):
     context = summary(request, member)
     context.pop("cards")
     if context["branch"] and context["branch"].pk == member.user.store_id:
-        context["cashier_tools"] = getattr(request, "cashier_access", ())
+        context["primary_tools"] = getattr(request, "operational_access", ())
     return render(request, "accounts/my_permissions.html", context)
 
 

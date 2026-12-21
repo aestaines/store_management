@@ -51,33 +51,17 @@ class RolePermissionTests(RoleTestCase):
         grouped = [code for section in roles.PERMISSION_SECTIONS.values() for code in section]
         self.assertCountEqual(grouped, roles.ALL_CODENAMES)
 
-    def test_owner_editor_keeps_user_management_required(self):
+    def test_fixed_roles_cannot_seed_or_edit_global_groups(self):
         from django.urls import reverse
-
         self.client.force_login(self.superuser)
         group = Group.objects.get(name=roles.OWNER)
         url = reverse("accounts:role_edit", args=[group.pk])
-        response = self.client.get(url)
-        self.assertContains(response, 'role="switch"', count=len(roles.ALL_CODENAMES))
-        self.assertContains(response, "Point of sale (POS)")
-        self.assertContains(response, "(Required)")
-        selected = group.permissions.get(codename="use_pos")
-        self.assertContains(self.client.post(url, {"permissions": [selected.pk]}), "must keep")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.post(url, {}).status_code, 403)
         self.assertTrue(group.permissions.filter(codename="manage_users").exists())
-
-
-    def test_missing_roles_are_listed_and_initialized_without_reset(self):
-        from django.urls import reverse
-
-        self.client.force_login(self.superuser)
         Group.objects.filter(name=roles.ACCOUNTANT).delete()
-        cashier = Group.objects.get(name=roles.CASHIER)
-        cashier.permissions.clear()
-        url = reverse("accounts:role_list")
-        page = self.client.get(url)
-        self.assertContains(page, roles.ACCOUNTANT)
-        self.assertContains(page, "Not initialized")
+        page = reverse("accounts:role_list")
+        self.assertEqual(self.client.post(page, {"action": "initialize"}).status_code, 403)
         self.assertFalse(Group.objects.filter(name=roles.ACCOUNTANT).exists())
-        self.assertRedirects(self.client.post(url, {"action": "initialize"}), url)
-        self.assertTrue(Group.objects.get(name=roles.ACCOUNTANT).permissions.exists())
-        self.assertFalse(cashier.permissions.exists())
+        self.assertEqual(self.client.get(page).context["system_roles"],
+                         ("Super Administrator", "Business Owner", "Business Administrator", "User"))

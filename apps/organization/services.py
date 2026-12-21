@@ -1,4 +1,4 @@
-"""Organization metadata only; never grants operational permissions."""
+"""Organization management and scoped position assignments."""
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Case, When, Value, IntegerField
@@ -57,6 +57,11 @@ def assign_position(*, actor, business_entity, membership_id, position_id, unit_
     unit = OrganizationUnit.objects.filter(pk=unit_id, business_entity=entity, is_active=True).first() if unit_id is not None else None
     if position is None or (unit_id is not None and unit is None):
         raise ValidationError("Choose an active position and unit in this business.")
+    if position.access_policy:
+        from apps.accounts.staff_permissions import editable_override_codes
+        from apps.accounts.operational_access import position_codes
+        if not position_codes(position, entity) <= editable_override_codes(actor, entity):
+            raise PermissionDenied
     current = PersonnelPositionAssignment.objects.filter(membership=member, ended_at__isnull=True)
     if not is_primary:
         raise ValidationError("Additional responsibilities must be assigned as roles, not positions.")

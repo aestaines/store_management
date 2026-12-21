@@ -130,7 +130,7 @@ def _link(item, current):
     }
 
 
-def build_navigation(user, current, *, cashier=()):
+def build_navigation(user, current, *, capabilities=()):
     nav = []
     for entry in NAVIGATION:
         if "section" in entry:
@@ -138,8 +138,8 @@ def build_navigation(user, current, *, cashier=()):
             if links:
                 nav.append({"type": "section", "label": entry["section"]})
                 nav.extend(links)
-        elif (entry["url"] == "sales:pos" and "use_pos" in cashier
-              or entry["url"] == "dashboard:index" and "view_dashboard" in cashier
+        elif (entry["url"] == "sales:pos" and "use_pos" in capabilities
+              or entry["url"] == "dashboard:index" and "view_dashboard" in capabilities
               or _allowed(user, entry)):
             nav.append(_link(entry, current))
     return nav

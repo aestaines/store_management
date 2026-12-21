@@ -32,6 +32,14 @@ def _context(actor, business_entity, user, store, *, require_active=True):
             raise ValidationError("Branch must be active.")
     if not membership.exists():
         raise PermissionDenied("Staff membership is required.")
+    if require_active or target.store_id == branch.pk:
+        # Removing the primary branch can promote another assignment automatically.
+        from .branch_permissions import appointment_for
+        from .operational_access import position_codes
+        from .staff_permissions import editable_override_codes
+        appointment = appointment_for(membership.get())
+        if appointment and not position_codes(appointment.position, entity) <= editable_override_codes(actor, entity):
+            raise PermissionDenied("Changing branches would exceed your delegated permissions.")
     return entity, target, branch
 
 

@@ -28,8 +28,16 @@
   </div></div></div>
   <div class="col-lg-5">
     <div class="card mb-3"><div class="card-body">
+      {% if employment %}
+      <div class="text-muted small">Account type</div><div class="fw-semibold mb-2">User</div>
+      <div class="text-muted small">Job position</div>
+      <div class="fw-semibold mb-2">{{ employment.appointment.position.title|default:"Unassigned" }}</div>
+      <div class="text-muted small">Primary branch</div>
+      <div class="fw-semibold mb-2">{{ employment.branch.name }} ({{ employment.branch.code }})</div>
+      {% else %}
       <div class="text-muted small">Platform role</div>
       <div class="fw-semibold mb-2">{% if user.role_name == "No role" %}—{% else %}{{ user.role_name }}{% endif %}</div>
+      {% endif %}
       <div class="text-muted small">Business roles</div>
       <div class="mb-3">{% include "accounts/includes/business_roles.html" with assignments=my_business_roles only %}</div>
       <div class="text-muted small">Store</div><div class="fw-semibold mb-3">{{ user.store|default:"Not assigned" }}</div>

@@ -1,4 +1,4 @@
-"""Owner-only job position recommendations. No branch or account grants."""
+"""Position permissions and separate draft recommendations."""
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
@@ -9,6 +9,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from apps.accounts.business_access import business_administration_role
+from apps.accounts.staff_permissions import editable_override_codes
+from apps.audit_logs.services import Action, record
 from apps.core.entitlements import module_status
 from apps.core.functional_roles import TEMPLATES, planning_actions, save_role, set_position_recommendations
 from apps.core.models import BusinessRole
@@ -53,14 +55,53 @@ def _save(request, position, revision, current):
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
 def planner(request, business_id, position_id):
-    if business_administration_role(request.user, business_id) != "owner":
+    from apps.accounts.operational_access import ACTIONS, available as available_codes, position_codes
+    authority = business_administration_role(request.user, business_id)
+    if authority not in ("owner", "administrator"):
         raise PermissionDenied
-    businesses = BusinessEntity.objects.filter(is_active=True, primary_owner=request.user)
+    businesses = BusinessEntity.objects.filter(is_active=True)
     if request.method == "POST":
         # Serialize changes with the role services before reading the review state.
         businesses = businesses.select_for_update()
     entity = get_object_or_404(businesses, pk=business_id)
+    owner = business_administration_role(request.user, entity) == "owner"
+    editable = editable_override_codes(request.user, entity).intersection(ACTIONS)
+    if not editable or business_administration_role(request.user, entity) not in ("owner", "administrator"):
+        raise PermissionDenied
     position = get_object_or_404(JobPosition, business_entity=entity, pk=position_id, is_active=True)
+    eligible, _ = available_codes(entity.pk)
+    active = position_codes(position, entity)
+    controls = editable & (active | eligible)
+    can_publish = owner or position.access_policy.get("owner") == entity.primary_owner_id
+    policy_token = signing.Signer(salt="live-position").sign_object([
+        request.user.pk, entity.pk, entity.primary_owner_id, position.pk, position.title,
+        position.access_policy, sorted(controls)])
+    policy_error = ""
+    if request.method == "POST" and request.POST.get("operation") == "publish":
+        chosen = set(request.POST.getlist("capabilities"))
+        if not chosen <= controls or (not can_publish):
+            raise PermissionDenied
+        if request.POST.get("policy_token") != policy_token or request.POST.get("confirm") != "yes":
+            policy_error = "Review the current position and confirm the change."
+        elif chosen - eligible:
+            policy_error = "Remove unavailable actions before saving."
+        else:
+            old = position.access_policy
+            position.access_policy = {"owner": entity.primary_owner_id, "codes": sorted((active - controls) | chosen)}
+            position.save(update_fields=["access_policy", "updated_at"])
+            record(Action.PERMISSION_CHANGE, "organization", user=request.user, instance=position,
+                   old=old, new=position.access_policy, message="Position permissions published.")
+            messages.success(request, "Position permissions saved.")
+            return redirect("organization:position_roles", business_id, position_id)
+    policy = dict(policy_token=policy_token, policy_error=policy_error, owner=owner,
+                  can_publish=can_publish,
+                  controls=[(code, label, code in active, code in eligible)
+                            for code, (_, label) in ACTIONS.items() if code in controls])
+    if not owner:
+        if request.method == "POST" and not policy_error:
+            raise PermissionDenied
+        return render(request, "organization/role_planner.html",
+                      dict(entity=entity, position=position, planning=True, **policy))
     available = planning_actions(entity.pk)
     roles = list(BusinessRole.objects.filter(business=entity).order_by("name", "pk"))
     current = set(position.recommended_roles.filter(business=entity).values_list("pk", flat=True))
@@ -74,7 +115,7 @@ def planner(request, business_id, position_id):
     name = preset.replace("_", " ").title() if preset in templates else ""
     checked = current
     error = ""
-    if request.method == "POST":
+    if request.method == "POST" and not policy_error:
         try:
             with transaction.atomic():
                 _save(request, position, revision, current)
@@ -115,7 +156,7 @@ def planner(request, business_id, position_id):
         else:
             unavailable.append(title)
     return render(request, "organization/role_planner.html", {
-        "entity": entity, "position": position, "planning": True, "roles": roles, "setup_hint": setup_hint,
+        **policy, "entity": entity, "position": position, "planning": True, "roles": roles, "setup_hint": setup_hint,
         "revision": revision, "error": error, "current": current, "name": name,
         "presets": [(key, key.replace("_", " ").title()) for key in templates],
         "examples": [(key.replace("_", " ").title(), [LABELS[action] for action in actions])

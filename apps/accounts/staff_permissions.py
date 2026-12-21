@@ -9,7 +9,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from apps.audit_logs.services import Action, record
 from apps.stores.models import BusinessEntity
-from .business_access import can_manage_business_administrators
+from .business_access import business_administration_role
 from .business_permission_service import has_business_permission
 from .models import (PersonnelPermissionOverride, BusinessEntityStaffMembership,
                      BusinessEntityMembership, User)
@@ -38,7 +38,9 @@ DELEGATED_OVERRIDE_CAPABILITIES = {
 
 
 def editable_override_codes(actor, entity):
-    if can_manage_business_administrators(actor, entity):
+    if getattr(actor, "is_superuser", False):
+        return frozenset()
+    if business_administration_role(actor, entity) == "owner":
         return ELIGIBLE_CODES
     if not has_business_permission(actor, entity, "staff_access.manage"):
         return frozenset()
@@ -80,7 +82,7 @@ def configuration_version(role, overrides):
 
 
 @transaction.atomic
-def replace_staff_overrides(*, actor, business_entity, membership_id, overrides, expected_version=None):
+def replace_staff_overrides(*, actor, business_entity, membership_id, overrides, expected_version=None, publish=False):
     """Replace configuration within the actor’s explicit business grant limits."""
     entity = BusinessEntity.objects.select_for_update().filter(
         pk=getattr(business_entity, "pk", business_entity), is_active=True,
@@ -111,15 +113,28 @@ def replace_staff_overrides(*, actor, business_entity, membership_id, overrides,
     ):
         raise ValidationError("Invalid personnel permission override.")
     previous = dict(member.permission_overrides.values_list("code", "decision"))
-    if expected_version is not None and expected_version != configuration_version(member.role, previous):
+    from .operational_access import bind_exceptions, edit_version
+    version = edit_version(member, previous, actor) if publish else configuration_version(member.role, previous)
+    if (publish or expected_version is not None) and expected_version != version:
         raise ValidationError("Permissions or role changed. Reload and review before saving.")
     changed = {code for code in previous.keys() | overrides.keys()
                if previous.get(code) != overrides.get(code)}
+    if publish and member.restricted_login and member.is_active:
+        from .operational_access import ACTIONS
+        editable = editable.intersection(ACTIONS)
     if not changed <= editable:
         raise PermissionDenied("An override exceeds your delegated authority.")
+    if publish and member.restricted_login and member.is_active:
+        from .personnel_middleware import validated_personnel_membership
+        if validated_personnel_membership(target).pk != member.pk:
+            raise PermissionDenied
+        binding = bind_exceptions(member, editable, previous, overrides)
+        if binding:
+            record(Action.PERMISSION_CHANGE, "accounts", user=actor, instance=member,
+                   new=binding, message="Primary branch permission exceptions saved.")
     if previous != overrides:
         from apps.core.models import CashierApproval
-        if changed.intersection({"use_pos", "view_dashboard", "apply_discounts"}):
+        if not publish and changed.intersection({"use_pos", "view_dashboard", "apply_discounts", "view_inventory", "view_products", "view_sales"}):
             CashierApproval.objects.filter(member=member).delete()
         member.permission_overrides.all().delete()
         PersonnelPermissionOverride.objects.bulk_create([

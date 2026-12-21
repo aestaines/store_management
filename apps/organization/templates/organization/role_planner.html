@@ -5,6 +5,29 @@
 <div class="org-workspace">
   {% include "organization/_position_header.html" %}
   {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+  <section class="card card-body mb-4">
+    <h2 class="h5">Active position permissions</h2>
+    <p>These settings apply to everyone in this position at assigned branches. Dashboard and POS use the primary branch. Individual exceptions and plan restrictions still apply.</p>
+    {% if policy_error %}<p class="alert alert-danger">{{ policy_error }}</p>{% endif %}
+    {% if controls and can_publish %}
+    <form method="post">{% csrf_token %}
+      <input type="hidden" name="operation" value="publish">
+      <input type="hidden" name="policy_token" value="{{ policy_token }}">
+      <div class="row g-2">
+      {% for code,label,checked,available in controls %}
+        <div class="col-md-6"><label class="border rounded p-3 d-flex gap-2">
+          <input class="form-check-input" type="checkbox" name="capabilities" value="{{ code }}" {% if checked %}checked{% endif %}>
+          {{ label }}{% if not available %} (unavailable){% endif %}
+        </label></div>
+      {% endfor %}
+      </div>
+      <p class="small text-muted mt-3">Manual discounts require POS checkout. The first save replaces legacy branch role defaults for this position, including any branches with fewer permissions.</p>
+      <label class="d-block mb-2"><input type="checkbox" name="confirm" value="yes" required> Apply to current and future personnel in this position</label>
+      <button class="btn btn-primary">Save position permissions</button>
+    </form>
+    {% else %}<p>Ask the owner to configure available position permissions.</p>{% endif %}
+  </section>
+  {% if owner %}
   <div class="row g-3">
     <div class="col-xl-7">
       <section class="card org-panel">
@@ -83,5 +106,6 @@
       </section>
     </div>
   </div>
+{% endif %}
 </div>
 {% endblock %}

@@ -77,16 +77,16 @@ class UserManagementTests(RoleTestCase):
             self.assertEqual(resp.status_code, 403)
         self.assertFalse(User.objects.filter(username="newbie").exists())
 
-    def test_edit_user_changes_role_and_logs_permission_change(self):
+    def test_edit_user_cannot_change_global_job_grants(self):
         self.client.force_login(self.superuser)
         data = user_data(username="manager", email="manager@example.com", role=roles.INVENTORY,
                          password1="", password2="", phone="0999")
         resp = self.client.post(reverse("accounts:user_edit", args=[self.manager.pk]), data)
         self.assertRedirects(resp, reverse("accounts:user_list"))
         manager = User.objects.get(pk=self.manager.pk)
-        self.assertEqual(manager.role_name, roles.INVENTORY)
+        self.assertEqual(manager.role_name, roles.MANAGER)
         self.assertEqual(manager.groups.count(), 1)
-        self.assertTrue(AuditLog.objects.filter(action="permission_change", record_id=str(manager.pk)).exists())
+        self.assertFalse(AuditLog.objects.filter(action="permission_change", record_id=str(manager.pk)).exists())
         update = AuditLog.objects.filter(action="update", record_id=str(manager.pk)).first()
         self.assertEqual(update.new_values["phone"], "0999")
 
@@ -155,18 +155,16 @@ class RoleEditingTests(RoleTestCase):
     def module_perms(self):
         return Permission.objects.filter(content_type__app_label="accounts", content_type__model="access")
 
-    def test_platform_can_change_role_permissions_and_it_is_audited(self):
+    def test_platform_cannot_mutate_legacy_grants(self):
         from django.contrib.auth.models import Group
         group = Group.objects.get(name=roles.MANAGER)
         self.client.force_login(self.superuser)
         keep = self.module_perms().exclude(codename="view_reports")
         resp = self.client.post(reverse("accounts:role_edit", args=[group.pk]), {"permissions": [p.pk for p in keep]})
-        self.assertRedirects(resp, reverse("accounts:role_list"))
-        self.assertFalse(group.permissions.filter(codename="view_reports").exists())
-        self.assertTrue(group.permissions.filter(codename="manage_users").exists())
-        entry = AuditLog.objects.get(action="permission_change", record_id=str(group.pk))
-        self.assertNotIn("view_reports", entry.new_values["permissions"])
-        self.assertIn("view_reports", entry.old_values["permissions"])
+        self.assertEqual(resp.status_code, 403)
+        self.assertTrue(group.permissions.filter(codename="view_reports").exists())
+        self.assertFalse(group.permissions.filter(codename="manage_users").exists())
+        self.assertFalse(AuditLog.objects.filter(action="permission_change", record_id=str(group.pk)).exists())
 
     def test_owner_role_must_keep_manage_users(self):
         from django.contrib.auth.models import Group
@@ -174,7 +172,7 @@ class RoleEditingTests(RoleTestCase):
         self.client.force_login(self.superuser)
         keep = self.module_perms().exclude(codename="manage_users")
         resp = self.client.post(reverse("accounts:role_edit", args=[group.pk]), {"permissions": [p.pk for p in keep]})
-        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 403)
         self.assertTrue(group.permissions.filter(codename="manage_users").exists())
 
     def test_super_administrator_role_is_not_editable(self):
@@ -182,7 +180,7 @@ class RoleEditingTests(RoleTestCase):
         group = Group.objects.get(name=roles.SUPER_ADMIN)
         self.client.force_login(self.superuser)
         resp = self.client.get(reverse("accounts:role_edit", args=[group.pk]))
-        self.assertRedirects(resp, reverse("accounts:role_list"))
+        self.assertEqual(resp.status_code, 403)
 
     def test_manager_cannot_edit_roles(self):
         from django.contrib.auth.models import Group
@@ -190,12 +188,11 @@ class RoleEditingTests(RoleTestCase):
         self.client.force_login(self.manager)
         self.assertEqual(self.client.get(reverse("accounts:role_edit", args=[group.pk])).status_code, 403)
 
-    def test_role_list_shows_counts(self):
+    def test_role_list_uses_fixed_categories(self):
         self.client.force_login(self.superuser)
         resp = self.client.get(reverse("accounts:role_list"))
-        by_name = {g.name: g for g in resp.context["groups"]}
-        self.assertEqual(by_name[roles.CASHIER].user_count, 1)
-        self.assertEqual(len(resp.context["groups"]), 7)
+        self.assertEqual(resp.context["system_roles"], roles.SYSTEM_ROLE_NAMES)
+        self.assertNotContains(resp, "Store Manager")
 
 
 class PlatformBoundaryTests(RoleTestCase):

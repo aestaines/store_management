@@ -1,10 +1,9 @@
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth import views as auth_views
-from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.views.decorators.http import require_POST
@@ -14,12 +13,11 @@ from apps.core.decorators import access_required
 from apps.core.utils import day_start, next_day_start, paginate, parse_date, short_user_agent
 
 from . import roles
-from .forms import (LoginForm, ProfileForm, RolePermissionsForm, StyledPasswordChangeForm,
+from .forms import (LoginForm, ProfileForm, StyledPasswordChangeForm,
                     StyledPasswordResetForm, StyledSetPasswordForm, UserForm)
 from .models import LoginHistory, UserSession
 from .role_display import business_roles_by_user
-from .services import (USER_AUDIT_FIELDS, active_sessions, role_permission_codes, terminate_sessions,
-                       update_role_permissions, user_snapshot)
+from .services import active_sessions, terminate_sessions, user_snapshot
 
 User = get_user_model()
 Action = audit.Action
@@ -34,7 +32,7 @@ class LoginView(auth_views.LoginView):
     def get_success_url(self):
         from .personnel_middleware import is_restricted_personnel
         if is_restricted_personnel(self.request.user):
-            from .cashier_access import landing
+            from .operational_access import landing
             return reverse(landing(self.request.user))
         return super().get_success_url()
 
@@ -43,7 +41,7 @@ class LoginView(auth_views.LoginView):
         if user.is_authenticated:
             from .personnel_middleware import is_restricted_personnel
             if is_restricted_personnel(user):
-                from .cashier_access import landing
+                from .operational_access import landing
                 return reverse(landing(user))
         if user.is_authenticated and not user.has_perm("accounts.view_dashboard"):
             from .business_access import business_entities_for_user
@@ -196,9 +194,23 @@ def user_list(request):
     if q:
         qs = qs.filter(Q(username__icontains=q) | Q(first_name__icontains=q)
                        | Q(last_name__icontains=q) | Q(email__icontains=q))
+    from .models import BusinessEntityMembership
+    memberships = BusinessEntityMembership.objects.filter(user_id=OuterRef("pk"),
+        is_active=True, business_entity__is_active=True)
+    qs = qs.annotate(
+        owns=Exists(memberships.filter(role="owner", business_entity__primary_owner_id=OuterRef("pk"))),
+        administers=Exists(memberships.filter(role="administrator")),
+        owner_identity=Exists(User.objects.filter(pk=OuterRef("pk"), groups__name=roles.BUSINESS_OWNER)),
+    )
     if role == roles.SUPER_ADMIN:
         qs = qs.filter(is_superuser=True)
-    elif role in [roles.BUSINESS_OWNER, *roles.ROLE_NAMES]:
+    elif role == roles.BUSINESS_OWNER:
+        qs = qs.filter(Q(owns=True) | Q(owner_identity=True), is_superuser=False)
+    elif role == roles.BUSINESS_ADMINISTRATOR:
+        qs = qs.filter(administers=True, is_superuser=False)
+    elif role == roles.USER:
+        qs = qs.filter(is_superuser=False, owns=False, owner_identity=False, administers=False)
+    elif role in roles.ROLE_NAMES:
         qs = qs.filter(groups__name=role, is_superuser=False)
     if status == "active":
         qs = qs.filter(is_active=True)
@@ -208,8 +220,11 @@ def user_list(request):
     titles = business_roles_by_user([account.pk for account in page_obj.object_list])
     for account in page_obj.object_list:
         account.business_titles = titles[account.pk]
+        account.account_type = (roles.SUPER_ADMIN if account.is_superuser else
+                                roles.BUSINESS_OWNER if account.owns or account.owner_identity else
+                                roles.BUSINESS_ADMINISTRATOR if account.administers else roles.USER)
     return render(request, "accounts/user_list.html", {
-        "page_obj": page_obj, "querystring": querystring, "roles": [roles.BUSINESS_OWNER, *roles.ROLE_NAMES],
+        "page_obj": page_obj, "querystring": querystring, "roles": roles.SYSTEM_ROLE_NAMES,
         "q": q, "role": role, "status": status,
     })
 

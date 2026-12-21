@@ -23,7 +23,7 @@
   <tr class="{% if not u.is_active %}text-muted{% endif %}">
     <td><div class="fw-semibold">{{ u.display_name }}</div><div class="small text-muted">@{{ u.username }}</div></td>
     <td>{{ u.email }}</td>
-    <td>{% with role=u.role_name %}{% if role == "No role" %}—{% else %}<span class="badge text-bg-primary">{{ role }}</span>{% endif %}{% endwith %}</td>
+    <td>{% with role=u.account_type %}{% if role == "No role" %}—{% else %}<span class="badge text-bg-primary">{{ role }}</span>{% endif %}{% endwith %}</td>
     <td>{% include "accounts/includes/business_roles.html" with assignments=u.business_titles only %}</td>
     <td>{{ u.store|default:"-" }}</td>
     <td>{% if u.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>

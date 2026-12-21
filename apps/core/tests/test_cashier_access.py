@@ -57,19 +57,10 @@ class CashierAccessTests(TestCase):
                     view_dashboard="allow", use_pos="allow", apply_discounts=discount)
         self.assertRedirects(self.client.post(self.editor, data), self.editor)
 
-    def confirm(self, action="apply_cashier"):
-        token = self.client.get(self.editor).context["cashier"]["token"]
-        response = self.client.post(self.editor, dict(action=action, cashier_review=token))
-        self.assertRedirects(response, self.editor)
-
     def api(self, name, data):
         return self.client.post(reverse("sales:api_" + name), data, content_type="application/json")
 
     def test_activation_review_login_and_live_revocation(self):
-        self.client.force_login(self.user)
-        self.assertEqual(self.client.get(reverse("sales:pos")).status_code, 403)
-        self.client.force_login(self.owner)
-        self.confirm()
         self.client.logout()
         result = self.client.post(reverse("accounts:login"), dict(username="cashier", password=self.password))
         self.assertRedirects(result, reverse("dashboard:index"))
@@ -80,7 +71,7 @@ class CashierAccessTests(TestCase):
         self.assertFalse(self.user.groups.exists())
         self.assertEqual(self.client.get(reverse("sales:sale_list")).status_code, 403)
         self.client.force_login(self.owner)
-        self.confirm("revoke_cashier")
+        self.client.post(self.editor, dict(action="reset", version=self.client.get(self.editor).context["version"]))
         self.client.force_login(self.user)
         self.assertEqual(self.client.get(reverse("sales:pos")).status_code, 403)
         self.assertEqual(self.api("checkout", {}).status_code, 403)
@@ -91,7 +82,6 @@ class CashierAccessTests(TestCase):
         tea = ProductVariant.objects.create(product=product, sku="TEA1", selling_price=10)
         other = ProductVariant.objects.create(product=product, sku="TEA2", name="Other", selling_price=10)
         StockLevel.objects.create(variant=tea, warehouse=self.floor, quantity=5)
-        self.confirm()
         self.client.force_login(self.user)
         self.assertEqual(self.api("terminal_acquire", {"terminal_id": self.terminal.pk}).status_code, 200)
         matches = self.client.get(reverse("sales:api_search"), {"q": "TEA"}).json()["results"]
@@ -114,11 +104,10 @@ class CashierAccessTests(TestCase):
         self.assertEqual(self.api("checkout", data).status_code, 400)
 
     def test_setup_plan_discount_and_changed_appointment(self):
-        stale = self.client.get(self.editor).context["cashier"]["token"]
+        stale = self.client.get(self.editor).context["version"]
         self.save_choices("deny")
         self.client.post(self.editor, dict(action="apply_cashier", cashier_review=stale))
-        self.assertFalse(CashierApproval.objects.exists())
-        self.confirm()
+        self.assertNotContains(self.client.get(self.editor), "Apply saved cashier access")
         self.terminal.is_active = False
         self.terminal.save()
         self.assertContains(self.client.get(self.editor), "Setup required")
@@ -134,3 +123,73 @@ class CashierAccessTests(TestCase):
         sub.suspended_modules.remove("aes.retail.inventory")
         self.appointment.delete()
         self.assertEqual(self.client.get(reverse("sales:pos")).status_code, 403)
+
+    def publish(self, *codes, token=None):
+        url = reverse("organization:position_roles", args=[self.biz.pk, self.appointment.position_id])
+        token = token or self.client.get(url).context["policy_token"]
+        return self.client.post(url, dict(operation="publish", policy_token=token,
+                                         confirm="yes", capabilities=list(codes)))
+
+    def override(self, **decisions):
+        data = dict.fromkeys(ELIGIBLE_CODES, "inherit")
+        data.update(decisions)
+        data.update(action="save", version=self.client.get(self.editor).context["version"])
+        self.assertRedirects(self.client.post(self.editor, data), self.editor)
+
+    def test_custom_position_live_sidebar_profile_and_revocation(self):
+        position = self.appointment.position
+        position.title = "Evening coordinator"
+        position.save()
+        self.override()
+        self.assertEqual(self.publish("view_dashboard", "use_pos", "view_inventory").status_code, 302)
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("accounts:profile"))
+        self.assertContains(page, "Evening coordinator", count=2)
+        self.assertContains(page, "POS Terminal")
+        stock = reverse("accounts:branch_records", args=["inventory"]) + f"?branch={self.branch.pk}"
+        self.assertContains(page, stock)
+        self.assertEqual(self.client.get(stock).status_code, 200)
+        self.assertEqual(self.client.get(reverse("sales:pos")).status_code, 200)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.publish("view_dashboard").status_code, 302)
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(stock).status_code, 403)
+        self.assertEqual(self.api("checkout", {}).status_code, 403)
+        self.assertNotContains(self.client.get(reverse("accounts:profile")), "POS Terminal")
+
+    def test_individual_allow_deny_and_restore_inheritance(self):
+        self.publish("use_pos")
+        self.override(use_pos="deny", view_sales="allow")
+        page = self.client.get(self.editor)
+        self.assertContains(page, "Saved · Deny")
+        self.assertEqual(page.context["state"]["live"], {"view_sales"})
+        self.override()
+        self.assertEqual(self.client.get(self.editor).context["state"]["live"], {"use_pos"})
+        self.assertFalse(self.member.permission_overrides.exists())
+
+    def test_stale_personnel_save_and_unknown_capability_fail(self):
+        version = self.client.get(self.editor).context["version"]
+        self.assertEqual(self.publish("manage_users").status_code, 403)
+        self.publish("view_inventory")
+        data = dict.fromkeys(ELIGIBLE_CODES, "inherit")
+        self.assertContains(self.client.post(self.editor, dict(data, version=version, action="save")),
+                            "Reload and review")
+        self.assertTrue(self.member.permission_overrides.filter(code="use_pos").exists())
+
+    def test_delegation_cannot_publish_unowned_actions(self):
+        from apps.accounts.business_access import add_business_administrator
+        from apps.accounts.business_permission_service import replace_business_permissions
+        admin = User.objects.create_user("deputy", "deputy@example.test")
+        account = add_business_administrator(actor=self.owner, business_entity=self.biz, user=admin)
+        replace_business_permissions(actor=self.owner, business_entity=self.biz,
+            membership_id=account.pk, codes=["staff_access.manage", "inventory.view"])
+        self.publish("view_dashboard")
+        self.client.force_login(admin)
+        from django.core.exceptions import PermissionDenied
+        second = Store.objects.create(business_entity=self.biz, name="Second", code="SECOND")
+        with self.assertRaises(PermissionDenied):
+            assign_staff_branch(actor=admin, business_entity=self.biz, user=self.user, store=second)
+        self.assertEqual(self.publish("use_pos").status_code, 403)
+        self.assertEqual(self.publish("view_inventory").status_code, 302)
+        self.appointment.position.refresh_from_db()
+        self.assertEqual(set(self.appointment.position.access_policy["codes"]), {"view_inventory", "view_dashboard"})

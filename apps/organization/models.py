@@ -48,6 +48,7 @@ class OrganizationUnit(TimeStampedModel):
 
 
 class JobPosition(TimeStampedModel):
+    access_policy = models.JSONField(default=dict, blank=True, editable=False)
     business_entity = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
     code = models.SlugField(max_length=50)
     title = models.CharField(max_length=150)

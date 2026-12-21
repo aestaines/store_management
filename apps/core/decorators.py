@@ -29,7 +29,7 @@ def access_any(*perms):
 
 
 
-def cashier_or_legacy(legacy):
+def personnel_or_legacy(legacy):
     """Accept only the exact route authorized by restricted personnel middleware."""
     from functools import wraps
     from django.core.exceptions import PermissionDenied
@@ -39,10 +39,10 @@ def cashier_or_legacy(legacy):
 
         @wraps(view)
         def wrapped(request, *args, **kwargs):
-            if not hasattr(request, "cashier_access"):
+            if not hasattr(request, "operational_access"):
                 return fallback(request, *args, **kwargs)
-            from apps.accounts.cashier_access import ROUTES
-            if ROUTES.get(request.resolver_match.view_name) not in request.cashier_access:
+            from apps.accounts.operational_access import ROUTES
+            if ROUTES.get(request.resolver_match.view_name) not in request.operational_access:
                 raise PermissionDenied
             return view(request, *args, **kwargs)
         return wrapped
