@@ -14,7 +14,7 @@ NAVIGATION = [
     {"label": "Help & FAQ", "icon": "fa-circle-question", "url": "core:help_center",
      "perms": [], "match": ["core:help_center"]},
 
-    {"section": "Sales", "items": [
+    {"section": "Sales", "menu_code": "group-sales", "items": [
         {"label": "Transactions", "icon": "fa-receipt", "url": "sales:sale_list",
          "perms": [P + "view_sales"], "match": ["sales:sale", "sales:receipt"]},
         {"label": "Held sales", "icon": "fa-pause", "url": "sales:hold_list",
@@ -30,7 +30,7 @@ NAVIGATION = [
             "perms": [P + "verify_payment_proofs"],
             "match": ["sales:payment_proof"]},
     ]},
-    {"section": "Catalog", "items": [
+    {"section": "Catalog", "menu_code": "group-catalog", "items": [
         {"label": "Products", "icon": "fa-box-open", "url": "catalog:product_list",
          "perms": [P + "view_products"], "match": ["catalog:product", "catalog:variant", "catalog:barcode"]},
         {"label": "Categories", "icon": "fa-tags", "url": "catalog:category_list",
@@ -42,7 +42,7 @@ NAVIGATION = [
         {"label": "Units", "icon": "fa-ruler-combined", "url": "catalog:unit_list",
          "perms": [P + "view_products"], "match": ["catalog:unit", "catalog:conversion"]},
     ]},
-    {"section": "Inventory", "items": [
+    {"section": "Inventory", "menu_code": "group-inventory", "items": [
         {"label": "Stock overview", "icon": "fa-boxes-stacked", "url": "inventory:overview",
          "perms": [P + "view_inventory"], "match": ["inventory:overview"]},
         {"label": "Stock movements", "icon": "fa-arrow-right-arrow-left", "url": "inventory:movement_list",
@@ -56,7 +56,7 @@ NAVIGATION = [
         {"label": "Expiration tracking", "icon": "fa-hourglass-half", "url": "inventory:expiry",
          "perms": [P + "view_inventory"], "match": ["inventory:expiry"]},
     ]},
-    {"section": "Purchasing", "items": [
+    {"section": "Purchasing", "menu_code": "group-purchasing", "items": [
         {"label": "Suppliers", "icon": "fa-industry", "url": "suppliers:supplier_list",
          "perms": [P + "manage_suppliers"], "match": ["suppliers:"]},
         {"label": "Purchase orders", "icon": "fa-file-invoice", "url": "purchases:order_list",
@@ -66,7 +66,7 @@ NAVIGATION = [
         {"label": "Purchase returns", "icon": "fa-truck-arrow-right", "url": "purchases:return_list",
          "perms": [P + "manage_purchases"], "match": ["purchases:return"]},
     ]},
-    {"section": "Business", "items": [
+    {"section": "Business", "menu_code": "group-business", "items": [
         {"label": "Mail and chat", "icon": "fa-envelope", "url": "core:communications",
          "perms": [], "match": ["core:communications", "core:messages"]},
         {"label": "Customers", "icon": "fa-address-book", "url": "customers:customer_list",
@@ -78,7 +78,7 @@ NAVIGATION = [
         {"label": "Reports", "icon": "fa-chart-line", "url": "reports:index",
          "perms": [P + "view_reports", P + "view_financial_reports"], "match": ["reports:"]},
     ]},
-    {"section": "Administration", "items": [
+    {"section": "Administration", "menu_code": "group-administration", "items": [
         {"label": "Organization Management", "icon": "fa-sitemap", "url": "organization:index",
          "perms": [], "organization_admin": True, "match": ["organization:"]},
         {"label": "Business Users", "icon": "fa-users", "url": "accounts:business_user_list",
