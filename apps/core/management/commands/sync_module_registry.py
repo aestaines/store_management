@@ -17,7 +17,6 @@ class Command(BaseCommand):
         mode.add_argument("--manifest", action="store_true", help="Print validated code definitions as JSON.")
         mode.add_argument("--apply", action="store_true")
 
-    @transaction.atomic
     def handle(self, *args, **options):
         apply = options["apply"]
         try:
@@ -27,10 +26,11 @@ class Command(BaseCommand):
                 self.stdout.write(json.dumps({"modules": validate(PLUGINS), "setup": SETUP},
                                              sort_keys=True, indent=2))
                 return
-            changes = synchronize(dry_run=not apply)
-            if options["menus"]:
-                from apps.core.menu_registry import sync_menus
-                additions, extras = sync_menus(dry_run=not apply)
+            with transaction.atomic():
+                changes = synchronize(dry_run=not apply)
+                if options["menus"]:
+                    from apps.core.menu_registry import sync_menus
+                    additions, extras = sync_menus(dry_run=not apply)
         except (ValueError, ValidationError) as exc:
             raise CommandError(str(exc)) from exc
         for operation, key in changes:
