@@ -152,3 +152,27 @@ def resolve_owner_module(*, actor, business_id, module_key, branch_id=None):
     if not status.entitled:
         return GrantDecision(False, status.reason)
     return GrantDecision(True, "entitled_owner")
+
+
+def resolve_owner_action(*, actor, business_id, module_key, action_code, branch_id=None):
+    """Check a declared owner action and readiness, before object-level checks.
+
+    This is not a replacement for tenant-filtered querysets or route-specific
+    authorization. In particular, shared legacy records must not be exposed.
+    """
+    from .entitlements import module_status
+    from .module_manifests import PLUGINS
+
+    decision = resolve_owner_module(actor=actor, business_id=business_id,
+                                    module_key=module_key, branch_id=branch_id)
+    if not decision.granted:
+        return decision
+    module = next((module for plugin in PLUGINS for module in plugin.modules
+                   if f"{plugin.key}.{module.key}" == module_key), None)
+    if module is None or not action_code or action_code not in dict(module.actions):
+        return GrantDecision(False, "unknown_action")
+    status = module_status(business_id=business_id, key=module_key,
+                           branch_id=branch_id, operator_id=actor.pk)
+    if not status.ready:
+        return GrantDecision(False, "setup_incomplete")
+    return GrantDecision(True, "owner_action_eligible")
