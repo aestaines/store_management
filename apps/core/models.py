@@ -484,3 +484,31 @@ class CapabilityAction(TimeStampedModel):
     def save(self, *args, **kwargs):
         self.full_clean()
         return super().save(*args, **kwargs)
+
+class ResourceCapability(TimeStampedModel):
+    """Supported resource action, not an authorization grant."""
+
+    resource = models.ForeignKey(ModuleResource, on_delete=models.PROTECT, related_name="capabilities")
+    action = models.ForeignKey(CapabilityAction, on_delete=models.PROTECT, related_name="resource_capabilities")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("resource_id", "action_id")
+        constraints = [
+            models.UniqueConstraint(fields=["resource", "action"], name="core_resource_action_unique"),
+        ]
+
+    def __str__(self):
+        return f"{self.resource}.{self.action.code}"
+
+    def clean(self):
+        super().clean()
+        if self.pk is not None:
+            identity = type(self).objects.filter(pk=self.pk).values_list("resource_id", "action_id").first()
+            if identity is not None and identity != (self.resource_id, self.action_id):
+                raise ValidationError("Registered resource and action cannot be changed.")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
