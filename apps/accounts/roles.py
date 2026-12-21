@@ -13,6 +13,12 @@ INVENTORY = "Inventory Staff"
 PURCHASING = "Purchasing Staff"
 ACCOUNTANT = "Accountant / Finance Staff"
 
+# Canonical account categories; tenant membership determines business identity.
+# Legacy groups remain until their authorization consumers are migrated.
+BUSINESS_ADMINISTRATOR = "Business Administrator"
+USER = "User"
+SYSTEM_ROLE_NAMES = (SUPER_ADMIN, BUSINESS_OWNER, BUSINESS_ADMINISTRATOR, USER)
+
 ROLE_NAMES = [SUPER_ADMIN, OWNER, MANAGER, CASHIER, INVENTORY, PURCHASING, ACCOUNTANT]
 
 MODULE_PERMISSIONS = [

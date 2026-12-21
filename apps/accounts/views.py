@@ -298,70 +298,20 @@ def user_toggle_active(request, pk):
 def role_list(request):
     if not request.user.is_active or not request.user.is_superuser:
         raise PermissionDenied
-    if request.method == "POST":
-        from django.core.management import call_command, CommandError
-        if request.POST.get("action") != "initialize":
-            raise PermissionDenied
-        try:
-            with transaction.atomic():
-                call_command("seed_roles", verbosity=0)
-        except CommandError as exc:
-            messages.error(request, str(exc))
-        else:
-            messages.success(request, "Missing platform roles created. Existing permissions were preserved.")
-        return redirect("accounts:role_list")
-    groups = Group.objects.filter(name__in=roles.ROLE_NAMES).annotate(
-        user_count=Count("user", distinct=True), perm_count=Count("permissions", distinct=True)
-    )
-    by_name = {group.name: group for group in groups}
-    missing = [name for name in roles.ROLE_NAMES if name not in by_name]
-    ordered = [by_name.get(name, {"name": name}) for name in roles.ROLE_NAMES]
-    return render(request, "accounts/role_list.html", {"groups": ordered, "missing": missing, "total_perms": len(roles.ALL_CODENAMES)})
+    if request.method != "GET":
+        raise PermissionDenied
+    return render(request, "accounts/role_list.html", {
+        "system_roles": roles.SYSTEM_ROLE_NAMES,
+    })
 
 
 @access_required("accounts.manage_users")
 def role_edit(request, pk):
     if not request.user.is_active or not request.user.is_superuser:
         raise PermissionDenied
-    group = get_object_or_404(Group, pk=pk, name__in=roles.ROLE_NAMES)
-    if group.name == roles.SUPER_ADMIN:
-        messages.info(request, "Super Administrators always have every permission.")
-        return redirect("accounts:role_list")
-    form = RolePermissionsForm(
-        request.POST or None,
-        initial={"permissions": list(group.permissions.values_list("pk", flat=True))},
-    )
-    if request.method == "POST" and form.is_valid():
-        selected = form.cleaned_data["permissions"]
-        codes = {p.codename for p in selected}
-        if group.name == roles.OWNER and "manage_users" not in codes:
-            form.add_error("permissions", "The Store Owner role must keep 'Can manage users', "
-                                          "otherwise nobody could change roles again.")
-        else:
-            update_role_permissions(group, selected, request=request)
-            messages.success(request, f"Permissions for '{group.name}' were saved.")
-            return redirect("accounts:role_list")
-    selected_ids = {str(value) for value in form["permissions"].value() or []}
-    permissions = {p.codename: p for p in form.fields["permissions"].queryset}
-    sections = {}
-    for title, codes in roles.PERMISSION_SECTIONS.items():
-        for code in codes:
-            permission = permissions.pop(code, None)
-            if permission:
-                locked = group.name == roles.OWNER and code == "manage_users"
-                sections.setdefault(title, []).append((
-                    permission.pk, permission.name, locked or str(permission.pk) in selected_ids, locked,
-                ))
-    for permission in permissions.values():
-        sections.setdefault("Other permissions", []).append((
-            permission.pk, permission.name, str(permission.pk) in selected_ids, False,
-        ))
-    return render(request, "accounts/role_edit.html", {
-        "form": form, "title": f"Permissions: {group.name}",
-        "sections": sections, "user_count": group.user_set.count(),
-        "original_ids": list(form.initial["permissions"]),
-        "back_url": reverse("accounts:role_list"),
-    })
+    # System account categories are fixed; legacy global grants are not editable here.
+    raise PermissionDenied
+
 
 
 # --------------------------------------------------------------- login history
