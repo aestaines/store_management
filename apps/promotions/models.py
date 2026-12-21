@@ -13,6 +13,10 @@ class Promotion(TimeStampedModel):
         PERCENT = "percent", "Percentage"
         AMOUNT = "amount", "Fixed amount"
 
+    business_entity = models.ForeignKey(
+        "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="promotions",
+    )
     name = models.CharField(max_length=150)
     description = models.CharField(max_length=255, blank=True)
 

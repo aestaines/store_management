@@ -3,8 +3,7 @@ from django import forms
 
 from apps.catalog.models import Product
 from apps.core.forms import BootstrapFormMixin
-from apps.core.scope import scoped_store_id
-from apps.stores.models import Store
+from .scope import PromotionScope
 from django.db.models import Q
 from .models import Promotion
 
@@ -39,27 +38,20 @@ class PromotionForm(BootstrapFormMixin, forms.ModelForm):
 
         help_texts = {
             "products": "Select the products included in this promotion.",
-            "stores": "Leave empty for a global promotion available in all stores.",
+            "stores": "Leave empty to cover all stores in this business.",
             "discount_value": "Enter a percentage or fixed currency amount.",
         }
 
-    def __init__(self, *args, user=None, **kwargs):
+    def __init__(self, *args, user=None, workspace_request=None, **kwargs):
         super().__init__(*args, **kwargs)
 
-        self.user = user
-
+        self.scope = PromotionScope(user, workspace_request)
+        if not self.instance.pk:
+            self.instance.business_entity_id = self.scope.business_id
         self.fields["products"].queryset = Product.objects.filter(
-            is_active=True
+            is_active=True, business_entity_id=self.scope.business_id,
         ).order_by("name")
-
-        stores = Store.objects.filter(is_active=True).order_by("name")
-
-        user_store_id = scoped_store_id(user) if user else None
-
-        if user_store_id:
-            stores = stores.filter(pk=user_store_id)
-
-        self.fields["stores"].queryset = stores
+        self.fields["stores"].queryset = self.scope.stores
 
     
     def clean(self):
@@ -89,7 +81,7 @@ class PromotionForm(BootstrapFormMixin, forms.ModelForm):
                 "Select at least one product for this promotion."
             )
 
-        user_store_id = scoped_store_id(self.user) if self.user else None
+        user_store_id = self.scope.branch_id
 
         if user_store_id and stores is not None and not stores.exists():
             self.add_error(
@@ -106,7 +98,7 @@ class PromotionForm(BootstrapFormMixin, forms.ModelForm):
             and ends_on
             and stores is not None
         ):
-            conflicts = Promotion.objects.filter(
+            conflicts = self.scope.visible().filter(
                 is_active=True,
                 products__in=products,
                 starts_on__lte=ends_on,
@@ -143,7 +135,7 @@ class PromotionForm(BootstrapFormMixin, forms.ModelForm):
 
             # Informational warnings for products already covered
             # by other active promotions.
-            self.covered_product_warnings = Promotion.objects.filter(
+            self.covered_product_warnings = self.scope.visible().filter(
                 is_active=True,
                 products__in=products,
             ).exclude(

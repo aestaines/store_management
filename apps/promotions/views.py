@@ -47,8 +47,7 @@ from django.views.decorators.http import require_POST
 
 from django.utils.dateparse import parse_date
 
-from apps.sales.models import SaleItem
-from apps.stores.models import Store
+from django.core.exceptions import PermissionDenied
 
 from apps.core.crud import (
     apply_search,
@@ -57,7 +56,7 @@ from apps.core.crud import (
     render_list,
 )
 from apps.core.decorators import access_required
-from apps.core.scope import scoped_store_id
+from .scope import PromotionScope
 from apps.core.tables import Column, choice_filter
 
 from .forms import PromotionForm
@@ -129,14 +128,14 @@ def _edit_actions():
 
 @access_required(VIEW)
 def promotion_list(request):
-    manageable = _manageable_promotions(request.user).filter(
+    manageable = _scope(request).manageable().filter(
         pk=OuterRef("pk")
     )
 
     manageable_active = manageable.filter(is_active=True)
     manageable_inactive = manageable.filter(is_active=False)
 
-    qs = _visible_promotions(request.user).annotate(
+    qs = _scope(request).visible().annotate(
         product_count=Count("products", distinct=True),
         store_count=Count("stores", distinct=True),
         can_manage=Exists(manageable),
@@ -211,21 +210,6 @@ def promotion_list(request):
         
     )
 
-@access_required(VIEW)
-def promotion_detail(request, pk):
-    promotion = get_object_or_404(
-        _visible_promotions(request.user).prefetch_related(
-            "products",
-            "stores",
-        ),
-        pk=pk,
-    )
-
-    return render(request, "promotions/promotion_detail.html", {
-        "promotion": promotion,
-        "can_manage": _can_manage(request),
-    })
-    
 @access_required(MANAGE)
 def promotion_create(request):
     return model_form_view(
@@ -239,15 +223,15 @@ def promotion_create(request):
         title="Create promotion",
         back_url=reverse("promotions:list"),
         submit_label="Save promotion",
-        subtitle="Leave stores empty to create a promotion available in all stores.",
-        user=request.user,
+        subtitle="Leave stores empty to create a promotion available in all stores of this business.",
+        user=request.user, workspace_request=request,
     )
     
 
 @access_required(VIEW)
 def promotion_detail(request, pk):
     promotion = get_object_or_404(
-        _visible_promotions(request.user).prefetch_related(
+        _scope(request).visible().prefetch_related(
             "products",
             "stores",
         ),
@@ -266,7 +250,7 @@ def promotion_detail(request, pk):
 @access_required(MANAGE)
 def promotion_edit(request, pk):
     promotion = get_object_or_404(
-        _manageable_promotions(request.user),
+        _scope(request).manageable(),
         pk=pk,
     )
 
@@ -281,7 +265,7 @@ def promotion_edit(request, pk):
         title=f"Edit promotion: {promotion.name}",
         back_url=reverse("promotions:list"),
         submit_label="Save changes",
-        user=request.user,
+        user=request.user, workspace_request=request,
     )
 
 
@@ -289,7 +273,7 @@ def promotion_edit(request, pk):
 @require_POST
 def promotion_delete(request, pk):
     promotion = get_object_or_404(
-        _manageable_promotions(request.user),
+        _scope(request).manageable(),
         pk=pk,
     )
 
@@ -303,48 +287,17 @@ def promotion_delete(request, pk):
 
     return redirect("promotions:list")
 
-def _visible_promotions(user):
-    qs = Promotion.objects.all()
-    store_id = scoped_store_id(user)
-
-    if store_id:
-        qs = qs.filter(
-            Q(stores__isnull=True) |
-            Q(stores__pk=store_id)
-        )
-
-    return qs.distinct()
-
-
-def _manageable_promotions(user):
-    qs = Promotion.objects.all()
-    store_id = scoped_store_id(user)
-
-    if store_id:
-        through = Promotion.stores.through
-
-        other_store_links = through.objects.filter(
-            promotion_id=OuterRef("pk")
-        ).exclude(
-            store_id=store_id
-        )
-
-        qs = (
-            qs.filter(stores__pk=store_id)
-            .annotate(
-                has_other_stores=Exists(other_store_links)
-            )
-            .filter(has_other_stores=False)
-        )
-
-    return qs.distinct()
+def _scope(request):
+    if not hasattr(request, "_promotion_scope"):
+        request._promotion_scope = PromotionScope(request.user, request)
+    return request._promotion_scope
 
 
 @access_required(MANAGE)
 @require_POST
 def promotion_toggle_status(request, pk):
     promotion = get_object_or_404(
-        _manageable_promotions(request.user),
+        _scope(request).manageable(),
         pk=pk,
     )
 
@@ -381,75 +334,30 @@ def promotion_toggle_status(request, pk):
 
 
 
-@access_required(VIEW)
-def promotion_report(request):
-    from django.db.models import DecimalField
-
+def _report_rows(request):
+    scope = _scope(request)
     today = timezone.localdate()
-    store_id = scoped_store_id(request.user)
-
-    qs = _visible_promotions(request.user).annotate(
-        transaction_count=Count(
-            "sale_items__sale",
-            distinct=True,
-        ),
-        products_sold=Count(
-            "sale_items__variant__product",
-            distinct=True,
-        ),
-        quantity_sold=Coalesce(
-            Sum("sale_items__quantity"),
-            Value(0),
-            output_field=DecimalField(max_digits=14, decimal_places=3),
-        ),
-        returned_quantity=Coalesce(
-            Sum("sale_items__returned_quantity"),
-            Value(0),
-            output_field=DecimalField(max_digits=14, decimal_places=3),
-        ),
-        discounts_granted=Coalesce(
-            Sum("sale_items__promotion_discount_amount"),
-            Value(0),
-            output_field=DecimalField(max_digits=14, decimal_places=2),
-        ),
-        sales_generated=Coalesce(
-            Sum(
-                ExpressionWrapper(
-                    F("sale_items__net_amount")
-                    - F("sale_items__refunded_net"),
-                    output_field=DecimalField(
-                        max_digits=18,
-                        decimal_places=2,
-                    ),
-                )
-            ),
-            Value(0),
-            output_field=DecimalField(max_digits=18, decimal_places=2),
-        ),
-    )
-
-    # Date filters
     date_from = parse_date(request.GET.get("from", ""))
     date_to = parse_date(request.GET.get("to", ""))
-
-    if date_from:
-        qs = qs.filter(
-            sale_items__sale__created_at__date__gte=date_from
-        )
-
-    if date_to:
-        qs = qs.filter(
-            sale_items__sale__created_at__date__lte=date_to
-        )
-
-    # Store filter
     selected_store = request.GET.get("store")
-
+    stores = scope.stores
+    qs = scope.visible()
     if selected_store:
-        qs = qs.filter(
-            Q(stores__isnull=True) |
-            Q(stores__pk=selected_store)
-        )
+        if not (selected_store.isascii() and selected_store.isdecimal() and len(selected_store) <= 19
+                and stores.filter(pk=selected_store).exists()):
+            raise PermissionDenied
+        stores = stores.filter(pk=selected_store)
+        qs = qs.filter(Q(stores__isnull=True) | Q(stores__pk=selected_store))
+
+    sales = Q(
+        sale_items__sale__store__in=stores,
+        sale_items__sale__warehouse__store_id=F("sale_items__sale__store_id"),
+        sale_items__variant__product__business_entity_id=scope.business_id,
+    )
+    if date_from:
+        sales &= Q(sale_items__sale__created_at__date__gte=date_from)
+    if date_to:
+        sales &= Q(sale_items__sale__created_at__date__lte=date_to)
 
     # Promotion status filter
     selected_status = request.GET.get("status")
@@ -480,13 +388,56 @@ def promotion_report(request):
         ["name", "description"],
     )
 
-    qs = qs.order_by("name").distinct()
+    # Keep store coverage joins out of the aggregation to count each line once.
+    rows = Promotion.objects.filter(pk__in=qs.values("pk")).annotate(
+        transaction_count=Count(
+            "sale_items__sale",
+            distinct=True, filter=sales,
+        ),
+        products_sold=Count(
+            "sale_items__variant__product",
+            distinct=True, filter=sales,
+        ),
+        quantity_sold=Coalesce(
+            Sum("sale_items__quantity", filter=sales),
+            Value(0),
+            output_field=DecimalField(max_digits=14, decimal_places=3),
+        ),
+        returned_quantity=Coalesce(
+            Sum("sale_items__returned_quantity", filter=sales),
+            Value(0),
+            output_field=DecimalField(max_digits=14, decimal_places=3),
+        ),
+        discounts_granted=Coalesce(
+            Sum("sale_items__promotion_discount_amount", filter=sales),
+            Value(0),
+            output_field=DecimalField(max_digits=14, decimal_places=2),
+        ),
+        sales_generated=Coalesce(
+            Sum(
+                ExpressionWrapper(
+                    F("sale_items__net_amount")
+                    - F("sale_items__refunded_net"),
+                    output_field=DecimalField(
+                        max_digits=18,
+                        decimal_places=2,
+                    ),
+                ), filter=sales,
+            ),
+            Value(0),
+            output_field=DecimalField(max_digits=18, decimal_places=2),
+        ),
+    )
+    if date_from or date_to:
+        rows = rows.filter(transaction_count__gt=0)
+    return rows.order_by("name", "pk")
 
-    # Store filter choices
-    stores = Store.objects.filter(is_active=True).order_by("name")
 
-    if store_id:
-        stores = stores.filter(pk=store_id)
+@access_required(VIEW)
+def promotion_report(request):
+    today = timezone.localdate()
+    qs = _report_rows(request)
+    stores = _scope(request).stores
 
     store_choices = [
         (str(store.pk), store.name)
@@ -494,7 +445,7 @@ def promotion_report(request):
     ]
 
     # Summary
-    visible = _visible_promotions(request.user)
+    visible = _scope(request).visible()
 
     summary = [
         ("Total Promotions", visible.count()),
@@ -625,96 +576,7 @@ def promotion_report(request):
 
 @access_required(VIEW)
 def promotion_report_csv(request):
-    import csv
-
-    from django.db.models import DecimalField
-
-    today = timezone.localdate()
-
-    qs = _visible_promotions(request.user)
-
-    # Date filters
-    date_from = parse_date(request.GET.get("from", ""))
-    date_to = parse_date(request.GET.get("to", ""))
-
-    if date_from:
-        qs = qs.filter(
-            sale_items__sale__created_at__date__gte=date_from
-        )
-
-    if date_to:
-        qs = qs.filter(
-            sale_items__sale__created_at__date__lte=date_to
-        )
-
-    # Store filter
-    selected_store = request.GET.get("store")
-
-    if selected_store:
-        qs = qs.filter(
-            Q(stores__isnull=True) |
-            Q(stores__pk=selected_store)
-        )
-
-    # Status filter
-    selected_status = request.GET.get("status")
-
-    if selected_status == "active":
-        qs = qs.filter(
-            is_active=True,
-            starts_on__lte=today,
-            ends_on__gte=today,
-        )
-    elif selected_status == "scheduled":
-        qs = qs.filter(is_active=True, starts_on__gt=today)
-    elif selected_status == "expired":
-        qs = qs.filter(is_active=True, ends_on__lt=today)
-    elif selected_status == "inactive":
-        qs = qs.filter(is_active=False)
-
-    # Search
-    qs = apply_search(
-        qs,
-        request.GET.get("q"),
-        ["name", "description"],
-    )
-
-    qs = qs.annotate(
-        transaction_count=Count(
-            "sale_items__sale",
-            distinct=True,
-        ),
-        products_sold=Count(
-            "sale_items__variant__product",
-            distinct=True,
-        ),
-        quantity_sold=Coalesce(
-            Sum("sale_items__quantity"),
-            Value(0),
-            output_field=DecimalField(max_digits=14, decimal_places=3),
-        ),
-        returned_quantity=Coalesce(
-            Sum("sale_items__returned_quantity"),
-            Value(0),
-            output_field=DecimalField(max_digits=14, decimal_places=3),
-        ),
-        discounts_granted=Coalesce(
-            Sum("sale_items__promotion_discount_amount"),
-            Value(0),
-            output_field=DecimalField(max_digits=14, decimal_places=2),
-        ),
-        sales_generated=Coalesce(
-            Sum(
-                ExpressionWrapper(
-                    F("sale_items__net_amount")
-                    - F("sale_items__refunded_net"),
-                    output_field=DecimalField(max_digits=18, decimal_places=2),
-                )
-            ),
-            Value(0),
-            output_field=DecimalField(max_digits=18, decimal_places=2),
-        ),
-    ).order_by("name").distinct()
+    qs = _report_rows(request)
 
     response = HttpResponse(content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = (
@@ -751,96 +613,7 @@ def promotion_report_csv(request):
 
 @access_required(VIEW)
 def promotion_report_excel(request):
-    import csv
-
-    from django.db.models import DecimalField
-
-    today = timezone.localdate()
-
-    qs = _visible_promotions(request.user)
-
-    # Date filters
-    date_from = parse_date(request.GET.get("from", ""))
-    date_to = parse_date(request.GET.get("to", ""))
-
-    if date_from:
-        qs = qs.filter(
-            sale_items__sale__created_at__date__gte=date_from
-        )
-
-    if date_to:
-        qs = qs.filter(
-            sale_items__sale__created_at__date__lte=date_to
-        )
-
-    # Store filter
-    selected_store = request.GET.get("store")
-
-    if selected_store:
-        qs = qs.filter(
-            Q(stores__isnull=True) |
-            Q(stores__pk=selected_store)
-        )
-
-    # Status filter
-    selected_status = request.GET.get("status")
-
-    if selected_status == "active":
-        qs = qs.filter(
-            is_active=True,
-            starts_on__lte=today,
-            ends_on__gte=today,
-        )
-    elif selected_status == "scheduled":
-        qs = qs.filter(is_active=True, starts_on__gt=today)
-    elif selected_status == "expired":
-        qs = qs.filter(is_active=True, ends_on__lt=today)
-    elif selected_status == "inactive":
-        qs = qs.filter(is_active=False)
-
-    # Search
-    qs = apply_search(
-        qs,
-        request.GET.get("q"),
-        ["name", "description"],
-    )
-
-    qs = qs.annotate(
-        transaction_count=Count(
-            "sale_items__sale",
-            distinct=True,
-        ),
-        products_sold=Count(
-            "sale_items__variant__product",
-            distinct=True,
-        ),
-        quantity_sold=Coalesce(
-            Sum("sale_items__quantity"),
-            Value(0),
-            output_field=DecimalField(max_digits=14, decimal_places=3),
-        ),
-        returned_quantity=Coalesce(
-            Sum("sale_items__returned_quantity"),
-            Value(0),
-            output_field=DecimalField(max_digits=14, decimal_places=3),
-        ),
-        discounts_granted=Coalesce(
-            Sum("sale_items__promotion_discount_amount"),
-            Value(0),
-            output_field=DecimalField(max_digits=14, decimal_places=2),
-        ),
-        sales_generated=Coalesce(
-            Sum(
-                ExpressionWrapper(
-                    F("sale_items__net_amount")
-                    - F("sale_items__refunded_net"),
-                    output_field=DecimalField(max_digits=18, decimal_places=2),
-                )
-            ),
-            Value(0),
-            output_field=DecimalField(max_digits=18, decimal_places=2),
-        ),
-    ).order_by("name").distinct()
+    qs = _report_rows(request)
 
     # Create workbook
     workbook = Workbook()
@@ -941,97 +714,11 @@ def promotion_report_excel(request):
 
 @access_required(VIEW)
 def promotion_report_pdf(request):
-    from django.db.models import DecimalField
-
-    today = timezone.localdate()
-
-    qs = _visible_promotions(request.user)
-
-    # Date filters
+    qs = _report_rows(request)
     date_from = parse_date(request.GET.get("from", ""))
     date_to = parse_date(request.GET.get("to", ""))
-
-    if date_from:
-        qs = qs.filter(
-            sale_items__sale__created_at__date__gte=date_from
-        )
-
-    if date_to:
-        qs = qs.filter(
-            sale_items__sale__created_at__date__lte=date_to
-        )
-
-    # Store filter
-    selected_store = request.GET.get("store")
-
-    if selected_store:
-        qs = qs.filter(
-            Q(stores__isnull=True) |
-            Q(stores__pk=selected_store)
-        )
-
-    # Status filter
     selected_status = request.GET.get("status")
-
-    if selected_status == "active":
-        qs = qs.filter(
-            is_active=True,
-            starts_on__lte=today,
-            ends_on__gte=today,
-        )
-    elif selected_status == "scheduled":
-        qs = qs.filter(is_active=True, starts_on__gt=today)
-    elif selected_status == "expired":
-        qs = qs.filter(is_active=True, ends_on__lt=today)
-    elif selected_status == "inactive":
-        qs = qs.filter(is_active=False)
-
-    # Search
-    qs = apply_search(
-        qs,
-        request.GET.get("q"),
-        ["name", "description"],
-    )
-
-    qs = qs.annotate(
-        transaction_count=Count(
-            "sale_items__sale",
-            distinct=True,
-        ),
-        products_sold=Count(
-            "sale_items__variant__product",
-            distinct=True,
-        ),
-        quantity_sold=Coalesce(
-            Sum("sale_items__quantity"),
-            Value(0),
-            output_field=DecimalField(max_digits=14, decimal_places=3),
-        ),
-        returned_quantity=Coalesce(
-            Sum("sale_items__returned_quantity"),
-            Value(0),
-            output_field=DecimalField(max_digits=14, decimal_places=3),
-        ),
-        discounts_granted=Coalesce(
-            Sum("sale_items__promotion_discount_amount"),
-            Value(0),
-            output_field=DecimalField(max_digits=14, decimal_places=2),
-        ),
-        sales_generated=Coalesce(
-            Sum(
-                ExpressionWrapper(
-                    F("sale_items__net_amount")
-                    - F("sale_items__refunded_net"),
-                    output_field=DecimalField(
-                        max_digits=18,
-                        decimal_places=2,
-                    ),
-                )
-            ),
-            Value(0),
-            output_field=DecimalField(max_digits=18, decimal_places=2),
-        ),
-    ).order_by("name").distinct()
+    selected_store = request.GET.get("store")
 
     # Create PDF
     output = BytesIO()
