@@ -1,5 +1,6 @@
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.db.models.functions import Coalesce
 
 from apps.core.models import TimeStampedModel
 
@@ -16,7 +17,11 @@ class Supplier(TimeStampedModel):
         "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
         related_name="suppliers",
     )
-    name = models.CharField(max_length=150, unique=True)
+    business_key = models.GeneratedField(
+        expression=Coalesce("business_entity_id", 0, output_field=models.BigIntegerField()),
+        output_field=models.PositiveBigIntegerField(), db_persist=True,
+    )
+    name = models.CharField(max_length=150)
     contact_person = models.CharField(max_length=120, blank=True)
     email = models.EmailField(blank=True)
     phone = models.CharField(max_length=30, blank=True)
@@ -28,6 +33,7 @@ class Supplier(TimeStampedModel):
 
     class Meta:
         ordering = ["name"]
+        constraints = [models.UniqueConstraint(fields=["business_key", "name"], name="uniq_business_supplier")]
 
     def __str__(self):
         return self.name
