@@ -32,5 +32,15 @@ class TenantLookupTests(TestCase):
         self.assertEqual(list(search_variants("Lookup sample", business_entity=self.a)), [self.variants[0]])
         self.assertEqual(list(search_variants("LOOKBAR-1", business_entity=self.a)), [])
 
-    def test_legacy_lookup_preserved(self):
-        self.assertEqual(find_variant_by_code("LOOKBAR-1"), self.variants[1])
+    def test_unscoped_lookup_only_resolves_legacy_products(self):
+        self.assertIsNone(find_variant_by_code("LOOKBAR-1"))
+        self.assertIsNone(find_variant_by_code("LOOK-1"))
+        self.assertEqual(list(search_variants("Lookup sample")), [])
+        self.assertEqual(find_variant_by_code("LOOKBAR-1", business_entity=self.b), self.variants[1])
+
+        legacy = self.variants[0]
+        legacy.product.business_entity = None
+        legacy.product.save(update_fields=["business_entity"])
+        self.assertEqual(find_variant_by_code("LOOKBAR-0"), legacy)
+        self.assertEqual(find_variant_by_code("LOOK-0"), legacy)
+        self.assertEqual(list(search_variants("Lookup sample")), [legacy])

@@ -118,7 +118,7 @@ def set_primary_barcode(variant, code):
 
 
 def find_variant_by_code(code, *, active_only=True, business_entity=None):
-    """Look up a sellable variant by any of its barcodes, falling back to the SKU."""
+    """Match barcode before SKU. A missing business selects unassigned products only."""
     code = (code or "").strip()
     if not code:
         return None
@@ -135,7 +135,7 @@ def find_variant_by_code(code, *, active_only=True, business_entity=None):
 
 
 def search_variants(text, *, field="all", limit=10, active_only=True, warehouse=None, business_entity=None, products=None):
-    """Search sellable variants across all fields or one selected product field."""
+    """Search an authorized product queryset or one business, defaulting to unassigned."""
     text = (text or "").strip()
     qs = ProductVariant.objects.select_related(
         "product", "product__base_unit", "product__selling_unit", "product__purchase_unit",
