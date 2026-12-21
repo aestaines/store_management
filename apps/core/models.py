@@ -1,4 +1,6 @@
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
 from django.db import models
 
 
@@ -377,7 +379,6 @@ class MenuItem(TimeStampedModel):
         return self.name
 
     def clean(self):
-        from django.core.exceptions import ValidationError
         from .navigation import NAVIGATION
 
         super().clean()
@@ -410,3 +411,39 @@ class MenuItem(TimeStampedModel):
                 list(MenuItem.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
             self.full_clean()
             return super().save(*args, **kwargs)
+
+
+class ModuleResource(TimeStampedModel):
+    """A stable resource within a registered module, independent of menu placement."""
+
+    module = models.ForeignKey(RegisteredModule, on_delete=models.PROTECT, related_name="resources")
+    code = models.CharField(
+        max_length=80,
+        validators=[RegexValidator(r"\A[a-z][a-z0-9_]*\Z", "Use a lowercase resource identifier.")],
+    )
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True)
+    sort_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("module_id", "sort_order", "code")
+        constraints = [
+            models.UniqueConstraint(fields=["module", "code"], name="core_module_resource_code"),
+            models.CheckConstraint(condition=~models.Q(code=""), name="core_resource_code_nonempty"),
+        ]
+
+    def __str__(self):
+        return f"{self.module_id}.{self.code}"
+
+    def clean(self):
+        super().clean()
+        if self.pk is not None:
+            identity = type(self).objects.filter(pk=self.pk).values_list("module_id", "code").first()
+            if identity is not None and identity != (self.module_id, self.code):
+                raise ValidationError("The module and resource code cannot be changed after registration.")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
