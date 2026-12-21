@@ -93,6 +93,13 @@ class AdjustForm(BootstrapFormMixin, forms.Form):
 
         self.fields["store"].queryset = tenant_stores(user)
         self.fields["warehouse"].queryset = tenant_warehouses(user)
+        stores = self.fields["store"].queryset
+        if self.is_bound:
+            selected = str(self.data.get(self.add_prefix("store"), ""))
+            stores = stores.filter(pk=selected) if selected.isascii() and selected.isdecimal() and len(selected) <= 19 else stores.none()
+        field = self.fields["variant"]
+        field.queryset = field.queryset.filter(product__business_entity_id__in=stores.values("business_entity_id"))
+        field.widget.variant_queryset = field.queryset
 
     def clean(self):
         data = super().clean()

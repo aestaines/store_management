@@ -60,8 +60,15 @@ class WorkspaceTests(RoleTestCase):
         self.owner.save()
         UserStoreAssignment.objects.create(user=self.owner, store=self.first)
         assignment = UserStoreAssignment.objects.create(user=self.owner, store=self.second)
-        stock_in(make_product(), self.floor, 99)
-        stock_in(make_product(), self.other, 2)
+        from apps.inventory.models import StockLevel, StockMovement
+        first_item = make_product(business_entity=self.a)
+        second_item = make_product(business_entity=self.b)
+        stock_in(first_item, self.floor, 99)
+        stock_in(second_item, self.other, 2)
+        # Historical rows with a mismatched business must not affect the dashboard.
+        StockLevel.objects.create(warehouse=self.other, variant=first_item, quantity=1)
+        StockMovement.objects.create(warehouse=self.other, variant=first_item, quantity=1,
+                                     balance_after=1, movement_type=StockMovement.Type.OPENING)
         self.client.force_login(self.owner)
         self.client.post(reverse("stores:workspace_switch"), {"branch": self.second.pk})
         url = reverse("dashboard:index")
@@ -70,6 +77,7 @@ class WorkspaceTests(RoleTestCase):
         self.assertTrue(ctx["can_inventory"])
         self.assertEqual(ctx["stock_status"], {"low": 1, "out": 0})
         self.assertEqual(ctx["valuation"], 120)
+        self.assertEqual([m.variant_id for m in ctx["recent_movements"]], [second_item.pk])
         self.assertNotIn("expenses_month", ctx)
         category = ExpenseCategory.objects.create(name="Sample expense")
         Expense.objects.create(store=self.first, category=category, amount=500, expense_date=timezone.localdate())

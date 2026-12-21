@@ -120,7 +120,8 @@ def stock_operation(request, branch, live, operation):
     else:
         field = form.fields["variant"]
         field.widget = forms.Select(attrs={"class": "form-select"})
-        field.queryset = ProductVariant.objects.filter(stock_levels__warehouse__store=branch,
+        field.queryset = ProductVariant.objects.filter(product__business_entity_id=branch.business_entity_id,
+            stock_levels__warehouse__store=branch,
             stock_levels__warehouse__is_active=True, product__is_active=True, is_active=True
         ).select_related("product", "product__base_unit").distinct()
     back = reverse("accounts:branch_records", args=["inventory"]) + f"?branch={branch.pk}"

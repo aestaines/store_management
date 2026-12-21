@@ -160,6 +160,8 @@ class StockViewTests(RoleTestCase):
         entity = create_business_entity(owner=self.manager, code="MOV", registered_name="Movement test business")
         self.store.business_entity = entity
         self.store.save(update_fields=["business_entity"])
+        self.item.product.business_entity = entity
+        self.item.product.save(update_fields=["business_entity"])
         assign_user_to_store(self.manager, self.store)
         return entity
 
@@ -171,7 +173,7 @@ class StockViewTests(RoleTestCase):
         )
         other.save(update_fields=["business_entity"])
         assign_user_to_store(self.manager, other)
-        stock_in(self.item, foreign, 7)
+        StockLevel.objects.create(variant=self.item, warehouse=foreign, quantity=7)
         back = Warehouse.objects.create(store=self.store, name="Back", code="BACK")
         stock_in(self.item, back, 2)
         self.client.force_login(self.manager)
@@ -197,7 +199,8 @@ class StockViewTests(RoleTestCase):
             owner=self.inventory, code="STF", registered_name="Staff test"
         ))
         assign_user_to_store(self.inventory, staff_store)
-        stock_in(self.item, staff_wh, 1)
+        staff_item = make_product("Staff product", business_entity=staff_store.business_entity)
+        stock_in(staff_item, staff_wh, 1)
         self.client.force_login(self.inventory)
         self.assertNotContains(self.client.get(reverse("inventory:overview")), "Value (cost)")
         self.client.force_login(self.manager)
@@ -208,6 +211,8 @@ class StockViewTests(RoleTestCase):
             owner=self.inventory, code="INV", registered_name="Inventory business"
         )
         self.store.save(update_fields=["business_entity"])
+        self.item.product.business_entity = self.store.business_entity
+        self.item.product.save(update_fields=["business_entity"])
         assign_user_to_store(self.inventory, self.store)
 
     def test_adjust_view_changes_stock(self):
@@ -290,7 +295,7 @@ class StockViewTests(RoleTestCase):
 
     def test_expiry_page_lists_expiring_batches(self):
         self.authorize_manager()
-        milk = make_product("Milk", expiry=True)
+        milk = make_product("Milk", expiry=True, business_entity=self.store.business_entity)
         stock_in(milk, self.wh, 3, batch_number="E1", expiry=TODAY + dt.timedelta(days=5))
         stock_in(milk, self.wh, 3, batch_number="E2", expiry=TODAY + dt.timedelta(days=200))
         self.client.force_login(self.manager)
@@ -351,6 +356,93 @@ class StockViewTests(RoleTestCase):
             stock.transfer_stock(from_warehouse=self.wh, to_warehouse=wh,
                                  lines=[(self.item, 1)], user=self.manager)
         self.assertEqual(on_hand(self.item, self.wh), 10)
+
+
+    def test_mismatched_stock_is_hidden_from_inventory_and_counts(self):
+        self.authorize_manager()
+        unrelated = make_product("Unassigned lot", expiry=True)
+        batch = stock.get_or_create_batch(unrelated, "OUTSIDE", TODAY + dt.timedelta(days=2))
+        StockLevel.objects.create(warehouse=self.wh, variant=unrelated, batch=batch, quantity=99)
+        StockMovement.objects.create(warehouse=self.wh, variant=unrelated, batch=batch,
+                                     quantity=99, balance_after=99, movement_type=Type.OPENING)
+        self.client.force_login(self.manager)
+        for name in ("overview", "movement_list", "expiry"):
+            self.assertNotContains(self.client.get(reverse("inventory:" + name)), "Unassigned lot")
+        export = self.client.get(reverse("inventory:expiry_export"), {"format": "csv"})
+        self.assertNotContains(export, "OUTSIDE")
+        count = stock.create_count(warehouse=self.wh, user=self.manager)
+        self.assertEqual(list(count.items.values_list("variant_id", flat=True)), [self.item.pk])
+        from apps.inventory.selectors import inventory_valuation
+        self.assertEqual(inventory_valuation(warehouse_id=self.wh.pk), 10 * self.item.cost_price)
+
+    def test_invalid_adjustment_and_transfer_do_not_echo_outside_names(self):
+        self.authorize_manager()
+        other = make_product("Unassigned brand")
+        self.client.force_login(self.manager)
+        response = self.client.post(reverse("inventory:adjust"), {
+            "store": self.store.pk, "warehouse": self.wh.pk, "variant": other.pk,
+            "action": "add", "quantity": "2", "note": "Correction",
+        })
+        self.assertNotContains(response, "Unassigned brand")
+        response = self.client.post(reverse("inventory:transfer_create"), {
+            "from_store": self.store.pk, "from_warehouse": self.wh.pk,
+            "variant": [other.pk], "quantity": ["2"],
+        })
+        self.assertEqual(response.context["initial_lines"], [])
+        self.assertFalse(StockLevel.objects.filter(variant=other).exists())
+
+    def test_ledger_validates_fresh_product_and_batch_ownership(self):
+        self.authorize_manager()
+        other = make_product("Other")
+        batch = stock.get_or_create_batch(other, "OTHER")
+        with self.assertRaises(StockError):
+            stock.post_movement(warehouse=self.wh, variant=self.item, quantity=1,
+                                movement_type=Type.ADJUSTMENT, batch=batch)
+        type(self.item.product).objects.filter(pk=self.item.product_id).update(business_entity=None)
+        with self.assertRaises(StockError):
+            stock.post_movement(warehouse=self.wh, variant=self.item, quantity=1, movement_type=Type.ADJUSTMENT)
+        self.assertEqual(StockMovement.objects.count(), 1)
+
+    def test_mixed_transfer_rolls_back_and_unassigned_warehouse_is_blocked(self):
+        entity = self.authorize_manager()
+        _, outside = make_store("OTHER", is_default=False, business_entity=entity)
+        with self.assertRaises(StockError):
+            stock.create_count(warehouse=outside, user=self.manager)
+        back = Warehouse.objects.create(store=self.store, name="Shelf", code="SHELF")
+        with self.assertRaises(StockError):
+            stock.transfer_stock(from_warehouse=self.wh, to_warehouse=back, user=self.manager,
+                                 lines=[(self.item, 1), (make_product("Outside"), 1)])
+        self.assertEqual(on_hand(self.item, self.wh), 10)
+        self.assertEqual(on_hand(self.item, back), 0)
+        self.assertEqual(StockMovement.objects.count(), 1)
+
+    def test_invalid_count_line_rolls_back_previous_entries(self):
+        entity = self.authorize_manager()
+        stock_in(make_product("Another item", business_entity=entity), self.wh, 5)
+        count = stock.create_count(warehouse=self.wh, user=self.manager)
+        first, second = count.items.all()
+        self.client.force_login(self.manager)
+        response = self.client.post(reverse("inventory:count_detail", args=[count.pk]), {
+            "action": "save", f"counted_{first.pk}": "2", f"counted_{second.pk}": "-1",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(count.items.filter(counted_quantity__isnull=False).exists())
+
+    def test_count_and_transfer_with_reassigned_product_are_unavailable(self):
+        self.authorize_manager()
+        back = Warehouse.objects.create(store=self.store, name="Shelf", code="SHELF")
+        transfer = stock.transfer_stock(from_warehouse=self.wh, to_warehouse=back, user=self.manager,
+                                        lines=[(self.item, 1)])
+        count = stock.create_count(warehouse=self.wh, user=self.manager)
+        count.items.update(counted_quantity=4)
+        type(self.item.product).objects.filter(pk=self.item.product_id).update(business_entity=None)
+        self.client.force_login(self.manager)
+        for route, pk in (("count_detail", count.pk), ("transfer_detail", transfer.pk)):
+            self.assertEqual(self.client.get(reverse("inventory:" + route, args=[pk])).status_code, 404)
+        with self.assertRaises(StockError):
+            stock.apply_count(count, self.manager)
+        count.refresh_from_db()
+        self.assertEqual(count.status, StockCount.Status.OPEN)
 
 
 class ConcurrencyTests(TransactionTestCase):

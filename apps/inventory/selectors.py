@@ -14,6 +14,16 @@ QTY = DecimalField(max_digits=14, decimal_places=3)
 ZERO = Value(Decimal("0"), output_field=QTY)
 
 
+def matching_stock(warehouse="warehouse"):
+    """Match product ownership to the location, including legacy unassigned pairs."""
+    business = warehouse + "__store__business_entity_id"
+    return (
+        Q(variant__product__business_entity_id=F(business), variant__product__business_entity__isnull=False,
+          **{business + "__isnull": False}) |
+        Q(variant__product__business_entity__isnull=True, **{business + "__isnull": True})
+    ) & (Q(batch__isnull=True) | Q(batch__variant_id=F("variant_id")))
+
+
 def product_stock_total(*, business_entity_id=...):
     """Annotation: total stock of a product (all variants, warehouses, batches) in its base unit."""
     levels = StockLevel.objects.filter(variant__product=OuterRef("pk"))
@@ -25,7 +35,7 @@ def product_stock_total(*, business_entity_id=...):
 
 
 def variant_stock_total(warehouse_id=None, store_id=None, *, warehouses=None):
-    levels = StockLevel.objects.filter(variant=OuterRef("pk"))
+    levels = StockLevel.objects.filter(matching_stock(), variant=OuterRef("pk"))
     if warehouses is not None:
         levels = levels.filter(warehouse__in=warehouses)
     if warehouse_id:
@@ -67,7 +77,7 @@ def stock_status_counts():
 
 
 def inventory_valuation(store_id=None, warehouse_id=None, *, warehouses=None):
-    levels = StockLevel.objects.filter(quantity__gt=0)
+    levels = StockLevel.objects.filter(matching_stock(), quantity__gt=0)
     if warehouses is not None:
         levels = levels.filter(warehouse__in=warehouses)
     if warehouse_id:
@@ -98,7 +108,7 @@ def expiring_levels(days=30, store_id=None, warehouse_id=None, include_expired=T
 
     qs = (
         StockLevel.objects.filter(
-            quantity__gt=0,
+            matching_stock(), quantity__gt=0,
             batch__isnull=False,
             batch__expiry_date__isnull=False,
             batch__expiry_date__lte=today + dt.timedelta(days=days),

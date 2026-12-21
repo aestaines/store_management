@@ -17,7 +17,7 @@ from apps.core.utils import day_start, next_day_start
 from apps.customers.models import Customer
 from apps.expenses.models import Expense
 from apps.inventory.models import StockLevel, StockMovement
-from apps.inventory.selectors import expiring_levels, inventory_valuation, stock_status_counts
+from apps.inventory.selectors import expiring_levels, inventory_valuation, matching_stock, stock_status_counts
 from apps.promotions.models import Promotion
 from apps.sales.models import Sale, SaleItem
 from apps.sales.views import sees_all_sales, visible_sales
@@ -113,7 +113,7 @@ def index(request):
         if legacy:
             ctx["stock_status"] = stock_status_counts()
         else:
-            levels = (StockLevel.objects.filter(warehouse__store=branch, variant__product__is_active=True)
+            levels = (StockLevel.objects.filter(matching_stock(), warehouse__store=branch, variant__product__is_active=True)
                       .order_by().values("variant__product_id", "variant__product__reorder_level")
                       .annotate(total=Sum("quantity")))
             ctx["stock_status"] = {
@@ -121,7 +121,7 @@ def index(request):
                 "out": levels.filter(total__lte=0).count(),
             }
         ctx["expiring_count"] = expiring_levels(30, store_id).count()
-        movements = StockMovement.objects.select_related("variant", "variant__product", "variant__product__base_unit", "warehouse")
+        movements = StockMovement.objects.filter(matching_stock()).select_related("variant", "variant__product", "variant__product__base_unit", "warehouse")
         ctx["recent_movements"] = (movements.filter(warehouse__store_id=store_id) if store_id else movements)[:8]
         if user.has_perm("accounts.view_cost_price"):
             ctx["valuation"] = inventory_valuation(store_id=store_id)

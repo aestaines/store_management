@@ -7,6 +7,9 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from apps.audit_logs import services as audit
+from apps.catalog.models import ProductVariant
+from apps.stores.models import Warehouse
+from .selectors import matching_stock
 from apps.core.tables import format_qty
 
 from .models import Batch, StockCount, StockCountItem, StockLevel, StockMovement, StockReservation, StockTransfer, StockTransferItem
@@ -31,6 +34,27 @@ def q3(value):
 
 
 # ------------------------------------------------------------------ levels and ledger
+def _location(warehouse, user):
+    locations = Warehouse.objects.select_related("store")
+    if user is not None:
+        from apps.accounts.tenant_access import tenant_warehouses
+        locations = tenant_warehouses(user)
+    current = locations.filter(pk=warehouse.pk).first()
+    if current is None:
+        raise StockError("This location is unavailable.")
+    return current
+
+
+def _check_product(warehouse, variant, batch=None):
+    business_id = Warehouse.objects.values_list("store__business_entity_id", flat=True).get(pk=warehouse.pk)
+    if not ProductVariant.objects.select_for_update().filter(
+        pk=variant.pk, product__business_entity_id=business_id,
+    ).exists():
+        raise StockError("This product is unavailable at this location.")
+    if batch is not None and not Batch.objects.filter(pk=batch.pk, variant=variant).exists():
+        raise StockError("This batch does not belong to the selected product.")
+
+
 def _lock_level(warehouse, variant, batch):
     key = batch.pk if batch else 0
     lookup = dict(warehouse=warehouse, variant=variant, lot_key=key)
@@ -53,6 +77,7 @@ def post_movement(*, warehouse, variant, quantity, movement_type, batch=None, un
     if quantity == 0:
         raise StockError("The quantity cannot be zero.")
     with transaction.atomic():
+        _check_product(warehouse, variant, batch)
         level = _lock_level(warehouse, variant, batch)
         if allow_negative is None:
             allow_negative = warehouse.store.allow_negative_stock
@@ -70,7 +95,7 @@ def post_movement(*, warehouse, variant, quantity, movement_type, batch=None, un
 
 # ------------------------------------------------------------------ availability
 def on_hand(variant, warehouse=None):
-    qs = StockLevel.objects.filter(variant=variant)
+    qs = StockLevel.objects.filter(matching_stock(), variant=variant)
     if warehouse is not None:
         qs = qs.filter(warehouse=warehouse)
     return qs.aggregate(t=Sum("quantity"))["t"] or Decimal("0")
@@ -79,7 +104,7 @@ def on_hand(variant, warehouse=None):
 def sellable_on_hand(variant, warehouse, today=None):
     """Stock that may be sold: expired batches do not count."""
     today = today or dt.date.today()
-    qs = StockLevel.objects.filter(variant=variant, warehouse=warehouse).filter(
+    qs = StockLevel.objects.filter(matching_stock(), variant=variant, warehouse=warehouse).filter(
         Q(batch__isnull=True) | Q(batch__expiry_date__isnull=True) | Q(batch__expiry_date__gte=today))
     return qs.aggregate(t=Sum("quantity"))["t"] or Decimal("0")
 
@@ -103,7 +128,7 @@ def allocate(variant, warehouse, quantity, *, allow_negative=False, include_expi
     quantity = q3(quantity)
     today = dt.date.today()
     levels = list(StockLevel.objects.select_for_update().filter(
-        warehouse=warehouse, variant=variant, quantity__gt=0).select_related("batch"))
+        matching_stock(), warehouse=warehouse, variant=variant, quantity__gt=0).select_related("batch"))
     if not include_expired:
         levels = [l for l in levels if not (l.batch and l.batch.expiry_date and l.batch.expiry_date < today)]
     levels.sort(key=lambda l: (l.batch is None or l.batch.expiry_date is None,
@@ -170,6 +195,8 @@ def adjust_stock(*, warehouse, variant, quantity, reason, user, batch_number="",
         raise StockError("The quantity cannot be zero.")
     movements = []
     with transaction.atomic():
+        warehouse = _location(warehouse, user)
+        _check_product(warehouse, variant)
         if quantity > 0:
             batch = resolve_batch(variant, batch_number, expiry_date) if variant.product.track_batches else None
             movements.append(post_movement(warehouse=warehouse, variant=variant, quantity=quantity, movement_type=reason,
@@ -195,11 +222,16 @@ def transfer_stock(*, from_warehouse, to_warehouse, lines, user, note="", reques
     if not lines:
         raise StockError("Add at least one product to transfer.")
     with transaction.atomic():
+        from_warehouse = _location(from_warehouse, user)
+        to_warehouse = _location(to_warehouse, user)
+        if from_warehouse.store.business_entity_id != to_warehouse.store.business_entity_id:
+            raise StockError("Transfers must stay within one business.")
         transfer = StockTransfer.objects.create(from_warehouse=from_warehouse, to_warehouse=to_warehouse,
                                                 note=note[:255], created_by=user)
         transfer.number = f"TRF-{transfer.pk:06d}"
         transfer.save(update_fields=["number"])
         for variant, quantity in lines:
+            _check_product(from_warehouse, variant)
             quantity = q3(quantity)
             if quantity <= 0:
                 raise StockError("Transfer quantities must be greater than zero.")
@@ -220,10 +252,11 @@ def transfer_stock(*, from_warehouse, to_warehouse, lines, user, note="", reques
 # ------------------------------------------------------------------ physical counts
 def create_count(*, warehouse, user, note="", category=None):
     with transaction.atomic():
+        warehouse = _location(warehouse, user)
         count = StockCount.objects.create(warehouse=warehouse, note=note[:255], created_by=user)
         count.number = f"CNT-{count.pk:06d}"
         count.save(update_fields=["number"])
-        levels = StockLevel.objects.filter(warehouse=warehouse).exclude(quantity=0).select_related("variant")
+        levels = StockLevel.objects.filter(matching_stock(), warehouse=warehouse).exclude(quantity=0).select_related("variant")
         if category is not None:
             levels = levels.filter(variant__product__category=category)
         StockCountItem.objects.bulk_create([
@@ -238,8 +271,12 @@ def apply_count(count, user, request=None):
         count = StockCount.objects.select_for_update().get(pk=count.pk)
         if count.status != StockCount.Status.OPEN:
             raise StockError("This count has already been closed.")
+        count.warehouse = _location(count.warehouse, user)
         adjusted = 0
-        for item in count.items.select_related("variant", "batch").filter(counted_quantity__isnull=False):
+        for item in count.items.select_for_update().select_related("variant", "batch"):
+            _check_product(count.warehouse, item.variant, item.batch)
+            if item.counted_quantity is None:
+                continue
             level = _lock_level(count.warehouse, item.variant, item.batch)
             diff = item.counted_quantity - level.quantity
             if diff != 0:

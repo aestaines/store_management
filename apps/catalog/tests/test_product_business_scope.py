@@ -80,7 +80,13 @@ class ProductBusinessScopeTests(RoleTestCase):
     def test_stock_totals_and_history_exclude_another_business(self):
         _, other_warehouse = make_store(code="OTHER", is_default=False, business_entity=self.other)
         stock_in(self.local, self.warehouse, 3)
-        stock_in(self.local, other_warehouse, 7)
+        # Simulate historical records predating validation at ledger entry.
+        from apps.inventory.models import StockLevel, StockMovement
+        StockLevel.objects.create(variant=self.local, warehouse=other_warehouse, quantity=7)
+        movement = StockMovement.objects.get(variant=self.local)
+        movement.pk = None
+        movement.warehouse = other_warehouse
+        movement.save()
         page = self.client.get(reverse("catalog:product_list"))
         self.assertEqual(list(page.context["page_obj"])[0].stock_total, 3)
         detail = self.client.get(reverse("catalog:product_detail", args=[self.local.product_id]))

@@ -13,7 +13,7 @@ class ExpiryTrackingTests(RoleTestCase):
         entity = create_business_entity(owner=self.manager, code="EXP", registered_name="Expiry business")
         self.store, self.warehouse = make_store(code="EXP", business_entity=entity)
         assign_user_to_store(self.manager, self.store)
-        self.product = make_product("Expiry Test Product", expiry=True)
+        self.product = make_product("Expiry Test Product", expiry=True, business_entity=entity)
         today = dt.date.today()
         for batch_number, days in (
             ("EXPIRED", -2),
@@ -132,7 +132,8 @@ class ExpiryTrackingTests(RoleTestCase):
         other = create_business_entity(owner=self.owner, code="EXT", registered_name="Other business")
         branch, wh = make_store("EXT", is_default=False, business_entity=other)
         assign_user_to_store(self.manager, branch)
-        stock_in(self.product, wh, 4, batch_number="OUTSIDE", expiry=dt.date.today() + dt.timedelta(days=3))
+        outside = make_product("Outside product", expiry=True, business_entity=other)
+        stock_in(outside, wh, 4, batch_number="OUTSIDE", expiry=dt.date.today() + dt.timedelta(days=3))
         self.client.force_login(self.manager)
         response = self.client.get(reverse("inventory:expiry"))
         self.assertNotContains(response, "OUTSIDE")
