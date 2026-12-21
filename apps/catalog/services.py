@@ -115,7 +115,7 @@ def set_primary_barcode(variant, code):
     return ProductBarcode.objects.create(variant=variant, code=code, is_primary=True)
 
 
-def find_variant_by_code(code, *, active_only=True):
+def find_variant_by_code(code, *, active_only=True, business_entity=None):
     """Look up a sellable variant by any of its barcodes, falling back to the SKU."""
     code = (code or "").strip()
     if not code:
@@ -124,13 +124,18 @@ def find_variant_by_code(code, *, active_only=True):
                                                "product__purchase_unit")
     if active_only:
         qs = qs.filter(is_active=True, product__is_active=True)
-    barcode = ProductBarcode.objects.filter(code=code).first()
+    if business_entity is not None:
+        qs = qs.filter(product__business_entity=business_entity)
+    barcodes = ProductBarcode.objects.filter(code=code)
+    if business_entity is not None:
+        barcodes = barcodes.filter(variant__product__business_entity=business_entity)
+    barcode = barcodes.first()
     if barcode:
         return qs.filter(pk=barcode.variant_id).first()
     return qs.filter(sku__iexact=code).first()
 
 
-def search_variants(text, *, field="all", limit=10, active_only=True, warehouse=None):
+def search_variants(text, *, field="all", limit=10, active_only=True, warehouse=None, business_entity=None):
     """Search sellable variants across all fields or one selected product field."""
     text = (text or "").strip()
     qs = ProductVariant.objects.select_related(
@@ -139,6 +144,8 @@ def search_variants(text, *, field="all", limit=10, active_only=True, warehouse=
     ).prefetch_related("barcodes")
     if active_only:
         qs = qs.filter(is_active=True, product__is_active=True)
+    if business_entity is not None:
+        qs = qs.filter(product__business_entity=business_entity)
     if warehouse is not None:
         qs = qs.filter(stock_levels__warehouse=warehouse).distinct()
     if len(text) < 2:
