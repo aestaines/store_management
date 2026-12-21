@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Case, Count, DecimalField, ExpressionWrapper, F, Q, Value, When, CharField
 from django.shortcuts import get_object_or_404, redirect, render
 from django.http import HttpResponse
@@ -19,8 +20,8 @@ from apps.core.exporting import export_response
 
 from . import services
 from .forms import AdjustForm, CountForm, TransferForm
-from .models import StockCount, StockCountItem, StockMovement, StockTransfer
-from .selectors import (expiring_levels, inventory_valuation, variant_stock_total)
+from .models import StockCount, StockCountItem, StockMovement, StockTransfer, StockTransferItem
+from .selectors import expiring_levels, inventory_valuation, matching_stock, variant_stock_total
 from .services import StockError
 
 from reportlab.lib import colors
@@ -52,7 +53,8 @@ def overview(request):
     scope = allowed.filter(pk=wh_id) if wh_id else allowed
 
     qs = (ProductVariant.objects.filter(
-            is_active=True, 
+            product__business_entity_id__in=scope.values("store__business_entity_id"),
+            is_active=True,
             product__is_active=True
         )
           .select_related("product", "product__category", "product__base_unit")
@@ -170,7 +172,7 @@ def movement_list(request):
         "variant__product__base_unit",
         "created_by",
     )
-    qs = qs.filter(warehouse__store__in=stores)
+    qs = qs.filter(matching_stock(), warehouse__store__in=stores)
     # qs = scope_store(StockMovement.objects.select_related(
     #     "warehouse", "variant", "variant__product", "variant__product__base_unit", "created_by"), request.user, "warehouse__store")
     
@@ -273,7 +275,8 @@ def adjust(request):
 # ================================================================== transfers
 def _visible_transfers(user):
     warehouses = tenant_warehouses(user)
-    return StockTransfer.objects.filter(
+    invalid = StockTransferItem.objects.exclude(matching_stock("transfer__from_warehouse"))
+    return StockTransfer.objects.exclude(pk__in=invalid.values("transfer_id")).filter(
         from_warehouse__in=warehouses,
         to_warehouse__in=warehouses,
         from_warehouse__store__business_entity_id=F("to_warehouse__store__business_entity_id"),
@@ -353,11 +356,18 @@ def transfer_list(request):
 def transfer_create(request):
     form = TransferForm(request.POST or None, user=request.user)
     rows = parse_lines(request.POST, ["variant", "quantity"]) if request.method == "POST" else []
-    if request.method == "POST" and form.is_valid():
+    valid = request.method == "POST" and form.is_valid()
+    source = form.cleaned_data.get("from_warehouse") if form.is_bound else None
+    variants = ProductVariant.objects.none()
+    if source:
+        variants = ProductVariant.objects.select_related("product", "product__base_unit").filter(
+            product__business_entity_id=source.store.business_entity_id,
+        )
+    if valid:
         try:
             lines = []
             for row in rows:
-                variant = get_object_or_404(ProductVariant.objects.select_related("product", "product__base_unit"), pk=row["variant"])
+                variant = get_object_or_404(variants, pk=row["variant"])
                 qty = decimal_or_error(row["quantity"], "Quantity", minimum=Decimal("0.001"), error=StockError)
                 if not variant.product.base_unit.allow_decimal and qty != qty.to_integral_value():
                     raise StockError(f"{variant.display_name} cannot be split; use a whole number.")
@@ -372,7 +382,7 @@ def transfer_create(request):
             return redirect("inventory:transfer_detail", pk=transfer.pk)
     initial_lines = []
     for row in rows:
-        v = ProductVariant.objects.select_related("product", "product__base_unit").filter(pk=row.get("variant") or 0).first()
+        v = variants.filter(pk=row.get("variant") or 0).first()
         if v:
             initial_lines.append({"id": v.pk, "name": v.display_name, "sku": v.sku, "unit": v.product.base_unit.abbreviation,
                                   "values": {"quantity": row.get("quantity", "1")}})
@@ -387,10 +397,15 @@ def transfer_detail(request, pk):
 
 
 # ================================================================== physical counts
+def _visible_counts(warehouses):
+    invalid = StockCountItem.objects.exclude(matching_stock("count__warehouse"))
+    return StockCount.objects.filter(warehouse__in=warehouses).exclude(pk__in=invalid.values("count_id"))
+
+
 @access_required(MANAGE)
 def count_list(request):
     stores, store_id, warehouses, warehouse_id = _inventory_filters(request)
-    qs = StockCount.objects.select_related(
+    qs = _visible_counts(warehouses).select_related(
         "warehouse",
         "warehouse__store",
         "created_by"
@@ -398,7 +413,6 @@ def count_list(request):
         line_count=Count("items")
     )
 
-    qs = qs.filter(warehouse__in=warehouses)
     if warehouse_id:
         qs = qs.filter(warehouse_id=warehouse_id)
 
@@ -468,11 +482,12 @@ def count_create(request):
 
 
 @access_required(MANAGE)
+@transaction.atomic
 def count_detail(request, pk):
-    count = get_object_or_404(
-        StockCount.objects.select_related("warehouse", "created_by"),
-        warehouse__in=tenant_warehouses(request.user), pk=pk,
-    )
+    counts = _visible_counts(tenant_warehouses(request.user))
+    if request.method == "POST":
+        counts = counts.select_for_update()
+    count = get_object_or_404(counts.select_related("warehouse", "created_by"), pk=pk)
     items = list(count.items.select_related("variant", "variant__product", "variant__product__base_unit", "batch"))
     if request.method == "POST":
         action = request.POST.get("action")
@@ -492,6 +507,7 @@ def count_detail(request, pk):
                     return redirect("inventory:count_detail", pk=pk)
                 messages.success(request, "Counted quantities saved.")
             except StockError as exc:
+                transaction.set_rollback(True)
                 messages.error(request, str(exc))
         elif action == "cancel":
             count.status = StockCount.Status.CANCELLED

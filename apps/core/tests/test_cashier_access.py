@@ -308,7 +308,7 @@ class CashierAccessTests(TestCase):
 
     def test_scoped_stock_tools_and_revocation(self):
         from apps.inventory.models import StockCount
-        product = Product.objects.create(name="Tea", category=Category.objects.create(name="Drinks", code="DR"),
+        product = Product.objects.create(business_entity=self.biz, name="Tea", category=Category.objects.create(name="Drinks", code="DR"),
             base_unit=UnitOfMeasurement.objects.create(name="Piece", abbreviation="pc"))
         tea = ProductVariant.objects.create(product=product, sku="TEA1", selling_price=10)
         level = StockLevel.objects.create(variant=tea, warehouse=self.floor, quantity=5)
