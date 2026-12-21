@@ -77,16 +77,22 @@ class CashierAccessTests(TestCase):
         self.assertEqual(self.api("checkout", {}).status_code, 403)
 
     def test_walk_in_checkout_stock_scope_and_own_receipt(self):
-        product = Product.objects.create(name="Tea", category=Category.objects.create(name="Drinks", code="DR"),
+        product = Product.objects.create(business_entity=self.biz, name="Tea", category=Category.objects.create(name="Drinks", code="DR"),
             base_unit=UnitOfMeasurement.objects.create(name="Piece", abbreviation="pc"))
         tea = ProductVariant.objects.create(product=product, sku="TEA1", selling_price=10)
         other = ProductVariant.objects.create(product=product, sku="TEA2", name="Other", selling_price=10)
         StockLevel.objects.create(variant=tea, warehouse=self.floor, quantity=5)
+        foreign_business = create_business_entity(owner=self.owner, code="B", registered_name="Other Market")
+        foreign_product = Product.objects.create(business_entity=foreign_business, name="Tea foreign",
+            category=product.category, base_unit=product.base_unit)
+        foreign = ProductVariant.objects.create(product=foreign_product, sku="TEA3", selling_price=10)
+        StockLevel.objects.create(variant=foreign, warehouse=self.floor, quantity=5)
         self.client.force_login(self.user)
         self.assertEqual(self.api("terminal_acquire", {"terminal_id": self.terminal.pk}).status_code, 200)
         matches = self.client.get(reverse("sales:api_search"), {"q": "TEA"}).json()["results"]
         self.assertEqual([row["sku"] for row in matches], ["TEA1"])
         self.assertEqual(self.client.get(reverse("sales:api_lookup"), {"code": "TEA2"}).status_code, 404)
+        self.assertEqual(self.client.get(reverse("sales:api_lookup"), {"code": "TEA3"}).status_code, 404)
         data = dict(key=str(uuid.uuid4()), items=[{"variant_id": tea.pk, "quantity": 1}],
                     discount_type="percent", discount_value="5", payments=[{"method": "cash", "amount": "20"}])
         for change in (dict(customer_id=1), dict(hold_id=1), dict(items=[{"variant_id": other.pk, "quantity": 1}])):
