@@ -10,6 +10,10 @@ code_validator = RegexValidator(r"^[A-Z0-9]{2,6}$", "Use 2 to 6 capital letters 
 
 
 class Category(TimeStampedModel):
+    business_entity = models.ForeignKey(
+        "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="+",
+    )
     name = models.CharField(max_length=120, unique=True)
     code = models.CharField("Code", max_length=6, unique=True, validators=[code_validator],
                             help_text="Short code used in generated SKUs, e.g. RICE.")
@@ -41,6 +45,10 @@ class Subcategory(TimeStampedModel):
 
 
 class Brand(TimeStampedModel):
+    business_entity = models.ForeignKey(
+        "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="+",
+    )
     name = models.CharField(max_length=120, unique=True)
     description = models.CharField(max_length=255, blank=True)
     logo = models.ImageField(upload_to="brands/", blank=True)
@@ -54,6 +62,10 @@ class Brand(TimeStampedModel):
 
 
 class UnitOfMeasurement(TimeStampedModel):
+    business_entity = models.ForeignKey(
+        "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="+",
+    )
     name = models.CharField(max_length=50, unique=True)
     abbreviation = models.CharField(max_length=10, unique=True)
     allow_decimal = models.BooleanField(
