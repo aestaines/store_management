@@ -14,9 +14,12 @@ QTY = DecimalField(max_digits=14, decimal_places=3)
 ZERO = Value(Decimal("0"), output_field=QTY)
 
 
-def product_stock_total():
+def product_stock_total(*, business_entity_id=...):
     """Annotation: total stock of a product (all variants, warehouses, batches) in its base unit."""
-    sub = (StockLevel.objects.filter(variant__product=OuterRef("pk")).order_by()
+    levels = StockLevel.objects.filter(variant__product=OuterRef("pk"))
+    if business_entity_id is not ...:
+        levels = levels.filter(warehouse__store__business_entity_id=business_entity_id)
+    sub = (levels.order_by()
            .values("variant__product").annotate(total=Sum("quantity")).values("total")[:1])
     return Coalesce(Subquery(sub, output_field=QTY), ZERO, output_field=QTY)
 
@@ -44,12 +47,12 @@ def allowed_warehouses(user):
 
 
 def product_stock_rows(product):
-    return (StockLevel.objects.filter(variant__product=product).exclude(quantity=0)
+    return (StockLevel.objects.filter(variant__product=product, warehouse__store__business_entity_id=product.business_entity_id).exclude(quantity=0)
             .select_related("warehouse", "warehouse__store", "variant", "batch").order_by("variant__name", "warehouse__name"))
 
 
 def recent_movements(product, limit=10):
-    return (StockMovement.objects.filter(variant__product=product)
+    return (StockMovement.objects.filter(variant__product=product, warehouse__store__business_entity_id=product.business_entity_id)
             .select_related("warehouse", "variant", "created_by")[:limit])
 
 

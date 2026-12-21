@@ -76,7 +76,7 @@ def _unit(value):
             or UnitOfMeasurement.objects.filter(name__iexact=value).first())
 
 
-def import_products(uploaded):
+def import_products(uploaded, *, business_entity_id=None):
     rows = read_rows(uploaded)
     result = ImportResult()
     if len(rows) > MAX_ROWS:
@@ -89,7 +89,7 @@ def import_products(uploaded):
         with transaction.atomic():
             for number, row in enumerate(rows, start=2):
                 errors = []
-                created = _apply_row(row, errors)
+                created = _apply_row(row, errors, business_entity_id)
                 if errors:
                     result.errors.append((number, "; ".join(errors)))
                 elif created:
@@ -103,7 +103,7 @@ def import_products(uploaded):
     return result
 
 
-def _apply_row(row, errors):
+def _apply_row(row, errors, business_entity_id):
     name = _text(row, "name")
     if not name:
         errors.append("name is required")
@@ -137,9 +137,13 @@ def _apply_row(row, errors):
     sku = _text(row, "sku").upper()
     barcode = _text(row, "barcode")
 
-    variant = ProductVariant.objects.select_related("product").filter(sku=sku, is_default=True).first() if sku else None
+    variant = None
+    if sku:
+        variant = ProductVariant.objects.select_for_update().select_related("product").filter(
+            sku=sku, is_default=True, product__business_entity_id=business_entity_id,
+        ).first()
     if sku and not variant and ProductVariant.objects.filter(sku=sku).exists():
-        errors.append(f"SKU {sku} belongs to a non-default variant")
+        errors.append(f"SKU {sku} is unavailable")
     if barcode:
         clash = ProductBarcode.objects.filter(code=barcode)
         if variant:
@@ -160,7 +164,7 @@ def _apply_row(row, errors):
                   min_stock_level=min_stock, reorder_level=reorder, track_expiry=track_expiry, is_active=active)
     created = variant is None
     if created:
-        product = Product(**values)
+        product = Product(business_entity_id=business_entity_id, **values)
         product.save()
         variant = ProductVariant(product=product, name="Standard", is_default=True, sku=sku or generate_sku(category))
     else:
@@ -186,9 +190,9 @@ def _apply_row(row, errors):
     return created
 
 
-def export_rows():
+def export_rows(*, business_entity_id=None):
     """(headers, rows) for every product's default variant, ready for import again."""
-    variants = (ProductVariant.objects.filter(is_default=True)
+    variants = (ProductVariant.objects.filter(is_default=True, product__business_entity_id=business_entity_id)
                 .select_related("product", "product__category", "product__subcategory", "product__brand",
                                 "product__base_unit", "product__purchase_unit", "product__selling_unit")
                 .prefetch_related("barcodes").order_by("product__name"))
