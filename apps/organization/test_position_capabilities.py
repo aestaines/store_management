@@ -80,3 +80,60 @@ class PositionCapabilityTests(TestCase):
         with self.assertRaises(ValidationError):
             JobPositionCapability.objects.create(position=self.position, capability=self.cap)
         self.assertFalse(JobPositionCapability.objects.exists())
+
+
+    @patch("apps.organization.capability_matrix.subscription_snapshot")
+    @patch("apps.organization.capability_matrix.module_status", return_value=ModuleStatus(True, "ready"))
+    def test_matrix_save_preserves_hidden_grants_and_rejects_stale_edits(self, status, snapshot):
+        from .capability_assignments import save_capability_matrix
+        JobPositionCapability.objects.create(position=self.position, capability=self.edit)
+        self.edit.is_active = False
+        self.edit.save()
+        args = dict(actor=self.owner, business_id=self.business.pk, position_id=self.position.pk,
+                    capability_ids=[self.cap.pk], expected_selected=[], expected_editable=[self.cap.pk])
+        save_capability_matrix(**args)
+        self.assertEqual(set(self.position.capability_grants.filter(is_active=True).values_list("capability_id", flat=True)),
+                         {self.cap.pk, self.edit.pk})
+        with self.assertRaises(ValidationError):
+            save_capability_matrix(**args)
+        with self.assertRaises(PermissionDenied):
+            save_capability_matrix(**{**args, "capability_ids": [self.edit.pk]})
+        save_capability_matrix(**{**args, "capability_ids": [], "expected_selected": [self.cap.pk]})
+        self.assertEqual(list(self.position.capability_grants.filter(is_active=True).values_list("capability_id", flat=True)),
+                         [self.edit.pk])
+
+    def test_matrix_save_denies_nonowners_and_foreign_positions(self):
+        from .capability_assignments import save_capability_matrix
+        args = dict(business_id=self.business.pk, position_id=self.position.pk,
+                    capability_ids=[], expected_selected=[], expected_editable=[])
+        for actor in (self.other, self.admin, self.platform):
+            with self.subTest(actor=actor), self.assertRaises(PermissionDenied):
+                save_capability_matrix(actor=actor, **args)
+        with self.assertRaises(ValidationError):
+            save_capability_matrix(actor=self.owner, **{**args, "position_id": self.foreign.pk})
+
+    @patch("apps.organization.capability_matrix.subscription_snapshot")
+    @patch("apps.organization.capability_matrix.module_status", return_value=ModuleStatus(False, "outside_plan"))
+    def test_matrix_excludes_unentitled_module(self, status, snapshot):
+        from .capability_matrix import build_capability_matrix
+        self.assertEqual(build_capability_matrix(business_id=self.business.pk, position_id=self.position.pk), [])
+
+    @patch("apps.organization.capability_matrix.subscription_snapshot")
+    @patch("apps.organization.capability_matrix.module_status", return_value=ModuleStatus(True, "ready"))
+    def test_editor_review_and_save(self, status, snapshot):
+        from django.urls import reverse
+        url = reverse("organization:position_capabilities", args=[self.business.pk, self.position.pk])
+        self.client.force_login(self.owner)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Products")
+        revision = response.context["revision"]
+        response = self.client.post(url, {"revision": "invalid", "confirm": "yes", "capabilities": [self.cap.pk]})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(self.position.capability_grants.exists())
+        response = self.client.post(url, {"revision": revision, "confirm": "yes", "capabilities": [self.cap.pk]})
+        self.assertRedirects(response, url, fetch_redirect_response=False)
+        self.assertTrue(self.position.capability_grants.filter(capability=self.cap, is_active=True).exists())
+        response = self.client.post(url, {"revision": revision, "confirm": "yes", "capabilities": []})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(self.position.capability_grants.filter(capability=self.cap, is_active=True).exists())
