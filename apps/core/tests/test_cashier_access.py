@@ -270,7 +270,7 @@ class CashierAccessTests(TestCase):
 
     def test_hold_and_resume_are_independent_and_scoped(self):
         from apps.sales.models import SuspendedSale
-        product = Product.objects.create(name="Tea", category=Category.objects.create(name="Drinks", code="DR"),
+        product = Product.objects.create(business_entity=self.biz, name="Tea", category=Category.objects.create(name="Drinks", code="DR"),
             base_unit=UnitOfMeasurement.objects.create(name="Piece", abbreviation="pc"))
         tea = ProductVariant.objects.create(product=product, sku="TEA1", selling_price=10, cost_price=3)
         StockLevel.objects.create(variant=tea, warehouse=self.floor, quantity=5)
