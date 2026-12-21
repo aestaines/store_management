@@ -114,3 +114,38 @@ class ReportingRelationship(TimeStampedModel):
             if not BusinessEntityStaffMembership.objects.filter(pk=current, business_entity_id=entity_id).exists():
                 raise ValidationError({"supervisor": "Choose a supervisor in the same business."})
             pending.extend(ReportingRelationship.objects.filter(membership_id=current, ended_at__isnull=True).exclude(pk=self.pk).values_list("supervisor_id", flat=True))
+
+
+class JobPositionCapability(TimeStampedModel):
+    """Explicit position grant; not an effective authorization decision."""
+
+    position = models.ForeignKey(JobPosition, on_delete=models.PROTECT, related_name="capability_grants")
+    capability = models.ForeignKey("core.ResourceCapability", on_delete=models.PROTECT, related_name="position_grants")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("position_id", "capability_id")
+        constraints = [
+            models.UniqueConstraint(fields=["position", "capability"], name="org_position_capability_unique"),
+        ]
+
+    def __str__(self):
+        return f"{self.position}: {self.capability}"
+
+    def clean(self):
+        super().clean()
+        if self.pk is not None:
+            identity = type(self).objects.filter(pk=self.pk).values_list("position_id", "capability_id").first()
+            if identity is not None and identity != (self.position_id, self.capability_id):
+                raise ValidationError("Position and capability cannot be changed.")
+        if self.is_active and self.position_id and self.capability_id:
+            if not self.position.is_active:
+                raise ValidationError({"position": "Choose an active position."})
+            capability = self.capability
+            if not (capability.is_active and capability.resource.is_active and capability.action.is_active):
+                raise ValidationError({"capability": "Choose an active resource capability."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
