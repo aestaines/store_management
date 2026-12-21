@@ -68,13 +68,14 @@ class ProductBusinessScopeTests(RoleTestCase):
         file = SimpleUploadedFile("items.csv", data.encode())
         return self.client.post(reverse("catalog:product_import"), {"file": file})
 
-    def test_import_binds_business_and_rejects_foreign_sku_atomically(self):
+    def test_import_creates_local_sku_without_modifying_foreign_product(self):
         row = "NEW-1,New item,General,pcs,25\n"
-        response = self.upload(row + f"{self.foreign.sku},Wrong,General,pcs,25\n")
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(ProductVariant.objects.filter(sku="NEW-1").exists())
+        response = self.upload(row + f"{self.foreign.sku},Local copy,General,pcs,25\n")
+        self.assertEqual(response.status_code, 302)
+        local = ProductVariant.objects.get(sku=self.foreign.sku, product__business_entity=self.business)
+        self.assertEqual(local.product.name, "Local copy")
         self.assertEqual(Product.objects.get(pk=self.foreign.product_id).name, "Sample Foreign")
-        self.assertEqual(self.upload(row).status_code, 302)
+        self.assertEqual(self.upload(row + "BAD,Invalid,Missing,pcs,10\n").status_code, 200)
         self.assertEqual(ProductVariant.objects.get(sku="NEW-1").product.business_entity_id, self.business.pk)
 
     def test_stock_totals_and_history_exclude_another_business(self):

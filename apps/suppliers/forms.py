@@ -10,6 +10,13 @@ SUPPLIER_FIELDS = ["name", "contact_person", "email", "phone", "address", "tin",
 
 
 class SupplierForm(BootstrapFormMixin, forms.ModelForm):
+    def clean_name(self):
+        name = self.cleaned_data["name"].strip()
+        if Supplier.objects.filter(business_entity_id=self.instance.business_entity_id,
+                                   name__iexact=name).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("This supplier name is already used in this business.")
+        return name
+
     class Meta:
         model = Supplier
         fields = SUPPLIER_FIELDS

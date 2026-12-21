@@ -85,7 +85,10 @@ def seed_products(today=None):
 
     seed_units()
     seed_categories()
-    store = Store.objects.filter(is_active=True).order_by("-is_default", "id").first()
+    store = Store.objects.filter(is_active=True, business_entity__isnull=True).order_by("-is_default", "id").first()
+    if store is None and Store.objects.exists():
+        from django.core.management.base import CommandError
+        raise CommandError("Legacy sample products require an unassigned demo store.")
     if store is None:
         store = Store.objects.create(name="My Store", code="MAIN", is_default=True)
     warehouse = (store.warehouses.filter(is_active=True, is_default=True).first() or store.warehouses.filter(is_active=True).first())
@@ -100,7 +103,7 @@ def seed_products(today=None):
         category = Category.objects.get(name=cat_name)
         index = per_category[cat_name] = per_category.get(cat_name, 0) + 1
         sku = f"{category.code}-{index:04d}"
-        if ProductVariant.objects.filter(sku=sku).exists():
+        if ProductVariant.objects.filter(sku=sku, business_key=0).exists():
             continue
         subcategory = Subcategory.objects.get(category=category, name=sub_name)
         brand = Brand.objects.get_or_create(name=brand_name)[0] if brand_name else None

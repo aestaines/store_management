@@ -93,10 +93,15 @@ class SubcategoryChoice(forms.ModelChoiceField):
 class _PriceBarcodeMixin:
     """Barcode/SKU checks shared by the product and variant forms."""
 
+    @property
+    def business_id(self):
+        product = self.product if hasattr(self, "product") else self.instance
+        return product.business_entity_id
+
     def _check_barcode(self, code, variant):
         if not code:
             return code
-        clash = ProductBarcode.objects.filter(code=code)
+        clash = ProductBarcode.objects.filter(code=code, business_key=self.business_id or 0)
         if variant is not None and variant.pk:
             clash = clash.exclude(variant=variant)
         if clash.exists():
@@ -187,7 +192,7 @@ class ProductForm(_PriceBarcodeMixin, BootstrapFormMixin, forms.ModelForm):
     def clean_sku(self):
         sku = self.cleaned_data["sku"].strip().upper()
         if sku:
-            clash = ProductVariant.objects.filter(sku=sku)
+            clash = ProductVariant.objects.filter(sku=sku, business_key=self.business_id or 0)
             if self.variant:
                 clash = clash.exclude(pk=self.variant.pk)
             if clash.exists():
@@ -205,7 +210,7 @@ class ProductForm(_PriceBarcodeMixin, BootstrapFormMixin, forms.ModelForm):
             variant = self.variant
             if variant is None:
                 variant = ProductVariant(product=product, name="Standard", is_default=True)
-                variant.sku = cd.get("sku") or generate_sku(product.category)
+                variant.sku = cd.get("sku") or generate_sku(product.category, business_entity_id=self.business_id)
             elif cd.get("sku"):
                 variant.sku = cd["sku"]
             variant.selling_price = cd["selling_price"]
@@ -216,7 +221,7 @@ class ProductForm(_PriceBarcodeMixin, BootstrapFormMixin, forms.ModelForm):
             variant.save()
             code = cd.get("barcode")
             if not code and cd.get("generate_barcode") and not variant.barcodes.exists():
-                code = generate_internal_barcode()
+                code = generate_internal_barcode(business_entity_id=self.business_id)
             if code or (self.variant and "barcode" in self.changed_data):
                 set_primary_barcode(variant, code)
             self.variant = variant
@@ -250,7 +255,7 @@ class VariantForm(_PriceBarcodeMixin, BootstrapFormMixin, forms.ModelForm):
 
     def clean_sku(self):
         sku = self.cleaned_data["sku"].strip().upper()
-        if sku and ProductVariant.objects.filter(sku=sku).exclude(pk=self.instance.pk).exists():
+        if sku and ProductVariant.objects.filter(sku=sku, business_key=self.business_id or 0).exclude(pk=self.instance.pk).exists():
             raise forms.ValidationError("This SKU is already in use.")
         return sku
 
@@ -261,11 +266,11 @@ class VariantForm(_PriceBarcodeMixin, BootstrapFormMixin, forms.ModelForm):
         with transaction.atomic():
             variant = super().save(commit=False)
             variant.product = self.product
-            variant.sku = self.cleaned_data.get("sku") or variant.sku or generate_sku(self.product.category)
+            variant.sku = self.cleaned_data.get("sku") or variant.sku or generate_sku(self.product.category, business_entity_id=self.business_id)
             variant.save()
             code = self.cleaned_data.get("barcode")
             if not code and self.cleaned_data.get("generate_barcode") and not variant.barcodes.exists():
-                code = generate_internal_barcode()
+                code = generate_internal_barcode(business_entity_id=self.business_id)
             if code or "barcode" in self.changed_data:
                 set_primary_barcode(variant, code)
         return variant
@@ -278,7 +283,7 @@ class BarcodeForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean_code(self):
         code = self.cleaned_data["code"].strip()
-        if ProductBarcode.objects.filter(code=code).exists():
+        if ProductBarcode.objects.filter(code=code, business_key=self.instance.variant.business_key).exists():
             raise forms.ValidationError("This barcode is already used.")
         return code
 

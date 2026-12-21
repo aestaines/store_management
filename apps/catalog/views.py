@@ -1171,7 +1171,7 @@ def variant_toggle(request, pk):
 @access_required(MANAGE)
 def barcode_create(request, pk):
     variant = get_object_or_404(_variants(request).select_related("product"), pk=pk)
-    form = BarcodeForm(request.POST or None)
+    form = BarcodeForm(request.POST or None, instance=ProductBarcode(variant=variant))
     if request.method == "POST" and form.is_valid():
         barcode = form.save(commit=False)
         barcode.variant = variant

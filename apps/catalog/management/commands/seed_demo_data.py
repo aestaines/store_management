@@ -29,10 +29,10 @@ class Command(BaseCommand):
         from apps.suppliers.models import Supplier
 
         for name, phone, discount in DEMO_CUSTOMERS:
-            Customer.objects.get_or_create(name=name, defaults={"phone": phone, "discount_percent": Decimal(discount), "notes": "Demo data"})
+            Customer.objects.get_or_create(business_entity=None, name=name, defaults={"phone": phone, "discount_percent": Decimal(discount), "notes": "Demo data"})
         for name, contact, terms in DEMO_SUPPLIERS:
-            Supplier.objects.get_or_create(name=name, defaults={"contact_person": contact, "payment_terms": terms, "notes": "Demo data"})
-        store = Store.objects.filter(is_active=True).order_by("-is_default", "id").first()
+            Supplier.objects.get_or_create(business_entity=None, name=name, defaults={"contact_person": contact, "payment_terms": terms, "notes": "Demo data"})
+        store = Store.objects.filter(is_active=True, business_entity__isnull=True).order_by("-is_default", "id").first()
         for category, description, amount in DEMO_EXPENSES:
             Expense.objects.get_or_create(
                 description=description, store=store,

@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from django.core.validators import MinValueValidator, RegexValidator
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q
 
 from apps.core.models import TimeStampedModel
@@ -90,7 +90,41 @@ class UnitConversion(TimeStampedModel):
         return f"1 {self.from_unit.abbreviation} = {self.factor.normalize():f} {self.to_unit.abbreviation}{scope}"
 
 
+def _sync_product_keys(using, ids):
+    for pk, owner in Product.objects.using(using).filter(pk__in=ids).values_list("pk", "business_entity_id"):
+        key = owner or 0
+        ProductVariant._base_manager.using(using).filter(product_id=pk).exclude(business_key=key).update(business_key=key)
+        ProductBarcode._base_manager.using(using).filter(variant__product_id=pk).exclude(business_key=key).update(business_key=key)
+
+
+class ProductQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        if not {"business_entity", "business_entity_id"}.intersection(kwargs):
+            return super().update(**kwargs)
+        with transaction.atomic(using=self.db):
+            ids = list(self.select_for_update().values_list("pk", flat=True))
+            changed = super().update(**kwargs)
+            _sync_product_keys(self.db, ids)
+            return changed
+
+
+class IdentifierQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        if {"product", "product_id", "variant", "variant_id", "business_key"}.intersection(kwargs):
+            raise ValueError("Save individual records when changing an identifier's parent.")
+        return super().update(**kwargs)
+
+    def bulk_create(self, objs, *args, **kwargs):
+        objs = list(objs)
+        with transaction.atomic(using=self.db):
+            for obj in objs:
+                obj.business_key = obj.owner_key(self.db)
+            return super().bulk_create(objs, *args, **kwargs)
+
+
 class Product(TimeStampedModel):
+    objects = ProductQuerySet.as_manager()
+
     class TaxType(models.TextChoices):
         VAT = "vat", "VAT (taxable)"
         EXEMPT = "exempt", "VAT-exempt"
@@ -150,7 +184,13 @@ class Product(TimeStampedModel):
     def save(self, *args, **kwargs):
         if self.track_expiry:
             self.track_batches = True
-        super().save(*args, **kwargs)
+        fields = kwargs.get("update_fields")
+        if self._state.adding or (fields and not {"business_entity", "business_entity_id"}.intersection(fields)):
+            return super().save(*args, **kwargs)
+        using = kwargs.get("using") or self._state.db or "default"
+        with transaction.atomic(using=using):
+            super().save(*args, **kwargs)
+            _sync_product_keys(using, [self.pk])
 
     @property
     def unit_for_sale(self):
@@ -173,7 +213,9 @@ class ProductVariant(TimeStampedModel):
 
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="variants")
     name = models.CharField(max_length=100, default="Standard", help_text="For example 500ml, Large, Red.")
-    sku = models.CharField("SKU", max_length=40, unique=True)
+    objects = IdentifierQuerySet.as_manager()
+    business_key = models.PositiveBigIntegerField(editable=False)
+    sku = models.CharField("SKU", max_length=40)
     cost_price = models.DecimalField("Cost price (per base unit)", max_digits=14, decimal_places=4, default=0,
                                      validators=[MinValueValidator(0)])
     selling_price = models.DecimalField("Selling price (per selling unit)", max_digits=14, decimal_places=2,
@@ -187,7 +229,31 @@ class ProductVariant(TimeStampedModel):
 
     class Meta:
         ordering = ["product__name", "-is_default", "name"]
-        constraints = [models.UniqueConstraint(fields=["product", "name"], name="uniq_variant_name_per_product")]
+        constraints = [
+            models.UniqueConstraint(fields=["product", "name"], name="uniq_variant_name_per_product"),
+            models.UniqueConstraint(fields=["business_key", "sku"], name="uniq_business_sku"),
+        ]
+
+    def owner_key(self, using):
+        return Product.objects.using(using).select_for_update().values_list(
+            "business_entity_id", flat=True
+        ).get(pk=self.product_id) or 0
+
+    def save(self, *args, **kwargs):
+        fields = kwargs.get("update_fields")
+        if fields and not {"product", "product_id", "business_key"}.intersection(fields):
+            return super().save(*args, **kwargs)
+        using = kwargs.get("using") or self._state.db or "default"
+        with transaction.atomic(using=using):
+            self.business_key = self.owner_key(using)
+            if fields:
+                kwargs["update_fields"] = set(fields) | {"business_key"}
+            adding = self._state.adding
+            super().save(*args, **kwargs)
+            if not adding:
+                ProductBarcode._base_manager.using(using).filter(variant_id=self.pk).exclude(
+                    business_key=self.business_key
+                ).update(business_key=self.business_key)
 
     def __str__(self):
         return self.display_name
@@ -208,11 +274,30 @@ class ProductVariant(TimeStampedModel):
 
 class ProductBarcode(TimeStampedModel):
     variant = models.ForeignKey(ProductVariant, on_delete=models.CASCADE, related_name="barcodes")
-    code = models.CharField(max_length=64, unique=True)
+    objects = IdentifierQuerySet.as_manager()
+    business_key = models.PositiveBigIntegerField(editable=False)
+    code = models.CharField(max_length=64)
     is_primary = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["-is_primary", "code"]
+        constraints = [models.UniqueConstraint(fields=["business_key", "code"], name="uniq_business_barcode")]
+
+    def owner_key(self, using):
+        return ProductVariant.objects.using(using).select_for_update().values_list(
+            "business_key", flat=True
+        ).get(pk=self.variant_id)
+
+    def save(self, *args, **kwargs):
+        fields = kwargs.get("update_fields")
+        if fields and not {"variant", "variant_id", "business_key"}.intersection(fields):
+            return super().save(*args, **kwargs)
+        using = kwargs.get("using") or self._state.db or "default"
+        with transaction.atomic(using=using):
+            self.business_key = self.owner_key(using)
+            if fields:
+                kwargs["update_fields"] = set(fields) | {"business_key"}
+            super().save(*args, **kwargs)
 
     def __str__(self):
         return self.code

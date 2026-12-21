@@ -142,10 +142,10 @@ def _apply_row(row, errors, business_entity_id=None):
         variant = ProductVariant.objects.select_for_update().select_related("product").filter(
             sku=sku, is_default=True, product__business_entity_id=business_entity_id,
         ).first()
-    if sku and not variant and ProductVariant.objects.filter(sku=sku).exists():
+    if sku and not variant and ProductVariant.objects.filter(sku=sku, business_key=business_entity_id or 0).exists():
         errors.append(f"SKU {sku} is unavailable")
     if barcode:
-        clash = ProductBarcode.objects.filter(code=barcode)
+        clash = ProductBarcode.objects.filter(code=barcode, business_key=business_entity_id or 0)
         if variant:
             clash = clash.exclude(variant=variant)
         if clash.exists():
@@ -166,7 +166,7 @@ def _apply_row(row, errors, business_entity_id=None):
     if created:
         product = Product(business_entity_id=business_entity_id, **values)
         product.save()
-        variant = ProductVariant(product=product, name="Standard", is_default=True, sku=sku or generate_sku(category))
+        variant = ProductVariant(product=product, name="Standard", is_default=True, sku=sku or generate_sku(category, business_entity_id=business_entity_id))
     else:
         product = variant.product
         if not active:
@@ -186,7 +186,7 @@ def _apply_row(row, errors, business_entity_id=None):
     if barcode:
         set_primary_barcode(variant, barcode)
     elif created and not variant.barcodes.exists():
-        set_primary_barcode(variant, generate_internal_barcode())
+        set_primary_barcode(variant, generate_internal_barcode(business_entity_id=business_entity_id))
     return created
 
 

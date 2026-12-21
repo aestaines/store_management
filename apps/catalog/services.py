@@ -70,23 +70,25 @@ def missing_conversions(product):
 
 
 # ------------------------------------------------------------------ SKU and barcodes
-def generate_sku(category=None):
+def generate_sku(category=None, *, business_entity_id=None):
     prefix = (category.code if category is not None and category.code else "PRD").upper()
-    n = ProductVariant.objects.count() + 1
+    variants = ProductVariant.objects.filter(business_key=business_entity_id or 0)
+    n = variants.count() + 1
     while True:
         sku = f"{prefix}-{n:05d}"
-        if not ProductVariant.objects.filter(sku=sku).exists():
+        if not variants.filter(sku=sku).exists():
             return sku
         n += 1
 
 
-def generate_internal_barcode():
+def generate_internal_barcode(*, business_entity_id=None):
     """Next free EAN-13 in the '200' range reserved for in-store use."""
-    n = ProductBarcode.objects.filter(code__startswith="200").count() + 1
+    codes = ProductBarcode.objects.filter(business_key=business_entity_id or 0)
+    n = codes.filter(code__startswith="200").count() + 1
     while True:
         base = f"200{n:09d}"
         code = base + ean.check_digit(base)
-        if not ProductBarcode.objects.filter(code=code).exists():
+        if not codes.filter(code=code).exists():
             return code
         n += 1
 
@@ -116,7 +118,7 @@ def set_primary_barcode(variant, code):
 
 
 def find_variant_by_code(code, *, active_only=True, business_entity=None):
-    """Look up a sellable variant by any of its barcodes, falling back to the SKU."""
+    """Match barcode before SKU. A missing business selects unassigned products only."""
     code = (code or "").strip()
     if not code:
         return None
@@ -124,11 +126,8 @@ def find_variant_by_code(code, *, active_only=True, business_entity=None):
                                                "product__purchase_unit")
     if active_only:
         qs = qs.filter(is_active=True, product__is_active=True)
-    if business_entity is not None:
-        qs = qs.filter(product__business_entity=business_entity)
-    barcodes = ProductBarcode.objects.filter(code=code)
-    if business_entity is not None:
-        barcodes = barcodes.filter(variant__product__business_entity=business_entity)
+    qs = qs.filter(product__business_entity=business_entity)
+    barcodes = ProductBarcode.objects.filter(code=code, variant__product__business_entity=business_entity)
     barcode = barcodes.first()
     if barcode:
         return qs.filter(pk=barcode.variant_id).first()
@@ -136,7 +135,7 @@ def find_variant_by_code(code, *, active_only=True, business_entity=None):
 
 
 def search_variants(text, *, field="all", limit=10, active_only=True, warehouse=None, business_entity=None, products=None):
-    """Search sellable variants across all fields or one selected product field."""
+    """Search an authorized product queryset or one business, defaulting to unassigned."""
     text = (text or "").strip()
     qs = ProductVariant.objects.select_related(
         "product", "product__base_unit", "product__selling_unit", "product__purchase_unit",
@@ -144,7 +143,7 @@ def search_variants(text, *, field="all", limit=10, active_only=True, warehouse=
     ).prefetch_related("barcodes")
     if active_only:
         qs = qs.filter(is_active=True, product__is_active=True)
-    if business_entity is not None:
+    if products is None or business_entity is not None:
         qs = qs.filter(product__business_entity=business_entity)
     if products is not None:
         qs = qs.filter(product__in=products)
