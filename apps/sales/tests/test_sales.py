@@ -16,6 +16,7 @@ from apps.sales.models import BNPCWeeklyUsage
 from decimal import Decimal
 
 from django.urls import reverse
+from django.utils import timezone
 from django.test import Client
 
 from apps.catalog.models import Brand, ProductBarcode, UnitConversion
@@ -37,7 +38,7 @@ from apps.sales.services import SaleError
 from apps.stores.models import POSTerminal
 from apps.stores.terminal_services import acquire_terminal
 
-TODAY = dt.date.today()
+TODAY = timezone.localdate()
 D = Decimal
 
 
