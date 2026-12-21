@@ -26,7 +26,8 @@ def manage(request, pk):
         editable = editable.intersection(eligible)
     else:
         editable = editable.intersection(dict(MODULE_PERMISSIONS))
-    if not editable:
+    owner = business_administration_role(request.user, member.business_entity) == "owner"
+    if not editable and (not owner or request.method != "GET"):
         raise PermissionDenied
     if member.lifecycle_status not in ("pending", "active"):
         raise PermissionDenied
@@ -70,14 +71,13 @@ def manage(request, pk):
         else:
             messages.success(request, "Personnel permission configuration saved.")
             return redirect(destination if action == "reset" else request.get_full_path())
-    owner = business_administration_role(request.user, member.business_entity) == "owner"
     context = summary(request, member, owner)
     state = context["state"]
     return render(request, "accounts/personnel_permissions.html", {
         **context, "destination": destination, "primary": member.user.store,
         "secondary": bool(context["branch"] and context["branch"].pk != member.user.store_id),
         "groups": permission_rows(member, current, editable, state), "decisions": ("inherit", "allow", "deny"),
-        "full_reset": editable == ELIGIBLE_CODES, "version": edit_version(member, current, request.user),
+        "read_only": not editable, "full_reset": editable == ELIGIBLE_CODES, "version": edit_version(member, current, request.user),
     })
 
 
