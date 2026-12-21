@@ -53,3 +53,23 @@ def resolve_personnel_grant(*, actor, business_id, module_key, resource_code, ac
         capability__action__code=action_code,
     ).exists()
     return GrantDecision(granted, "explicit_grant" if granted else "no_active_grant")
+
+
+def resolve_entitled_personnel_grant(*, actor, business_id, module_key, resource_code, action_code):
+    """Require both an explicit grant and current subscription entitlement.
+
+    This remains an internal intermediate decision: branch scope and setup
+    readiness are not yet enforced here.
+    """
+    from .entitlements import module_status
+
+    decision = resolve_personnel_grant(
+        actor=actor, business_id=business_id, module_key=module_key,
+        resource_code=resource_code, action_code=action_code,
+    )
+    if not decision.granted:
+        return decision
+    status = module_status(business_id=business_id, key=module_key)
+    if not status.entitled:
+        return GrantDecision(False, status.reason)
+    return GrantDecision(True, "entitled_explicit_grant")
