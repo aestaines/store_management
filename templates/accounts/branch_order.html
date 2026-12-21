@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Purchase order · {{ branch.name }}{% endblock %}
+{% block heading %}Purchase order · {{ branch.name }}{% endblock %}
+{% block content %}
+<a href="{% url 'accounts:branch_records' 'purchases' %}?branch={{ branch.pk }}">← Purchase orders</a>
+<section class="card card-body mt-3">
+  <h2 class="h5">{{ po.number|default:"Draft" }} · {{ po.get_status_display }}</h2>
+  <p>{{ po.order_date }} · {{ po.warehouse.name }}{% if "view_suppliers" in live %} · {{ po.supplier.name }}{% endif %}</p>
+  <div class="table-responsive"><table class="table">
+    <thead><tr><th>SKU</th><th>Product</th><th>Quantity</th>{% if "view_cost_price" in live %}<th>Unit cost</th>{% endif %}</tr></thead>
+    <tbody>{% for item in items %}
+      <tr><td>{{ item.variant.sku }}</td><td>{{ item.variant.product.name }}</td><td>{{ item.quantity }} {{ item.unit }}</td>
+      {% if "view_cost_price" in live %}<td>{{ item.unit_cost }}</td>{% endif %}</tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <p class="fw-semibold">Total · {{ po.total|floatformat:"2g" }}</p>
+  {% if action %}<form method="post">{% csrf_token %}
+    <input type="hidden" name="review" value="{{ review }}">
+    <button class="btn btn-primary" name="action" value="{{ action }}">{% if action == "submit_purchase" %}Submit for approval{% else %}Approve order{% endif %}</button>
+  </form>{% endif %}
+</section>
+{% endblock %}

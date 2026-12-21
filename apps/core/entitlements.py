@@ -47,24 +47,31 @@ def required_modules(key, catalog):
     return required
 
 
-def module_status(*, business_id, key, branch_id=None, operator_id=None):
+def subscription_snapshot(business_id):
+    """Load once per resolution, never cache across requests."""
     subscription = BusinessSubscription.objects.select_related("plan").filter(
         business_id=business_id, business__is_active=True,
     ).first()
-    if not subscription:
+    modules = list(subscription.plan.modules.exclude(pk="aes.platform.users")) if subscription else []
+    suspended = set(subscription.suspended_modules.values_list("pk", flat=True)) if subscription else set()
+    return subscription, modules, suspended, deployment_catalog()
+
+
+def module_status(*, business_id, key, branch_id=None, operator_id=None, snapshot=None):
+    subscription, modules, suspended, catalog = snapshot or subscription_snapshot(business_id)
+    if not subscription or subscription.business_id != business_id:
         return ModuleStatus(False, "no_subscription")
     now = timezone.now()
     if not subscription.is_active or not subscription.plan.is_active:
         return ModuleStatus(False, "inactive")
     if subscription.starts_at > now or (subscription.ends_at and now >= subscription.ends_at):
         return ModuleStatus(False, "outside_term")
-    catalog = deployment_catalog()
     required = required_modules(key, catalog)
     if not required:
         return ModuleStatus(False, "unavailable")
-    if required - set(subscription.plan.modules.values_list("pk", flat=True)):
+    if required - {row.pk for row in modules}:
         return ModuleStatus(False, "outside_plan")
-    if subscription.suspended_modules.filter(pk__in=required).exists():
+    if required & suspended:
         return ModuleStatus(False, "suspended")
 
     # Dependencies must be included. Only the requested task determines setup.

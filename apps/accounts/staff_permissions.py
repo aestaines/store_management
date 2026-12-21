@@ -14,9 +14,11 @@ from .business_permission_service import has_business_permission
 from .models import (PersonnelPermissionOverride, BusinessEntityStaffMembership,
                      BusinessEntityMembership, User)
 
+from .position_actions import ACTIONS
+
 STAFF_ROLES = (BusinessEntityStaffMembership.PERSONNEL, MANAGER, CASHIER, INVENTORY, PURCHASING, ACCOUNTANT)
 # Explicitly exclude administrative and regulatory capabilities.
-ELIGIBLE_CODES = frozenset({
+ELIGIBLE_CODES = frozenset(ACTIONS) | frozenset({
     "view_dashboard", "use_pos", "apply_discounts", "view_products",
     "manage_products", "view_cost_price", "view_inventory", "manage_inventory",
     "receive_stock", "manage_suppliers", "manage_purchases", "approve_purchases",
@@ -27,6 +29,16 @@ ELIGIBLE_CODES = frozenset({
 
 # Conservative exact capability mappings; unmapped codes remain owner-only.
 DELEGATED_OVERRIDE_CAPABILITIES = {
+    "adjust_stock": "inventory.adjust",
+    "transfer_stock": "inventory.transfer",
+    "view_suppliers": "suppliers.manage",
+    "submit_purchase": "purchases.manage",
+    "view_purchases": "purchases.manage",
+    "view_expenses": "expenses.manage",
+    "create_expense": "expenses.manage",
+    "edit_own_expense": "expenses.manage",
+    "view_promotions": "promotions.manage",
+    "export_sales_summary": "reports.export",
     "view_inventory": "inventory.view",
     "manage_suppliers": "suppliers.manage",
     "view_sales": "sales.view",
@@ -120,8 +132,9 @@ def replace_staff_overrides(*, actor, business_entity, membership_id, overrides,
     changed = {code for code in previous.keys() | overrides.keys()
                if previous.get(code) != overrides.get(code)}
     if publish and member.restricted_login and member.is_active:
-        from .operational_access import ACTIONS
-        editable = editable.intersection(ACTIONS)
+        from .operational_access import available
+        eligible, _ = available(entity.pk)
+        editable = editable.intersection(eligible)
     if not changed <= editable:
         raise PermissionDenied("An override exceeds your delegated authority.")
     if publish and member.restricted_login and member.is_active:

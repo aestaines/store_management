@@ -10,6 +10,10 @@ from . import personnel_permission_views, appearance_views, personnel_import_vie
 app_name = "accounts"
 
 urlpatterns = [
+    path("my-permissions/purchases/<int:pk>/", personnel_permission_views.staff_order, name="staff_order"),
+    path("my-permissions/inventory/<slug:operation>/", personnel_permission_views.staff_stock, name="staff_stock"),
+    path("my-permissions/expenses/add/", personnel_permission_views.staff_expense, name="staff_expense"),
+    path("my-permissions/expenses/<int:pk>/edit/", personnel_permission_views.staff_expense, name="staff_expense_edit"),
     path("my-permissions/", personnel_permission_views.my_permissions, name="my_permissions"),
     path("my-permissions/<slug:module>/", personnel_permission_views.branch_records, name="branch_records"),
     path('personnel/bulk-invitations/', personnel_bulk_invitation_views.manage, name='personnel_bulk_invitations'),

@@ -8,7 +8,7 @@
       <div class="text-muted">Staff role · {{ member.role|staff_role_label }}</div>
     </div>
     {% if owner and appointment %}
-    <a class="btn btn-outline-primary" href="{% url 'organization:position_roles' member.business_entity_id appointment.position_id %}">Manage position roles</a>
+    <a class="btn btn-outline-primary" href="{% url 'organization:position_roles' member.business_entity_id appointment.position_id %}">Manage position permissions</a>
     {% endif %}
   </div>
   {% if branches %}
@@ -61,12 +61,12 @@
   {% endfor %}
   {% else %}<p>Activate the account and verify branch assignments to see live access.</p>{% endif %}
   <div class="rounded bg-body-tertiary p-3">
-    <h3 class="h6">Read-only branch views</h3>
+    <h3 class="h6">Branch access</h3>
     {% for module, label in reads.items %}
       {% if destination %}<span class="badge text-bg-success">{{ label }}</span>
       {% else %}<a class="btn btn-sm btn-primary" href="{% url 'accounts:branch_records' module %}?branch={{ branch.pk }}">{{ label }}</a>{% endif %}
-    {% empty %}<div>No read-only views enabled.</div>{% endfor %}
-    <p class="mb-0 mt-2 small text-muted">Read-only views show records from this branch only.</p>
+    {% empty %}<div>No branch pages enabled.</div>{% endfor %}
+    <p class="mb-0 mt-2 small text-muted">Each page uses records from the selected branch.</p>
   </div>
 </section>
 {% endif %}

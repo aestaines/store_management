@@ -7,7 +7,7 @@ from apps.core.decorators import access_required
 from django.views.decorators.cache import never_cache
 from apps.core.utils import listing_pagination
 from .business_access import business_administration_role
-from .operational_access import ACTIONS, edit_version, resolve
+from .operational_access import ACTIONS, available, edit_version, resolve
 from .branch_permissions import appointment_for, branches_for, branch_review, decide
 from .personnel_middleware import validated_personnel_membership
 from .personnel import personnel_for_user
@@ -22,7 +22,10 @@ def manage(request, pk):
     member = get_object_or_404(personnel_for_user(request.user), pk=pk)
     editable = editable_override_codes(request.user, member.business_entity)
     if member.restricted_login and member.is_active:
-        editable = editable.intersection(ACTIONS)
+        eligible, _ = available(member.business_entity_id)
+        editable = editable.intersection(eligible)
+    else:
+        editable = editable.intersection(dict(MODULE_PERMISSIONS))
     if not editable:
         raise PermissionDenied
     if member.lifecycle_status not in ("pending", "active"):
@@ -82,7 +85,17 @@ def permission_rows(member, current, editable=(), state=None):
     defaults = state["inherited"] if state else (set() if member.restricted_login else role_defaults(member.role))
     labels = dict(MODULE_PERMISSIONS)
     groups = []
-    for title, codes in PERMISSION_SECTIONS.items():
+    sections = PERMISSION_SECTIONS
+    if member.restricted_login and member.is_active:
+        from apps.core.module_manifests import PLUGINS
+        sections = {}
+        eligible, _ = available(member.business_entity_id)
+        for plugin in PLUGINS:
+            for module in plugin.modules:
+                prefix = f"{plugin.key}.{module.key}."
+                sections[module.label] = [code for code, (key, _) in ACTIONS.items() if key.startswith(prefix) and (code in eligible or code in current)]
+        labels = {code: label for code, (_, label) in ACTIONS.items()}
+    for title, codes in sections.items():
         rows = []
         for code in codes:
             if member.restricted_login and member.is_active and code not in ACTIONS:
@@ -144,6 +157,7 @@ def branch_records(request, module):
     branch = context["branch"]
     if not request.GET.get("branch") or module not in context["reads"]:
         raise PermissionDenied
+    live = context["state"]["live"]
     if module == "sales":
         rows = Sale.objects.filter(store=branch, warehouse__store=branch).values(
             "number", "created_at", "status", "total").order_by("-created_at", "-pk")
@@ -151,11 +165,47 @@ def branch_records(request, module):
         rows = StockLevel.objects.filter(warehouse__store=branch, warehouse__is_active=True).values(
             "variant__sku", "variant__product__name", "warehouse__name", "quantity").order_by("variant__sku", "pk")
     elif module == "catalog":
+        extra = ["cost_price"] if "view_cost_price" in live else []
         rows = ProductVariant.objects.filter(
             stock_levels__warehouse__store=branch, stock_levels__warehouse__is_active=True, is_active=True,
-        ).values("sku", "product__name", "name", "selling_price").distinct().order_by("sku")
+        ).values("sku", "product__name", "name", "selling_price", *extra).distinct().order_by("sku")
     else:
-        raise PermissionDenied
+        from .branch_operations import listing
+        return listing(request, branch, module, live)
     return render(request, "accounts/branch_records.html", {
+        "live": live,
         **listing_pagination(request, rows), "branch": branch, "module": module,
     })
+
+
+@access_required()
+@never_cache
+@require_http_methods(["GET", "POST"])
+def staff_expense(request, pk=None):
+    from .branch_operations import expense
+    context = summary(request, validated_personnel_membership(request.user))
+    if not request.GET.get("branch") or "expenses" not in context["reads"]:
+        raise PermissionDenied
+    return expense(request, context["branch"], context["state"]["live"], pk)
+
+
+@access_required()
+@never_cache
+@require_http_methods(["GET", "POST"])
+def staff_stock(request, operation):
+    from .branch_operations import stock_operation
+    context = summary(request, validated_personnel_membership(request.user))
+    if not request.GET.get("branch") or "inventory" not in context["reads"]:
+        raise PermissionDenied
+    return stock_operation(request, context["branch"], context["state"]["live"], operation)
+
+
+@access_required()
+@never_cache
+@require_http_methods(["GET", "POST"])
+def staff_order(request, pk):
+    from .branch_operations import order
+    context = summary(request, validated_personnel_membership(request.user))
+    if not request.GET.get("branch") or "purchases" not in context["reads"]:
+        raise PermissionDenied
+    return order(request, context["branch"], context["state"]["live"], pk)

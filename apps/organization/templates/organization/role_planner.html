@@ -1,33 +1,52 @@
 {% extends "base.html" %}
-{% block title %}Role planner · {{ position.title }}{% endblock %}
+{% block title %}Position permissions · {{ position.title }}{% endblock %}
 {% block workspace_header %}{% endblock %}
 {% block content %}
 <div class="org-workspace">
   {% include "organization/_position_header.html" %}
   {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
   <section class="card card-body mb-4">
-    <h2 class="h5">Active position permissions</h2>
-    <p>These settings apply to everyone in this position at assigned branches. Dashboard and POS use the primary branch. Individual exceptions and plan restrictions still apply.</p>
+    <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+      <h2 class="h5 mb-0">Active position permissions</h2>
+      {% if plan %}<span class="badge bg-primary-subtle text-primary-emphasis">{{ plan.public_name }} · {{ module_count }} covered module{{ module_count|pluralize }}</span>{% endif %}
+    </div>
+    <p class="text-body-secondary mt-2">Select actions for {{ position.title }} at assigned branches. Dashboard and POS use the primary branch. Individual exceptions and branch setup still apply.</p>
     {% if policy_error %}<p class="alert alert-danger">{{ policy_error }}</p>{% endif %}
-    {% if controls and can_publish %}
     <form method="post">{% csrf_token %}
+      {% if controls and can_publish %}
       <input type="hidden" name="operation" value="publish">
       <input type="hidden" name="policy_token" value="{{ policy_token }}">
-      <div class="row g-2">
-      {% for code,label,checked,available in controls %}
-        <div class="col-md-6"><label class="border rounded p-3 d-flex gap-2">
-          <input class="form-check-input" type="checkbox" name="capabilities" value="{{ code }}" {% if checked %}checked{% endif %}>
-          {{ label }}{% if not available %} (unavailable){% endif %}
-        </label></div>
+      {% endif %}
+      <div class="row g-3 mb-3">
+      {% for panel in panels %}
+        <div class="col-12 col-lg-6">
+          <fieldset class="border rounded-3 p-3 h-100">
+            <legend class="float-none w-auto fs-6 fw-semibold px-1">{{ panel.label }}</legend>
+            {% if panel.reason %}<p class="small text-warning-emphasis">{{ panel.reason|capfirst }} · Only removal is available.</p>{% endif %}
+            {% for item in panel.items %}
+              <label class="d-flex gap-2 py-1 align-items-start">
+                <input class="form-check-input flex-shrink-0" type="checkbox" name="capabilities" value="{{ item.code }}"
+                  {% if item.checked %}checked{% endif %} {% if not item.editable or not can_publish %}disabled{% endif %}>
+                <span>{{ item.title }}
+                  {% if item.needs %}<small class="d-block text-body-secondary">Requires {{ item.needs }}</small>{% endif %}
+                  {% if item.reason %}<small class="d-block text-body-secondary">{{ item.reason }}</small>{% endif %}
+                </span>
+              </label>
+            {% empty %}<div class="small text-body-secondary">{{ panel.note }}</div>{% endfor %}
+          </fieldset>
+        </div>
       {% endfor %}
       </div>
-      <p class="small text-muted mt-3">Manual discounts require POS checkout. The first save replaces legacy branch role defaults for this position, including any branches with fewer permissions.</p>
+      {% if controls and can_publish %}
+      <p class="small text-body-secondary">The first save replaces legacy branch defaults for this position. Review all branches before applying.</p>
       <label class="d-block mb-2"><input type="checkbox" name="confirm" value="yes" required> Apply to current and future personnel in this position</label>
       <button class="btn btn-primary">Save position permissions</button>
+      {% elif not can_publish %}<p>Ask the owner to publish the initial permissions.</p>{% endif %}
     </form>
-    {% else %}<p>Ask the owner to configure available position permissions.</p>{% endif %}
   </section>
   {% if owner %}
+  <details {% if error or not plan or request.GET.template %}open{% endif %}>
+  <summary class="mb-3 text-body-secondary">Legacy role recommendations · Planning only</summary>
   <div class="row g-3">
     <div class="col-xl-7">
       <section class="card org-panel">
@@ -106,6 +125,7 @@
       </section>
     </div>
   </div>
+  </details>
 {% endif %}
 </div>
 {% endblock %}

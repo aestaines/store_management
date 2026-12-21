@@ -43,7 +43,7 @@
 {% if tab == 'positions' %}<td><a class="btn btn-sm btn-outline-primary" title="View personnel" href="{% url 'organization:position_personnel' entity.pk item.pk %}" aria-label="View personnel for {{ item.title }}"><i class="fa-solid fa-users me-2"></i>{{ item.personnel_count }}</a></td>{% endif %}
 <td>{% if item.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td><td class="text-nowrap">
 {% if can_plan_roles and item.is_active %}
-<a class="btn org-icon" href="{% url 'organization:position_roles' entity.pk item.pk %}" title="Plan roles" aria-label="Plan roles for {{ item.title }}"><i class="fa-solid fa-user-shield"></i></a>
+<a class="btn org-icon" href="{% url 'organization:position_roles' entity.pk item.pk %}" title="Position permissions" aria-label="Position permissions for {{ item.title }}"><i class="fa-solid fa-user-shield"></i></a>
 {% endif %}
 <a class="btn org-icon" title="Edit record" aria-label="Edit record" href="{% url 'organization:metadata_edit' entity.pk tab item.pk %}"><i class="fa-solid fa-pen"></i></a>
 {% if item.is_active and item.usage_reason %}

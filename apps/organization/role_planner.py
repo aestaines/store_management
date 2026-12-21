@@ -69,7 +69,11 @@ def planner(request, business_id, position_id):
     if not editable or business_administration_role(request.user, entity) not in ("owner", "administrator"):
         raise PermissionDenied
     position = get_object_or_404(JobPosition, business_entity=entity, pk=position_id, is_active=True)
-    eligible, _ = available_codes(entity.pk)
+    from apps.core.entitlements import subscription_snapshot
+    from apps.accounts.position_actions import REQUIRES
+    snapshot = subscription_snapshot(entity.pk)
+    subscription, modules, _, catalog = snapshot
+    eligible, reasons = available_codes(entity.pk, snapshot=snapshot)
     active = position_codes(position, entity)
     controls = editable & (active | eligible)
     can_publish = owner or position.access_policy.get("owner") == entity.primary_owner_id
@@ -93,7 +97,35 @@ def planner(request, business_id, position_id):
                    old=old, new=position.access_policy, message="Position permissions published.")
             messages.success(request, "Position permissions saved.")
             return redirect("organization:position_roles", business_id, position_id)
-    policy = dict(policy_token=policy_token, policy_error=policy_error, owner=owner,
+    panels = []
+    covered = {row.pk: row for row in modules}
+    # Keep old grants visible for removal after a downgrade.
+    keys = set(covered) | {ACTIONS[c][0].rsplit(".", 1)[0] for c in active}
+    for key in keys:
+        row = covered.get(key)
+        definition = catalog.get(key, {})
+        label = (row.label_override if row else "") or definition.get("label") or key.split(".")[-1].title()
+        status = module_status(business_id=entity.pk, key=key, snapshot=snapshot)
+        items = []
+        for code, (action, title) in ACTIONS.items():
+            if action.rsplit(".", 1)[0] != key:
+                continue
+            needs = ACTIONS[REQUIRES[code]][1] if code in REQUIRES else ""
+            items.append(dict(code=code, title=title, checked=code in active, editable=code in controls,
+                              needs=needs, reason=reasons.get(code, "") if code in editable else "Owner permission required"))
+        note = {
+            "aes.platform.help": "Help access is managed by the platform.",
+            "aes.platform.collaboration": "Messaging uses business membership.",
+            "aes.platform.organization": "Managed through business administration.",
+            "aes.platform.personnel": "Managed through business administration.",
+            "aes.platform.settings": "Managed through business administration.",
+            "aes.platform.audit": "Managed through business administration.",
+        }.get(key, "No position actions connected yet.")
+        panels.append(dict(label=label, items=items, note=note, covered=bool(row),
+                           reason="" if status.entitled else status.reason.replace("_", " ")))
+    panels.sort(key=lambda panel: panel["label"].casefold())
+    policy = dict(panels=panels, plan=subscription.plan if subscription else None,
+                  module_count=len(modules), policy_token=policy_token, policy_error=policy_error, owner=owner,
                   can_publish=can_publish,
                   controls=[(code, label, code in active, code in eligible)
                             for code, (_, label) in ACTIONS.items() if code in controls])

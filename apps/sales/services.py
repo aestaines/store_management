@@ -575,6 +575,11 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
             store=store,
         ).first()
 
+        if hasattr(request, "operational_access") and (
+                "resume_sale" not in request.operational_access or not hold or hold.cashier_id != user.pk
+                or hold.warehouse_id != warehouse.pk or hold.customer_id):
+            raise SaleError("This held sale is unavailable.")
+
     # Validate stock before payment validation or creating the sale.
     for p in prepared:
         variant = p["variant"]
@@ -738,7 +743,11 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
         raise SaleError("The cart is empty.")
     with transaction.atomic():
         if hold is not None:
-            hold = SuspendedSale.objects.select_for_update().get(pk=hold.pk)
+            hold = SuspendedSale.objects.select_for_update().filter(pk=hold.pk).first()
+            if not hold or (hasattr(request, "operational_access") and (
+                    "resume_sale" not in request.operational_access or hold.cashier_id != user.pk
+                    or hold.store_id != store.pk or hold.warehouse_id != warehouse.pk or hold.customer_id)):
+                raise SaleError("This held sale is unavailable.")
             StockReservation.objects.filter(reference_type="hold", reference_id=str(hold.pk)).delete()
         merged = {}
         for line in lines:

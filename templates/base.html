@@ -62,6 +62,7 @@
           <span class="d-block text-muted" style="font-size:.72rem">
             {% with role=user.role_name %}
               {% if employment.appointment %}{{ employment.appointment.position.title }}
+              {% elif role == "Store Owner" %}Business Owner
               {% elif role != "No role" %}
                 {{ role }}
               {% elif my_business_roles %}

@@ -51,7 +51,7 @@ def app_context(request):
         if state:
             from django.urls import reverse
             ctx["employment"] = state
-            selected = request.GET.get("branch") if current in ("accounts:branch_records", "accounts:my_permissions") else None
+            selected = request.GET.get("branch") if current in ("accounts:branch_records", "accounts:my_permissions", "accounts:staff_expense", "accounts:staff_expense_edit", "accounts:staff_stock", "accounts:staff_order") else None
             navigation_state = state
             if selected and selected != str(state["branch"].pk):
                 from apps.accounts.operational_access import resolve

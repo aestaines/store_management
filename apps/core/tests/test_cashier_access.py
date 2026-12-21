@@ -193,3 +193,169 @@ class CashierAccessTests(TestCase):
         self.assertEqual(self.publish("view_inventory").status_code, 302)
         self.appointment.position.refresh_from_db()
         self.assertEqual(set(self.appointment.position.access_policy["codes"]), {"view_inventory", "view_dashboard"})
+
+    def platinum(self):
+        from apps.core.entitlements import deployment_catalog
+        subscription = BusinessSubscription.objects.get(business=self.biz)
+        subscription.plan.modules.set(deployment_catalog().keys())
+        return subscription
+
+    def test_plan_panels_and_branch_read_boundaries(self):
+        from apps.suppliers.models import Supplier
+        from apps.purchases.models import PurchaseOrder
+        sub = self.platinum()
+        url = reverse("organization:position_roles", args=[self.biz.pk, self.appointment.position_id])
+        page = self.client.get(url)
+        self.assertEqual(page.context["module_count"], 17)
+        self.assertEqual(len(page.context["panels"]), 17)
+        self.assertNotContains(page, "Platform Users")
+        self.assertContains(page, "Edit own expenses")
+        self.assertContains(page, "Mail and chat")
+        self.assertEqual(self.publish("view_purchases", "view_customers", "view_suppliers",
+                                      "view_promotions", "view_reports").status_code, 302)
+        PurchaseOrder.objects.create(warehouse=self.floor, supplier=Supplier.objects.create(name="Local Vendor"))
+        other = Store.objects.create(business_entity=self.biz, name="Elsewhere", code="OTH")
+        remote = Warehouse.objects.create(store=other, name="Remote", code="RM")
+        PurchaseOrder.objects.create(warehouse=remote, supplier=Supplier.objects.create(name="Remote Vendor"))
+        self.client.force_login(self.user)
+        for module in ("suppliers", "purchases", "customers", "promotions", "reports"):
+            link = reverse("accounts:branch_records", args=[module])
+            result = self.client.get(link, {"branch": self.branch.pk})
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(self.client.get(link, {"branch": other.pk}).status_code, 403)
+            if module == "suppliers":
+                self.assertContains(result, "Local Vendor")
+                self.assertNotContains(result, "Remote Vendor")
+        export = {"branch": self.branch.pk, "export": "csv"}
+        self.assertEqual(self.client.get(link, export).status_code, 403)
+        self.client.force_login(self.owner)
+        self.override(export_sales_summary="allow")
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(link, export), "Sales before returns")
+        sub.suspended_modules.add("aes.retail.reports")
+        self.assertEqual(self.client.get(link, export).status_code, 403)
+
+    def test_expense_permissions_and_ownership(self):
+        from apps.expenses.models import Expense, ExpenseCategory
+        self.platinum()
+        self.publish("view_expenses", "create_expense", "edit_own_expense")
+        self.client.force_login(self.user)
+        category = ExpenseCategory.objects.create(name="Staff supplies")
+        url = reverse("accounts:staff_expense") + f"?branch={self.branch.pk}"
+        self.assertEqual(self.client.get(url).status_code, 200)
+        data = dict(amount="100", category=category.pk, expense_date="2025-03-04", store=999)
+        result = self.client.post(url, data)
+        self.assertEqual(result.status_code, 302)
+        self.assertContains(self.client.get(result.url), "Staff supplies")
+        obj = Expense.objects.get()
+        self.assertEqual(obj.created_by, self.user)
+        self.assertEqual(obj.store, self.branch)
+        edit = reverse("accounts:staff_expense_edit", args=[obj.pk]) + f"?branch={self.branch.pk}"
+        self.assertEqual(self.client.post(edit, dict(data, amount="125")).status_code, 302)
+        obj.refresh_from_db()
+        self.assertEqual(obj.amount, 125)
+        Expense.objects.filter(pk=obj.pk).update(created_by=self.owner)
+        self.assertEqual(self.client.post(edit, data).status_code, 404)
+        self.client.force_login(self.owner)
+        self.override(view_expenses="deny")
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+
+    def test_hold_and_resume_are_independent_and_scoped(self):
+        from apps.sales.models import SuspendedSale
+        product = Product.objects.create(name="Tea", category=Category.objects.create(name="Drinks", code="DR"),
+            base_unit=UnitOfMeasurement.objects.create(name="Piece", abbreviation="pc"))
+        tea = ProductVariant.objects.create(product=product, sku="TEA1", selling_price=10, cost_price=3)
+        StockLevel.objects.create(variant=tea, warehouse=self.floor, quantity=5)
+        self.publish("hold_sale", "view_products")
+        self.client.force_login(self.user)
+        self.assertEqual(self.api("terminal_acquire", {"terminal_id": self.terminal.pk}).status_code, 200)
+        data = dict(key=str(uuid.uuid4()), items=[{"variant_id": tea.pk, "quantity": 1}],
+                    payments=[{"method": "cash", "amount": "10"}])
+        result = self.api("hold", data)
+        self.assertEqual(result.status_code, 200, result.content)
+        held = SuspendedSale.objects.get()
+        url = reverse("sales:pos") + f"?hold={held.pk}"
+        catalog = reverse("accounts:branch_records", args=["catalog"]) + f"?branch={self.branch.pk}"
+        self.assertTrue(self.api("terminal_release", {
+            "terminal_id": self.terminal.pk, "token": self.client.session["pos_terminal_token"]}).json()["ok"])
+        self.assertNotContains(self.client.get(catalog), "Unit cost")
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.get(reverse("sales:hold_list")).status_code, 403)
+        self.client.force_login(self.owner)
+        self.publish("resume_sale", "view_products", "view_cost_price")
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(catalog), "Unit cost")
+        self.assertContains(self.client.get(reverse("sales:hold_list")), "My held sales")
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self.api("hold", data).status_code, 403)
+        self.assertEqual(self.api("terminal_acquire", {"terminal_id": self.terminal.pk}).status_code, 200)
+        SuspendedSale.objects.filter(pk=held.pk).update(cashier=self.owner)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.api("checkout", dict(data, hold_id=held.pk)).status_code, 400)
+        SuspendedSale.objects.filter(pk=held.pk).update(cashier=self.user)
+        self.assertEqual(self.api("checkout", dict(data, hold_id=held.pk)).status_code, 200)
+        self.assertFalse(SuspendedSale.objects.exists())
+
+    def test_scoped_stock_tools_and_revocation(self):
+        from apps.inventory.models import StockCount
+        product = Product.objects.create(name="Tea", category=Category.objects.create(name="Drinks", code="DR"),
+            base_unit=UnitOfMeasurement.objects.create(name="Piece", abbreviation="pc"))
+        tea = ProductVariant.objects.create(product=product, sku="TEA1", selling_price=10)
+        level = StockLevel.objects.create(variant=tea, warehouse=self.floor, quantity=5)
+        second = Warehouse.objects.create(store=self.branch, name="Shelf", code="SH")
+        foreign = Store.objects.create(business_entity=self.biz, name="Other branch", code="OTH")
+        outside = Warehouse.objects.create(store=foreign, name="Remote", code="RM")
+        self.publish("view_inventory", "adjust_stock", "transfer_stock", "start_count")
+        self.client.force_login(self.user)
+        def url(action):
+            return reverse("accounts:staff_stock", args=[action]) + f"?branch={self.branch.pk}"
+        for action in ("adjust", "transfer", "count"):
+            self.assertNotContains(self.client.get(url(action)), "Remote")
+        data = dict(variant=tea.pk, quantity="2", note="Correction", action="add", warehouse=outside.pk)
+        self.assertEqual(self.client.post(url("adjust"), data).status_code, 200)
+        self.assertEqual(self.client.post(url("adjust"), dict(data, warehouse=self.floor.pk)).status_code, 302)
+        level.refresh_from_db()
+        self.assertEqual(level.quantity, 7)
+        transfer = dict(variant=tea.pk, quantity="1", from_warehouse=self.floor.pk, to_warehouse=outside.pk)
+        self.assertEqual(self.client.post(url("transfer"), transfer).status_code, 200)
+        self.assertEqual(self.client.post(url("transfer"), dict(transfer, to_warehouse=second.pk)).status_code, 302)
+        self.assertEqual(StockLevel.objects.get(warehouse=second, variant=tea).quantity, 1)
+        self.assertFalse(StockLevel.objects.filter(warehouse=outside).exists())
+        self.assertEqual(self.client.post(url("count"), dict(warehouse=second.pk)).status_code, 302)
+        self.assertEqual(StockCount.objects.get().warehouse, second)
+        self.client.force_login(self.owner)
+        self.override(view_inventory="deny")
+        self.client.force_login(self.user)
+        for action in ("adjust", "transfer", "count"):
+            self.assertEqual(self.client.post(url(action), data).status_code, 403)
+
+    def test_order_submission_approval_and_stale_review(self):
+        from apps.purchases.models import PurchaseOrder
+        from apps.suppliers.models import Supplier
+        self.platinum()
+        product = Product.objects.create(name="Tea", category=Category.objects.create(name="Drinks", code="DR"),
+            base_unit=UnitOfMeasurement.objects.create(name="Piece", abbreviation="pc"))
+        tea = ProductVariant.objects.create(product=product, sku="TEA1", selling_price=10)
+        po = PurchaseOrder.objects.create(warehouse=self.floor, supplier=Supplier.objects.create(name="Vendor"))
+        po.items.create(variant=tea, unit=product.base_unit, quantity=1, unit_cost=5)
+        url = reverse("accounts:staff_order", args=[po.pk]) + f"?branch={self.branch.pk}"
+        self.publish("view_purchases", "submit_purchase")
+        self.client.force_login(self.user)
+        page = self.client.get(url)
+        self.assertNotContains(page, "Unit cost")
+        self.assertEqual(self.client.post(url, dict(action="submit_purchase", review=page.context["review"])).status_code, 302)
+        po.refresh_from_db()
+        self.assertEqual(po.status, "pending")
+        self.assertEqual(self.client.post(url, dict(action="approve_purchases")).status_code, 403)
+        self.client.force_login(self.owner)
+        self.publish("view_purchases", "approve_purchases")
+        self.client.force_login(self.user)
+        data = dict(action="approve_purchases", review=self.client.get(url).context["review"])
+        po.items.update(quantity=2)
+        self.client.post(url, data)
+        po.refresh_from_db()
+        self.assertEqual(po.status, "pending")
+        self.client.post(url, dict(data, review=self.client.get(url).context["review"]))
+        po.refresh_from_db()
+        self.assertEqual(po.status, "approved")

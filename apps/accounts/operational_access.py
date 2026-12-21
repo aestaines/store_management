@@ -2,23 +2,15 @@
 from django.core import signing
 from django.core.exceptions import PermissionDenied
 from apps.core.capability_resolution import resolve_capabilities
-from apps.core.entitlements import deployment_catalog, module_status
+from apps.core.entitlements import subscription_snapshot, module_status
 from apps.core.models import CashierApproval
 from .branch_permissions import appointment_for, branches_for, branch_review, READ_ACTIONS
 from .business_access import business_administration_role
 from .models import UserStoreAssignment
 from .personnel_middleware import validated_personnel_membership
 
-# A single exact action per control. Never expand use_pos to hold/resume.
-ACTIONS = {
-    "view_dashboard": ("aes.platform.dashboard.view", "Dashboard"),
-    "use_pos": ("aes.retail.pos.open", "POS checkout"),
-    "apply_discounts": ("aes.retail.pos.discount", "Manual discounts"),
-    "view_products": ("aes.retail.catalog.view", "View products"),
-    "view_inventory": ("aes.retail.inventory.view", "View stock"),
-    "view_sales": ("aes.retail.sales.view", "View sales"),
-}
-PRIMARY = {"view_dashboard", "use_pos", "apply_discounts"}
+from .position_actions import ACTIONS, CONTRACTS, PRIMARY, READS, REQUIRES
+
 POS_ROUTES = frozenset("sales:" + name for name in (
     "pos", "api_terminal_options", "api_terminal_acquire", "api_terminal_heartbeat",
     "api_terminal_release", "api_lookup", "api_search", "api_preview",
@@ -27,20 +19,24 @@ POS_ROUTES = frozenset("sales:" + name for name in (
 ROUTES = {**dict.fromkeys(POS_ROUTES, "use_pos"), "dashboard:index": "view_dashboard"}
 
 
-def available(business_id, branch=None, user=None, candidates=None):
+ROUTES.update({"sales:api_hold": "hold_sale", "sales:hold_list": "resume_sale", "sales:hold_resume": "resume_sale"})
+
+
+def available(business_id, branch=None, user=None, candidates=None, snapshot=None):
     if candidates is not None and not candidates:
         return set(), {}
-    catalog = deployment_catalog()
+    snapshot = snapshot or subscription_snapshot(business_id)
+    catalog = snapshot[3]
     result, reasons, statuses = set(), {}, {}
     for code, (key, _) in ACTIONS.items():
         if candidates is not None and code not in candidates:
             continue
         module, _, action = key.rpartition(".")
-        if catalog.get(module, {}).get("actions", {}).get(action) != "accounts." + code:
+        if catalog.get(module, {}).get("actions", {}).get(action, False) != CONTRACTS[code]:
             reasons[code] = "Module unavailable"
             continue
         if module not in statuses:
-            statuses[module] = module_status(business_id=business_id, key=module,
+            statuses[module] = module_status(business_id=business_id, key=module, snapshot=snapshot,
                 branch_id=getattr(branch, "pk", None), operator_id=getattr(user, "pk", None))
         status = statuses[module]
         if not status.entitled:
@@ -79,6 +75,7 @@ def edit_version(member, current, actor):
     appointment = appointment_for(member)
     return signing.Signer(salt="staff-access").sign_object([
         version, member.pk, actor.pk, sorted(editable_override_codes(actor, member.business_entity)),
+        sorted(available(member.business_entity_id)[0]),
         scope_for(member, appointment), appointment.position.access_policy if appointment else None,
         CashierApproval.objects.filter(member=member).values_list("snapshot", flat=True).first(),
     ], compress=True)
@@ -87,7 +84,7 @@ def edit_version(member, current, actor):
 def approved_defaults(cards):
     actions = {action for card in cards if card["approved"] for action in card["role"].actions
                if isinstance(action, str)}
-    return {code for code, (key, _) in ACTIONS.items() if key in actions}
+    return {code for code, (key, _) in ACTIONS.items() if key in READ_ACTIONS and key in actions}
 
 
 def exceptions(member, scope, decisions, cards):
@@ -99,7 +96,7 @@ def exceptions(member, scope, decisions, cards):
     data = saved.snapshot
     if data.get("scope") == scope:
         return {code for code in data["allows"] if decisions.get(code) == "allow"}
-    old = {k: v for k, v in decisions.items() if k in PRIMARY}
+    old = {k: v for k, v in decisions.items() if k in {"view_dashboard", "use_pos", "apply_discounts"}}
     codes = {k for k, v in old.items() if v == "allow"}
     sources = []
     if "use_pos" not in old:
@@ -163,10 +160,11 @@ def resolve(member, branch=None):
             denied.add(code)
     eligible, reasons = available(entity.pk, branch, user, inherited | allowed)
     live = set(resolve_capabilities(eligible=eligible, inherited=inherited, allowed=allowed, denied=denied))
-    if "use_pos" not in live:
-        live.discard("apply_discounts")
-        reasons.setdefault("apply_discounts", "Requires POS checkout")
-    reads = {module: ACTIONS[code][1] for module, code, _ in READ_ACTIONS.values() if code in live}
+    for code, prerequisite in REQUIRES.items():
+        if prerequisite not in live:
+            live.discard(code)
+            reasons.setdefault(code, "Requires " + ACTIONS[prerequisite][1])
+    reads = {module: ACTIONS[code][1] for module, code in READS.items() if code in live}
     rows = []
     for code, (_, label) in ACTIONS.items():
         reason = reasons.get(code, "Off")

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ module|title }} · {{ branch.name }}{% endblock %}
+{% block heading %}{{ module|title }} · {{ branch.name }}{% endblock %}
+{% block content %}
+<section class="card card-body">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <a href="{% url 'accounts:my_permissions' %}?branch={{ branch.pk }}">← My access</a>
+    {% if module == "reports" and "export_sales_summary" in live %}<a class="btn btn-outline-primary" href="?branch={{ branch.pk }}&export=csv">Export CSV</a>{% endif %}
+    {% if module == "expenses" and "create_expense" in live %}<a class="btn btn-primary" href="{% url 'accounts:staff_expense' %}?branch={{ branch.pk }}">Add expense</a>{% endif %}
+  </div>
+  <div class="table-responsive"><table class="table align-middle">
+    <thead><tr>{% for heading in headers %}<th>{{ heading }}</th>{% endfor %}
+    {% if module == "purchases" %}<th>Details</th>{% endif %}
+    {% if module == "expenses" and "edit_own_expense" in live %}<th>Actions</th>{% endif %}</tr></thead>
+    <tbody>{% for row in page_obj %}<tr>
+      {% for value in row %}{% if forloop.counter <= headers|length %}<td>{{ value|default_if_none:"—" }}</td>{% endif %}{% endfor %}
+      {% if module == "purchases" %}<td><a href="{% url 'accounts:staff_order' row.4 %}?branch={{ branch.pk }}">Review</a></td>{% endif %}
+      {% if module == "expenses" and "edit_own_expense" in live %}
+      <td>{% if row.5 == request.user.pk %}<a href="{% url 'accounts:staff_expense_edit' row.4 %}?branch={{ branch.pk }}">Edit</a>{% endif %}</td>
+      {% endif %}
+    </tr>{% empty %}<tr><td colspan="5">No records for this branch.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% include "partials/_pagination.html" %}
+</section>
+{% endblock %}

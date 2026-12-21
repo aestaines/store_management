@@ -118,11 +118,23 @@ def can_discount(request):
     return request.user.has_perm("accounts.apply_discounts")
 
 
+def valid_hold_id(value):
+    return str(value).isascii() and str(value).isdigit() and len(str(value)) <= 18
+
+
+def own_holds(request, warehouse):
+    return SuspendedSale.objects.filter(store=request.user.store, warehouse=warehouse,
+                                        cashier=request.user, customer__isnull=True)
+
+
 def staff_cart(request, data, warehouse):
     if not hasattr(request, "operational_access"):
         return parse_cart(data)
-    if data.get("customer_id") or data.get("hold_id"):
-        raise SaleError("This terminal supports new walk-in sales only.")
+    if data.get("customer_id"):
+        raise SaleError("Only walk-in sales are available.")
+    if data.get("hold_id") and ("resume_sale" not in request.operational_access
+                                or not valid_hold_id(data["hold_id"])):
+        raise SaleError("This held sale is unavailable.")
     return parse_cart(data, warehouse=warehouse)
 
 
@@ -153,11 +165,16 @@ def pos(request):
                "discount_value": "", "hold_id": None, "hold_label": ""}
     
     hold_id = request.GET.get("hold")
-    if hold_id and hasattr(request, "operational_access"):
-        raise Http404
     if hold_id:
-        hold = get_object_or_404(SuspendedSale.objects.select_related("customer"), pk=hold_id, store=store)
-        variants = {v.pk: v for v in _load_variants().filter(pk__in=[c["variant_id"] for c in hold.cart])}
+        holds = SuspendedSale.objects.select_related("customer")
+        variants = _load_variants()
+        if hasattr(request, "operational_access"):
+            if "resume_sale" not in request.operational_access or not valid_hold_id(hold_id):
+                raise Http404
+            holds = own_holds(request, warehouse)
+            variants = variants.filter(stock_levels__warehouse=warehouse)
+        hold = get_object_or_404(holds, pk=hold_id, store=store)
+        variants = {v.pk: v for v in variants.filter(pk__in=[c["variant_id"] for c in hold.cart])}
         for c in hold.cart:
             v = variants.get(c["variant_id"])
             if v and v.is_active and v.product.is_active:
@@ -185,6 +202,9 @@ def pos(request):
         "paymentProofUpload": reverse("sales:api_payment_proof_upload"),
         
     }
+    if hasattr(request, "operational_access"):
+        config["canHold"] = "hold_sale" in request.operational_access
+        config["canResume"] = "resume_sale" in request.operational_access
     return render(request, "sales/pos.html", {"store": store, "warehouse": warehouse, "config": config,
                                               "held_count": SuspendedSale.objects.filter(store=store, cashier=request.user).count()})
 
@@ -485,7 +505,7 @@ def api_checkout(request):
                          "receipt_url": reverse("sales:receipt", args=[sale.pk]) + "?print=1"})
 
 
-@access_required(USE_POS)
+@personnel_or_legacy(access_required(USE_POS))
 @require_POST
 def api_hold(request):
     store, warehouse = pos_location(request.user)
@@ -501,26 +521,36 @@ def api_hold(request):
     try:
         if warehouse is None:
             raise SaleError("No sales location is set up.")
+        lines = staff_cart(request, data, warehouse)
         hold = None
         if data.get("hold_id"):
-            hold = get_object_or_404(SuspendedSale, pk=data["hold_id"], store=store)
+            holds = own_holds(request, warehouse) if hasattr(request, "operational_access") else SuspendedSale.objects
+            hold = get_object_or_404(holds, pk=data["hold_id"], store=store)
         customer = Customer.objects.filter(pk=data["customer_id"]).first() if data.get("customer_id") else None
         discount_value = Decimal(str(data.get("discount_value") or 0))
-        if discount_value > 0 and not request.user.has_perm("accounts.apply_discounts"):
+        if discount_value > 0 and not can_discount(request):
             raise SaleError("You are not allowed to give discounts.")
-        hold = services.hold_sale(user=request.user, store=store, warehouse=warehouse, lines=parse_cart(data),
+        hold = services.hold_sale(user=request.user, store=store, warehouse=warehouse, lines=lines,
                                   customer=customer, label=str(data.get("label", "")), price_type=data.get("price_type", "retail"),
                                   discount_type=data.get("discount_type", ""), discount_value=discount_value, hold=hold,
                                   request=request)
     except (SaleError, StockError, InvalidOperation) as exc:
         return JsonResponse({"error": str(exc) or "Invalid discount."}, status=400)
-    return JsonResponse({"ok": True, "hold_id": hold.pk, "url": reverse("sales:hold_list")})
+    destination = "sales:hold_list"
+    if hasattr(request, "operational_access") and "resume_sale" not in request.operational_access:
+        destination = "sales:pos"
+    return JsonResponse({"ok": True, "hold_id": hold.pk, "url": reverse(destination)})
 
 
 # ================================================================== held sales
-@access_required(USE_POS)
+@personnel_or_legacy(access_required(USE_POS))
 def hold_list(request):
-    store, _ = pos_location(request.user)
+    store, warehouse = pos_location(request.user)
+    if hasattr(request, "operational_access"):
+        return render_list(request, own_holds(request, warehouse), title="My held sales", icon="fa-pause",
+                           searchable=False, columns=[Column("Label", "label"), Column("Held at", "created_at", "datetime")],
+                           actions=[{"label": "Resume", "url": "sales:hold_resume", "icon": "fa-play",
+                                     "class": "btn-outline-success"}], empty_text="No held sales.")
     qs = SuspendedSale.objects.filter(store=store).select_related("cashier", "customer") if store else SuspendedSale.objects.none()
     for h in qs:
         h.item_count = len(h.cart)
@@ -536,8 +566,11 @@ def hold_list(request):
     )
 
 
-@access_required(USE_POS)
+@personnel_or_legacy(access_required(USE_POS))
 def hold_resume(request, pk):
+    if hasattr(request, "operational_access"):
+        _, warehouse = pos_location(request.user)
+        get_object_or_404(own_holds(request, warehouse), pk=pk)
     return redirect(f"{reverse('sales:pos')}?hold={pk}")
 
 
