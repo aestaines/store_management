@@ -17,7 +17,7 @@ from apps.purchases.scope import PurchaseScope
 def listing(request, branch, module, live):
     from apps.customers.models import Customer
     from apps.expenses.models import Expense
-    from apps.promotions.models import Promotion
+    from apps.promotions.scope import business_promotions
     from apps.sales.models import Sale
     from apps.suppliers.models import Supplier
 
@@ -35,7 +35,7 @@ def listing(request, branch, module, live):
             "-order_date", "-pk").values_list("number", "order_date", "status", "total", "pk")
     elif module == "promotions":
         headers = ["Branch promotion", "Start", "End", "Active"]
-        rows = Promotion.objects.filter(stores=branch).order_by(
+        rows = business_promotions(branch.business_entity_id).filter(stores=branch).order_by(
             "-starts_on", "-pk").values_list("name", "starts_on", "ends_on", "is_active")
     elif module == "expenses":
         headers = ["Date", "Category", "Payee", "Amount"]

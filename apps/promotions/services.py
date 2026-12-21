@@ -5,6 +5,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .models import Promotion
+from .scope import business_promotions
 
 
 CENT = Decimal("0.01")
@@ -28,11 +29,11 @@ def get_best_promotion(*, variant, store, unit_price, on_date=None):
 
     unit_price = Decimal(unit_price)
 
-    if unit_price <= 0:
+    if unit_price <= 0 or store is None or variant.product.business_entity_id != store.business_entity_id:
         return None
 
     promotions = (
-        Promotion.objects.filter(
+        business_promotions(store.business_entity_id).filter(
             is_active=True,
             starts_on__lte=on_date,
             ends_on__gte=on_date,
