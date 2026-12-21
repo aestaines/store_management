@@ -96,6 +96,10 @@ class Product(TimeStampedModel):
         EXEMPT = "exempt", "VAT-exempt"
         ZERO = "zero", "Zero-rated"
 
+    business_entity = models.ForeignKey(
+        "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="catalog_products",
+    )
     name = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name="products")
