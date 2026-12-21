@@ -220,7 +220,7 @@ def _delete_unreferenced_product_images(images):
             )
 
 
-def permanently_delete_product(product_id, *, request=None):
+def permanently_delete_product(product_id, *, request=None, products=None):
     """
     Permanently delete a product only when it has no transaction
     or inventory history.
@@ -232,7 +232,7 @@ def permanently_delete_product(product_id, *, request=None):
     with transaction.atomic():
         try:
             product = (
-                Product.objects
+                (Product.objects if products is None else products)
                 .select_for_update()
                 .get(pk=product_id)
             )

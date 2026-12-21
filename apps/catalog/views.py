@@ -3,6 +3,7 @@ import datetime as dt
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, F, OuterRef, Prefetch, Q, Subquery
 from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
@@ -20,6 +21,8 @@ from apps.audit_logs import services as audit
 from apps.core.crud import (apply_search, delete_with_audit, model_form_view, render_list, save_form_with_audit)
 from apps.core.decorators import access_any, access_required
 from apps.core.exporting import export_response
+from apps.stores.models import BusinessEntity
+from apps.stores.selectors import get_active_store
 from apps.core.tables import Column, choice_filter
 
 from . import ean, importer
@@ -61,6 +64,29 @@ Action = audit.Action
 VIEW, MANAGE = "accounts.view_products", "accounts.manage_products"
 
 
+def _business_id(request):
+    store = get_active_store(request.user)
+    if store is None:
+        # Legacy installations can prepare an unassigned catalog before store setup.
+        if BusinessEntity.objects.exists():
+            raise PermissionDenied
+        return None
+    if store.business_entity_id is not None and request.user.store_id != store.pk:
+        # The legacy selector can fall back to an unrelated default store.
+        from apps.accounts.tenant_access import tenant_stores
+        if not tenant_stores(request.user).filter(pk=store.pk).exists():
+            raise PermissionDenied
+    return store.business_entity_id
+
+
+def _products(request):
+    return Product.objects.filter(business_entity_id=_business_id(request))
+
+
+def _variants(request):
+    return ProductVariant.objects.filter(product__business_entity_id=_business_id(request))
+
+
 def _can_manage(request):
     return request.user.has_perm(MANAGE)
 
@@ -80,7 +106,7 @@ def _edit_actions(base, *, toggle=True, delete=True):
 @access_required(VIEW)
 def category_list(request):
     qs = Category.objects.annotate(sub_count=Count("subcategories", distinct=True),
-                                   product_count=Count("products", distinct=True))
+                                   product_count=Count("products", filter=Q(products__business_entity_id=_business_id(request)), distinct=True))
     qs = apply_search(qs, request.GET.get("q"), ["name", "code", "description"])
     status = request.GET.get("status")
     if status in ("active", "inactive"):
@@ -139,7 +165,7 @@ def _toggle(request, obj, redirect_name):
 # ================================================================== subcategories
 @access_required(VIEW)
 def subcategory_list(request):
-    qs = Subcategory.objects.select_related("category").annotate(product_count=Count("products", distinct=True))
+    qs = Subcategory.objects.select_related("category").annotate(product_count=Count("products", filter=Q(products__business_entity_id=_business_id(request)), distinct=True))
     qs = apply_search(qs, request.GET.get("q"), ["name", "category__name"])
     if request.GET.get("category"):
         qs = qs.filter(category_id=request.GET["category"])
@@ -186,7 +212,7 @@ def subcategory_delete(request, pk):
 # ================================================================== brands
 @access_required(VIEW)
 def brand_list(request):
-    qs = Brand.objects.annotate(product_count=Count("products", distinct=True))
+    qs = Brand.objects.annotate(product_count=Count("products", filter=Q(products__business_entity_id=_business_id(request)), distinct=True))
     qs = apply_search(qs, request.GET.get("q"), ["name", "description"])
     status = request.GET.get("status")
     if status in ("active", "inactive"):
@@ -278,13 +304,14 @@ def conversion_create(request):
 
 @access_required(MANAGE)
 def product_conversion_create(request, pk):
-    return _save_conversion(request, get_object_or_404(Product, pk=pk))
+    return _save_conversion(request, get_object_or_404(_products(request), pk=pk))
 
 
 @access_required(MANAGE)
 @require_POST
 def conversion_delete(request, pk):
-    conv = get_object_or_404(UnitConversion, pk=pk)
+    conversions = UnitConversion.objects.filter(Q(product__isnull=True) | Q(product__in=_products(request)))
+    conv = get_object_or_404(conversions, pk=pk)
     back = reverse("catalog:product_detail", args=[conv.product_id]) if conv.product_id else reverse("catalog:unit_list")
     text = str(conv)
     audit.record(Action.DELETE, "catalog", request=request, instance=conv, old={"conversion": text},
@@ -295,14 +322,15 @@ def conversion_delete(request, pk):
 
 
 # ================================================================== products
-def _product_queryset():
+def _product_queryset(request):
     from apps.inventory.selectors import product_stock_total
 
     default_variants = ProductVariant.objects.filter(
         is_default=True,
     ).prefetch_related("barcodes")
 
-    return (Product.objects.select_related(
+    business_id = _business_id(request)
+    return (Product.objects.filter(business_entity_id=business_id).select_related(
                 "category", "subcategory", "brand", "base_unit",
                 "purchase_unit", "selling_unit",
             )
@@ -311,11 +339,11 @@ def _product_queryset():
                 queryset=default_variants,
                 to_attr="prefetched_default",
             ))
-            .annotate(stock_total=product_stock_total()))
+            .annotate(stock_total=product_stock_total(business_entity_id=business_id)))
 
 
 def _filtered_product_queryset(request):
-    qs = _product_queryset()
+    qs = _product_queryset(request)
 
     q = request.GET.get("q", "").strip()
     if q:
@@ -713,7 +741,7 @@ def product_cleanup(request):
     """
     Display products and their permanent deletion eligibility.
     """
-    qs = _product_queryset()
+    qs = _product_queryset(request)
 
     # Search products by name, brand, SKU, or barcode.
     q = request.GET.get("q", "").strip()
@@ -810,7 +838,7 @@ def product_cleanup_confirm(request):
         return redirect("catalog:product_cleanup")
 
     products = list(
-        _product_queryset().filter(
+        _product_queryset(request).filter(
             pk__in=selected_ids
         ).order_by("name")
     )
@@ -867,7 +895,7 @@ def product_cleanup_execute(request):
 
     # Respect the existing catalog queryset and visibility rules.
     products = list(
-        _product_queryset()
+        _product_queryset(request)
         .filter(pk__in=selected_ids)
         .order_by("name")
     )
@@ -884,7 +912,8 @@ def product_cleanup_execute(request):
     skipped_details = []
 
     for product in products:
-        result = permanently_delete_product(product.pk)
+        scoped = Product.objects.filter(business_entity_id=product.business_entity_id)
+        result = permanently_delete_product(product.pk, products=scoped)
 
         if result.deleted:
             deleted_count += 1
@@ -936,7 +965,8 @@ def _price_snapshot(variant):
 def _product_form(request, product):
     old = audit.snapshot(product, PRODUCT_FIELDS) if product else {}
     old_prices = _price_snapshot(product.default_variant) if product else {}
-    form = ProductForm(request.POST or None, request.FILES or None, instance=product, user=request.user)
+    instance = product if product is not None else Product(business_entity_id=_business_id(request))
+    form = ProductForm(request.POST or None, request.FILES or None, instance=instance, user=request.user)
     if request.method == "POST" and form.is_valid():
         saved = save_form_with_audit(request, form, module="catalog", fields=PRODUCT_FIELDS, old=old, label="Product")
         new_prices = _price_snapshot(form.variant)
@@ -964,13 +994,13 @@ def product_create(request):
 
 @access_required(MANAGE)
 def product_edit(request, pk):
-    return _product_form(request, get_object_or_404(Product, pk=pk))
+    return _product_form(request, get_object_or_404(_products(request), pk=pk))
 
 
 @access_required(MANAGE)
 @require_POST
 def product_toggle(request, pk):
-    product = get_object_or_404(Product, pk=pk)
+    product = get_object_or_404(_products(request), pk=pk)
     old = {"is_active": product.is_active}
     from apps.core.lifecycle import blocked
     if blocked(request, product):
@@ -1006,7 +1036,7 @@ def product_bulk_status(request):
 
     target_status = action == "restore"
     from apps.core.lifecycle import annotate_usage
-    products = list(annotate_usage(Product.objects.filter(pk__in=selected_ids)).order_by("pk"))
+    products = list(annotate_usage(_products(request).filter(pk__in=selected_ids)).order_by("pk"))
     if not target_status and any(p.is_active and p.usage_reason for p in products):
         messages.error(request, "Selection includes products still in use. No products were archived.")
         return redirect("catalog:product_list")
@@ -1050,7 +1080,7 @@ def product_bulk_status(request):
 def product_detail(request, pk):
     from apps.inventory.selectors import product_stock_rows, recent_movements
 
-    product = get_object_or_404(Product.objects.select_related("category", "subcategory", "brand", "base_unit",
+    product = get_object_or_404(_products(request).select_related("category", "subcategory", "brand", "base_unit",
                                                                "purchase_unit", "selling_unit"), pk=pk)
     from apps.core.lifecycle import annotate_usage
     variants = annotate_usage(product.variants.prefetch_related("barcodes"))
@@ -1086,7 +1116,7 @@ def api_category_subcategories(request, category_id):
 # ================================================================== variants and barcodes
 @access_required(MANAGE)
 def variant_create(request, pk):
-    product = get_object_or_404(Product, pk=pk)
+    product = get_object_or_404(_products(request), pk=pk)
     form = VariantForm(request.POST or None, request.FILES or None, product=product, user=request.user,
                        initial={"selling_price": product.default_variant.selling_price if product.default_variant else 0})
     if request.method == "POST" and form.is_valid():
@@ -1104,7 +1134,7 @@ def variant_create(request, pk):
 
 @access_required(MANAGE)
 def variant_edit(request, pk):
-    variant = get_object_or_404(ProductVariant.objects.select_related("product"), pk=pk)
+    variant = get_object_or_404(_variants(request).select_related("product"), pk=pk)
     old_prices = _price_snapshot(variant)
     form = VariantForm(request.POST or None, request.FILES or None, instance=variant, product=variant.product, user=request.user)
     if request.method == "POST" and form.is_valid():
@@ -1125,7 +1155,7 @@ def variant_edit(request, pk):
 @access_required(MANAGE)
 @require_POST
 def variant_toggle(request, pk):
-    variant = get_object_or_404(ProductVariant, pk=pk)
+    variant = get_object_or_404(_variants(request), pk=pk)
     if variant.is_default:
         messages.error(request, "The default variant follows the product. Archive the product instead.")
     else:
@@ -1140,7 +1170,7 @@ def variant_toggle(request, pk):
 
 @access_required(MANAGE)
 def barcode_create(request, pk):
-    variant = get_object_or_404(ProductVariant.objects.select_related("product"), pk=pk)
+    variant = get_object_or_404(_variants(request).select_related("product"), pk=pk)
     form = BarcodeForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         barcode = form.save(commit=False)
@@ -1161,7 +1191,8 @@ def barcode_create(request, pk):
 @access_required(MANAGE)
 @require_POST
 def barcode_delete(request, pk):
-    barcode = get_object_or_404(ProductBarcode.objects.select_related("variant"), pk=pk)
+    barcode = get_object_or_404(ProductBarcode.objects.select_related("variant"), pk=pk,
+                                variant__product__business_entity_id=_business_id(request))
     product_id, variant, was_primary = barcode.variant.product_id, barcode.variant, barcode.is_primary
     audit.record(Action.DELETE, "catalog", request=request, instance=barcode, old={"code": barcode.code},
                  message="Barcode removed")
@@ -1177,7 +1208,7 @@ def barcode_delete(request, pk):
 
 @access_required(VIEW)
 def variant_label(request, pk):
-    variant = get_object_or_404(ProductVariant.objects.select_related("product"), pk=pk)
+    variant = get_object_or_404(_variants(request).select_related("product"), pk=pk)
     code = variant.primary_barcode
     try:
         copies = max(1, min(60, int(request.GET.get("copies", 12))))
@@ -1195,7 +1226,7 @@ def product_import(request):
     form = ImportForm(request.POST or None, request.FILES or None)
     result = None
     if request.method == "POST" and form.is_valid():
-        result = importer.import_products(form.cleaned_data["file"])
+        result = importer.import_products(form.cleaned_data["file"], business_entity_id=_business_id(request))
         if result.ok:
             audit.record(Action.CREATE, "catalog", request=request,
                          new={"created": result.created, "updated": result.updated},
@@ -1475,7 +1506,7 @@ def product_export_pdf(request):
 def api_variant_search(request):
     unit_kind = request.GET.get("unit", "base")
     results = []
-    for v in search_variants(request.GET.get("q", ""), limit=12):
+    for v in search_variants(request.GET.get("q", ""), limit=12, products=_products(request)):
         p = v.product
         unit = {"purchase": p.unit_for_purchase, "selling": p.unit_for_sale}.get(unit_kind, p.base_unit)
         try:
