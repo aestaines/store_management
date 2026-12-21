@@ -18,12 +18,12 @@ def listing(request, branch, module, live):
     from apps.customers.models import Customer
     from apps.expenses.models import Expense
     from apps.promotions.scope import business_promotions
-    from apps.sales.models import Sale
+    from apps.reports.scope import branch_sales
     from apps.suppliers.models import Supplier
 
     if module == "customers":
         headers = ["Customer on branch sales"]
-        rows = Customer.objects.filter(sales__store=branch, sales__warehouse__store=branch).order_by(
+        rows = Customer.objects.filter(sales__in=branch_sales(branch)).order_by(
             "name", "pk").values_list("name").distinct()
     elif module == "suppliers":
         headers = ["Supplier on branch orders"]
@@ -43,7 +43,7 @@ def listing(request, branch, module, live):
             "expense_date", "category__name", "payee", "amount", "pk", "created_by_id")
     elif module == "reports":
         headers = ["Date", "Receipts", "Sales before returns"]
-        rows = Sale.objects.filter(store=branch, warehouse__store=branch).annotate(
+        rows = branch_sales(branch).annotate(
             day=TruncDate("created_at")).values("day").annotate(
             receipts=Count("pk"), gross=Sum("total")).order_by("-day").values_list("day", "receipts", "gross")
         if request.GET.get("export"):

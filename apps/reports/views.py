@@ -9,6 +9,7 @@ from apps.core.decorators import access_any
 from apps.core.exporting import export_response
 from apps.core.utils import parse_date
 
+from .scope import ReportScope
 from .registry import BY_SLUG, REPORTS, allowed
 
 ANY_REPORT = ("accounts.view_reports", "accounts.view_financial_reports", "accounts.manage_purchases")
@@ -16,6 +17,7 @@ ANY_REPORT = ("accounts.view_reports", "accounts.view_financial_reports", "accou
 
 @access_any(*ANY_REPORT)
 def index(request):
+    ReportScope(request)
     groups = {}
     for report in REPORTS:
         if allowed(request.user, report):
@@ -36,7 +38,7 @@ def report_view(request, slug):
     if start > end:
         start, end = end, start
     params = {name: request.GET.get(name, options[0][0]) for name, _, options in report.options}
-    data = report.func(request.user, start, end, params)
+    data = report.func(ReportScope(request), start, end, params)
     fmt = request.GET.get("export")
     if fmt in ("csv", "xlsx"):
         stamp = f"{start:%Y%m%d}-{end:%Y%m%d}" if report.dates else f"{today:%Y%m%d}"

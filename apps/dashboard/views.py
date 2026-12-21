@@ -19,7 +19,8 @@ from apps.expenses.models import Expense
 from apps.inventory.models import StockLevel, StockMovement
 from apps.inventory.selectors import expiring_levels, inventory_valuation, matching_stock, stock_status_counts
 from apps.promotions.models import Promotion
-from apps.sales.models import Sale, SaleItem
+from apps.reports.scope import branch_sales
+from apps.sales.models import SaleItem
 from apps.sales.views import sees_all_sales, visible_sales
 from apps.stores.models import BusinessEntity, Store, Warehouse
 from apps.stores.workspace import current
@@ -38,7 +39,7 @@ def index(request):
     user = request.user
     today = timezone.localdate()
     if hasattr(request, "operational_access"):
-        own = Sale.objects.filter(store=user.store, warehouse__store=user.store, cashier=user,
+        own = branch_sales(user.store).filter(cashier=user,
                                   created_at__gte=day_start(today), created_at__lt=next_day_start(today))
         return render(request, "dashboard/cashier.html", {
             "branch": user.store, "can_pos": "use_pos" in request.operational_access,
@@ -80,7 +81,7 @@ def index(request):
         if legacy:
             sales = visible_sales(user)
         else:
-            sales = Sale.objects.select_related("cashier", "customer", "store").filter(store=branch)
+            sales = branch_sales(branch).select_related("cashier", "customer", "store")
             if not sees_all_sales(user):
                 sales = sales.filter(cashier=user)
         today_qs = sales.filter(created_at__gte=day_start(today), created_at__lt=next_day_start(today))

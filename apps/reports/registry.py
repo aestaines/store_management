@@ -8,16 +8,13 @@ from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum, Count
 from django.utils import timezone
 
 from apps.catalog.models import ProductVariant
-from apps.core.scope import scope_store, scoped_store_id
 from apps.core.tables import format_qty
 from apps.core.utils import day_start, next_day_start
 from apps.expenses.models import Expense
 from apps.inventory.models import StockMovement
-from apps.inventory.selectors import expiring_levels, variant_stock_total
-from apps.purchases.models import GoodsReceipt, PurchaseOrder
+from apps.inventory.selectors import expiring_levels, matching_stock, variant_stock_total
 from apps.purchases.selectors import annotate_supplier_balance
-from apps.sales.models import Payment, Sale, SaleItem, SaleItemAllocation, SaleReturn, SaleReturnItem
-from apps.suppliers.models import Supplier
+from apps.sales.models import Payment, SaleItem, SaleItemAllocation, SaleReturnItem
 
 ZERO = Decimal("0")
 BIG = DecimalField(max_digits=30, decimal_places=8)
@@ -54,18 +51,18 @@ def _range(start, end):
     return day_start(start), next_day_start(end)
 
 
-def _sales(user, start, end):
+def _sales(scope, start, end):
     s, e = _range(start, end)
-    return scope_store(Sale.objects.filter(created_at__gte=s, created_at__lt=e), user, "store")
+    return scope.sales.filter(created_at__gte=s, created_at__lt=e)
 
 
-def _returns(user, start, end):
+def _returns(scope, start, end):
     s, e = _range(start, end)
-    return scope_store(SaleReturn.objects.filter(created_at__gte=s, created_at__lt=e), user, "sale__store")
+    return scope.returns().filter(created_at__gte=s, created_at__lt=e)
 
 
 # =================================================================== sales reports
-def sales_summary(user, start, end, params):
+def sales_summary(scope, start, end, params):
     period = params.get("period", "daily")
     buckets = defaultdict(lambda: {"label": "", "n": 0, "gross": ZERO, "disc": ZERO, "tax": ZERO, "total": ZERO, "refund": ZERO})
 
@@ -86,7 +83,7 @@ def sales_summary(user, start, end, params):
         b["label"] = label
         return b
 
-    for created, gross, disc, tax, total in _sales(user, start, end).values_list(
+    for created, gross, disc, tax, total in _sales(scope, start, end).values_list(
             "created_at", "subtotal", "discount_total", "tax_total", "total"):
         b = bucket(created)
         b["n"] += 1
@@ -94,7 +91,7 @@ def sales_summary(user, start, end, params):
         b["disc"] += disc
         b["tax"] += tax
         b["total"] += total
-    for created, refund in _returns(user, start, end).values_list("created_at", "refund_amount"):
+    for created, refund in _returns(scope, start, end).values_list("created_at", "refund_amount"):
         bucket(created)["refund"] += refund
     rows, labels, values = [], [], []
     for key in sorted(buckets):
@@ -111,8 +108,8 @@ def sales_summary(user, start, end, params):
         note="Refunds are shown in the period they were paid out. Total billed includes tax.")
 
 
-def sales_by_product(user, start, end, params):
-    rows_qs = (SaleItem.objects.filter(sale__in=_sales(user, start, end)).values("sku", "product_name", "unit")
+def sales_by_product(scope, start, end, params):
+    rows_qs = (SaleItem.objects.filter(sale__in=_sales(scope, start, end)).values("sku", "product_name", "unit")
                .annotate(qty=Sum("quantity"), returned=Sum("returned_quantity"), net=Sum("net_amount"),
                          refunded=Sum("refunded_net")).order_by("-net"))
     rows = [[r["sku"], r["product_name"], r["unit"], r["qty"], r["returned"], r2(r["net"]), r2((r["net"] or ZERO) - (r["refunded"] or ZERO))]
@@ -121,8 +118,8 @@ def sales_by_product(user, start, end, params):
                       summary=[("Products sold", len(rows)), ("Net sales", r2(sum((r[5] for r in rows), ZERO)))])
 
 
-def sales_by_category(user, start, end, params):
-    rows_qs = (SaleItem.objects.filter(sale__in=_sales(user, start, end))
+def sales_by_category(scope, start, end, params):
+    rows_qs = (SaleItem.objects.filter(sale__in=_sales(scope, start, end))
                .values("variant__product__category__name")
                .annotate(qty=Count("id"), net=Sum("net_amount"), refunded=Sum("refunded_net")).order_by("-net"))
     rows = [[r["variant__product__category__name"], r["qty"], r2(r["net"]), r2((r["net"] or ZERO) - (r["refunded"] or ZERO))] for r in rows_qs]
@@ -130,15 +127,15 @@ def sales_by_category(user, start, end, params):
                       chart={"labels": [r[0] for r in rows], "values": [float(r[3]) for r in rows], "label": "Net after returns"})
 
 
-def sales_by_cashier(user, start, end, params):
-    rows_qs = (_sales(user, start, end).values("cashier__username").annotate(n=Count("id"), billed=Sum("total"), disc=Sum("discount_total")).order_by("-billed"))
+def sales_by_cashier(scope, start, end, params):
+    rows_qs = (_sales(scope, start, end).values("cashier__username").annotate(n=Count("id"), billed=Sum("total"), disc=Sum("discount_total")).order_by("-billed"))
     rows = [[r["cashier__username"] or "(removed user)", r["n"], r2(r["billed"]), r2(r["disc"]),
              r2((r["billed"] or ZERO) / r["n"]) if r["n"] else ZERO] for r in rows_qs]
     return ReportData(["Cashier", "Transactions", "Total billed", "Discounts given", "Average sale"], rows)
 
 
-def sales_by_payment(user, start, end, params):
-    rows_qs = (Payment.objects.filter(sale__in=_sales(user, start, end)).values("method")
+def sales_by_payment(scope, start, end, params):
+    rows_qs = (Payment.objects.filter(sale__in=_sales(scope, start, end)).values("method")
                .annotate(n=Count("id"), total=Sum("amount")).order_by("-total"))
     labels = dict(Payment.Method.choices)
     rows = [[labels.get(r["method"], r["method"]), r["n"], r2(r["total"])] for r in rows_qs]
@@ -148,10 +145,11 @@ def sales_by_payment(user, start, end, params):
 
 
 # =================================================================== inventory reports
-def _stock_rows(user, level):
-    qs = (ProductVariant.objects.filter(is_active=True, product__is_active=True)
+def _stock_rows(scope, level):
+    qs = (ProductVariant.objects.filter(is_active=True, product__is_active=True,
+                                        product__business_entity_id=scope.business_id)
           .select_related("product", "product__category", "product__base_unit")
-          .annotate(qty=variant_stock_total()).order_by("product__name"))
+          .annotate(qty=variant_stock_total(warehouses=scope.warehouses)).order_by("product__name"))
     if level == "low":
         qs = qs.filter(qty__gt=0, qty__lte=F("product__reorder_level"))
     elif level == "out":
@@ -159,25 +157,25 @@ def _stock_rows(user, level):
     return qs
 
 
-def stock_current(user, start, end, params):
+def stock_current(scope, start, end, params):
     rows = [[v.sku, v.display_name, v.product.category.name, v.qty, v.product.base_unit.abbreviation, v.product.reorder_level]
-            for v in _stock_rows(user, None)]
+            for v in _stock_rows(scope, None)]
     return ReportData(["SKU", "Product", "Category", "In stock", "Unit", "Reorder level"], rows, summary=[("Items", len(rows))])
 
 
-def low_stock(user, start, end, params):
-    rows = [[v.sku, v.display_name, v.qty, v.product.base_unit.abbreviation, v.product.reorder_level] for v in _stock_rows(user, "low")]
+def low_stock(scope, start, end, params):
+    rows = [[v.sku, v.display_name, v.qty, v.product.base_unit.abbreviation, v.product.reorder_level] for v in _stock_rows(scope, "low")]
     return ReportData(["SKU", "Product", "In stock", "Unit", "Reorder level"], rows, summary=[("Low-stock items", len(rows))])
 
 
-def out_of_stock(user, start, end, params):
-    rows = [[v.sku, v.display_name, v.product.category.name, v.qty, v.product.base_unit.abbreviation] for v in _stock_rows(user, "out")]
+def out_of_stock(scope, start, end, params):
+    rows = [[v.sku, v.display_name, v.product.category.name, v.qty, v.product.base_unit.abbreviation] for v in _stock_rows(scope, "out")]
     return ReportData(["SKU", "Product", "Category", "In stock", "Unit"], rows, summary=[("Out-of-stock items", len(rows))])
 
 
-def inventory_valuation(user, start, end, params):
+def inventory_valuation(scope, start, end, params):
     rows, total = [], ZERO
-    for v in _stock_rows(user, None):
+    for v in _stock_rows(scope, None):
         if v.qty > 0:
             value = r2(v.qty * v.cost_price)
             total += value
@@ -187,9 +185,9 @@ def inventory_valuation(user, start, end, params):
                       note="Valued at each product's moving-average cost, not at selling price.")
 
 
-def _movement_rows(user, qs):
-    qs = scope_store(qs.select_related("warehouse", "variant", "variant__product", "variant__product__base_unit", "created_by"),
-                     user, "warehouse__store")
+def _movement_rows(scope, qs):
+    qs = qs.filter(matching_stock(), warehouse__in=scope.warehouses).select_related(
+        "warehouse", "variant", "variant__product", "variant__product__base_unit", "created_by")
     return [[m.created_at, m.warehouse.name, m.variant.sku, m.variant.display_name, m.get_movement_type_display(), m.quantity,
              m.variant.product.base_unit.abbreviation, m.balance_after, m.reference_label, m.created_by.username if m.created_by else "", m.note]
             for m in qs[:5000]]
@@ -198,60 +196,60 @@ def _movement_rows(user, qs):
 MOVEMENT_HEADERS = ["When", "Location", "SKU", "Product", "Type", "Change", "Unit", "Balance", "Reference", "By", "Note"]
 
 
-def stock_movements(user, start, end, params):
+def stock_movements(scope, start, end, params):
     s, e = _range(start, end)
-    return ReportData(MOVEMENT_HEADERS, _movement_rows(user, StockMovement.objects.filter(created_at__gte=s, created_at__lt=e)),
+    return ReportData(MOVEMENT_HEADERS, _movement_rows(scope, StockMovement.objects.filter(created_at__gte=s, created_at__lt=e)),
                       note="Shows up to 5,000 movements. Narrow the dates for more.")
 
 
-def damaged_products(user, start, end, params):
+def damaged_products(scope, start, end, params):
     s, e = _range(start, end)
     qs = StockMovement.objects.filter(created_at__gte=s, created_at__lt=e,
                                       movement_type__in=[StockMovement.Type.DAMAGED, StockMovement.Type.EXPIRED])
-    rows = _movement_rows(user, qs)
+    rows = _movement_rows(scope, qs)
     return ReportData(MOVEMENT_HEADERS, rows, summary=[("Entries", len(rows))])
 
 
-def expiring_report(user, start, end, params):
+def expiring_report(scope, start, end, params):
     days = int(params.get("days") or 60)
     today = dt.date.today()
     rows = [[l.variant.sku, l.variant.display_name, l.warehouse.name, l.batch.batch_number, l.batch.expiry_date,
              (l.batch.expiry_date - today).days, l.quantity, l.variant.product.base_unit.abbreviation]
-            for l in expiring_levels(days, scoped_store_id(user))]
+            for l in expiring_levels(days).filter(warehouse__in=scope.warehouses)]
     return ReportData(["SKU", "Product", "Location", "Batch", "Expiry date", "Days left", "Quantity", "Unit"], rows,
                       summary=[("Batches", len(rows))], note="Negative days mean the batch has already expired.")
 
 
 # =================================================================== purchase reports
-def purchase_history(user, start, end, params):
-    qs = scope_store(PurchaseOrder.objects.filter(order_date__gte=start, order_date__lte=end).select_related("supplier", "warehouse"), user, "warehouse__store")
+def purchase_history(scope, start, end, params):
+    qs = scope.purchases.orders().filter(order_date__range=(start, end)).select_related("supplier", "warehouse")
     rows = [[p.number, p.supplier.name, p.order_date, p.get_status_display(), p.subtotal, p.discount_amount, p.tax_amount, p.total] for p in qs]
     return ReportData(["Order", "Supplier", "Order date", "Status", "Subtotal", "Discount", "Tax", "Total"], rows,
                       summary=[("Orders", len(rows)), ("Ordered value", r2(sum((r[7] for r in rows if r[3] != "Cancelled"), ZERO)))],
                       note="Ordered value excludes cancelled orders.")
 
 
-def supplier_purchases(user, start, end, params):
+def supplier_purchases(scope, start, end, params):
     s, e = _range(start, end)
-    qs = (scope_store(GoodsReceipt.objects.filter(created_at__gte=s, created_at__lt=e), user, "warehouse__store")
+    qs = (scope.purchases.receipts().filter(created_at__gte=s, created_at__lt=e)
           .values("purchase_order__supplier__name").annotate(n=Count("id"), received=Sum("total")).order_by("-received"))
     rows = [[r["purchase_order__supplier__name"], r["n"], r2(r["received"])] for r in qs]
     return ReportData(["Supplier", "Deliveries received", "Value received"], rows,
                       summary=[("Total received", r2(sum((r[2] for r in rows), ZERO)))])
 
 
-def supplier_balances(user, start, end, params):
-    qs = annotate_supplier_balance(Supplier.objects.all()).filter(balance__gt=0).order_by("-balance")
+def supplier_balances(scope, start, end, params):
+    qs = annotate_supplier_balance(scope.purchases.suppliers, scope=scope.purchases).filter(balance__gt=0).order_by("-balance")
     rows = [[s.name, s.get_payment_terms_display(), s.received_sum, s.paid_sum, s.returned_sum, s.balance] for s in qs]
     return ReportData(["Supplier", "Terms", "Received", "Paid", "Returned (credit)", "Balance owing"], rows,
                       summary=[("Total owing to suppliers", r2(sum((r[5] for r in rows), ZERO)))],
-                      note="Balances are as of today; the date filter does not apply.")
+                      note="Balances cover all branches of this business as of today.")
 
 
 # =================================================================== financial report
-def profit_and_loss(user, start, end, params):
-    sales = _sales(user, start, end)
-    returns = _returns(user, start, end)
+def profit_and_loss(scope, start, end, params):
+    sales = _sales(scope, start, end)
+    returns = _returns(scope, start, end)
     s = sales.aggregate(gross=Sum("subtotal"), disc=Sum("discount_total"), tax=Sum("tax_total"), total=Sum("total"))
     r = returns.aggregate(refund=Sum("refund_amount"), net=Sum("refund_net"), tax=Sum("refund_tax"))
     sold_net = SaleItem.objects.filter(sale__in=sales).aggregate(n=Sum("net_amount"))["n"] or ZERO
@@ -259,7 +257,7 @@ def profit_and_loss(user, start, end, params):
         c=Sum(ExpressionWrapper(F("base_quantity") * F("item__unit_cost"), output_field=BIG)))["c"] or ZERO
     cogs_back = SaleReturnItem.objects.filter(sale_return__in=returns).aggregate(
         c=Sum(ExpressionWrapper(F("restocked_base_quantity") * F("sale_item__unit_cost"), output_field=BIG)))["c"] or ZERO
-    expenses = scope_store(Expense.objects.filter(expense_date__gte=start, expense_date__lte=end), user, "store").aggregate(t=Sum("amount"))["t"] or ZERO
+    expenses = Expense.objects.filter(store__in=scope.stores, expense_date__range=(start, end)).aggregate(t=Sum("amount"))["t"] or ZERO
 
     gross, disc, tax, total = (r2(s[k]) for k in ("gross", "disc", "tax", "total"))
     refund, refund_net, refund_tax = r2(r["refund"]), r2(r["net"]), r2(r["tax"])
