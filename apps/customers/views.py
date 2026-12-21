@@ -10,6 +10,7 @@ from apps.core.crud import apply_search, model_form_view, render_list
 from apps.core.decorators import access_any, access_required
 from apps.core.scope import scope_store
 from apps.core.tables import Column, choice_filter
+from apps.stores.selectors import get_active_store
 
 from .forms import CUSTOMER_FIELDS, CustomerForm
 from .models import Customer
@@ -86,7 +87,11 @@ def api_search(request):
     q = request.GET.get("q", "").strip()
     if len(q) < 2:
         return JsonResponse({"results": []})
-    qs = apply_search(Customer.objects.filter(is_active=True), q, ["name", "phone", "email"])[:10]
+    store = get_active_store(request.user)
+    if store is None:
+        return JsonResponse({"results": []})
+    qs = apply_search(Customer.objects.filter(is_active=True, business_entity_id=store.business_entity_id),
+                      q, ["name", "phone", "email"])[:10]
     return JsonResponse({
     "results": [
         {
