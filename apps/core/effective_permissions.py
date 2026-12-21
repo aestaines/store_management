@@ -73,3 +73,37 @@ def resolve_entitled_personnel_grant(*, actor, business_id, module_key, resource
     if not status.entitled:
         return GrantDecision(False, status.reason)
     return GrantDecision(True, "entitled_explicit_grant")
+
+
+def resolve_personnel_permission(*, actor, business_id, module_key, resource_code,
+                                 action_code, branch_id=None):
+    """Resolve personnel access with explicit grants, entitlement and branch scope.
+
+    Callers must derive scope from the protected object or trusted route context,
+    never from an unrelated client-selected branch. This does not authorize
+    individual warehouse, terminal or record identifiers.
+    """
+    from apps.accounts.models import UserStoreAssignment
+    from .entitlements import module_status
+
+    decision = resolve_personnel_grant(
+        actor=actor, business_id=business_id, module_key=module_key,
+        resource_code=resource_code, action_code=action_code,
+    )
+    if not decision.granted:
+        return decision
+    if branch_id is not None and not UserStoreAssignment.objects.filter(
+        user_id=actor.pk, user__is_active=True, store_id=branch_id,
+        store__business_entity_id=business_id, store__is_active=True,
+        is_active=True,
+    ).exists():
+        return GrantDecision(False, "branch_not_assigned")
+    status = module_status(
+        business_id=business_id, key=module_key,
+        branch_id=branch_id, operator_id=actor.pk,
+    )
+    if not status.entitled:
+        return GrantDecision(False, status.reason)
+    if not status.ready:
+        return GrantDecision(False, "setup_incomplete")
+    return GrantDecision(True, "authorized_personnel")
