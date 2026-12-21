@@ -24,7 +24,7 @@ class PositionCapabilityTests(TestCase):
         add_business_administrator(actor=self.owner, business_entity=self.business, user=self.admin)
         self.position = JobPosition.objects.create(business_entity=self.business, code="cashier", title="Cashier")
         self.foreign = JobPosition.objects.create(business_entity=self.second, code="cashier", title="Cashier")
-        module = RegisteredModule.objects.create(key="test.retail.catalog", plugin="test.retail", definition={})
+        module = RegisteredModule.objects.create(key="test.retail.catalog", plugin="test.retail", definition={}, available=True, enabled=True)
         resource = ModuleResource.objects.create(module=module, code="products", name="Products")
         self.cap = ResourceCapability.objects.create(resource=resource, action=CapabilityAction.objects.create(code="view", name="View"))
         self.edit = ResourceCapability.objects.create(resource=resource, action=CapabilityAction.objects.create(code="update", name="Update"))
