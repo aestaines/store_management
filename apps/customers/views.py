@@ -1,4 +1,5 @@
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -10,6 +11,7 @@ from apps.core.crud import apply_search, model_form_view, render_list
 from apps.core.decorators import access_any, access_required
 from apps.core.scope import scope_store
 from apps.core.tables import Column, choice_filter
+from apps.stores.selectors import get_active_store
 
 from .forms import CUSTOMER_FIELDS, CustomerForm
 from .models import Customer
@@ -17,9 +19,20 @@ from .models import Customer
 MANAGE = "accounts.manage_customers"
 
 
+def customer_store(user):
+    store = get_active_store(user)
+    if store is None:
+        raise PermissionDenied
+    return store
+
+
+def customers_for(user):
+    return Customer.objects.filter(business_entity_id=customer_store(user).business_entity_id)
+
+
 @access_required(MANAGE)
 def customer_list(request):
-    qs = apply_search(Customer.objects.all(), request.GET.get("q"), ["name", "phone", "email"])
+    qs = apply_search(customers_for(request.user), request.GET.get("q"), ["name", "phone", "email"])
     status = request.GET.get("status")
     if status in ("active", "inactive"):
         qs = qs.filter(is_active=(status == "active"))
@@ -40,14 +53,15 @@ def customer_list(request):
 
 @access_required(MANAGE)
 def customer_create(request):
-    return model_form_view(request, CustomerForm, None, module="customers", fields=CUSTOMER_FIELDS, label="Customer",
+    customer = Customer(business_entity_id=customer_store(request.user).business_entity_id)
+    return model_form_view(request, CustomerForm, customer, module="customers", fields=CUSTOMER_FIELDS, label="Customer",
                            success_url=lambda c: reverse("customers:customer_detail", args=[c.pk]),
                            title="Add customer", back_url=reverse("customers:customer_list"))
 
 
 @access_required(MANAGE)
 def customer_edit(request, pk):
-    customer = get_object_or_404(Customer, pk=pk)
+    customer = get_object_or_404(customers_for(request.user), pk=pk)
     return model_form_view(request, CustomerForm, customer, module="customers", fields=CUSTOMER_FIELDS, label="Customer",
                            success_url=lambda c: reverse("customers:customer_detail", args=[c.pk]),
                            title=f"Edit customer: {customer.name}", back_url=reverse("customers:customer_detail", args=[pk]))
@@ -56,7 +70,7 @@ def customer_edit(request, pk):
 @access_required(MANAGE)
 @require_POST
 def customer_toggle(request, pk):
-    customer = get_object_or_404(Customer, pk=pk)
+    customer = get_object_or_404(customers_for(request.user), pk=pk)
     old = {"is_active": customer.is_active}
     from apps.core.lifecycle import blocked
     if blocked(request, customer):
@@ -73,8 +87,10 @@ def customer_toggle(request, pk):
 def customer_detail(request, pk):
     from apps.sales.models import Sale
 
-    customer = get_object_or_404(Customer, pk=pk)
-    sales = scope_store(Sale.objects.filter(customer=customer).select_related("cashier"), request.user, "store")
+    customer = get_object_or_404(customers_for(request.user), pk=pk)
+    sales = scope_store(Sale.objects.filter(
+        customer=customer, store__business_entity_id=customer.business_entity_id,
+    ).select_related("cashier"), request.user, "store")
     totals = sales.aggregate(spent=Sum("total"), count=Count("id"))
     return render(request, "customers/customer_detail.html", {
         "customer": customer, "sales": sales[:50], "spent": totals["spent"] or 0, "sale_count": totals["count"],
@@ -86,7 +102,11 @@ def api_search(request):
     q = request.GET.get("q", "").strip()
     if len(q) < 2:
         return JsonResponse({"results": []})
-    qs = apply_search(Customer.objects.filter(is_active=True), q, ["name", "phone", "email"])[:10]
+    store = get_active_store(request.user)
+    if store is None:
+        return JsonResponse({"results": []})
+    qs = apply_search(Customer.objects.filter(is_active=True, business_entity_id=store.business_entity_id),
+                      q, ["name", "phone", "email"])[:10]
     return JsonResponse({
     "results": [
         {

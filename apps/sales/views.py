@@ -127,6 +127,29 @@ def own_holds(request, warehouse):
                                         cashier=request.user, customer__isnull=True)
 
 
+def pos_customer(request, store, customer_id):
+    if customer_id is None or customer_id == "":
+        return None
+    if hasattr(request, "operational_access"):
+        raise SaleError("Only walk-in sales are available.")
+    value = str(customer_id)
+    if value.isascii() and value.isdecimal() and len(value) <= 19 and 0 < int(value) < 2**63:
+        customer = Customer.objects.filter(
+            pk=int(value), business_entity_id=store.business_entity_id, is_active=True,
+        ).first()
+        if customer is not None:
+            return customer
+    raise SaleError("The selected customer was not found.")
+
+
+def store_holds(store):
+    if store is None:
+        return SuspendedSale.objects.none()
+    return SuspendedSale.objects.filter(store=store).filter(
+        Q(customer__isnull=True) | Q(customer__business_entity_id=store.business_entity_id)
+    ).select_related("customer")
+
+
 def staff_cart(request, data, warehouse):
     if not hasattr(request, "operational_access"):
         return parse_cart(data, store=warehouse.store)
@@ -168,7 +191,7 @@ def pos(request):
     
     hold_id = request.GET.get("hold")
     if hold_id:
-        holds = SuspendedSale.objects.select_related("customer")
+        holds = store_holds(store)
         variants = _load_variants().filter(product__business_entity_id=store.business_entity_id)
         if hasattr(request, "operational_access"):
             if "resume_sale" not in request.operational_access or not valid_hold_id(hold_id):
@@ -405,16 +428,7 @@ def api_preview(request):
         if warehouse is None:
             raise SaleError("No sales location is set up.")
 
-        customer = None
-        if hasattr(request, "operational_access") and data.get("customer_id"):
-            raise SaleError("Only walk-in sales are available.")
-        if data.get("customer_id"):
-            customer = Customer.objects.filter(
-                pk=data["customer_id"]
-            ).first()
-
-            if customer is None:
-                raise SaleError("The selected customer was not found.")
+        customer = pos_customer(request, store, data.get("customer_id"))
 
         discount_value = Decimal(str(data.get("discount_value") or 0))
 
@@ -491,13 +505,7 @@ def api_checkout(request):
     try:
         if warehouse is None:
             raise SaleError("No sales location is set up.")
-        customer = None
-        if hasattr(request, "operational_access") and data.get("customer_id"):
-            raise SaleError("Only walk-in sales are available.")
-        if data.get("customer_id"):
-            customer = Customer.objects.filter(pk=data["customer_id"]).first()
-            if customer is None:
-                raise SaleError("The selected customer was not found.")
+        customer = pos_customer(request, store, data.get("customer_id"))
         sale, created = services.checkout(
             user=request.user, store=store, warehouse=warehouse, lines=staff_cart(request, data, warehouse), payments=data.get("payments") or [],
             idempotency_key=key, customer=customer, price_type=data.get("price_type", "retail"),
@@ -530,9 +538,9 @@ def api_hold(request):
         lines = staff_cart(request, data, warehouse)
         hold = None
         if data.get("hold_id"):
-            holds = own_holds(request, warehouse) if hasattr(request, "operational_access") else SuspendedSale.objects
+            holds = own_holds(request, warehouse) if hasattr(request, "operational_access") else store_holds(store)
             hold = get_object_or_404(holds, pk=data["hold_id"], store=store)
-        customer = Customer.objects.filter(pk=data["customer_id"]).first() if data.get("customer_id") else None
+        customer = pos_customer(request, store, data.get("customer_id"))
         discount_value = Decimal(str(data.get("discount_value") or 0))
         if discount_value > 0 and not can_discount(request):
             raise SaleError("You are not allowed to give discounts.")
@@ -557,7 +565,7 @@ def hold_list(request):
                            searchable=False, columns=[Column("Label", "label"), Column("Held at", "created_at", "datetime")],
                            actions=[{"label": "Resume", "url": "sales:hold_resume", "icon": "fa-play",
                                      "class": "btn-outline-success"}], empty_text="No held sales.")
-    qs = SuspendedSale.objects.filter(store=store).select_related("cashier", "customer") if store else SuspendedSale.objects.none()
+    qs = store_holds(store).select_related("cashier")
     for h in qs:
         h.item_count = len(h.cart)
     return render_list(
