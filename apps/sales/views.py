@@ -215,7 +215,9 @@ def api_lookup(request):
     if warehouse is None:
         return JsonResponse({"error": "No sales location is set up."}, status=400)
     code = request.GET.get("code", "").strip()
-    variant = find_variant_by_code(code)
+    variant = find_variant_by_code(code, business_entity=store.business_entity)
+    if variant is not None and variant.product.business_entity_id != store.business_entity_id:
+        variant = None
     if variant is None or (hasattr(request, "operational_access") and
                            not variant.stock_levels.filter(warehouse=warehouse).exists()):
         return JsonResponse({"error": f"No product found for '{code}'."}, status=404)
@@ -229,10 +231,12 @@ def api_search(request):
         return JsonResponse({"results": []})
     field = request.GET.get("field", "all").strip().lower()
     scope = {"warehouse": warehouse} if hasattr(request, "operational_access") else {}
+    scope["business_entity"] = store.business_entity
     return JsonResponse({
         "results": [
             variant_json(v, store, warehouse)
             for v in search_variants(request.GET.get("q", ""), field=field, limit=10, **scope)
+            if v.product.business_entity_id == store.business_entity_id
         ]
     })
 
