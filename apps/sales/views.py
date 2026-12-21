@@ -410,7 +410,7 @@ def api_preview(request):
             raise SaleError("Only walk-in sales are available.")
         if data.get("customer_id"):
             customer = Customer.objects.filter(
-                pk=data["customer_id"]
+                pk=data["customer_id"], business_entity_id=store.business_entity_id
             ).first()
 
             if customer is None:
@@ -495,7 +495,7 @@ def api_checkout(request):
         if hasattr(request, "operational_access") and data.get("customer_id"):
             raise SaleError("Only walk-in sales are available.")
         if data.get("customer_id"):
-            customer = Customer.objects.filter(pk=data["customer_id"]).first()
+            customer = Customer.objects.filter(pk=data["customer_id"], business_entity_id=store.business_entity_id).first()
             if customer is None:
                 raise SaleError("The selected customer was not found.")
         sale, created = services.checkout(
@@ -532,7 +532,9 @@ def api_hold(request):
         if data.get("hold_id"):
             holds = own_holds(request, warehouse) if hasattr(request, "operational_access") else SuspendedSale.objects
             hold = get_object_or_404(holds, pk=data["hold_id"], store=store)
-        customer = Customer.objects.filter(pk=data["customer_id"]).first() if data.get("customer_id") else None
+        customer = Customer.objects.filter(pk=data["customer_id"], business_entity_id=store.business_entity_id).first() if data.get("customer_id") else None
+        if data.get("customer_id") and customer is None:
+            raise SaleError("The selected customer was not found.")
         discount_value = Decimal(str(data.get("discount_value") or 0))
         if discount_value > 0 and not can_discount(request):
             raise SaleError("You are not allowed to give discounts.")
