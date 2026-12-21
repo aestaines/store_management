@@ -13,6 +13,7 @@ from apps.stores.models import BusinessEntity
 
 class CustomerTests(RoleTestCase):
     def test_cashier_can_register_and_edit_customers(self):
+        make_store()
         self.client.force_login(self.cashier)
         resp = self.client.post(reverse("customers:customer_create"), {"name": "Maria Santos", "phone": "0917", "email": "", "address": "",
                                                                       "discount_percent": "5", "notes": "", "is_active": "on"})
@@ -23,6 +24,7 @@ class CustomerTests(RoleTestCase):
         self.assertEqual((customer.name, customer.discount_percent), ("Maria S.", Decimal("7.00")))
 
     def test_discount_must_be_a_valid_percentage(self):
+        make_store()
         self.client.force_login(self.cashier)
         resp = self.client.post(reverse("customers:customer_create"), {"name": "X", "discount_percent": "150", "is_active": "on"})
         self.assertEqual(resp.status_code, 200)
@@ -116,3 +118,36 @@ class CustomerTests(RoleTestCase):
         with self.assertRaisesMessage(services.SaleError, "The selected customer was not found."):
             services.checkout(user=self.cashier, store=store, warehouse=warehouse, lines=[],
                               payments=[], idempotency_key=uuid.uuid4(), customer=customer)
+
+    def test_customer_management_uses_store_business_and_ignores_posted_business(self):
+        business = BusinessEntity.objects.create(code="A", registered_name="Alpha")
+        other = BusinessEntity.objects.create(code="B", registered_name="Beta")
+        make_store(business_entity=business)
+        foreign = Customer.objects.create(name="Foreign", business_entity=other)
+        Customer.objects.create(name="Legacy")
+        self.client.force_login(self.cashier)
+        data = {"name": "Local", "discount_percent": "0", "is_active": "on", "business_entity": other.pk}
+        response = self.client.post(reverse("customers:customer_create"), data)
+        local = Customer.objects.get(name="Local")
+        self.assertEqual(local.business_entity_id, business.pk)
+        self.assertRedirects(response, reverse("customers:customer_detail", args=[local.pk]))
+        page = self.client.get(reverse("customers:customer_list"))
+        self.assertEqual(list(page.context["page_obj"]), [local])
+        results = self.client.get(reverse("customers:api_search"), {"q": "Local"}).json()["results"]
+        self.assertEqual([row["id"] for row in results], [local.pk])
+        detail = reverse("customers:customer_detail", args=[foreign.pk])
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        for action in ("customer_edit", "customer_toggle"):
+            url = reverse(f"customers:{action}", args=[foreign.pk])
+            self.assertEqual(self.client.post(url, data).status_code, 404)
+        foreign.refresh_from_db()
+        self.assertEqual((foreign.name, foreign.is_active), ("Foreign", True))
+
+    def test_customer_management_requires_store(self):
+        self.client.force_login(self.cashier)
+        self.assertEqual(self.client.get(reverse("customers:customer_list")).status_code, 403)
+        response = self.client.post(reverse("customers:customer_create"), {
+            "name": "No branch", "discount_percent": "0", "is_active": "on",
+        })
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(Customer.objects.exists())
