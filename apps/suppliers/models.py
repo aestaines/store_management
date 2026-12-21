@@ -12,6 +12,10 @@ class Supplier(TimeStampedModel):
         NET30 = "net30", "Net 30 days"
         NET60 = "net60", "Net 60 days"
 
+    business_entity = models.ForeignKey(
+        "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="suppliers",
+    )
     name = models.CharField(max_length=150, unique=True)
     contact_person = models.CharField(max_length=120, blank=True)
     email = models.EmailField(blank=True)
