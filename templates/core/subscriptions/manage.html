@@ -32,8 +32,10 @@
         {% for field in form %}{{ field.as_hidden }}{% endfor %}
         <input type="hidden" name="confirm" value="{{ token }}">
         <p>{{ form.state.value|capfirst }} · {% if sub %}Original start retained{% else %}Starts on confirmation{% endif %} · {% if form.cleaned_data.ends_at %}Ends {{ form.cleaned_data.ends_at|date:"M j, Y H:i" }} ({{ zone }}){% else %}No end date{% endif %}</p>
-        <p>Included when active · {{ enabled|join:", "|default:"None" }}</p>
-        {% if blocked %}<p class="alert alert-warning">Suspended modules and their dependents · {{ blocked|join:", " }}</p>{% endif %}
+        <div class="border rounded-3 p-3 mb-3"><h3 class="h6">Effective module access after confirmation</h3><p class="mb-0">Available when subscription is active and within its term · {{ enabled|join:", "|default:"None" }}</p></div>
+        {% if not enabled %}<div class="alert alert-warning" role="alert"><strong>No covered modules will be available.</strong> Return to subscription settings if this is not intentional.</div>{% endif %}
+        {% if form.state.value == "paused" %}<div class="alert alert-warning">Subscription is paused. Included modules will not be accessible until resumed.</div>{% endif %}
+        {% if blocked %}<p class="alert alert-warning"><strong>Unavailable due to suspension or dependency:</strong> {{ blocked|join:", " }}</p>{% endif %}
         {% if removed %}<p class="alert alert-warning">Removed from this business · {{ removed|join:", " }}</p>{% endif %}
         <p>Reason · {{ form.reason.value }}</p>
         <p class="small text-muted">This change affects role planning for this business only. It does not collect payment or change staff permissions.</p>
@@ -97,6 +99,7 @@
       {% endif %}
     </div>
     <footer class="org-toolbar border-top justify-content-end">
+      {% if token %}<a class="btn btn-outline-secondary" href="{% url 'core:subscription_manage' business.pk %}?plan={{ plan.pk }}">Return to settings</a>{% endif %}
       <a class="btn btn-outline-secondary" href="{% url 'core:subscriptions' %}">Cancel</a>
       <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="fa-solid fa-check me-2"></i>{% if token %}Confirm subscription{% else %}Review subscription{% endif %}</button>
     </footer>
