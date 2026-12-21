@@ -42,7 +42,9 @@ def personnel_or_legacy(legacy):
             if not hasattr(request, "operational_access"):
                 return fallback(request, *args, **kwargs)
             from apps.accounts.operational_access import ROUTES
-            if ROUTES.get(request.resolver_match.view_name) not in request.operational_access:
+            route = getattr(getattr(request, "resolver_match", None), "view_name", None)
+            action = ROUTES.get(route)
+            if action is None or action not in request.operational_access:
                 raise PermissionDenied
             return view(request, *args, **kwargs)
         return wrapped
