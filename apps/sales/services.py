@@ -67,6 +67,17 @@ def _discount_amount(subtotal, discount_type, discount_value):
 
 
 
+def _lock_customer(store, customer):
+    customer = Customer.objects.select_for_update().filter(
+        pk=customer.pk, business_entity_id=store.business_entity_id,
+    ).first()
+    if customer is None:
+        raise SaleError("The selected customer was not found.")
+    if not customer.is_active:
+        raise SaleError("This customer is inactive.")
+    return customer
+
+
 def prepare_lines(store, lines, price_type, discount_type, discount_value, customer=None):
     """Calculate line pricing, compare eligible discounts, and calculate totals."""
     if not lines:
@@ -550,10 +561,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         raise SaleError("This sales location is not available.")
     
     if customer is not None:
-        customer = Customer.objects.select_for_update().get(pk=customer.pk)
-
-        if not customer.is_active:
-            raise SaleError("This customer is inactive.")
+        customer = _lock_customer(store, customer)
     
     discount_value = Decimal(discount_value or 0)
     if discount_value > 0 and not can_discount:
@@ -742,6 +750,8 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
     if not lines:
         raise SaleError("The cart is empty.")
     with transaction.atomic():
+        if customer is not None:
+            customer = _lock_customer(store, customer)
         if hold is not None:
             hold = SuspendedSale.objects.select_for_update().filter(pk=hold.pk).first()
             if not hold or (hasattr(request, "operational_access") and (
