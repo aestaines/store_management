@@ -107,3 +107,22 @@ def resolve_personnel_permission(*, actor, business_id, module_key, resource_cod
     if not status.ready:
         return GrantDecision(False, "setup_incomplete")
     return GrantDecision(True, "authorized_personnel")
+
+
+def resolve_tenant_administration(*, actor, business_id):
+    """Resolve tenant administrative membership, not permission for an action.
+
+    Existing delegated administration checks remain mandatory for specific
+    management operations. Platform administrators cannot use this tenant path.
+    """
+    from apps.accounts.business_access import business_administration_role
+
+    if not business_id or not getattr(actor, "is_authenticated", False) or not getattr(actor, "pk", None):
+        return GrantDecision(False, "missing_scope_or_actor")
+    current = User.objects.filter(pk=actor.pk, is_active=True, is_superuser=False).first()
+    if current is None:
+        return GrantDecision(False, "inactive_or_platform")
+    role = business_administration_role(current, business_id)
+    if role not in ("owner", "administrator"):
+        return GrantDecision(False, "no_administrative_membership")
+    return GrantDecision(True, role)
