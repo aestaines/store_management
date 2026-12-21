@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Resource capabilities · {{ position.title }}{% endblock %}
+{% block content %}
+<div class="org-workspace">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <div><h1 class="h4 mb-1">Resource capabilities · {{ position.title }}</h1>
+      <p class="text-body-secondary mb-0">{{ entity.registered_name }}</p></div>
+    <a class="btn btn-outline-secondary" href="{% url 'organization:overview' entity.pk %}?tab=positions">Back to positions</a>
+  </div>
+  <div class="alert alert-info">Configuration only. Existing operational permissions are unchanged until the new resolver is integrated. Unavailable grants are preserved.</div>
+  {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" id="capability-editor">
+    {% csrf_token %}
+    <input type="hidden" name="revision" value="{{ revision }}">
+    <div class="card card-body mb-3">
+      <label for="capability-search" class="form-label">Search modules, resources or actions</label>
+      <input type="search" id="capability-search" class="form-control" placeholder="Search capabilities">
+      <label for="capability-filter" class="form-label mt-2">Show resources</label>
+      <select id="capability-filter" class="form-select"><option value="all">All resources</option><option value="selected">With selected actions</option></select>
+      <p id="capability-count" class="small text-body-secondary mt-2 mb-0" aria-live="polite"></p>
+    </div>
+    {% for module in matrix %}
+    <section class="card card-body mb-3" data-capability-module>
+      <h2 class="h5 text-break" data-module-name>{{ module.key }}</h2>
+      {% for resource in module.resources %}
+      <fieldset class="border rounded p-3 mb-2" data-capability-resource>
+        <legend class="float-none w-auto fs-6 px-1">{{ resource.name }}</legend>
+        <div class="row g-2">
+          {% for action in resource.actions %}
+          <div class="col-12 col-sm-6 col-lg-4">
+            <label class="form-check"><input class="form-check-input" type="checkbox" name="capabilities" value="{{ action.id }}" {% if action.selected %}checked{% endif %}>
+              <span class="form-check-label">{{ action.name }}</span></label>
+          </div>
+          {% endfor %}
+        </div>
+      </fieldset>
+      {% endfor %}
+    </section>
+    {% empty %}
+    <div class="card card-body text-body-secondary">No registered capabilities are available under the current subscription.</div>
+    {% endfor %}
+    {% if matrix %}
+    <div class="card card-body">
+      <label class="form-check mb-3"><input class="form-check-input" type="checkbox" name="confirm" value="yes" required><span class="form-check-label">I have reviewed the capability configuration, including any unchecked actions.</span></label>
+      <div><button class="btn btn-primary" type="submit">Save capability configuration</button></div>
+    </div>
+    {% endif %}
+  </form>
+</div>
+<script>
+(() => {
+  const form = document.getElementById("capability-editor");
+  const search = document.getElementById("capability-search");
+  const filter = document.getElementById("capability-filter");
+  const count = document.getElementById("capability-count");
+  function refresh() {
+    const query = search.value.trim().toLowerCase();
+    for (const module of form.querySelectorAll("[data-capability-module]")) {
+      let visible = false;
+      const name = module.querySelector("[data-module-name]").textContent;
+      for (const resource of module.querySelectorAll("[data-capability-resource]")) {
+        const matches = (name + " " + resource.textContent).toLowerCase().includes(query);
+        resource.hidden = !matches || (filter.value === "selected" && !resource.querySelector("input:checked"));
+        visible = visible || !resource.hidden;
+      }
+      module.hidden = !visible;
+    }
+    count.textContent = form.querySelectorAll('input[name="capabilities"]:checked').length + " selected (including hidden search results)";
+  }
+  search.addEventListener("input", refresh);
+  filter.addEventListener("change", refresh);
+  form.addEventListener("change", refresh);
+  refresh();
+})();
+</script>
+{% endblock %}
