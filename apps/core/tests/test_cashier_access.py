@@ -95,7 +95,8 @@ class CashierAccessTests(TestCase):
         self.assertEqual(self.client.get(reverse("sales:api_lookup"), {"code": "TEA3"}).status_code, 404)
         data = dict(key=str(uuid.uuid4()), items=[{"variant_id": tea.pk, "quantity": 1}],
                     discount_type="percent", discount_value="5", payments=[{"method": "cash", "amount": "20"}])
-        for change in (dict(customer_id=1), dict(hold_id=1), dict(items=[{"variant_id": other.pk, "quantity": 1}])):
+        for change in (dict(customer_id=1), dict(hold_id=1), dict(items=[{"variant_id": other.pk, "quantity": 1}]),
+                       dict(items=[{"variant_id": foreign.pk, "quantity": 1}])):
             self.assertEqual(self.api("checkout", dict(data, **change)).status_code, 400)
         self.assertEqual(self.api("preview", data).status_code, 200)
         result = self.api("checkout", data)
@@ -269,7 +270,7 @@ class CashierAccessTests(TestCase):
 
     def test_hold_and_resume_are_independent_and_scoped(self):
         from apps.sales.models import SuspendedSale
-        product = Product.objects.create(name="Tea", category=Category.objects.create(name="Drinks", code="DR"),
+        product = Product.objects.create(business_entity=self.biz, name="Tea", category=Category.objects.create(name="Drinks", code="DR"),
             base_unit=UnitOfMeasurement.objects.create(name="Piece", abbreviation="pc"))
         tea = ProductVariant.objects.create(product=product, sku="TEA1", selling_price=10, cost_price=3)
         StockLevel.objects.create(variant=tea, warehouse=self.floor, quantity=5)

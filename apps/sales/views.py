@@ -129,19 +129,21 @@ def own_holds(request, warehouse):
 
 def staff_cart(request, data, warehouse):
     if not hasattr(request, "operational_access"):
-        return parse_cart(data)
+        return parse_cart(data, store=warehouse.store)
     if data.get("customer_id"):
         raise SaleError("Only walk-in sales are available.")
     if data.get("hold_id") and ("resume_sale" not in request.operational_access
                                 or not valid_hold_id(data["hold_id"])):
         raise SaleError("This held sale is unavailable.")
-    return parse_cart(data, warehouse=warehouse)
+    return parse_cart(data, warehouse=warehouse, store=warehouse.store)
 
 
-def parse_cart(data, warehouse=None):
+def parse_cart(data, warehouse=None, store=None):
     items = data.get("items") or []
     lines = []
     variants = _load_variants()
+    if store is not None:
+        variants = variants.filter(product__business_entity_id=store.business_entity_id)
     if warehouse is not None:
         variants = variants.filter(stock_levels__warehouse=warehouse, is_active=True,
                                    product__is_active=True).distinct()
@@ -167,7 +169,7 @@ def pos(request):
     hold_id = request.GET.get("hold")
     if hold_id:
         holds = SuspendedSale.objects.select_related("customer")
-        variants = _load_variants()
+        variants = _load_variants().filter(product__business_entity_id=store.business_entity_id)
         if hasattr(request, "operational_access"):
             if "resume_sale" not in request.operational_access or not valid_hold_id(hold_id):
                 raise Http404
