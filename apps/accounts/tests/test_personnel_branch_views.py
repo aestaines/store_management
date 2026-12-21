@@ -64,3 +64,27 @@ class PersonnelBranchViewTests(TestCase):
         m.user.refresh_from_db()
         self.assertEqual(m.user.store_id, first.pk)
         self.assertFalse(UserStoreAssignment.objects.get(user=m.user, store=second).is_active)
+
+    def test_owner_can_inspect_without_entitled_permissions_but_cannot_write(self):
+        U = get_user_model()
+        owner = U.objects.create_user(username="owner", email="owner@example.com")
+        other = U.objects.create_user(username="other", email="other@example.com")
+        entity = create_business_entity(owner=owner, code="A", registered_name="A")
+        create_business_entity(owner=other, code="B", registered_name="B")
+        m = provision_staff_account(actor=owner, business_entity=entity, username="staff",
+                                    email="staff@example.com", role="Cashier", employee_id="E1")
+        U.objects.filter(pk=m.user_id).update(is_active=True)
+        type(m).objects.filter(pk=m.pk).update(is_active=True, lifecycle_status="active", restricted_login=True)
+        url = reverse("accounts:personnel_permissions", args=[m.pk])
+        self.client.force_login(owner)
+        response = self.client.get(url)
+        self.assertContains(response, "Read-only permissions.")
+        self.assertTrue(response.context["read_only"])
+        self.assertNotContains(response, "Save permissions")
+        before = list(m.permission_overrides.values_list("code", "decision"))
+        for action in ("save", "reset", "approve", "revoke"):
+            self.assertEqual(self.client.post(url, {"action": action}).status_code, 403)
+        self.assertEqual(list(m.permission_overrides.values_list("code", "decision")), before)
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.post(url, {"action": "save"}).status_code, 404)

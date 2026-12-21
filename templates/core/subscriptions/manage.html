@@ -32,8 +32,10 @@
         {% for field in form %}{{ field.as_hidden }}{% endfor %}
         <input type="hidden" name="confirm" value="{{ token }}">
         <p>{{ form.state.value|capfirst }} · {% if sub %}Original start retained{% else %}Starts on confirmation{% endif %} · {% if form.cleaned_data.ends_at %}Ends {{ form.cleaned_data.ends_at|date:"M j, Y H:i" }} ({{ zone }}){% else %}No end date{% endif %}</p>
-        <p>Included when active · {{ enabled|join:", "|default:"None" }}</p>
-        {% if blocked %}<p class="alert alert-warning">Suspended modules and their dependents · {{ blocked|join:", " }}</p>{% endif %}
+        <div class="border rounded-3 p-3 mb-3"><h3 class="h6">Effective module access after confirmation</h3><p class="mb-0">Available when subscription is active and within its term · {{ enabled|join:", "|default:"None" }}</p></div>
+        {% if not enabled %}<div class="alert alert-warning" role="alert"><strong>No covered modules will be available.</strong> Return to subscription settings if this is not intentional.</div>{% endif %}
+        {% if form.state.value == "paused" %}<div class="alert alert-warning">Subscription is paused. Included modules will not be accessible until resumed.</div>{% endif %}
+        {% if blocked %}<p class="alert alert-warning"><strong>Unavailable due to suspension or dependency:</strong> {{ blocked|join:", " }}</p>{% endif %}
         {% if removed %}<p class="alert alert-warning">Removed from this business · {{ removed|join:", " }}</p>{% endif %}
         <p>Reason · {{ form.reason.value }}</p>
         <p class="small text-muted">This change affects role planning for this business only. It does not collect payment or change staff permissions.</p>
@@ -44,18 +46,60 @@
           <div class="col-md-4">{{ form.state.label_tag }}{{ form.state }}{{ form.state.errors }}</div>
           <div class="col-md-8">{{ form.ends_at.label_tag }}{{ form.ends_at }}{{ form.ends_at.errors }}<small class="text-muted">{{ zone }} · Leave blank for an open-ended subscription.</small></div>
         </div>
-        <fieldset class="my-4"><legend class="h6 fw-semibold">Suspend individual modules (optional)</legend>
-          <p class="small text-muted">Checked modules and their dependents will be unavailable for this business. Uncheck to resume.</p>
+        <fieldset class="my-4" id="module-access">
+          <legend class="h6 fw-semibold">Included module access</legend>
+          <p class="small text-muted">Enabled modules are available subject to subscription status and dependencies. Suspend only when you intend to restrict access.</p>
           {{ form.suspended.errors }}
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <button type="button" class="btn btn-outline-primary btn-sm" id="enable-modules">Enable all</button>
+            <span id="module-access-count" class="small" aria-live="polite"></span>
+          </div>
+          <div id="all-suspended-warning" class="alert alert-warning d-none" role="alert">All configurable modules are suspended. This business will lose access to these modules and their dependents.</div>
           <div class="row g-2">
-            {% for option in form.suspended %}<div class="col-sm-6 col-xl-4"><label class="d-flex align-items-center gap-2 border rounded-3 p-2">{{ option.tag }}{{ option.choice_label }}</label></div>
+            {% for option in form.suspended %}
+            <div class="col-sm-6 col-xl-4">
+              <div class="border rounded-3 p-3 h-100" data-module-access>
+                <div class="fw-semibold mb-2">{{ option.choice_label }}</div>
+                <div class="form-check form-switch">
+                  <label class="form-check-label">{{ option.tag }} Suspend access</label>
+                </div>
+                <span class="small" data-module-status></span>
+              </div>
+            </div>
             {% empty %}<p>Help is always available.</p>{% endfor %}
           </div>
+          <noscript><p class="small">Checked switches suspend access; unchecked switches enable access.</p></noscript>
         </fieldset>
+        <script>
+        (() => {
+          const panel = document.getElementById("module-access");
+          const rows = [...panel.querySelectorAll("[data-module-access]")];
+          function refresh() {
+            let suspended = 0;
+            for (const row of rows) {
+              const input = row.querySelector("input");
+              const status = row.querySelector("[data-module-status]");
+              suspended += Number(input.checked);
+              status.textContent = input.checked ? "Suspended" : "Enabled";
+              status.className = "small " + (input.checked ? "text-warning" : "text-success");
+            }
+            document.getElementById("module-access-count").textContent =
+              (rows.length - suspended) + " enabled · " + suspended + " suspended";
+            document.getElementById("all-suspended-warning").classList.toggle("d-none", !rows.length || suspended !== rows.length);
+          }
+          panel.addEventListener("change", refresh);
+          document.getElementById("enable-modules").addEventListener("click", () => {
+            for (const row of rows) row.querySelector("input").checked = false;
+            refresh();
+          });
+          refresh();
+        })();
+        </script>
         {{ form.reason.label_tag }}{{ form.reason }}{{ form.reason.errors }}
       {% endif %}
     </div>
     <footer class="org-toolbar border-top justify-content-end">
+      {% if token %}<a class="btn btn-outline-secondary" href="{% url 'core:subscription_manage' business.pk %}?plan={{ plan.pk }}">Return to settings</a>{% endif %}
       <a class="btn btn-outline-secondary" href="{% url 'core:subscriptions' %}">Cancel</a>
       <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="fa-solid fa-check me-2"></i>{% if token %}Confirm subscription{% else %}Review subscription{% endif %}</button>
     </footer>

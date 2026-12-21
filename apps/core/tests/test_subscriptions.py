@@ -191,3 +191,21 @@ class SubscriptionTests(TestCase):
             url = reverse("core:" + name, args=[plan.pk])
             self.assertEqual(self.client.get(url).status_code, 403)
             self.assertEqual(self.client.post(url, {}).status_code, 403)
+
+    def test_module_access_review_warns_and_restores_covered_modules(self):
+        plan = self.publish()
+        page = self.client.get(self.manage, {"plan": plan.pk})
+        self.assertContains(page, "Enable all")
+        self.assertContains(page, "Suspend access")
+        self.assertFalse(page.context["form"]["suspended"].value())
+        keys = list(plan.modules.values_list("pk", flat=True))
+        data = {"plan": plan.pk, "state": "active", "reason": "Test suspension", "suspended": keys}
+        review = self.client.post(self.manage, data)
+        self.assertContains(review, "No covered modules will be available.")
+        self.assertContains(review, "Return to settings")
+        self.assertFalse(BusinessSubscription.objects.exists())
+        self.assertRedirects(self.client.post(self.manage, {**data, "confirm": review.context["token"]}), self.index)
+        self.assertEqual(BusinessSubscription.objects.get(business=self.a).suspended_modules.count(), len(keys))
+        self.enroll(plan, self.a)
+        self.assertFalse(BusinessSubscription.objects.get(business=self.a).suspended_modules.exists())
+        self.assertTrue(module_status(business_id=self.a.pk, key=POS).entitled)
