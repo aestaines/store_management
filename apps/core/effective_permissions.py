@@ -126,3 +126,29 @@ def resolve_tenant_administration(*, actor, business_id):
     if role not in ("owner", "administrator"):
         return GrantDecision(False, "no_administrative_membership")
     return GrantDecision(True, role)
+
+
+def resolve_owner_module(*, actor, business_id, module_key, branch_id=None):
+    """Resolve owner module entitlement, not record or action authorization.
+
+    A supplied branch must belong to the active owned tenant. Setup readiness
+    is deliberately separate so an owner can discover modules needing setup.
+    Never use this decision alone to authorize a legacy view or mutation.
+    """
+    from apps.stores.models import Store
+    from .entitlements import module_status
+
+    decision = resolve_tenant_administration(actor=actor, business_id=business_id)
+    if not decision.granted:
+        return decision
+    if decision.reason != "owner":
+        return GrantDecision(False, "owner_required")
+    if branch_id is not None and not Store.objects.filter(
+        pk=branch_id, business_entity_id=business_id, is_active=True,
+    ).exists():
+        return GrantDecision(False, "invalid_branch_scope")
+    status = module_status(business_id=business_id, key=module_key,
+                           branch_id=branch_id, operator_id=actor.pk)
+    if not status.entitled:
+        return GrantDecision(False, status.reason)
+    return GrantDecision(True, "entitled_owner")
