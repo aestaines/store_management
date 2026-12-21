@@ -26,11 +26,11 @@ def make_category(name="General", code="GEN"):
 
 
 def make_product(name=None, *, price="100.00", cost="60.00", base="pcs", decimal=False, tax="vat", expiry=False,
-                 batches=False, purchase_unit=None, selling_unit=None, wholesale="0", category=None, reorder=5):
+                 batches=False, purchase_unit=None, selling_unit=None, wholesale="0", category=None, reorder=5, business_entity=None):
     n = next(_counter)
     base_unit = make_unit(base, decimal=decimal)
     product = Product.objects.create(
-        name=name or f"Item {n}", category=category or make_category(), base_unit=base_unit,
+        business_entity=business_entity, name=name or f"Item {n}", category=category or make_category(), base_unit=base_unit,
         purchase_unit=purchase_unit, selling_unit=selling_unit, tax_type=tax, track_expiry=expiry,
         track_batches=batches or expiry, reorder_level=reorder)
     return ProductVariant.objects.create(product=product, name="Standard", is_default=True, sku=f"SKU-{n:05d}",

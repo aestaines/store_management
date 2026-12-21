@@ -199,9 +199,7 @@ class StockViewTests(RoleTestCase):
             owner=self.inventory, code="STF", registered_name="Staff test"
         ))
         assign_user_to_store(self.inventory, staff_store)
-        staff_item = make_product("Staff product")
-        staff_item.product.business_entity = staff_store.business_entity
-        staff_item.product.save(update_fields=["business_entity"])
+        staff_item = make_product("Staff product", business_entity=staff_store.business_entity)
         stock_in(staff_item, staff_wh, 1)
         self.client.force_login(self.inventory)
         self.assertNotContains(self.client.get(reverse("inventory:overview")), "Value (cost)")
@@ -297,9 +295,7 @@ class StockViewTests(RoleTestCase):
 
     def test_expiry_page_lists_expiring_batches(self):
         self.authorize_manager()
-        milk = make_product("Milk", expiry=True)
-        milk.product.business_entity = self.store.business_entity
-        milk.product.save(update_fields=["business_entity"])
+        milk = make_product("Milk", expiry=True, business_entity=self.store.business_entity)
         stock_in(milk, self.wh, 3, batch_number="E1", expiry=TODAY + dt.timedelta(days=5))
         stock_in(milk, self.wh, 3, batch_number="E2", expiry=TODAY + dt.timedelta(days=200))
         self.client.force_login(self.manager)
@@ -419,6 +415,18 @@ class StockViewTests(RoleTestCase):
         self.assertEqual(on_hand(self.item, self.wh), 10)
         self.assertEqual(on_hand(self.item, back), 0)
         self.assertEqual(StockMovement.objects.count(), 1)
+
+    def test_invalid_count_line_rolls_back_previous_entries(self):
+        entity = self.authorize_manager()
+        stock_in(make_product("Another item", business_entity=entity), self.wh, 5)
+        count = stock.create_count(warehouse=self.wh, user=self.manager)
+        first, second = count.items.all()
+        self.client.force_login(self.manager)
+        response = self.client.post(reverse("inventory:count_detail", args=[count.pk]), {
+            "action": "save", f"counted_{first.pk}": "2", f"counted_{second.pk}": "-1",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(count.items.filter(counted_quantity__isnull=False).exists())
 
     def test_count_and_transfer_with_reassigned_product_are_unavailable(self):
         self.authorize_manager()
