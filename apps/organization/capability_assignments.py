@@ -70,3 +70,43 @@ def replace_position_capabilities(*, actor, business_id, position_id, capability
                new={"business_entity_id": business.pk, "capability_ids": sorted(requested)},
                message="Job position capability assignments replaced.")
     return position
+
+
+@transaction.atomic
+def save_capability_matrix(*, actor, business_id, position_id, capability_ids, expected_selected, expected_editable):
+    """Save only visible grants; preserve unavailable grants and reject stale edits.
+
+    Owner-only until a canonical delegated resource/action mapping is defined.
+    """
+    from .capability_matrix import build_capability_matrix
+
+    business = BusinessEntity.objects.select_for_update().filter(pk=business_id, is_active=True).first()
+    if business is None or business_administration_role(actor, business) != "owner":
+        raise PermissionDenied("Only the primary business owner may edit this matrix.")
+    position = JobPosition.objects.select_for_update().filter(
+        pk=position_id, business_entity=business, is_active=True,
+    ).first()
+    if position is None:
+        raise ValidationError("Choose an active position in this business.")
+    matrix = build_capability_matrix(business_id=business.pk, position_id=position.pk)
+    editable = {action["id"] for module in matrix for resource in module["resources"]
+                for action in resource["actions"]}
+    previous = set(position.capability_grants.filter(is_active=True).values_list("capability_id", flat=True))
+    requested = set(capability_ids)
+    if not requested <= editable:
+        raise PermissionDenied("A requested capability is not available to this business.")
+    if set(expected_editable) != editable or set(expected_selected) != previous & editable:
+        raise ValidationError("Capabilities changed. Reload and review before saving.")
+    desired = (previous - editable) | requested
+    for capability_id in sorted(previous - desired):
+        set_position_capability(business_id=business.pk, position_id=position.pk,
+                                capability_id=capability_id, is_active=False)
+    for capability_id in sorted(desired - previous):
+        set_position_capability(business_id=business.pk, position_id=position.pk,
+                                capability_id=capability_id, is_active=True)
+    if previous != desired:
+        record(Action.PERMISSION_CHANGE, "organization", user=actor, instance=position,
+               old={"capability_ids": sorted(previous)},
+               new={"business_entity_id": business.pk, "capability_ids": sorted(desired)},
+               message="Job position capability matrix saved.")
+    return position
