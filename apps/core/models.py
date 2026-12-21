@@ -335,3 +335,78 @@ class CashierApproval(TimeStampedModel):
 
     class Meta:
         default_permissions = ()
+
+
+class MenuItem(TimeStampedModel):
+    """Platform navigation metadata. Authorization is evaluated separately."""
+
+    class Kind(models.TextChoices):
+        GROUP = "group", "Group"
+        PAGE = "page", "Page"
+
+    code = models.SlugField(max_length=120, unique=True)
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True)
+    parent = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="children",
+    )
+    module = models.ForeignKey(
+        RegisteredModule, null=True, blank=True, on_delete=models.PROTECT, related_name="menu_items",
+    )
+    menu_type = models.CharField(max_length=8, choices=Kind.choices)
+    route_name = models.CharField(max_length=150, blank=True)
+    icon = models.CharField(max_length=80, blank=True)
+    search_keywords = models.CharField(max_length=255, blank=True)
+    sort_order = models.PositiveIntegerField(default=0)
+    is_visible = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("sort_order", "code")
+        indexes = [models.Index(fields=["parent", "sort_order"], name="core_menu_parent_order")]
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(menu_type="group", route_name="")
+                           | (models.Q(menu_type="page") & ~models.Q(route_name=""))),
+                name="core_menu_route_by_type",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        from .navigation import NAVIGATION
+
+        super().clean()
+        if self.menu_type == self.Kind.PAGE:
+            routes = {item["url"] for group in NAVIGATION for item in group.get("items", [group])}
+            if self.route_name not in routes:
+                raise ValidationError({"route_name": "Choose a registered navigation destination."})
+            if self.pk and self.children.exists():
+                raise ValidationError({"menu_type": "Move all children before converting a group to a page."})
+        elif self.route_name:
+            raise ValidationError({"route_name": "Groups cannot open a page."})
+
+        seen = {self.pk}
+        ancestor = self.parent_id
+        while ancestor is not None:
+            if ancestor in seen:
+                raise ValidationError({"parent": "Menu groups cannot form a cycle."})
+            seen.add(ancestor)
+            row = MenuItem.objects.filter(pk=ancestor).values("parent_id", "menu_type").first()
+            if not row or row["menu_type"] != self.Kind.GROUP:
+                raise ValidationError({"parent": "Choose an existing menu group."})
+            ancestor = row["parent_id"]
+
+    def save(self, *args, **kwargs):
+        from django.db import transaction
+
+        with transaction.atomic():
+            # Serialize hierarchy changes, including concurrent moves of sibling groups.
+            if self.pk or self.parent_id:
+                list(MenuItem.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
+            self.full_clean()
+            return super().save(*args, **kwargs)
