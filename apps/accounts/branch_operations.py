@@ -11,13 +11,13 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
 from apps.core.utils import listing_pagination
+from apps.purchases.scope import PurchaseScope
 
 
 def listing(request, branch, module, live):
     from apps.customers.models import Customer
     from apps.expenses.models import Expense
     from apps.promotions.models import Promotion
-    from apps.purchases.models import PurchaseOrder
     from apps.sales.models import Sale
     from apps.suppliers.models import Supplier
 
@@ -27,11 +27,11 @@ def listing(request, branch, module, live):
             "name", "pk").values_list("name").distinct()
     elif module == "suppliers":
         headers = ["Supplier on branch orders"]
-        rows = Supplier.objects.filter(orders__warehouse__store=branch).order_by(
+        rows = Supplier.objects.filter(orders__in=PurchaseScope(request.user, branch=branch).orders()).order_by(
             "name", "pk").values_list("name").distinct()
     elif module == "purchases":
         headers = ["Order", "Date", "Status", "Total"]
-        rows = PurchaseOrder.objects.filter(warehouse__store=branch).order_by(
+        rows = PurchaseScope(request.user, branch=branch).orders().order_by(
             "-order_date", "-pk").values_list("number", "order_date", "status", "total", "pk")
     elif module == "promotions":
         headers = ["Branch promotion", "Start", "End", "Active"]
@@ -162,7 +162,7 @@ def order(request, branch, live, pk):
     from apps.purchases import services
     from apps.purchases.models import PurchaseOrder
 
-    orders = PurchaseOrder.objects.filter(warehouse__store=branch)
+    orders = PurchaseScope(request.user, branch=branch).orders()
     if request.method == "POST":
         orders = orders.select_for_update()
     po = get_object_or_404(orders, pk=pk)
@@ -187,7 +187,7 @@ def order(request, branch, live, pk):
         else:
             transition = services.submit if action == "submit_purchase" else services.approve
             try:
-                transition(po, request.user, request=request)
+                transition(po, request.user, request=request, branch=branch)
             except services.PurchaseError as exc:
                 messages.error(request, str(exc))
             else:

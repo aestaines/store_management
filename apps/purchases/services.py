@@ -115,9 +115,9 @@ def save_order(*, po=None, user, supplier, warehouse, order_date, expected_date,
 
 
 # ------------------------------------------------------------------ status changes
-def _change_status(po, allowed_from, new_status, user, message, request=None, **extra):
+def _change_status(po, allowed_from, new_status, user, message, request=None, *, branch=None, **extra):
     with transaction.atomic():
-        po = _locked(PurchaseScope(user).orders(), po)
+        po = _locked(PurchaseScope(user, branch=branch).orders(), po)
         if po.status not in allowed_from:
             raise PurchaseError(f"This order is {po.get_status_display().lower()}, so that action is not available.")
         old = po.status
@@ -130,14 +130,14 @@ def _change_status(po, allowed_from, new_status, user, message, request=None, **
     return po
 
 
-def submit(po, user, request=None):
+def submit(po, user, request=None, *, branch=None):
     if not po.items.exists():
         raise PurchaseError("Add products before submitting.")
-    return _change_status(po, (Status.DRAFT,), Status.PENDING, user, f"{po.number} submitted for approval", request)
+    return _change_status(po, (Status.DRAFT,), Status.PENDING, user, f"{po.number} submitted for approval", request, branch=branch)
 
 
-def approve(po, user, request=None):
-    return _change_status(po, (Status.PENDING,), Status.APPROVED, user, f"{po.number} approved", request,
+def approve(po, user, request=None, *, branch=None):
+    return _change_status(po, (Status.PENDING,), Status.APPROVED, user, f"{po.number} approved", request, branch=branch,
                           approved_by=user, approved_at=timezone.now())
 
 

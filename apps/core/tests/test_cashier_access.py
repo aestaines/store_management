@@ -220,10 +220,11 @@ class CashierAccessTests(TestCase):
         self.assertContains(page, "Mail and chat")
         self.assertEqual(self.publish("view_purchases", "view_customers", "view_suppliers",
                                       "view_promotions", "view_reports").status_code, 302)
-        PurchaseOrder.objects.create(warehouse=self.floor, supplier=Supplier.objects.create(name="Local Vendor"))
+        PurchaseOrder.objects.create(warehouse=self.floor, supplier=Supplier.objects.create(name="Local Vendor", business_entity=self.biz))
+        PurchaseOrder.objects.create(warehouse=self.floor, supplier=Supplier.objects.create(name="Unassigned Vendor"))
         other = Store.objects.create(business_entity=self.biz, name="Elsewhere", code="OTH")
         remote = Warehouse.objects.create(store=other, name="Remote", code="RM")
-        PurchaseOrder.objects.create(warehouse=remote, supplier=Supplier.objects.create(name="Remote Vendor"))
+        PurchaseOrder.objects.create(warehouse=remote, supplier=Supplier.objects.create(name="Remote Vendor", business_entity=self.biz))
         self.client.force_login(self.user)
         for module in ("suppliers", "purchases", "customers", "promotions", "reports"):
             link = reverse("accounts:branch_records", args=[module])
@@ -233,6 +234,7 @@ class CashierAccessTests(TestCase):
             if module == "suppliers":
                 self.assertContains(result, "Local Vendor")
                 self.assertNotContains(result, "Remote Vendor")
+                self.assertNotContains(result, "Unassigned Vendor")
         export = {"branch": self.branch.pk, "export": "csv"}
         self.assertEqual(self.client.get(link, export).status_code, 403)
         self.client.force_login(self.owner)
@@ -341,14 +343,19 @@ class CashierAccessTests(TestCase):
         from apps.purchases.models import PurchaseOrder
         from apps.suppliers.models import Supplier
         self.platinum()
-        product = Product.objects.create(name="Tea", category=Category.objects.create(name="Drinks", code="DR"),
+        product = Product.objects.create(business_entity=self.biz, name="Tea", category=Category.objects.create(name="Drinks", code="DR"),
             base_unit=UnitOfMeasurement.objects.create(name="Piece", abbreviation="pc"))
         tea = ProductVariant.objects.create(product=product, sku="TEA1", selling_price=10)
-        po = PurchaseOrder.objects.create(warehouse=self.floor, supplier=Supplier.objects.create(name="Vendor"))
+        po = PurchaseOrder.objects.create(warehouse=self.floor, supplier=Supplier.objects.create(name="Vendor", business_entity=self.biz))
         po.items.create(variant=tea, unit=product.base_unit, quantity=1, unit_cost=5)
         url = reverse("accounts:staff_order", args=[po.pk]) + f"?branch={self.branch.pk}"
         self.publish("view_purchases", "submit_purchase")
         self.client.force_login(self.user)
+        product.business_entity = None
+        product.save(update_fields=["business_entity"])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        product.business_entity = self.biz
+        product.save(update_fields=["business_entity"])
         page = self.client.get(url)
         self.assertNotContains(page, "Unit cost")
         self.assertEqual(self.client.post(url, dict(action="submit_purchase", review=page.context["review"])).status_code, 302)

@@ -13,8 +13,8 @@ from .models import (GoodsReceipt, PurchaseOrder, PurchaseOrderItem, PurchasePay
 
 
 class PurchaseScope:
-    def __init__(self, user):
-        store = get_active_store(user)
+    def __init__(self, user, *, branch=None):
+        store = branch if branch is not None else get_active_store(user)
         if store is None:
             # Allow unassigned supplier setup only in a legacy installation.
             if BusinessEntity.objects.exists():
@@ -23,7 +23,13 @@ class PurchaseScope:
         else:
             self.business_id = store.business_entity_id
         warehouses = Warehouse.objects.filter(store__business_entity_id=self.business_id)
-        if self.business_id is not None:
+        if branch is not None:
+            # Staff actions may explicitly select an assigned non-primary branch.
+            from apps.accounts.tenant_access import tenant_stores
+            if not tenant_stores(user).filter(pk=branch.pk, business_entity_id=self.business_id).exists():
+                raise PermissionDenied
+            warehouses = warehouses.filter(store=branch)
+        elif self.business_id is not None:
             if BusinessEntity.objects.filter(primary_owner__isnull=False).exists():
                 from apps.accounts.tenant_access import tenant_stores
                 warehouses = warehouses.filter(store__in=tenant_stores(user))
@@ -31,7 +37,7 @@ class PurchaseScope:
                 raise PermissionDenied
             else:
                 warehouses = warehouses.filter(store=store)
-        self.warehouses = scope_store(warehouses, user, "store")
+        self.warehouses = warehouses if branch is not None else scope_store(warehouses, user, "store")
         self.suppliers = Supplier.objects.filter(business_entity_id=self.business_id)
         self.variants = ProductVariant.objects.filter(product__business_entity_id=self.business_id)
 
