@@ -12,6 +12,10 @@ class Customer(TimeStampedModel):
         SENIOR = "senior", "Senior Citizen"
         PWD = "pwd", "Person with Disability (PWD)"
 
+    business_entity = models.ForeignKey(
+        "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="customers",
+    )
     name = models.CharField(max_length=150)
     phone = models.CharField(max_length=30, blank=True)
     email = models.EmailField(blank=True)
