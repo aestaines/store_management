@@ -25,7 +25,7 @@ class PopulatedUpgradeTests(TransactionTestCase):
         plan = executor.migration_plan(before)
         self.assertEqual(
             [(m.app_label, m.name) for m, backwards in plan],
-            [("core", "0015_cashier_approval"), ("core", "0014_branch_role_approval"), ("core", "0013_rich_mail"), ("core", "0012_subscription_presentation"),
+            [("core", "0016_module_availability_and_sidebar"), ("core", "0015_cashier_approval"), ("core", "0014_branch_role_approval"), ("core", "0013_rich_mail"), ("core", "0012_subscription_presentation"),
              ("core", "0011_chat_media"), ("core", "0010_collaboration"), ("core", "0009_workspace_notifications"), ("core", "0008_application_directory"),
              ("core", "0007_public_plans_requests_and_billing_notices"), ("core", "0006_payment_attachments"), ("core", "0005_subscription_billing"), ("core", "0004_position_role_recommendations"), ("core", "0003_scoped_roles"),
              ("core", "0002_business_subscriptions"), ("core", "0001_initial")],
@@ -72,6 +72,10 @@ class PopulatedUpgradeTests(TransactionTestCase):
             upgrade = MigrationExecutor(connection)
             upgrade.migrate(previous)
             historical = upgrade.loader.project_state(previous).apps
+            historical.get_model("core", "RegisteredModule").objects.create(
+                key="aes.retail.pos", plugin="aes.retail", definition={}, available=True,
+                label_override="Main till", sort_order=9,
+            )
             old_mail = historical.get_model("core", "InternalMail").objects.create(
                 business_id=business.pk, sender_id=owner.pk, subject="Legacy mail",
                 body="**Original** message", folder="sent",
@@ -93,7 +97,9 @@ class PopulatedUpgradeTests(TransactionTestCase):
         for relation in (upgraded.cc, upgraded.bcc, upgraded.attachments):
             self.assertFalse(relation.exists())
         self.assertEqual(snapshot(), baseline)
-        self.assertFalse(RegisteredModule.objects.exists())
+        prior = RegisteredModule.objects.get()
+        self.assertTrue(prior.enabled)
+        self.assertEqual((prior.label_override, prior.sort_order, prior.sidebar_group), ("Main till", 9, ""))
         synchronize(dry_run=False)
         self.assertEqual(synchronize(), [])
         self.assertEqual(counts, foundation_counts())

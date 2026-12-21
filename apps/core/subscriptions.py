@@ -169,6 +169,9 @@ def publish(request, pk=None):
             messages.warning(request, "Hide a listed plan before editing. For used plans, publish a new revision.")
             return redirect("core:subscription_plans")
         before = _plan_snapshot(current)
+    if request.method == "POST":
+        # Serialize plan publication with module availability changes.
+        list(RegisteredModule.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
     catalog = _catalog()
     form = PlanForm(request.POST if request.method == "POST" else None, initial=before)
     form.fields["modules"].choices = sorted(((k, v["label"]) for k, v in catalog.items()), key=lambda x: x[1])

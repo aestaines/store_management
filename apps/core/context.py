@@ -1,6 +1,7 @@
 from functools import cache
 
 from django.conf import settings
+from django.urls import reverse
 
 from .navigation import build_navigation
 
@@ -8,7 +9,8 @@ from .navigation import build_navigation
 def workspace_navigation(nav, path):
     """Derive page identity from the same permission-filtered links as the sidebar."""
     section = "Workspace"
-    home = next((link for link in nav if link["label"] == "Dashboard"), None)
+    home_url = reverse("dashboard:index")
+    home = next((link for link in nav if link.get("href") == home_url), None)
     for link in nav:
         if link["type"] == "section":
             section = link["label"]
@@ -46,10 +48,9 @@ def app_context(request):
             from .models import RegistrationRequest
             ctx["pending_requests"] = cache(lambda: RegistrationRequest.objects.filter(status="new").count())
         ctx["unread_notifications"] = cache(lambda: unread(user))
-        ctx["nav"] = build_navigation(user, current, capabilities=getattr(request, "operational_access", ()))
+        branch_links = []
         state = getattr(request, "personnel_state", None)
         if state:
-            from django.urls import reverse
             ctx["employment"] = state
             selected = request.GET.get("branch") if current in ("accounts:branch_records", "accounts:my_permissions", "accounts:staff_expense", "accounts:staff_expense_edit", "accounts:staff_stock", "accounts:staff_order") else None
             navigation_state = state
@@ -62,8 +63,10 @@ def app_context(request):
                 navigation_state = resolve(member, branch) if branch else {"reads": {}}
             for module, label in navigation_state["reads"].items():
                 href = reverse("accounts:branch_records", args=[module])
-                ctx["nav"].append(dict(type="link", label=label, icon="fa-list",
+                branch_links.append(dict(type="link", label=label, icon="fa-list", module_key=f"aes.retail.{module}",
                     href=f"{href}?branch={navigation_state['branch'].pk}", active=request.path == href))
+        ctx["nav"] = build_navigation(user, current, capabilities=getattr(request, "operational_access", ()),
+                                      branch_links=branch_links)
         ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)
         ctx["workspace"]["page"] = current.split(":")[-1].replace("_", " ").capitalize()
 

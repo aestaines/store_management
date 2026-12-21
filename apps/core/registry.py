@@ -85,7 +85,10 @@ def validate(plugins):
 @transaction.atomic
 def synchronize(plugins=PLUGINS, *, dry_run=True):
     definitions = validate(plugins)
-    rows = {row.key: row for row in RegisteredModule.objects.select_for_update().order_by("key")}
+    query = RegisteredModule.objects.order_by("key")
+    if not dry_run:
+        query = query.select_for_update()
+    rows = {row.key: row for row in query}
     changes = []
     for key, definition in sorted(definitions.items()):
         plugin = key.rsplit(".", 1)[0]

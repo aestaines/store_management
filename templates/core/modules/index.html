@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Module Management{% endblock %}
+{% block heading %}Module Management{% endblock %}
+{% block page_styles %}
+<style>
+  .registry-list { --pad: clamp(1rem, 2vw, 1.5rem); }
+  .registry-list .table-responsive { overflow-x: auto; }
+  .registry-list .org-sub { overflow-wrap: anywhere; }
+  @media (max-width: 767px) {
+    .registry-list table, .registry-list tbody, .registry-list tr { display: block; }
+    .registry-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .registry-list tr { padding: .75rem 1rem; border-top: 1px solid var(--line); }
+    .registry-list .org-table.table tbody tr td { display: block; padding: .25rem 0; border: 0; }
+    .registry-list .org-table.table tbody tr td[data-label] { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+    .registry-list td[data-label]::before { content: attr(data-label); color: var(--bs-secondary-color); }
+    .registry-list td a.btn { width: 100%; }
+  }
+</style>
+{% endblock %}
+{% block content %}
+{% include "core/subscriptions/_tabs.html" %}
+{% if changes %}
+<section class="card card-body mb-3">
+  <h2 class="h5">Deployment changes <span class="org-count">{{ changes|length }}</span></h2>
+  <p>Review the modules supplied by the installed code. Synchronizing keeps sidebar settings and administrator switches.</p>
+  <div class="row g-2 mb-3">{% for operation,key in changes %}<div class="col-md-6 col-xl-4"><strong>{{ operation|capfirst }}</strong> · <code>{{ key }}</code></div>{% endfor %}</div>
+  {% if blocked %}<div class="alert alert-warning">Resolve plan references before retiring {{ blocked|join:", " }}.</div>
+  {% else %}
+  <form method="post" action="{% url 'core:module_refresh' %}">{% csrf_token %}
+    <input type="hidden" name="token" value="{{ token }}">
+    <label class="d-block mb-2"><input class="form-check-input" type="checkbox" required name="confirm" value="yes"> I reviewed these deployment changes.</label>
+    <button class="btn btn-primary">Synchronize registry</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+<section class="card org-panel registry-list">
+  <div class="org-heading">
+    <div><h2>Module registry <span class="org-count">{{ total }}</span></h2>
+      <p>{{ ready }} ready for plans · {{ total }} registered{% if not changes %} · Registry up to date{% endif %}</p>
+    </div>
+    {% if ready %}<a class="btn btn-primary" href="{% url 'core:subscription_publish' %}"><i class="fa-solid fa-plus me-2"></i>New plan</a>{% endif %}
+  </div>
+  <form method="get" class="org-toolbar">
+    <div class="org-search"><i class="fa-solid fa-magnifying-glass"></i><input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Search modules" aria-label="Search modules"></div>
+    <select class="form-select w-auto" name="state" aria-label="Module status"><option value="">All statuses</option>
+      {% for option in states %}<option {% if option == state %}selected{% endif %}>{{ option }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-outline-primary">Filter</button>
+    <a class="btn btn-link" href="{% url 'core:modules' %}">Clear</a>
+  </form>
+  <div class="table-responsive"><table class="table org-table table-hover align-middle">
+    <thead><tr><th>Module</th><th>Version</th><th>Plan readiness</th><th>Plan revisions</th><th>Active subscriptions</th><th></th></tr></thead>
+    <tbody>{% for row in page_obj %}
+      <tr><td><strong>{{ row.label }}</strong><div class="org-sub">{{ row.key }}</div></td>
+      <td data-label="Version"><span>{{ row.definition.version|default:"—" }} · {{ row.definition.status|capfirst }}</span></td>
+      <td data-label="Plan readiness"><span class="org-pill {% if row.ready %}is-active{% else %}is-inactive{% endif %}">{{ row.state }}</span></td>
+      <td data-label="Plan revisions">{{ row.linked|length }}</td><td data-label="Active subscriptions">{{ row.live_count }}</td>
+      <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'core:module_configure' row.pk %}" aria-label="Configure {{ row.label }}">Configure</a></td></tr>
+    {% empty %}<tr><td class="p-4" colspan="6">No matching modules.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% include "partials/_pagination.html" %}
+</section>
+{% endblock %}

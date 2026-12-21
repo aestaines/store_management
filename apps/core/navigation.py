@@ -85,6 +85,8 @@ NAVIGATION = [
          "perms": [], "business_admin": True, "match": ["accounts:business_user", "accounts:personnel", "stores:business_administrator"]},
         {"label": "My Subscription", "icon": "fa-receipt", "url": "core:my_subscription",
          "perms": [], "primary_owner": True, "match": ["core:my_subscription", "core:statement"]},
+        {"label": "Module Management", "icon": "fa-cubes", "url": "core:modules",
+         "perms": [], "platform_only": True, "match": ["core:module"]},
         {"label": "Subscriptions", "icon": "fa-layer-group", "url": "core:subscriptions",
          "perms": [], "platform_only": True, "match": ["core:subscription", "core:statement"]},
         {"label": "Platform Users", "icon": "fa-users", "url": "accounts:user_list", "platform_only": True,
@@ -130,7 +132,7 @@ def _link(item, current):
     }
 
 
-def build_navigation(user, current, *, capabilities=()):
+def build_navigation(user, current, *, capabilities=(), branch_links=()):
     nav = []
     for entry in NAVIGATION:
         if "section" in entry:
@@ -142,4 +144,5 @@ def build_navigation(user, current, *, capabilities=()):
               or entry["url"] == "dashboard:index" and "view_dashboard" in capabilities
               or _allowed(user, entry)):
             nav.append(_link(entry, current))
-    return nav
+    from .module_navigation import arrange
+    return arrange(nav + list(branch_links))

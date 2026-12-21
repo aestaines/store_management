@@ -17,6 +17,8 @@ class RegisteredModule(models.Model):
     plugin = models.CharField(max_length=80)
     definition = models.JSONField()
     available = models.BooleanField(default=False)
+    enabled = models.BooleanField(default=True)
+    sidebar_group = models.CharField(max_length=50, blank=True)
     label_override = models.CharField(max_length=120, blank=True)
     sort_order = models.PositiveIntegerField(default=0)
     visible = models.BooleanField(default=False)

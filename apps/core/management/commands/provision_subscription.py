@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from apps.audit_logs.services import Action, record
 from apps.core.entitlements import deployment_catalog, required_modules
-from apps.core.models import BusinessSubscription, SubscriptionPlan
+from apps.core.models import BusinessSubscription, RegisteredModule, SubscriptionPlan
 from apps.stores.models import BusinessEntity
 
 
@@ -34,6 +34,8 @@ class Command(BaseCommand):
         if not business:
             raise CommandError("An active business is required.")
         keys = set(options["module"])
+        if options["apply"]:
+            list(RegisteredModule.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
         catalog = deployment_catalog()
         for key in sorted(keys):
             required = required_modules(key, catalog)

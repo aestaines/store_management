@@ -25,7 +25,7 @@ def deployment_catalog():
     """Require an exact match with the trusted, currently deployed contract."""
     definitions = validate(PLUGINS)
     installed = {}
-    for row in RegisteredModule.objects.filter(available=True):
+    for row in RegisteredModule.objects.filter(available=True, enabled=True):
         item = definitions.get(row.key)
         if not item or not item.pop("deployable") or row.key == "aes.platform.users":
             continue

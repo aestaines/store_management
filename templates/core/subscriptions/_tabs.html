@@ -1,9 +1,10 @@
 <nav class="nav nav-tabs mb-3" aria-label="Subscription management">
-  <a class="nav-link {% if not plans_tab and not billing_tab and not requests_tab and not applications_tab %}active{% endif %}" href="{% url 'core:subscriptions' %}"><i aria-hidden="true" class="fa-solid fa-building me-2"></i>Businesses</a>
+  <a class="nav-link {% if not plans_tab and not billing_tab and not requests_tab and not applications_tab and not modules_tab %}active{% endif %}" href="{% url 'core:subscriptions' %}"><i aria-hidden="true" class="fa-solid fa-building me-2"></i>Businesses</a>
   <a class="nav-link {% if plans_tab %}active{% endif %}" href="{% url 'core:subscription_plans' %}"><i aria-hidden="true" class="fa-solid fa-layer-group me-2"></i>Plans</a>
   <a class="nav-link {% if billing_tab %}active{% endif %}" href="{% url 'core:subscription_billing' %}"><i class="fa-solid fa-receipt me-2"></i>Billing</a>
   <a class="nav-link {% if requests_tab %}active{% endif %}" href="{% url 'core:requests' %}"><i class="fa-solid fa-inbox me-2"></i>Registration requests</a>
   <a class="nav-link {% if applications_tab %}active{% endif %}" href="{% url 'core:applications' %}"><i class="fa-solid fa-grip me-2"></i>Applications</a>
+  <a class="nav-link {% if modules_tab %}active{% endif %}" href="{% url 'core:modules' %}"><i aria-hidden="true" class="fa-solid fa-cubes me-2"></i>Modules</a>
 </nav>
 {% if not initialized %}
 <section class="card org-panel mb-3">

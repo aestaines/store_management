@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}{{ row.label }} · Module Management{% endblock %}
+{% block heading %}Module Management{% endblock %}
+{% block page_styles %}
+<style>
+  .module-actions { overflow-x: auto; }
+  .module-actions td { overflow-wrap: anywhere; }
+</style>
+{% endblock %}
+{% block content %}
+<a href="{% url 'core:modules' %}">← Module registry</a>
+<header class="org-banner mt-3">
+  <div class="org-identity"><i class="fa-solid fa-cube org-mark"></i><div>
+    <div class="org-eyebrow">{{ row.key }}</div><h1>{{ row.label }}</h1>
+    <div class="org-meta">v{{ row.definition.version }} · {{ row.definition.publisher }} · {{ row.state }}</div>
+  </div></div>
+</header>
+<div class="row g-3 mt-1">
+  <div class="col-xl-5">
+    <section class="card card-body">
+      <h2 class="h5">Platform settings</h2>
+      <form method="post">{% csrf_token %}
+        <input type="hidden" name="token" value="{{ token }}">
+        {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+        {% for field in form %}
+        <div class="mb-3">
+          <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {{ field }}{{ field.errors }}
+          {% if field.name == "availability" %}
+            {% for blocker in row.blockers %}<small class="d-block text-body-secondary mt-1">{{ blocker }}</small>{% endfor %}
+            {% if not row.protected %}<small class="d-block text-body-secondary mt-1">Disabling removes the module from new plans and blocks its retail pages and APIs across all businesses.</small>{% endif %}
+          {% elif field.name == "sidebar_group" %}<small class="text-body-secondary">Use an existing section name or enter a new one. Leave blank for the default.</small>
+          {% elif field.name == "sort_order" %}<small class="text-body-secondary">Lower numbers appear first. Ties keep their original order.</small>{% endif %}
+        </div>
+        {% endfor %}
+        {% if not row.protected %}<label class="d-block mb-3"><input class="form-check-input" type="checkbox" name="confirm" value="yes"> Confirm a platform-wide availability change</label>{% endif %}
+        <button class="btn btn-primary">Save settings</button>
+      </form>
+    </section>
+  </div>
+  <div class="col-xl-7">
+    <section class="card card-body mb-3">
+      <h2 class="h5">Dependencies and setup</h2>
+      <div class="mb-2">Requires{% for label,ok in row.dependencies %} <span class="org-pill {% if ok %}is-active{% else %}is-inactive{% endif %}">{{ label }}{% if not ok %} · unavailable{% endif %}</span>{% empty %} no other modules{% endfor %}</div>
+      <p>Required by · {{ row.dependents|join:", "|default:"None" }}</p>
+      {% if row.setup %}<ul class="mb-0">{% for item in row.setup %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
+    </section>
+    <section class="card card-body mb-3">
+      <h2 class="h5">Actions and permissions</h2>
+      <p class="text-body-secondary small">Position controls show the actions connected to staff access. A module can have separate administrator permissions.</p>
+      <div class="table-responsive module-actions"><table class="table align-middle">
+        <thead><tr><th>Action</th><th>Permission / delegation</th><th>Position controls</th></tr></thead>
+        <tbody>{% for action,permission,delegation,labels in row.actions %}
+          <tr><td>{{ action }}</td><td><small>{{ permission|default:"—" }}{% if delegation %}<br>{{ delegation }}{% endif %}</small></td><td>{{ labels|join:", "|default:"—" }}</td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+    </section>
+    <section class="card card-body">
+      <h2 class="h5">Plan revisions <span class="org-count">{{ row.linked|length }}</span></h2>
+      <p>{% for plan in row.linked %}<span class="org-pill">{{ plan.public_name }} v{{ plan.version }}</span> {% empty %}No plans include this module.{% endfor %}</p>
+      <h3 class="h6 mt-2">Business subscriptions</h3>
+      {% for sub in page_obj %}<div class="d-flex justify-content-between gap-2 py-2 border-top">
+        <a href="{% url 'core:subscription_manage' sub.business_id %}">{{ sub.business.registered_name }}</a>
+        <span>{{ sub.plan.public_name }} v{{ sub.plan.version }} · {% if not sub.current %}Inactive{% elif sub.paused %}Module suspended{% else %}Active{% endif %}</span>
+      </div>{% empty %}<p class="text-body-secondary mb-0">No linked subscriptions.</p>{% endfor %}
+      {% if page_obj.paginator.count %}{% include "partials/_pagination.html" %}{% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

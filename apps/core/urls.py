@@ -1,10 +1,13 @@
 from django.urls import path
 
-from . import collaboration, acquisition, directory, notices, billing, subscriptions, views
+from . import module_admin, collaboration, acquisition, directory, notices, billing, subscriptions, views
 
 app_name = "core"
 
 urlpatterns = [
+    path("modules/", module_admin.index, name="modules"),
+    path("modules/refresh/", module_admin.refresh, name="module_refresh"),
+    path("modules/<str:key>/configure/", module_admin.configure, name="module_configure"),
     path("chat/files/<int:pk>/", collaboration.chat_file, name="chat_file"),
     path("messages/", collaboration.workspace, name="communications"),
     path("messages/<int:business_id>/<slug:folder>/", collaboration.workspace, name="messages"),
