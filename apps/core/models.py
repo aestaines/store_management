@@ -447,3 +447,40 @@ class ModuleResource(TimeStampedModel):
     def save(self, *args, **kwargs):
         self.full_clean()
         return super().save(*args, **kwargs)
+
+
+class CapabilityAction(TimeStampedModel):
+    """One reusable action name. Resource support and user grants are separate."""
+
+    code = models.CharField(
+        max_length=80, unique=True,
+        validators=[RegexValidator(
+            r"\A[a-z][a-z0-9_]*\Z",
+            "Start with a lowercase letter and use lowercase letters, digits or underscores.",
+        )],
+    )
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True)
+    sort_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("sort_order", "code")
+        constraints = [
+            models.CheckConstraint(condition=~models.Q(code=""), name="core_action_code_nonempty"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        super().clean()
+        if self.pk is not None:
+            original = type(self).objects.filter(pk=self.pk).values_list("code", flat=True).first()
+            if original is not None and original != self.code:
+                raise ValidationError({"code": "Registered action codes cannot be changed."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
