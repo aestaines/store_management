@@ -3,13 +3,15 @@ from collections import defaultdict
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from apps.core.effective_permissions import resolve_owner_action
 from django.db.models import F, Q, Sum
 from django.shortcuts import render
 from django.utils import timezone
 
 from apps.accounts.tenant_access import tenant_stores
 from apps.catalog.models import Category, Product
-from apps.core.decorators import access_required, personnel_or_legacy
 from apps.core.entitlements import module_status
 from apps.core.models import BillingStatement, BusinessSubscription, RegistrationRequest
 from apps.core.scope import scoped_store_id
@@ -34,17 +36,29 @@ def _total(qs):
     return qs.aggregate(t=Sum("total"))["t"] or ZERO
 
 
-@personnel_or_legacy(access_required("accounts.view_dashboard"))
+@login_required
 def index(request):
     user = request.user
     today = timezone.localdate()
     if hasattr(request, "operational_access"):
+        if "view_dashboard" not in request.operational_access:
+            raise PermissionDenied
         own = branch_sales(user.store).filter(cashier=user,
                                   created_at__gte=day_start(today), created_at__lt=next_day_start(today))
         return render(request, "dashboard/cashier.html", {
             "branch": user.store, "can_pos": "use_pos" in request.operational_access,
             "count": own.count(), "recent": own.order_by("-created_at", "-pk")[:8],
         })
+    branch = current(request)
+    from apps.accounts.business_access import business_administration_role
+    owner = bool(branch and business_administration_role(user, branch.business_entity_id) == "owner")
+    if owner:
+        if not resolve_owner_action(actor=user, business_id=branch.business_entity_id,
+                                    module_key="aes.platform.dashboard", action_code="view",
+                                    branch_id=branch.pk).granted:
+            raise PermissionDenied
+    elif not user.has_perm("accounts.view_dashboard"):
+        raise PermissionDenied
     if user.is_superuser:
         now = timezone.now()
         active = BusinessSubscription.objects.filter(
@@ -59,10 +73,15 @@ def index(request):
 
     legacy = not BusinessEntity.objects.exists()
     branch = current(request)
-    operational = bool(branch and tenant_stores(user).filter(pk=branch.pk).exists())
+    operational = bool(branch and (owner or tenant_stores(user).filter(pk=branch.pk).exists()))
     store_id = scoped_store_id(user) if legacy else getattr(branch, "pk", None)
 
     def enabled(module, permission):
+        if owner:
+            action = {"pos": "open", "sales": "view", "inventory": "view", "expenses": "manage"}[module]
+            return resolve_owner_action(actor=user, business_id=branch.business_entity_id,
+                                        module_key="aes.retail." + module, action_code=action,
+                                        branch_id=branch.pk).granted
         return user.has_perm("accounts." + permission) and (legacy or (
             operational and module_status(business_id=branch.business_entity_id, branch_id=branch.pk,
                                           operator_id=user.pk, key="aes.retail." + module).ready
@@ -82,7 +101,7 @@ def index(request):
             sales = visible_sales(user)
         else:
             sales = branch_sales(branch).select_related("cashier", "customer", "store")
-            if not sees_all_sales(user):
+            if not owner and not sees_all_sales(user):
                 sales = sales.filter(cashier=user)
         today_qs = sales.filter(created_at__gte=day_start(today), created_at__lt=next_day_start(today))
         month_qs = sales.filter(created_at__gte=day_start(today.replace(day=1)), created_at__lt=next_day_start(today))
@@ -124,7 +143,7 @@ def index(request):
         ctx["expiring_count"] = expiring_levels(30, store_id).count()
         movements = StockMovement.objects.filter(matching_stock()).select_related("variant", "variant__product", "variant__product__base_unit", "warehouse")
         ctx["recent_movements"] = (movements.filter(warehouse__store_id=store_id) if store_id else movements)[:8]
-        if user.has_perm("accounts.view_cost_price"):
+        if not owner and user.has_perm("accounts.view_cost_price"):
             ctx["valuation"] = inventory_valuation(store_id=store_id)
 
     if legacy and user.has_perm("accounts.manage_users"):
