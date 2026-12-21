@@ -119,3 +119,17 @@ class PurchasingScopeTests(RoleTestCase):
         detail = self.client.get(reverse("suppliers:supplier_detail", args=[self.local.pk]))
         self.assertEqual(detail.context["balance"], Decimal("15"))
         self.assertEqual(po.balance_due, Decimal("15"))
+
+    def test_unlinked_payment_counts_once_across_branches_without_exposing_orders(self):
+        _, sibling = make_store(code="SIB", is_default=False, business_entity=self.a)
+        order = PurchaseOrder.objects.create(supplier=self.local, warehouse=sibling)
+        GoodsReceipt.objects.create(purchase_order=order, warehouse=sibling, total=40)
+        po = self.approved()
+        services.receive(po, self.manager, [{"item": po.items.get(), "quantity": Decimal("2")}])
+        services.record_payment(user=self.manager, supplier=self.local, amount=55, method="cash")
+        page = self.client.get(reverse("suppliers:supplier_detail", args=[self.local.pk]))
+        self.assertEqual(page.context["balance"], Decimal("5"))
+        self.assertEqual(list(page.context["orders"]), [po])
+        with self.assertRaises(services.PurchaseError):
+            services.record_payment(user=self.manager, supplier=self.local, purchase_order=po,
+                                    amount=10, method="cash")

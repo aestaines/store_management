@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from django.db.models import DecimalField, ExpressionWrapper, F, OuterRef, Subquery, Sum, Value
+from django.db.models import DecimalField, ExpressionWrapper, F, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 
 from .models import GoodsReceipt, PurchasePayment, PurchaseReturn
@@ -15,9 +15,20 @@ def _sub(records, field, ref):
 
 def annotate_supplier_balance(queryset, *, scope=None):
     """Adds `balance` = received - paid - returned for each supplier."""
-    receipts = scope.receipts() if scope else GoodsReceipt.objects.all()
-    payments = scope.payments() if scope else PurchasePayment.objects.all()
-    returns = scope.returns() if scope else PurchaseReturn.objects.all()
+    # Supplier-level payments have no branch. Aggregate the entire business,
+    # while keeping individual orders and receipt details branch-restricted.
+    receipts = GoodsReceipt.objects.filter(warehouse_id=F("purchase_order__warehouse_id"))
+    payments = PurchasePayment.objects.all()
+    returns = PurchaseReturn.objects.all()
+    if scope is not None:
+        queryset = queryset.filter(business_entity_id=scope.business_id)
+        linked = Q(purchase_order__isnull=True) | Q(
+            purchase_order__supplier_id=F("supplier_id"),
+            purchase_order__warehouse__store__business_entity_id=scope.business_id,
+        )
+        receipts = receipts.filter(warehouse__store__business_entity_id=scope.business_id)
+        payments = payments.filter(linked)
+        returns = returns.filter(linked, warehouse__store__business_entity_id=scope.business_id)
     return queryset.annotate(
         received_sum=_sub(receipts, "total", "purchase_order__supplier"),
         paid_sum=_sub(payments, "amount", "supplier"),

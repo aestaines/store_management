@@ -15,7 +15,7 @@ from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_d
 
 from . import services
 from .forms import OrderForm, PaymentForm, ReturnForm
-from .models import PurchaseOrder, PurchasePayment
+from .models import PurchaseOrder
 from .services import PurchaseError
 
 MANAGE, APPROVE, RECEIVE = "accounts.manage_purchases", "accounts.approve_purchases", "accounts.receive_stock"
@@ -126,7 +126,7 @@ def order_detail(request, pk):
         "po": po, "items": po.items.select_related("variant", "variant__product", "unit"),
         "receipts": po.receipts.filter(warehouse=po.warehouse).select_related("received_by"),
         "payments": po.payments.filter(supplier=po.supplier),
-        "returns": po.returns.all(), "can_manage": request.user.has_perm(MANAGE),
+        "returns": PurchaseScope(request.user).returns().filter(purchase_order=po), "can_manage": request.user.has_perm(MANAGE),
         "can_approve": request.user.has_perm(APPROVE), "can_receive": request.user.has_perm(RECEIVE),
     })
 

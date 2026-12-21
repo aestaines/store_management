@@ -230,7 +230,7 @@ def record_payment(*, supplier, user, amount, method, reference="", paid_on=None
             purchase_order = _locked(access.orders(), purchase_order)
             if purchase_order.supplier_id != supplier.pk:
                 raise PurchaseError("That order belongs to a different supplier.")
-            due = purchase_order.balance_due
+            due = min(purchase_order.balance_due, supplier_balance(supplier, scope=access))
             scope = purchase_order.number
         else:
             due = supplier_balance(supplier, scope=access)
