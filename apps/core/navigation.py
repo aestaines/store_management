@@ -132,7 +132,7 @@ def _link(item, current):
     }
 
 
-def build_navigation(user, current, *, capabilities=(), branch_links=()):
+def build_navigation(user, current, *, capabilities=(), branch_links=(), owner_dashboard=False):
     nav = []
     for entry in NAVIGATION:
         if "section" in entry:
@@ -141,7 +141,7 @@ def build_navigation(user, current, *, capabilities=(), branch_links=()):
                 nav.append({"type": "section", "label": entry["section"]})
                 nav.extend(links)
         elif (entry["url"] == "sales:pos" and "use_pos" in capabilities
-              or entry["url"] == "dashboard:index" and "view_dashboard" in capabilities
+              or entry["url"] == "dashboard:index" and ("view_dashboard" in capabilities or owner_dashboard)
               or _allowed(user, entry)):
             nav.append(_link(entry, current))
     from .module_navigation import arrange
