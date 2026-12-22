@@ -99,3 +99,17 @@ class EffectivePermissionTests(TestCase):
         assignment.is_active = False
         assignment.save(update_fields=["is_active"])
         self.assertFalse(self.lookup().granted)
+
+    def test_operational_resource_read_mapping(self):
+        from apps.accounts.operational_access import resource_read_codes
+        self.assertEqual(resource_read_codes(self.member, self.assignment), set())
+        module = RegisteredModule.objects.create(
+            key="aes.retail.catalog", plugin="aes.retail", definition={}, available=True, enabled=True,
+        )
+        resource = ModuleResource.objects.create(module=module, code="products", name="Products")
+        capability = ResourceCapability.objects.create(resource=resource, action=self.grant.capability.action)
+        grant = JobPositionCapability.objects.create(position=self.position, capability=capability)
+        self.assertEqual(resource_read_codes(self.member, self.assignment), {"view_products"})
+        grant.is_active = False
+        grant.save()
+        self.assertEqual(resource_read_codes(self.member, self.assignment), set())
