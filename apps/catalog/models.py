@@ -10,8 +10,16 @@ code_validator = RegexValidator(r"^[A-Z0-9]{2,6}$", "Use 2 to 6 capital letters 
 
 
 class Category(TimeStampedModel):
-    name = models.CharField(max_length=120, unique=True)
-    code = models.CharField("Code", max_length=6, unique=True, validators=[code_validator],
+    business_entity = models.ForeignKey(
+        "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="+",
+    )
+    ownership_key = models.GeneratedField(
+        expression=models.functions.Coalesce("business_entity", models.Value(0)),
+        output_field=models.BigIntegerField(), db_persist=True,
+    )
+    name = models.CharField(max_length=120)
+    code = models.CharField("Code", max_length=6, validators=[code_validator],
                             help_text="Short code used in generated SKUs, e.g. RICE.")
     description = models.CharField(max_length=255, blank=True)
     image = models.ImageField(upload_to="categories/", blank=True)
@@ -19,6 +27,10 @@ class Category(TimeStampedModel):
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["ownership_key", "name"], name="uniq_category_tenant_name"),
+            models.UniqueConstraint(fields=["ownership_key", "code"], name="uniq_category_tenant_code"),
+        ]
         verbose_name_plural = "categories"
 
     def __str__(self):
@@ -41,21 +53,40 @@ class Subcategory(TimeStampedModel):
 
 
 class Brand(TimeStampedModel):
-    name = models.CharField(max_length=120, unique=True)
+    business_entity = models.ForeignKey(
+        "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="+",
+    )
+    ownership_key = models.GeneratedField(
+        expression=models.functions.Coalesce("business_entity", models.Value(0)),
+        output_field=models.BigIntegerField(), db_persist=True,
+    )
+    name = models.CharField(max_length=120)
     description = models.CharField(max_length=255, blank=True)
     logo = models.ImageField(upload_to="brands/", blank=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["ownership_key", "name"], name="uniq_brand_tenant_name"),
+        ]
 
     def __str__(self):
         return self.name
 
 
 class UnitOfMeasurement(TimeStampedModel):
-    name = models.CharField(max_length=50, unique=True)
-    abbreviation = models.CharField(max_length=10, unique=True)
+    business_entity = models.ForeignKey(
+        "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="+",
+    )
+    ownership_key = models.GeneratedField(
+        expression=models.functions.Coalesce("business_entity", models.Value(0)),
+        output_field=models.BigIntegerField(), db_persist=True,
+    )
+    name = models.CharField(max_length=50)
+    abbreviation = models.CharField(max_length=10)
     allow_decimal = models.BooleanField(
         default=False, help_text="Allow fractional quantities (for example 0.5 kg).",
     )
@@ -63,6 +94,10 @@ class UnitOfMeasurement(TimeStampedModel):
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["ownership_key", "name"], name="uniq_unitofmeasurement_tenant_name"),
+            models.UniqueConstraint(fields=["ownership_key", "abbreviation"], name="uniq_unitofmeasurement_tenant_abbreviation"),
+        ]
         verbose_name = "unit of measurement"
 
     def __str__(self):
@@ -84,6 +119,11 @@ class UnitConversion(TimeStampedModel):
             models.CheckConstraint(condition=Q(factor__gt=0), name="conversion_factor_positive"),
             models.CheckConstraint(condition=~Q(from_unit=models.F("to_unit")), name="conversion_distinct_units"),
         ]
+
+    def clean(self):
+        super().clean()
+        from .reference_ownership import validate_conversion_references
+        validate_conversion_references(self)
 
     def __str__(self):
         scope = f" ({self.product.name})" if self.product_id else ""
@@ -180,6 +220,11 @@ class Product(TimeStampedModel):
 
     def __str__(self):
         return self.name
+
+    def clean(self):
+        super().clean()
+        from .reference_ownership import validate_product_references
+        validate_product_references(self)
 
     def save(self, *args, **kwargs):
         if self.track_expiry:

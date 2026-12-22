@@ -54,7 +54,7 @@ class WorkspaceTests(RoleTestCase):
     def test_dashboard_scope_and_subscription(self):
         synchronize(dry_run=False)
         plan = SubscriptionPlan.objects.create(code="inventory", version=1)
-        plan.modules.set(["aes.retail.catalog", "aes.retail.inventory"])
+        plan.modules.set(["aes.platform.dashboard", "aes.retail.catalog", "aes.retail.inventory"])
         sub = BusinessSubscription.objects.create(business=self.b, plan=plan, starts_at=timezone.now())
         self.owner.store = self.first
         self.owner.save()
@@ -76,7 +76,7 @@ class WorkspaceTests(RoleTestCase):
         self.assertFalse(ctx["can_sales"])
         self.assertTrue(ctx["can_inventory"])
         self.assertEqual(ctx["stock_status"], {"low": 1, "out": 0})
-        self.assertEqual(ctx["valuation"], 120)
+        self.assertNotIn("valuation", ctx)
         self.assertEqual([m.variant_id for m in ctx["recent_movements"]], [second_item.pk])
         self.assertNotIn("expenses_month", ctx)
         category = ExpenseCategory.objects.create(name="Sample expense")
@@ -90,7 +90,9 @@ class WorkspaceTests(RoleTestCase):
         self.assertFalse(self.client.get(url).context["can_inventory"])
         sub.suspended_modules.clear()
         assignment.delete()
-        self.assertFalse(self.client.get(url).context["can_inventory"])
+        self.assertTrue(self.client.get(url).context["can_inventory"])
+        sub.suspended_modules.add("aes.platform.dashboard")
+        self.assertEqual(self.client.get(url).status_code, 403)
 
     def test_personnel_inbox(self):
         member = BusinessEntityStaffMembership.objects.create(

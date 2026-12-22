@@ -137,6 +137,10 @@ class ProductForm(_PriceBarcodeMixin, BootstrapFormMixin, forms.ModelForm):
         super().__init__(*args, **kwargs)
 
         self.user = user
+        for field in ("category", "brand", "base_unit", "purchase_unit", "selling_unit"):
+            self.fields[field].queryset = self.fields[field].queryset.filter(
+                business_entity_id=self.instance.business_entity_id
+            )
         self.can_edit_cost = user is None or user.has_perm(
             "accounts.view_cost_price"
         )
@@ -158,7 +162,7 @@ class ProductForm(_PriceBarcodeMixin, BootstrapFormMixin, forms.ModelForm):
             category_id = self.instance.category_id
 
         subcategories = Subcategory.objects.select_related("category").filter(
-            is_active=True
+            is_active=True, category__business_entity_id=self.instance.business_entity_id
         )
 
         if category_id:
