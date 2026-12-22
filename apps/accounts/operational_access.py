@@ -55,6 +55,37 @@ def position_codes(position, entity):
     return set(policy.get("codes", ())).intersection(ACTIONS)
 
 
+# Explicit resource-to-handler contracts. Never infer write authority from
+# a module-wide grant or a similarly named resource.
+RESOURCE_READ_CONTRACTS = {
+    "view_products": ("aes.retail.catalog", "products", "view"),
+    "view_inventory": ("aes.retail.inventory", "stock", "view"),
+    "view_sales": ("aes.retail.sales", "sales", "view"),
+}
+
+
+def resource_read_codes(member, appointment):
+    from apps.organization.models import JobPositionCapability
+
+    if not appointment or appointment.membership_id != member.pk:
+        return set()
+    if appointment.unit_id and (
+        not appointment.unit.is_active
+        or appointment.unit.business_entity_id != member.business_entity_id
+    ):
+        return set()
+    grants = set(JobPositionCapability.objects.filter(
+        position_id=appointment.position_id, position__is_active=True,
+        position__business_entity_id=member.business_entity_id,
+        is_active=True, capability__is_active=True,
+        capability__resource__is_active=True, capability__action__is_active=True,
+        capability__resource__module__available=True,
+        capability__resource__module__enabled=True,
+    ).values_list("capability__resource__module_id",
+                  "capability__resource__code", "capability__action__code"))
+    return {code for code, contract in RESOURCE_READ_CONTRACTS.items() if contract in grants}
+
+
 def scope_for(member, appointment):
     assignment = UserStoreAssignment.objects.filter(user_id=member.user_id, is_active=True,
         store_id=member.user.store_id, store__business_entity_id=member.business_entity_id,
@@ -149,6 +180,7 @@ def resolve(member, branch=None):
             # Legacy branch approvals authorize scoped reads only. A past
             # checkout revocation must never be reversed on upgrade.
             inherited = approved_defaults(cards) - PRIMARY
+        inherited |= resource_read_codes(member, appointment)
         if primary:
             allowed = exceptions(member, scope_for(member, appointment), decisions, cards)
     if not primary:
