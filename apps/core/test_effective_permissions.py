@@ -80,3 +80,22 @@ class EffectivePermissionTests(TestCase):
         membership.is_active = False
         membership.save(update_fields=["is_active"])
         self.assertFalse(admin(self.staff, self.business).granted)
+
+    def test_restricted_personnel_explicit_grant_requires_valid_scope(self):
+        from apps.accounts.models import BusinessEntityMembership, UserStoreAssignment
+        from apps.stores.models import Store
+        BusinessEntityMembership.objects.filter(user=self.staff, business_entity=self.other).update(is_active=False)
+        self.member.restricted_login = True
+        self.member.lifecycle_status = "active"
+        self.member.is_active = True
+        self.member.save(update_fields=["restricted_login", "lifecycle_status", "is_active"])
+        branch = Store.objects.create(name="Main", code="MAIN", business_entity=self.business)
+        self.staff.store = branch
+        self.staff.save(update_fields=["store"])
+        assignment = UserStoreAssignment.objects.create(user=self.staff, store=branch, is_active=True)
+        self.assertTrue(self.lookup().granted)
+        self.assertFalse(self.lookup(action_code="delete").granted)
+        self.assertFalse(self.lookup(business_id=self.other.pk).granted)
+        assignment.is_active = False
+        assignment.save(update_fields=["is_active"])
+        self.assertFalse(self.lookup().granted)
