@@ -33,6 +33,82 @@ _REPORTS = (
 
 PAGES = (
     Page("dashboard.home", "aes.platform.dashboard", "Dashboard", ("dashboard:index",)),
+    Page("catalog.products", "aes.retail.catalog", "Products", (
+        "catalog:product_list",
+        "catalog:product_bulk_status",
+        "catalog:product_create",
+        "catalog:product_import",
+        "catalog:product_import_template",
+        "catalog:product_export_pdf",
+        "catalog:product_export",
+        "catalog:product_detail",
+        "catalog:product_edit",
+        "catalog:product_toggle",
+        "catalog:product_conversion_create",
+        "catalog:variant_create",
+        "catalog:variant_edit",
+        "catalog:variant_toggle",
+        "catalog:barcode_create",
+        "catalog:barcode_delete",
+        "catalog:variant_label",
+    )),
+    Page("settings.catalog.categories", "aes.retail.catalog", "Categories", (
+        "catalog:category_list",
+        "catalog:category_create",
+        "catalog:category_edit",
+        "catalog:category_toggle",
+        "catalog:category_delete",
+    )),
+    Page("settings.catalog.subcategories", "aes.retail.catalog", "Subcategories", (
+        "catalog:subcategory_list",
+        "catalog:subcategory_create",
+        "catalog:subcategory_edit",
+        "catalog:subcategory_toggle",
+        "catalog:subcategory_delete",
+    )),
+    Page("settings.catalog.brands", "aes.retail.catalog", "Brands", (
+        "catalog:brand_list",
+        "catalog:brand_create",
+        "catalog:brand_edit",
+        "catalog:brand_delete",
+    )),
+    Page("settings.catalog.units", "aes.retail.catalog", "Units", (
+        "catalog:unit_list",
+        "catalog:unit_create",
+        "catalog:unit_edit",
+        "catalog:unit_delete",
+    )),
+    Page("settings.catalog.conversions", "aes.retail.catalog", "Unit conversions", (
+        "catalog:conversion_create",
+    )),
+    Page("catalog.product_cleanup", "aes.retail.catalog", "Product cleanup", (
+        "catalog:product_cleanup",
+        "catalog:product_cleanup_confirm",
+        "catalog:product_cleanup_execute",
+    )),
+    Page("inventory.overview", "aes.retail.inventory", "Stock overview", (
+        "inventory:overview",
+    )),
+    Page("inventory.movements", "aes.retail.inventory", "Stock movements", (
+        "inventory:movement_list",
+    )),
+    Page("inventory.adjustments", "aes.retail.inventory", "Stock adjustments", (
+        "inventory:adjust",
+    )),
+    Page("inventory.transfers", "aes.retail.inventory", "Stock transfers", (
+        "inventory:transfer_list",
+        "inventory:transfer_create",
+        "inventory:transfer_detail",
+    )),
+    Page("inventory.counts", "aes.retail.inventory", "Stock counts", (
+        "inventory:count_list",
+        "inventory:count_create",
+        "inventory:count_detail",
+    )),
+    Page("inventory.expiry", "aes.retail.inventory", "Expiration tracking", (
+        "inventory:expiry",
+        "inventory:expiry_export",
+    )),
     Page("reports.index", "aes.retail.reports", "Reports", ("reports:index",)),
     *(Page("reports." + slug, "aes.retail.reports", label, ("reports:report",), slug)
       for slug, label in _REPORTS),
