@@ -144,3 +144,19 @@ class DashboardPilotIntegrationTests(TestCase):
         with patch("apps.dashboard.page_pilot.render") as render:
             self.assertEqual(self.client.get(reverse("dashboard:index")).status_code, 403)
             render.assert_not_called()
+
+    @override_settings(PAGE_DASHBOARD_PILOT_ENABLED=True)
+    def test_rendered_dashboard_and_sidebar(self, status):
+        self.login_workspace(self.worker)
+        url = reverse("dashboard:index")
+        response = self.client.get(url)
+        self.assertContains(response, "Current workspace")
+        self.assertContains(response, self.branch.name)
+        self.assertTemplateUsed(response, "dashboard/page_pilot.html")
+        self.assertTrue(any(link.get("href") == url for link in response.context["nav"]))
+        self.grant.is_allowed = False
+        self.grant.save(update_fields=["is_allowed"])
+        self.assertEqual(self.client.get(url).status_code, 403)
+        response = self.client.get(reverse("accounts:profile"))
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(any(link.get("href") == url for link in response.context["nav"]))
