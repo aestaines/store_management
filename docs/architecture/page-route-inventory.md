@@ -56,3 +56,21 @@ checkout eligibility. Approval and payment workflows require independent entry
 pages or protected links. Inspect POST dispatch in transfer/count/detail and
 order state transitions before activation. Preserve payment proof privacy,
 invoice lifecycle rules, stock constraints, audit and transaction boundaries.
+
+## Business support routes
+
+| Namespace | Page | Routes |
+|---|---|---|
+| suppliers | purchasing.suppliers | supplier_list, supplier_create, supplier_detail, supplier_edit, supplier_toggle, supplier_product_add, supplier_product_delete |
+| customers | business.customers | customer_list, customer_create, customer_detail, customer_edit, customer_toggle |
+| promotions | business.promotions | list, create, detail, edit, delete, toggle_status |
+| promotions | reports.promotions | report, report_csv, report_excel, report_pdf |
+| expenses | business.expenses | expense_list, expense_create, expense_edit, expense_delete, expense_receipt |
+| expenses | settings.expense_categories | category_list, category_create, category_edit |
+| reports | reports.index | index |
+
+Shared customers:api_search requires scoped lookup for POS and customer pages.
+reports:report dispatches by slug: inventory report identifiers and enforce
+per-report page access before rendering or export. Do not authorize all report
+slugs from a single route name. Expense receipts require private record access;
+supplier-product links and promotion products require tenant ownership checks.
