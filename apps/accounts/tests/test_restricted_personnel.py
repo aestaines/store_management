@@ -168,3 +168,27 @@ class RestrictedPersonnelTests(TestCase):
         output = StringIO()
         call_command("audit_personnel_access", user_id=self.owner.pk, stdout=output)
         self.assertIn("Findings: 0.", output.getvalue())
+
+    def test_reconcile_inactive_admin_grants(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from apps.accounts.models import BusinessEntityMembership, BusinessPermissionGrant, User
+        actor = User.objects.create_superuser(username="reconcile-platform", password="test-password")
+        admin = BusinessEntityMembership.objects.create(
+            business_entity=self.entity, user=self.user,
+            role="administrator", is_active=False,
+        )
+        grant = BusinessPermissionGrant.objects.create(membership=admin, code="legacy.test")
+        args = dict(business_id=self.entity.pk, actor_id=actor.pk, user_id=self.user.pk)
+        output = StringIO()
+        call_command("reconcile_inactive_admin_grants", stdout=output, **args)
+        self.assertIn("Preview: 1 grant(s).", output.getvalue())
+        self.assertTrue(BusinessPermissionGrant.objects.filter(pk=grant.pk).exists())
+        call_command("reconcile_inactive_admin_grants", apply=True, stdout=StringIO(), **args)
+        self.assertFalse(BusinessPermissionGrant.objects.filter(pk=grant.pk).exists())
+        self.assertTrue(BusinessEntityMembership.objects.filter(pk=admin.pk, is_active=False).exists())
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        output = StringIO()
+        call_command("reconcile_inactive_admin_grants", apply=True, stdout=output, **args)
+        self.assertIn("Revoked: 0 grant(s).", output.getvalue())
