@@ -64,3 +64,22 @@ class PageAuthorizationTests(TestCase):
 
     def test_invalid_branch_denied(self, status):
         self.assertFalse(self.resolve(self.owner, branch_id=999999).granted)
+
+    def test_administrator_grant_and_revocation(self, status):
+        from apps.accounts.business_access import add_business_administrator, deactivate_business_membership
+        from .models import AdministratorPageGrant
+
+        admin = User.objects.create_user(username="delegate", email="delegate@example.test")
+        member = add_business_administrator(actor=self.owner, business_entity=self.business, user=admin)
+        self.assertFalse(self.resolve(admin).granted)
+        AdministratorPageGrant.objects.create(membership=member, page=self.page)
+        self.assertTrue(self.resolve(admin).granted)
+        self.assertFalse(self.resolve(admin, branch_id=999999).granted)
+        status.return_value = ModuleStatus(False, "suspended")
+        self.assertFalse(self.resolve(admin).granted)
+        status.return_value = ModuleStatus(True, "ready")
+        deactivate_business_membership(actor=self.owner, business_entity=self.business, user=admin)
+        self.assertFalse(member.page_grants.exists())
+        self.assertFalse(self.resolve(admin).granted)
+        add_business_administrator(actor=self.owner, business_entity=self.business, user=admin)
+        self.assertFalse(self.resolve(admin).granted)
