@@ -45,3 +45,28 @@ grant and revocation, individual overrides, normal page operations, direct
 URL/API denial, inactive accounts, suspended modules, cross-tenant and
 cross-branch object access. Test each module before rollout. Pause unrelated
 module development until authorization foundation is accepted.
+
+## Confirmed design principle: simple grants, protected workflows
+
+The owner confirmed that the permission editor must not expose separate edit,
+delete or other CRUD action checkboxes. Ordinary operations belong to their
+functional page; sensitive or complicated administrative operations must be
+separated into independently authorized pages where appropriate.
+
+Before activating any page, review its data mutations, lifecycle transitions,
+record scope, cost/confidential data exposure, deletion constraints and approval
+requirements. Page access alone does not override these invariants.
+
+For workflows requiring manager or supervisor approval, use separate approval
+pages and enforce maker-checker separation where required. Submitted records
+must not be silently modified; rejection, correction, reversal and resubmission
+must follow explicit state transitions with audit evidence. A job title alone
+does not confer approval authority. Preserve existing stronger safeguards until
+a replacement is verified. Examples for future analysis include purchase
+approval, refunds, stock count approval, attendance corrections, leave approval,
+and payroll approval/release; these examples are not claims of implementation
+or blanket requirements for every business.
+
+Keep tenant, branch, subscription, readiness, object-level access and
+referential integrity checks independent of page grants. Never permit a page
+grant to bypass protected record deletion, approval or ownership rules.
