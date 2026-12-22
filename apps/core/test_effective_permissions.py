@@ -110,6 +110,11 @@ class EffectivePermissionTests(TestCase):
         capability = ResourceCapability.objects.create(resource=resource, action=self.grant.capability.action)
         grant = JobPositionCapability.objects.create(position=self.position, capability=capability)
         self.assertEqual(resource_read_codes(self.member, self.assignment), {"view_products"})
+        self.assertEqual(resource_read_codes(self.member, self.assignment, configured=True), {"view_products"})
         grant.is_active = False
         grant.save()
         self.assertEqual(resource_read_codes(self.member, self.assignment), set())
+        self.assertEqual(resource_read_codes(self.member, self.assignment, configured=True), {"view_products"})
+        legacy = {"view_products", "view_sales"}
+        effective = (legacy - resource_read_codes(self.member, self.assignment, configured=True)) | resource_read_codes(self.member, self.assignment)
+        self.assertEqual(effective, {"view_sales"})
