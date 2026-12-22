@@ -149,3 +149,22 @@ class RestrictedPersonnelTests(TestCase):
         admin.delete()
         self.assertEqual(self.client.get(url).content, portrait)
         self.assertTrue(PersonnelPhoto.objects.filter(membership=self.member).exists())
+
+    def test_scoped_personnel_audit_is_read_only(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from apps.accounts.models import BusinessEntityMembership
+        admin = BusinessEntityMembership.objects.create(
+            business_entity=self.entity, user=self.user,
+            role="administrator", is_active=True,
+        )
+        output = StringIO()
+        call_command("audit_personnel_access", user_id=self.user.pk,
+                     business_id=self.entity.pk, stdout=output)
+        self.assertIn("conflicting active administrator membership", output.getvalue())
+        self.assertIn("No records changed.", output.getvalue())
+        admin.refresh_from_db()
+        self.assertTrue(admin.is_active)
+        output = StringIO()
+        call_command("audit_personnel_access", user_id=self.owner.pk, stdout=output)
+        self.assertIn("Findings: 0.", output.getvalue())
