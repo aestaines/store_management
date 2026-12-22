@@ -35,11 +35,7 @@ class Command(BaseCommand):
                     additions, extras = sync_menus(dry_run=not apply)
                 if options["pages"]:
                     if not apply:
-                        # Preview against the prospective module registry, then roll back.
-                        with transaction.atomic():
-                            synchronize(dry_run=False)
-                            call_command("sync_page_registry", stdout=self.stdout)
-                            transaction.set_rollback(True)
+                        call_command("sync_page_registry", prospective_modules=True, stdout=self.stdout)
                     else:
                         call_command("sync_page_registry", apply=True, stdout=self.stdout)
         except (ValueError, ValidationError) as exc:
