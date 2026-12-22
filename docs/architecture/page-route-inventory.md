@@ -25,3 +25,34 @@ uses access_any. Do not replace these until all handlers, form choices,
 reference ownership, export and import scope have been audited. Catalog
 reference tenant isolation is unfinished on a separate branch. Dashboard is
 the proposed first pilot, after its query scope and links are verified.
+
+## Retail operations route inventory
+
+Namespace is the first column. These are candidate mappings, not live grants.
+
+| Namespace | Page | Routes |
+|---|---|---|
+| sales | pos.checkout | pos, api_terminal_options, api_terminal_acquire, api_terminal_heartbeat, api_terminal_release, api_lookup, api_search, api_preview, api_payment_proof_upload, api_checkout, api_hold |
+| sales | sales.held | hold_list, hold_resume, hold_discard |
+| sales | sales.transactions | sale_list, sale_detail |
+| sales | sales.returns | return_list, return_start, return_detail, return_create |
+| sales | sales.payment_verification | payment_proof_list, payment_proof_image, payment_proof_approve, payment_proof_reject, payment_proof_detail |
+| sales | settings.invoice_series | api_invoice_series_terminal_options, invoice_series_list, invoice_series_create, invoice_series_detail, invoice_series_edit, invoice_series_action, invoice_series_replacement |
+| inventory | inventory.overview | overview |
+| inventory | inventory.movements | movement_list |
+| inventory | inventory.adjustments | adjust |
+| inventory | inventory.transfers | transfer_list, transfer_create, transfer_detail |
+| inventory | inventory.counts | count_list, count_create, count_detail |
+| inventory | inventory.expiry | expiry, expiry_export |
+| purchases | purchases.orders | order_list, order_create, order_detail, order_edit, order_print, order_submit, order_draft, order_cancel |
+| purchases | purchases.approvals | order_approve |
+| purchases | purchases.receiving | order_receive, receipt_list, receipt_detail |
+| purchases | purchases.payments | payment_create |
+| purchases | purchases.returns | return_list, return_create, return_detail |
+
+Shared sales receipt route needs explicit sale ownership and branch scope for
+POS and transaction users. Held-sale resume must also validate terminal and
+checkout eligibility. Approval and payment workflows require independent entry
+pages or protected links. Inspect POST dispatch in transfer/count/detail and
+order state transitions before activation. Preserve payment proof privacy,
+invoice lifecycle rules, stock constraints, audit and transaction boundaries.
