@@ -108,6 +108,11 @@ class UnitConversion(TimeStampedModel):
             models.CheckConstraint(condition=~Q(from_unit=models.F("to_unit")), name="conversion_distinct_units"),
         ]
 
+    def clean(self):
+        super().clean()
+        from .reference_ownership import validate_conversion_references
+        validate_conversion_references(self)
+
     def __str__(self):
         scope = f" ({self.product.name})" if self.product_id else ""
         return f"1 {self.from_unit.abbreviation} = {self.factor.normalize():f} {self.to_unit.abbreviation}{scope}"
@@ -203,6 +208,11 @@ class Product(TimeStampedModel):
 
     def __str__(self):
         return self.name
+
+    def clean(self):
+        super().clean()
+        from .reference_ownership import validate_product_references
+        validate_product_references(self)
 
     def save(self, *args, **kwargs):
         if self.track_expiry:
