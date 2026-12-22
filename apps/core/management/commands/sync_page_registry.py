@@ -33,6 +33,9 @@ class Command(BaseCommand):
             old = routes.get((route, slug or ""))
             if old and old.page_id != definition.key:
                 raise CommandError("Route ownership changed: " + route)
+            page = existing.get(definition.key)
+            if old is None and page is not None and page.is_active:
+                raise CommandError("Review route expansion of active page before synchronization: " + definition.key + " / " + route)
         desired = {(route, slug or "") for route, slug in selectors}
         stale = set(routes) - desired
         # Retain historical pages, but remove obsolete route selectors.
