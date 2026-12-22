@@ -32,6 +32,64 @@ _REPORTS = (
 )
 
 PAGES = (
+    Page("organization.structure", "aes.platform.organization", "Organization structure", (
+        "organization:index",
+        "organization:overview",
+    )),
+    Page("organization.appointments", "aes.platform.organization", "Personnel assignments", (
+        "organization:bulk_position",
+        "organization:position_personnel",
+        "organization:supervisor_options",
+        "organization:reporting",
+        "organization:personnel",
+        "organization:appointment",
+    )),
+    Page("administration.personnel", "aes.platform.personnel", "Personnel", (
+        "accounts:personnel_create",
+        "accounts:personnel_photo",
+        "accounts:personnel_branches",
+        "accounts:personnel_edit",
+        "accounts:personnel_list",
+        "accounts:personnel_lifecycle",
+        "accounts:personnel_invitation",
+        "accounts:personnel_bulk_invitations",
+        "accounts:personnel_import",
+        "accounts:personnel_import_template",
+        "accounts:personnel_import_history",
+        "accounts:personnel_import_rejected",
+    )),
+    Page("administration.business_users", "aes.platform.personnel", "Business users", (
+        "accounts:business_user_list",
+    )),
+    Page("settings.branches", "aes.platform.settings", "Branches", (
+        "stores:store_create",
+        "stores:store_edit",
+    )),
+    Page("settings.warehouses", "aes.platform.settings", "Warehouses", (
+        "stores:warehouse_create",
+        "stores:warehouse_edit",
+        "stores:warehouse_toggle",
+    )),
+    Page("settings.terminals", "aes.platform.settings", "POS terminals", (
+        "stores:pos_terminal_create",
+        "stores:pos_terminal_edit",
+    )),
+    Page("settings.regulatory", "aes.platform.settings", "Regulatory approvals", (
+        "stores:api_regulatory_approval_terminal_options",
+        "stores:regulatory_approval_list",
+        "stores:regulatory_approval_create",
+        "stores:regulatory_approval_edit",
+        "stores:regulatory_approval_action",
+    )),
+    Page("business.collaboration", "aes.platform.collaboration", "Mail and chat", (
+        "core:communications",
+        "core:messages",
+        "core:chat_file",
+    )),
+    Page("administration.audit", "aes.platform.audit", "Audit logs", (
+        "audit_logs:list",
+        "audit_logs:detail",
+    )),
     Page("pos.checkout", "aes.retail.pos", "POS Terminal", (
         "sales:pos",
         "sales:api_terminal_options",
