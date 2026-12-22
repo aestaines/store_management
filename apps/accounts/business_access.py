@@ -205,6 +205,15 @@ def add_business_administrator(*, actor, business_entity, user):
 
 
 def _clear_delegated_grants(*, actor, membership, reason):
+    page_keys = sorted(membership.page_grants.values_list("page_id", flat=True))
+    if page_keys:
+        membership.page_grants.all().delete()
+        record(
+            Action.PERMISSION_CHANGE, "accounts", user=actor, instance=membership,
+            old={"page_keys": page_keys},
+            new={"page_keys": [], "business_entity_id": membership.business_entity_id},
+            message=reason,
+        )
     previous = sorted(membership.permission_grants.values_list("code", flat=True))
     if previous:
         membership.permission_grants.all().delete()
