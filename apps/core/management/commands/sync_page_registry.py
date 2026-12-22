@@ -1,7 +1,8 @@
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from apps.core.models import PageRoute, RegisteredModule, RegisteredPage
+from apps.core.models import AdministratorPageGrant, PageRoute, RegisteredModule, RegisteredPage
+from apps.organization.models import JobPositionPageAccess, PersonnelPageOverride
 from apps.core.page_registry import PAGES, build_indexes
 
 
@@ -36,6 +37,11 @@ class Command(BaseCommand):
             page = existing.get(definition.key)
             if old is None and page is not None and page.is_active:
                 raise CommandError("Review route expansion of active page before synchronization: " + definition.key + " / " + route)
+            if old is None and page is not None and not page.is_active:
+                if (JobPositionPageAccess.objects.filter(page_id=page.pk).exists()
+                        or PersonnelPageOverride.objects.filter(page_id=page.pk).exists()
+                        or AdministratorPageGrant.objects.filter(page_id=page.pk).exists()):
+                    raise CommandError("Review route expansion of inactive page with retained grants: " + definition.key + " / " + route)
         desired = {(route, slug or "") for route, slug in selectors}
         stale = set(routes) - desired
         # Retain historical pages, but remove obsolete route selectors.
