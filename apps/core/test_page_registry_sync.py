@@ -55,3 +55,16 @@ class PageRegistrySyncTests(TestCase):
             self.sync(True)
         self.assertFalse(RegisteredPage.objects.get(pk=page.key).is_active)
         self.assertFalse(PageRoute.objects.filter(page_id=page.key).exists())
+
+    def test_active_page_route_expansion_is_rejected(self):
+        self.sync(True)
+        page = PAGES[0]
+        RegisteredPage.objects.filter(pk=page.key).update(is_active=True)
+        expanded = Page(page.key, page.module, page.label, page.routes + ("test:new_route",), page.slug)
+        before = list(PageRoute.objects.order_by("pk").values())
+        with patch("apps.core.management.commands.sync_page_registry.PAGES", (expanded,) + PAGES[1:]):
+            for apply in (False, True):
+                with self.assertRaisesMessage(CommandError, "Review route expansion"):
+                    self.sync(apply)
+        self.assertEqual(list(PageRoute.objects.order_by("pk").values()), before)
+        self.assertTrue(RegisteredPage.objects.get(pk=page.key).is_active)
