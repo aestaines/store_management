@@ -45,3 +45,28 @@ class PageRegistryTests(SimpleTestCase):
         self.assertEqual(page_for_route("inventory:transfer_create").key, "inventory.transfers")
         self.assertEqual(page_for_route("inventory:adjust").key, "inventory.adjustments")
         self.assertEqual(page_for_route("inventory:expiry_export").key, "inventory.expiry")
+
+    def test_retail_page_boundaries(self):
+        cases = {
+            "sales:api_checkout": "pos.checkout",
+            "sales:api_payment_proof_upload": "pos.checkout",
+            "sales:payment_proof_approve": "sales.payment_verification",
+            "sales:hold_resume": "sales.held",
+            "purchases:order_submit": "purchases.orders",
+            "purchases:order_approve": "purchases.approvals",
+            "purchases:order_receive": "purchases.receiving",
+            "purchases:payment_create": "purchases.payments",
+            "expenses:category_edit": "settings.expense_categories",
+            "promotions:report_pdf": "reports.promotions",
+        }
+        for route, key in cases.items():
+            with self.subTest(route=route):
+                self.assertEqual(page_for_route(route).key, key)
+        self.assertIsNone(page_for_route("sales:receipt"))
+        self.assertIsNone(page_for_route("customers:api_search"))
+
+    def test_registered_modules_exist(self):
+        from apps.core.module_manifests import PLUGINS
+        keys = {plugin.key + "." + module.key
+                for plugin in PLUGINS for module in plugin.modules}
+        self.assertTrue(all(page.module in keys for page in PAGES))
