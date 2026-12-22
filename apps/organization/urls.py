@@ -1,8 +1,9 @@
 from django.urls import path
-from . import capability_views, role_planner, views
+from . import capability_views, page_editor_views, role_planner, views
 
 app_name = "organization"
 urlpatterns = [
+    path("<int:business_id>/positions/<int:position_id>/pages/", page_editor_views.editor, name="position_pages"),
     path("<int:business_id>/positions/<int:position_id>/capabilities/", capability_views.editor, name="position_capabilities"),
     path("<int:business_id>/positions/<int:position_id>/roles/", role_planner.planner, name="position_roles"),
     path("<int:business_id>/positions/<int:position_id>/assign/", views.bulk_position, name="bulk_position"),
