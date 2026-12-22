@@ -68,3 +68,44 @@ class PageRegistrySyncTests(TestCase):
                     self.sync(apply)
         self.assertEqual(list(PageRoute.objects.order_by("pk").values()), before)
         self.assertTrue(RegisteredPage.objects.get(pk=page.key).is_active)
+
+    def test_inactive_page_with_retained_permissions_rejects_expansion(self):
+        from apps.accounts.business_access import create_business_entity, add_business_administrator
+        from apps.accounts.models import User, BusinessEntityStaffMembership
+        from apps.core.models import AdministratorPageGrant
+        from apps.organization.models import JobPosition, JobPositionPageAccess, PersonnelPageOverride
+
+        self.sync(True)
+        owner = User.objects.create_user(username="owner", email="owner@example.test")
+        worker = User.objects.create_user(username="worker", email="worker@example.test")
+        admin = User.objects.create_user(username="delegate", email="delegate@example.test")
+        business = create_business_entity(owner=owner, code="ONE", registered_name="One")
+        add_business_administrator(actor=owner, business_entity=business, user=admin)
+        from apps.accounts.models import BusinessEntityMembership
+        membership = BusinessEntityMembership.objects.get(business_entity=business, user=admin)
+        staff = BusinessEntityStaffMembership.objects.create(
+            business_entity=business, user=worker, created_by=owner,
+            employee_id="EMP001", lifecycle_status="active", is_active=True,
+        )
+        position = JobPosition.objects.create(business_entity=business, code="cashier", title="Cashier")
+        page = PAGES[0]
+        expanded = Page(page.key, page.module, page.label, page.routes + ("test:new_route",), page.slug)
+        before = list(PageRoute.objects.order_by("pk").values())
+        cases = (
+            (JobPositionPageAccess, {"position": position, "is_allowed": True}),
+            (PersonnelPageOverride, {"membership": staff, "decision": "allow"}),
+            (AdministratorPageGrant, {"membership": membership}),
+        )
+        with patch("apps.core.management.commands.sync_page_registry.PAGES", (expanded,) + PAGES[1:]):
+            for model, fields in cases:
+                with self.subTest(model=model.__name__):
+                    grant = model.objects.create(page_id=page.key, **fields)
+                    for apply in (False, True):
+                        with self.assertRaisesMessage(CommandError, "inactive page with retained grants"):
+                            self.sync(apply)
+                    self.assertEqual(list(PageRoute.objects.order_by("pk").values()), before)
+                    self.assertTrue(model.objects.filter(pk=grant.pk).exists())
+                    grant.delete()
+            self.sync(True)
+        self.assertTrue(PageRoute.objects.filter(page_id=page.key, route_name="test:new_route").exists())
+        self.assertFalse(RegisteredPage.objects.get(pk=page.key).is_active)
