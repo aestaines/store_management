@@ -61,6 +61,11 @@ RESOURCE_READ_CONTRACTS = {
     "view_products": ("aes.retail.catalog", "products", "view"),
     "view_inventory": ("aes.retail.inventory", "stock", "view"),
     "view_sales": ("aes.retail.sales", "sales", "view"),
+    "view_dashboard": ("aes.platform.dashboard", "dashboard", "view"),
+    "use_pos": ("aes.retail.pos", "checkout", "open"),
+    "apply_discounts": ("aes.retail.pos", "checkout", "discount"),
+    "hold_sale": ("aes.retail.pos", "held_sales", "hold"),
+    "resume_sale": ("aes.retail.pos", "held_sales", "resume"),
 }
 
 
