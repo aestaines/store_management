@@ -1,5 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Business Administrators{% endblock %}
+{% block title %}Business Administrators{% if can_manage %}{% for member in memberships %}{% if not member.is_active and member.role == "administrator" and member.user_id != entity.primary_owner_id %}
+<div class="modal fade" id="purge-admin-{{ member.pk }}" tabindex="-1" aria-labelledby="purge-title-{{ member.pk }}" aria-hidden="true"><div class="modal-dialog"><div class="modal-content">
+<div class="modal-header"><h5 class="modal-title" id="purge-title-{{ member.pk }}">Remove Administrator</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+<form method="post" action="{% url 'stores:business_administrator_purge' entity.pk member.pk %}">{% csrf_token %}
+<div class="modal-body"><p>Remove the inactive administrator assignment for <strong>{{ member.user.username }}</strong> from {{ entity.registered_name }}?</p><p>The login account, personnel records and independent staff permissions remain unchanged.</p></div>
+<div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger">Remove administrator</button></div>
+</form></div></div></div>
+{% endif %}{% endfor %}{% endif %}
+{% endblock %}
 {% block heading %}Business Users{% endblock %}
 {% block content %}
 {% include "accounts/includes/business_user_tabs.html" with tab="administrators" business=entity.pk only %}
@@ -37,17 +45,17 @@
 <tbody>{% for member in memberships %}
 <tr><td>{{ member.user.get_full_name|default:member.user.username }}<div class="small text-muted">@{{ member.user.username }}</div></td>
 <td>{% if member.user_id == entity.primary_owner_id %}Primary owner{% else %}{{ member.get_role_display }}{% if member.role == "administrator" %}<div class="small text-muted">{{ member.permission_count }} permission{{ member.permission_count|pluralize }}</div>{% endif %}{% endif %}</td>
-<td>{% if member.is_active and member.user.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>{% if can_manage %}<td class="text-end">{% if member.user_id == entity.primary_owner_id %}<i class="fa-solid fa-lock text-muted" title="Primary owner protected"></i>{% elif member.is_active and member.role == "administrator" %}{% if member.user.is_active %}<a class="btn org-icon me-1" href="{% url 'stores:business_administrator_permissions' entity.pk member.pk %}" title="Manage permissions" aria-label="Manage permissions"><i class="fa-solid fa-shield-halved"></i></a>{% endif %}<button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#remove-admin-{{ member.pk }}" title="Remove administrator" aria-label="Remove administrator"><i class="fa-solid fa-user-minus"></i></button>{% elif not member.is_active and member.user.is_active and member.role == "administrator" %}<a class="btn btn-sm btn-outline-success" href="{% url 'stores:business_administrator_add' entity.pk %}?user={{ member.user_id }}" title="Review reactivation" aria-label="Review reactivation"><i class="fa-solid fa-user-plus"></i></a>{% endif %}</td>{% endif %}</tr>
+<td>{% if member.is_active and member.user.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>{% if can_manage %}<td class="text-end">{% if member.user_id == entity.primary_owner_id %}<i class="fa-solid fa-lock text-muted" title="Primary owner protected"></i>{% elif member.is_active and member.role == "administrator" %}{% if member.user.is_active %}<a class="btn org-icon me-1" href="{% url 'stores:business_administrator_permissions' entity.pk member.pk %}" title="Manage permissions" aria-label="Manage permissions"><i class="fa-solid fa-shield-halved"></i></a>{% endif %}<button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#remove-admin-{{ member.pk }}" title="Revoke administrator access" aria-label="Revoke administrator access"><i class="fa-solid fa-user-minus"></i></button>{% elif not member.is_active and member.role == "administrator" %}{% if member.user.is_active %}<a class="btn btn-sm btn-outline-success" href="{% url 'stores:business_administrator_add' entity.pk %}?user={{ member.user_id }}" title="Review reactivation" aria-label="Review reactivation"><i class="fa-solid fa-user-plus"></i></a>{% endif %}<button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#purge-admin-{{ member.pk }}" title="Remove inactive administrator" aria-label="Remove inactive administrator"><i class="fa-solid fa-trash"></i></button>{% endif %}</td>{% endif %}</tr>
 {% empty %}<tr><td colspan="{% if can_manage %}4{% else %}3{% endif %}" class="text-center text-muted">No administrative memberships.</td></tr>{% endfor %}</tbody>
 </table></div>
 {% include "partials/_pagination.html" %}
 <div class="card-footer small text-muted">Administrative membership does not automatically grant branch or POS access.</div></div>
 {% if can_manage %}{% for member in memberships %}{% if member.is_active and member.role == "administrator" and member.user_id != entity.primary_owner_id %}
 <div class="modal fade" id="remove-admin-{{ member.pk }}" tabindex="-1" aria-labelledby="remove-admin-title-{{ member.pk }}" aria-hidden="true"><div class="modal-dialog"><div class="modal-content">
-<div class="modal-header"><h5 class="modal-title" id="remove-admin-title-{{ member.pk }}">Remove Administrator</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+<div class="modal-header"><h5 class="modal-title" id="remove-admin-title-{{ member.pk }}">Revoke Administrator Access</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
 <form method="post" action="{% url 'stores:business_administrator_remove' entity.pk member.pk %}">{% csrf_token %}
-<div class="modal-body"><p>Are you sure you want to remove this administrator?</p><p><strong>{{ member.user.get_full_name|default:member.user.username }}</strong> (@{{ member.user.username }})<br>{{ entity.registered_name }}</p><p class="text-muted mb-0">Administrative membership will be deactivated. The global account, personnel records and independent staff permissions remain unchanged.</p></div>
-<div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger">Remove administrator</button></div>
+<div class="modal-body"><p>Are you sure you want to revoke administrative access?</p><p><strong>{{ member.user.get_full_name|default:member.user.username }}</strong> (@{{ member.user.username }})<br>{{ entity.registered_name }}</p><p class="text-muted mb-0">Administrative membership will be deactivated. The global account, personnel records and independent staff permissions remain unchanged.</p></div>
+<div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger">Revoke access</button></div>
 </form></div></div></div>
 {% endif %}{% endfor %}{% endif %}
 
