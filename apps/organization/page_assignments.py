@@ -57,3 +57,46 @@ def replace_position_pages(*, actor, business_id, position_id, page_keys,
                new={"business_entity_id": business.pk, "page_keys": sorted(desired)},
                message="Job position page access replaced.")
     return position
+
+
+@transaction.atomic
+def replace_personnel_page_overrides(*, actor, business_id, membership_id,
+                                     overrides, expected_overrides, expected_editable):
+    """Replace visible exceptions; omitted keys inherit the position policy."""
+    from apps.accounts.models import BusinessEntityStaffMembership
+    from .models import PersonnelPageOverride
+
+    business = lock_owned_business(actor, business_id)
+    member = BusinessEntityStaffMembership.objects.select_for_update().filter(
+        pk=membership_id, business_entity=business, is_active=True,
+        lifecycle_status="active", user__is_active=True,
+        user__is_superuser=False, user__is_staff=False,
+    ).first()
+    if member is None or business_administration_role(member.user, business) is not None:
+        raise PermissionDenied("Choose active operational personnel in this business.")
+    if member.user.groups.exists() or member.user.user_permissions.exists():
+        raise PermissionDenied("Resolve legacy global permissions before assigning exceptions.")
+    editable = editable_pages(business.pk)
+    requested = dict(overrides)
+    if not set(requested) <= editable:
+        raise PermissionDenied("A requested page is unavailable to this business.")
+    if any(value not in PersonnelPageOverride.Decision.values for value in requested.values()):
+        raise ValidationError("Choose allow or deny; omit inherited pages.")
+    previous = dict(member.page_overrides.values_list("page_id", "decision"))
+    visible = {key: value for key, value in previous.items() if key in editable}
+    if set(expected_editable) != editable or dict(expected_overrides) != visible:
+        raise ValidationError("Page exceptions changed. Reload and review before saving.")
+    desired = {key: value for key, value in previous.items() if key not in editable}
+    desired.update(requested)
+    member.page_overrides.filter(page_id__in=set(previous) - set(desired)).delete()
+    for key, value in sorted(desired.items()):
+        if previous.get(key) != value:
+            PersonnelPageOverride.objects.update_or_create(
+                membership=member, page_id=key, defaults={"decision": value},
+            )
+    if previous != desired:
+        record(Action.PERMISSION_CHANGE, "organization", user=actor, instance=member,
+               old={"page_overrides": previous},
+               new={"business_entity_id": business.pk, "page_overrides": desired},
+               message="Personnel page exceptions replaced.")
+    return member
