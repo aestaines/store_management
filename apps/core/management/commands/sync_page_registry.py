@@ -4,6 +4,8 @@ from django.db import transaction
 from apps.core.models import AdministratorPageGrant, PageRoute, RegisteredModule, RegisteredPage
 from apps.organization.models import JobPositionPageAccess, PersonnelPageOverride
 from apps.core.page_registry import PAGES, build_indexes
+from apps.core.module_manifests import PLUGINS
+from apps.core.registry import validate
 
 
 class Command(BaseCommand):
@@ -11,19 +13,31 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--apply", action="store_true")
+        parser.add_argument("--prospective-modules", action="store_true",
+                            help="Preview against validated module manifests without writing module rows.")
 
     @transaction.atomic
     def handle(self, *args, **options):
         apply = options["apply"]
         definitions, selectors = build_indexes(PAGES)
-        modules = set(RegisteredModule.objects.select_for_update().order_by("pk")
-                      .values_list("pk", flat=True))
+        if apply and options["prospective_modules"]:
+            raise CommandError("--prospective-modules is preview-only.")
+        module_query = RegisteredModule.objects.order_by("pk")
+        page_query = RegisteredPage.objects.all()
+        route_query = PageRoute.objects.all()
+        if apply:
+            module_query = module_query.select_for_update()
+            page_query = page_query.select_for_update()
+            route_query = route_query.select_for_update()
+        modules = set(module_query.values_list("pk", flat=True))
+        if options["prospective_modules"]:
+            modules.update(validate(PLUGINS))
         missing = sorted({p.module for p in PAGES} - modules)
         if missing:
             raise CommandError("Register modules first: " + ", ".join(missing))
 
-        existing = {p.pk: p for p in RegisteredPage.objects.select_for_update()}
-        routes = {(r.route_name, r.slug): r for r in PageRoute.objects.select_for_update()}
+        existing = {p.pk: p for p in page_query}
+        routes = {(r.route_name, r.slug): r for r in route_query}
         changes = []
         # Reject identity changes rather than silently transferring existing grants.
         for key, definition in definitions.items():
