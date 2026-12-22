@@ -66,7 +66,7 @@ def app_context(request):
                 branch_links.append(dict(type="link", label=label, icon="fa-list", module_key=f"aes.retail.{module}",
                     href=f"{href}?branch={navigation_state['branch'].pk}", active=request.path == href))
         ctx["nav"] = build_navigation(user, current, capabilities=getattr(request, "operational_access", ()),
-                                      branch_links=branch_links)
+                                      branch_links=branch_links, workspace_branch=ctx["workspace_branch"])
         ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)
         ctx["workspace"]["page"] = current.split(":")[-1].replace("_", " ").capitalize()
 
