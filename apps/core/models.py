@@ -512,3 +512,31 @@ class ResourceCapability(TimeStampedModel):
     def save(self, *args, **kwargs):
         self.full_clean()
         return super().save(*args, **kwargs)
+
+
+class RegisteredPage(TimeStampedModel):
+    """Deployment metadata; registration never grants access."""
+
+    key = models.CharField(max_length=120, primary_key=True)
+    module = models.ForeignKey(RegisteredModule, on_delete=models.PROTECT, related_name="pages")
+    label = models.CharField(max_length=120)
+    is_active = models.BooleanField(default=False)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("key",)
+
+
+class PageRoute(models.Model):
+    """Exact route selector; empty slug denotes a non-dispatched route."""
+
+    page = models.ForeignKey(RegisteredPage, on_delete=models.PROTECT, related_name="routes")
+    route_name = models.CharField(max_length=150)
+    slug = models.CharField(max_length=100, blank=True, default="")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=["route_name", "slug"], name="core_page_route_selector"),
+            models.CheckConstraint(condition=~models.Q(route_name=""), name="core_page_route_nonempty"),
+        ]
