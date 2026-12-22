@@ -39,8 +39,8 @@ def security_classification(page_key):
         return PageSecurity.REVIEW_REQUIRED
     if page_key in _OWNER_CONTROLLED:
         return PageSecurity.OWNER_CONTROLLED
-    if page_key in _SENSITIVE or page_key.startswith("reports."):
-        return PageSecurity.SENSITIVE
     if page_key in _OPERATIONAL:
         return PageSecurity.OPERATIONAL
+    if page_key in _SENSITIVE or page_key.startswith("reports."):
+        return PageSecurity.SENSITIVE
     return PageSecurity.REVIEW_REQUIRED
