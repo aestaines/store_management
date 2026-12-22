@@ -121,3 +121,29 @@ class RestrictedPersonnelTests(TestCase):
             self.assertIn(reverse("sales:hold_list"), expanded)
             self.assertIn(reverse("dashboard:index"), expanded)
             self.assertNotIn(reverse("organization:index"), expanded)
+
+    def test_portrait_survives_inactive_administrator_history(self):
+        from io import BytesIO
+        from PIL import Image
+        from apps.accounts.models import BusinessEntityMembership, PersonnelPhoto
+        buf = BytesIO()
+        Image.new("RGB", (32, 32)).save(buf, "JPEG")
+        portrait = buf.getvalue()
+        PersonnelPhoto.objects.create(membership=self.member, content=portrait)
+        admin = BusinessEntityMembership.objects.create(
+            business_entity=self.entity, user=self.user,
+            role="administrator", is_active=False,
+        )
+        url = reverse("accounts:profile_photo")
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, portrait)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        admin.is_active = True
+        admin.save(update_fields=["is_active"])
+        self.assertEqual(self.client.get(url).status_code, 403)
+        admin.is_active = False
+        admin.save(update_fields=["is_active"])
+        admin.delete()
+        self.assertEqual(self.client.get(url).content, portrait)
+        self.assertTrue(PersonnelPhoto.objects.filter(membership=self.member).exists())
