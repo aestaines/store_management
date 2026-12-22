@@ -6,9 +6,9 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import resolve, reverse
 
 from apps.accounts.business_access import create_business_entity
-from apps.accounts.models import User, BusinessEntityStaffMembership, UserStoreAssignment
+from apps.accounts.models import User, BusinessEntityStaffMembership, UserStoreAssignment, BusinessEntityMembership
 from apps.core.entitlements import ModuleStatus
-from apps.core.models import RegisteredModule, RegisteredPage, PageRoute
+from apps.core.models import RegisteredModule, RegisteredPage, PageRoute, AdministratorPageGrant
 from apps.core.page_navigation import build_page_navigation
 from apps.organization.models import JobPosition, PersonnelPositionAssignment, JobPositionPageAccess, PersonnelPageOverride
 from apps.stores.models import Store
@@ -20,6 +20,7 @@ from .page_pilot import index
 class DashboardPilotIntegrationTests(TestCase):
     def setUp(self):
         owner = User.objects.create_user(username="pilot-owner", email="owner@example.test")
+        self.owner = owner
         self.worker = User.objects.create_user(username="pilot-worker", email="worker@example.test")
         business = create_business_entity(owner=owner, code="PILOT", registered_name="Pilot")
         self.branch = Store.objects.create(name="Main", code="MAIN", business_entity=business)
@@ -96,3 +97,27 @@ class DashboardPilotIntegrationTests(TestCase):
             response = self.client.get(url)
             self.assertEqual(response.status_code, 403)
             render.assert_called_once()
+
+    def login_workspace(self, user):
+        self.client.force_login(user)
+        session = self.client.session
+        session[KEY] = self.branch.pk
+        session.save()
+
+    @override_settings(PAGE_DASHBOARD_PILOT_ENABLED=True)
+    def test_owner_and_administrator_http_access(self, status):
+        url = reverse("dashboard:index")
+        admin = User.objects.create_user(username="pilot-admin", email="admin@example.test")
+        membership = BusinessEntityMembership.objects.create(
+            business_entity=self.branch.business_entity, user=admin, role="administrator", is_active=True)
+        UserStoreAssignment.objects.update_or_create(user=admin, store=self.branch,
+                                                     defaults={"is_active": True})
+        with patch("apps.dashboard.page_pilot.render", return_value=HttpResponse("Pilot dashboard")):
+            self.login_workspace(self.owner)
+            self.assertContains(self.client.get(url), "Pilot dashboard")
+            self.login_workspace(admin)
+            self.assertEqual(self.client.get(url).status_code, 403)
+            grant = AdministratorPageGrant.objects.create(membership=membership, page=self.page)
+            self.assertContains(self.client.get(url), "Pilot dashboard")
+            grant.delete()
+            self.assertEqual(self.client.get(url).status_code, 403)
