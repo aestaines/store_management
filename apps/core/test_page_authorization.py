@@ -83,3 +83,36 @@ class PageAuthorizationTests(TestCase):
         self.assertFalse(self.resolve(admin).granted)
         add_business_administrator(actor=self.owner, business_entity=self.business, user=admin)
         self.assertFalse(self.resolve(admin).granted)
+
+    def test_real_personnel_branch_scope_and_revocation(self, status):
+        from apps.accounts.models import UserStoreAssignment
+        from apps.stores.models import Store
+
+        primary = Store.objects.create(name="Main", code="MAIN", business_entity=self.business)
+        secondary = Store.objects.create(name="Secondary", code="SECOND", business_entity=self.business)
+        other = create_business_entity(owner=self.owner, code="TWO", registered_name="Two")
+        foreign = Store.objects.create(name="Foreign", code="FOREIGN", business_entity=other)
+        self.worker.store = primary
+        self.worker.save(update_fields=["store"])
+        assignment, _ = UserStoreAssignment.objects.update_or_create(
+            user=self.worker, store=primary, defaults={"is_active": True})
+        JobPositionPageAccess.objects.create(position=self.position, page=self.page, is_allowed=True)
+
+        self.assertTrue(self.resolve(self.worker, branch_id=primary.pk).granted)
+        self.assertFalse(self.resolve(self.worker, branch_id=secondary.pk).granted)
+        self.assertFalse(self.resolve(self.worker, branch_id=foreign.pk).granted)
+        self.assertFalse(resolve_page_access(actor=self.worker, business_id=other.pk,
+                                            page_key=self.page.pk, branch_id=foreign.pk).granted)
+
+        extra, _ = UserStoreAssignment.objects.update_or_create(
+            user=self.worker, store=secondary, defaults={"is_active": True})
+        self.assertTrue(self.resolve(self.worker, branch_id=secondary.pk).granted)
+        extra.is_active = False
+        extra.save(update_fields=["is_active"])
+        self.assertFalse(self.resolve(self.worker, branch_id=secondary.pk).granted)
+        self.assertTrue(self.resolve(self.worker, branch_id=primary.pk).granted)
+
+        assignment.is_active = False
+        assignment.save(update_fields=["is_active"])
+        self.assertFalse(self.resolve(self.worker, branch_id=primary.pk).granted)
+        self.assertFalse(self.resolve(self.worker).granted)
