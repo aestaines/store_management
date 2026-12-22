@@ -1,0 +1,68 @@
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
+
+from apps.core.models import PageRoute, RegisteredModule, RegisteredPage
+from apps.core.page_registry import PAGES, build_indexes
+
+
+class Command(BaseCommand):
+    help = "Preview or synchronize trusted page metadata. Never assigns permissions."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--apply", action="store_true")
+
+    @transaction.atomic
+    def handle(self, *args, **options):
+        apply = options["apply"]
+        definitions, selectors = build_indexes(PAGES)
+        modules = set(RegisteredModule.objects.select_for_update().order_by("pk")
+                      .values_list("pk", flat=True))
+        missing = sorted({p.module for p in PAGES} - modules)
+        if missing:
+            raise CommandError("Register modules first: " + ", ".join(missing))
+
+        existing = {p.pk: p for p in RegisteredPage.objects.select_for_update()}
+        routes = {(r.route_name, r.slug): r for r in PageRoute.objects.select_for_update()}
+        changes = []
+        # Reject identity changes rather than silently transferring existing grants.
+        for key, definition in definitions.items():
+            old = existing.get(key)
+            if old and old.module_id != definition.module:
+                raise CommandError("Page module changed: " + key)
+        for (route, slug), definition in selectors.items():
+            old = routes.get((route, slug or ""))
+            if old and old.page_id != definition.key:
+                raise CommandError("Route ownership changed: " + route)
+        desired = {(route, slug or "") for route, slug in selectors}
+        stale = set(routes) - desired
+        # Retain historical pages, but remove obsolete route selectors.
+        for selector in sorted(stale):
+            changes.append("Remove obsolete route " + repr(selector))
+            if apply:
+                routes[selector].delete()
+        for key, old in sorted(existing.items()):
+            if key not in definitions and old.is_active:
+                changes.append("Deactivate obsolete page " + key)
+                if apply:
+                    old.is_active = False
+                    old.save(update_fields=["is_active", "updated_at"])
+        for key, definition in definitions.items():
+            old = existing.get(key)
+            if old is None:
+                changes.append("Register inactive page " + key)
+                if apply:
+                    RegisteredPage.objects.create(key=key, module_id=definition.module,
+                                                  label=definition.label, is_active=False)
+            elif old.label != definition.label:
+                changes.append("Update label " + key)
+                if apply:
+                    old.label = definition.label
+                    old.save(update_fields=["label", "updated_at"])
+        for (route, slug), definition in selectors.items():
+            if (route, slug or "") not in routes:
+                changes.append("Register route " + route + (":" + slug if slug else ""))
+                if apply:
+                    PageRoute.objects.create(page_id=definition.key, route_name=route, slug=slug or "")
+        for change in changes:
+            self.stdout.write(change)
+        self.stdout.write(f"{'Applied' if apply else 'Preview'} {len(changes)} change(s). No grants assigned.")
