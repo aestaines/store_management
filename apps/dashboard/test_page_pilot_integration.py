@@ -121,3 +121,26 @@ class DashboardPilotIntegrationTests(TestCase):
             self.assertContains(self.client.get(url), "Pilot dashboard")
             grant.delete()
             self.assertEqual(self.client.get(url).status_code, 403)
+
+    @override_settings(PAGE_DASHBOARD_PILOT_ENABLED=True)
+    def test_platform_dashboard_stays_legacy(self, status):
+        platform = User.objects.create_superuser(username="pilot-platform", email="platform@example.test", password="test-password")
+        self.login_workspace(platform)
+        with patch("apps.dashboard.dispatch.views.index", return_value=HttpResponse("Platform dashboard")) as legacy:
+            with patch("apps.dashboard.dispatch.page_pilot.index") as pilot:
+                self.assertContains(self.client.get(reverse("dashboard:index")), "Platform dashboard")
+                legacy.assert_called_once()
+                pilot.assert_not_called()
+
+    @override_settings(PAGE_DASHBOARD_PILOT_ENABLED=True)
+    def test_foreign_workspace_denied(self, status):
+        other = User.objects.create_user(username="pilot-foreign", email="foreign@example.test")
+        foreign = create_business_entity(owner=other, code="FOREIGN", registered_name="Foreign")
+        branch = Store.objects.create(name="Foreign branch", code="FOREIGN", business_entity=foreign)
+        self.login_workspace(self.worker)
+        session = self.client.session
+        session[KEY] = branch.pk
+        session.save()
+        with patch("apps.dashboard.page_pilot.render") as render:
+            self.assertEqual(self.client.get(reverse("dashboard:index")).status_code, 403)
+            render.assert_not_called()
