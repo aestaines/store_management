@@ -29,6 +29,19 @@ class PageRegistryTests(SimpleTestCase):
 
     def test_ambiguous_dynamic_route(self):
         generic = Page("generic", "module", "Generic", ("reports:report",))
-        for pages in ((generic, PAGES[2]), (PAGES[2], generic)):
+        report = page_for_route("reports:report", slug="sales-summary")
+        for pages in ((generic, report), (report, generic)):
             with self.assertRaises(ValueError):
                 build_indexes(pages)
+
+    def test_catalog_page_family(self):
+        for route in ("product_list", "product_create", "product_edit", "product_export", "variant_edit"):
+            self.assertEqual(page_for_route("catalog:" + route).key, "catalog.products")
+        self.assertEqual(page_for_route("catalog:category_edit").key, "settings.catalog.categories")
+        self.assertIsNone(page_for_route("catalog:api_variant_search"))
+        self.assertIsNone(page_for_route("catalog:conversion_delete"))
+
+    def test_inventory_page_boundaries(self):
+        self.assertEqual(page_for_route("inventory:transfer_create").key, "inventory.transfers")
+        self.assertEqual(page_for_route("inventory:adjust").key, "inventory.adjustments")
+        self.assertEqual(page_for_route("inventory:expiry_export").key, "inventory.expiry")
