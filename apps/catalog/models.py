@@ -14,6 +14,10 @@ class Category(TimeStampedModel):
         "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
         related_name="+",
     )
+    ownership_key = models.GeneratedField(
+        expression=models.functions.Coalesce("business_entity", models.Value(0)),
+        output_field=models.BigIntegerField(), db_persist=True,
+    )
     name = models.CharField(max_length=120)
     code = models.CharField("Code", max_length=6, validators=[code_validator],
                             help_text="Short code used in generated SKUs, e.g. RICE.")
@@ -24,8 +28,8 @@ class Category(TimeStampedModel):
     class Meta:
         ordering = ["name"]
         constraints = [
-            models.UniqueConstraint(fields=["business_entity", "name"], name="uniq_category_tenant_name"),
-            models.UniqueConstraint(fields=["business_entity", "code"], name="uniq_category_tenant_code"),
+            models.UniqueConstraint(fields=["ownership_key", "name"], name="uniq_category_tenant_name"),
+            models.UniqueConstraint(fields=["ownership_key", "code"], name="uniq_category_tenant_code"),
         ]
         verbose_name_plural = "categories"
 
@@ -53,6 +57,10 @@ class Brand(TimeStampedModel):
         "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
         related_name="+",
     )
+    ownership_key = models.GeneratedField(
+        expression=models.functions.Coalesce("business_entity", models.Value(0)),
+        output_field=models.BigIntegerField(), db_persist=True,
+    )
     name = models.CharField(max_length=120)
     description = models.CharField(max_length=255, blank=True)
     logo = models.ImageField(upload_to="brands/", blank=True)
@@ -61,7 +69,7 @@ class Brand(TimeStampedModel):
     class Meta:
         ordering = ["name"]
         constraints = [
-            models.UniqueConstraint(fields=["business_entity", "name"], name="uniq_brand_tenant_name"),
+            models.UniqueConstraint(fields=["ownership_key", "name"], name="uniq_brand_tenant_name"),
         ]
 
     def __str__(self):
@@ -73,6 +81,10 @@ class UnitOfMeasurement(TimeStampedModel):
         "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
         related_name="+",
     )
+    ownership_key = models.GeneratedField(
+        expression=models.functions.Coalesce("business_entity", models.Value(0)),
+        output_field=models.BigIntegerField(), db_persist=True,
+    )
     name = models.CharField(max_length=50)
     abbreviation = models.CharField(max_length=10)
     allow_decimal = models.BooleanField(
@@ -83,8 +95,8 @@ class UnitOfMeasurement(TimeStampedModel):
     class Meta:
         ordering = ["name"]
         constraints = [
-            models.UniqueConstraint(fields=["business_entity", "name"], name="uniq_unitofmeasurement_tenant_name"),
-            models.UniqueConstraint(fields=["business_entity", "abbreviation"], name="uniq_unitofmeasurement_tenant_abbreviation"),
+            models.UniqueConstraint(fields=["ownership_key", "name"], name="uniq_unitofmeasurement_tenant_name"),
+            models.UniqueConstraint(fields=["ownership_key", "abbreviation"], name="uniq_unitofmeasurement_tenant_abbreviation"),
         ]
         verbose_name = "unit of measurement"
 
