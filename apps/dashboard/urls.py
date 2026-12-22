@@ -1,7 +1,7 @@
 from django.urls import path
 
-from . import views
+from . import dispatch
 
 app_name = "dashboard"
 
-urlpatterns = [path("", views.index, name="index")]
+urlpatterns = [path("", dispatch.index, name="index")]
