@@ -74,3 +74,55 @@ reports:report dispatches by slug: inventory report identifiers and enforce
 per-report page access before rendering or export. Do not authorize all report
 slugs from a single route name. Expense receipts require private record access;
 supplier-product links and promotion products require tenant ownership checks.
+
+## Administration and collaboration
+
+Candidate route families, not active grants. Namespace prefixes are explicit.
+
+| Namespace | Boundary | Routes |
+|---|---|---|
+| organization | organization.structure | index, overview, metadata_create, metadata_edit, metadata_status |
+| organization | organization.appointments | bulk_position, position_personnel, supervisor_options, reporting, personnel, appointment |
+| organization | organization.page_access (owner-controlled) | position_capabilities, position_roles (consolidate) |
+| accounts | administration.personnel | personnel_create, personnel_photo, personnel_branches, personnel_edit, personnel_list, personnel_lifecycle, personnel_invitation, personnel_bulk_invitations, personnel_import, personnel_import_template, personnel_import_history, personnel_import_rejected |
+| accounts | administration.personnel_access (owner-controlled) | personnel_permissions |
+| accounts | administration.business_users | business_user_list, invite_administrator, cancel_administrator_invitation |
+| accounts | platform.users | user_list, user_create, user_edit, user_toggle |
+| accounts | platform.roles | role_list, role_edit |
+| accounts | platform.login_history | login_history |
+| stores | administration.administrators | administrator_user_options, business_administrator_add, business_administrator_remove, business_administrator_purge, business_administrator_index, business_administrators |
+| stores | administration.administrator_access (owner-controlled) | business_administrator_permissions |
+| stores | settings.branches | store_create, store_edit |
+| stores | settings.warehouses | warehouse_create, warehouse_edit, warehouse_toggle |
+| stores | settings.terminals | pos_terminal_create, pos_terminal_edit |
+| stores | settings.regulatory | api_regulatory_approval_terminal_options, regulatory_approval_list, regulatory_approval_create, regulatory_approval_edit, regulatory_approval_action |
+| stores | platform.business_registration | owner_user_options, business_entity_assign_owner, business_entity_create, business_entity_verify, store_verify |
+| core | platform.modules | modules, module_refresh, module_configure |
+| core | platform.subscription_applications | applications, application_new, application_edit, requests, update_request |
+| core | platform.subscription_plans | visibility, subscription_plans, subscription_presentation, subscription_edit, subscription_delete, subscription_publish |
+| core | platform.subscriptions | subscriptions, subscription_setup, subscription_manage |
+| core | platform.billing | subscription_billing, subscription_issue |
+| core | owner.subscription | my_subscription |
+| core | business.collaboration | communications, messages, chat_file |
+| audit_logs | administration.audit | list, detail |
+
+Special routes requiring independent policy rather than ordinary page grants:
+- accounts login/logout, password reset/change, acceptance, profile/photo,
+  appearance, sessions and session revocation: public token flows or self-service.
+- accounts my_permissions: self-service read-only; branch_records, staff_order,
+  staff_stock, staff_expense and staff_expense_edit are transitional operational
+  handlers with dynamic module/operation dispatch; migrate to canonical pages.
+- stores workspace_search/workspace_switch/business_options: scoped workspace
+  utilities; settings is a shared landing page; business_entity_edit and
+  registration_document_view require explicit owner/platform scope review.
+- core notice_read/notice_unread/notifications/open_notice: recipient scope.
+  statement/payment_attachment/statement_proof: shared owner/platform billing
+  with object scope. help_center: baseline authenticated help.
+- organization metadata routes dispatch by tab: validate exact tab and
+  distinguish permission administration from ordinary structure edits.
+- collaboration folders and attachments require participant/tenant checks.
+- No page grant may enable self-escalation, owner transfer, platform privileges
+  or modification of another tenant. Existing owner-only controls remain.
+
+Next: inspect root URL configuration and dynamic dispatch; implement a static
+validated registry in shadow mode, without changing production authorization.
