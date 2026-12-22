@@ -1,7 +1,7 @@
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from apps.catalog.models import Product, ProductBarcode, ProductVariant
+from apps.catalog.models import Category, UnitOfMeasurement, Product, ProductBarcode, ProductVariant
 from apps.core.factories import make_product, make_store, stock_in
 from apps.core.testing import RoleTestCase
 from apps.stores.models import BusinessEntity
@@ -37,8 +37,9 @@ class ProductBusinessScopeTests(RoleTestCase):
         self.assertNotIn(self.legacy.sku, csv)
 
     def test_create_ignores_posted_business(self):
-        product = self.local.product
-        data = product_post(product.category, product.base_unit, business_entity=self.other.pk)
+        category = Category.objects.create(business_entity=self.business, name="Local category", code="LOCAL")
+        unit = UnitOfMeasurement.objects.create(business_entity=self.business, name="Local piece", abbreviation="LPC")
+        data = product_post(category, unit, business_entity=self.other.pk)
         response = self.client.post(reverse("catalog:product_create"), data)
         self.assertEqual(response.status_code, 302)
         self.assertEqual(Product.objects.get(name="Test Noodles").business_entity_id, self.business.pk)
