@@ -33,6 +33,12 @@ class RestrictedPersonnelMiddleware:
 
         member = validated_personnel_membership(request.user)
         name = request.resolver_match.view_name
+        from apps.core.page_pilot_policy import pilot_enabled_for
+        if pilot_enabled_for(request.user, name):
+            from apps.core.page_request_access import resolve_branch_request_access
+            if not resolve_branch_request_access(request).granted:
+                raise PermissionDenied
+            return None
         if name not in ALLOWED_VIEWS and name not in ROUTES:
             raise PermissionDenied
         try:
