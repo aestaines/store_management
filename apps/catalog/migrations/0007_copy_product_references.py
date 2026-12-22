@@ -19,8 +19,22 @@ def copy_references(apps, schema_editor):
                       for f in row._meta.concrete_fields
                       if not f.primary_key and f.name not in
                       ("business_entity", "created_at", "updated_at")}
-            cache[key] = type(row).objects.using(alias).create(
-                business_entity_id=owner, **fields)
+            from django.db.models import Q
+            identity = Q(name=row.name)
+            for field in ("code", "abbreviation"):
+                if field in fields:
+                    identity |= Q(**{field: fields[field]})
+            matches = list(type(row).objects.using(alias).filter(
+                identity, business_entity_id=owner))
+            if matches:
+                if len(matches) != 1 or any(
+                    getattr(matches[0], field) != value for field, value in fields.items()
+                ):
+                    raise RuntimeError("Conflicting catalog reference requires manual reconciliation.")
+                cache[key] = matches[0]
+            else:
+                cache[key] = type(row).objects.using(alias).create(
+                    business_entity_id=owner, **fields)
         return cache[key]
 
     for product in Product.objects.using(alias).exclude(
