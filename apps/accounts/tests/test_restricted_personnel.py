@@ -64,3 +64,18 @@ class RestrictedPersonnelTests(TestCase):
             "username": self.user.username, "password": "Strong-example!42", "next": "/sales/",
         })
         self.assertRedirects(response, reverse("accounts:profile"))
+
+    def test_inactive_administrator_history_does_not_block_personnel(self):
+        from apps.accounts.models import BusinessEntityMembership
+        membership = BusinessEntityMembership.objects.create(
+            business_entity=self.entity, user=self.user,
+            role="administrator", is_active=False,
+        )
+        self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 200)
+        self.assertEqual(self.client.get("/organization/").status_code, 403)
+        membership.is_active = True
+        membership.save(update_fields=["is_active"])
+        self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 403)
+        membership.is_active = False
+        membership.save(update_fields=["is_active"])
+        self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 200)
