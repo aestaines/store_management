@@ -185,6 +185,10 @@ def resolve(member, branch=None):
     cards = branch_review(member, branch, appointment)
     decisions = dict(member.permission_overrides.values_list("code", "decision"))
     inherited, allowed = set(), set()
+    if appointment and appointment.unit_id and (
+        not appointment.unit.is_active or appointment.unit.business_entity_id != entity.pk
+    ):
+        appointment = None
     if appointment:
         if appointment.position.access_policy:
             inherited = position_codes(appointment.position, entity)
