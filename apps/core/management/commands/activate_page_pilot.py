@@ -2,6 +2,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.urls import resolve, reverse
 
+from apps.audit_logs.models import AuditLog
 from apps.core.models import RegisteredModule, RegisteredPage, PageRoute
 from apps.core.page_registry import BY_KEY
 from apps.core.page_pilot_policy import PILOT_ROUTES
@@ -41,4 +42,11 @@ class Command(BaseCommand):
         if apply:
             page.is_active = True
             page.save(update_fields=["is_active", "updated_at"])
+            AuditLog.objects.create(
+                action=AuditLog.Action.CONFIG, module="core",
+                record_type="RegisteredPage", record_id=page.pk,
+                record_repr=page.label,
+                old_values={"is_active": False}, new_values={"is_active": True},
+                message="Dashboard page activated by activate_page_pilot management command.",
+            )
         self.stdout.write(("Activated" if apply else "Would activate") + " dashboard.home. No grants assigned.")
