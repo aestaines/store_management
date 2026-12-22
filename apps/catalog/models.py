@@ -14,8 +14,8 @@ class Category(TimeStampedModel):
         "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
         related_name="+",
     )
-    name = models.CharField(max_length=120, unique=True)
-    code = models.CharField("Code", max_length=6, unique=True, validators=[code_validator],
+    name = models.CharField(max_length=120)
+    code = models.CharField("Code", max_length=6, validators=[code_validator],
                             help_text="Short code used in generated SKUs, e.g. RICE.")
     description = models.CharField(max_length=255, blank=True)
     image = models.ImageField(upload_to="categories/", blank=True)
@@ -23,6 +23,10 @@ class Category(TimeStampedModel):
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["business_entity", "name"], name="uniq_category_tenant_name"),
+            models.UniqueConstraint(fields=["business_entity", "code"], name="uniq_category_tenant_code"),
+        ]
         verbose_name_plural = "categories"
 
     def __str__(self):
@@ -49,13 +53,16 @@ class Brand(TimeStampedModel):
         "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
         related_name="+",
     )
-    name = models.CharField(max_length=120, unique=True)
+    name = models.CharField(max_length=120)
     description = models.CharField(max_length=255, blank=True)
     logo = models.ImageField(upload_to="brands/", blank=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["business_entity", "name"], name="uniq_brand_tenant_name"),
+        ]
 
     def __str__(self):
         return self.name
@@ -66,8 +73,8 @@ class UnitOfMeasurement(TimeStampedModel):
         "stores.BusinessEntity", null=True, blank=True, on_delete=models.PROTECT,
         related_name="+",
     )
-    name = models.CharField(max_length=50, unique=True)
-    abbreviation = models.CharField(max_length=10, unique=True)
+    name = models.CharField(max_length=50)
+    abbreviation = models.CharField(max_length=10)
     allow_decimal = models.BooleanField(
         default=False, help_text="Allow fractional quantities (for example 0.5 kg).",
     )
@@ -75,6 +82,10 @@ class UnitOfMeasurement(TimeStampedModel):
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["business_entity", "name"], name="uniq_unitofmeasurement_tenant_name"),
+            models.UniqueConstraint(fields=["business_entity", "abbreviation"], name="uniq_unitofmeasurement_tenant_abbreviation"),
+        ]
         verbose_name = "unit of measurement"
 
     def __str__(self):
