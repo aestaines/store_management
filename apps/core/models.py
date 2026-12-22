@@ -540,3 +540,22 @@ class PageRoute(models.Model):
             models.UniqueConstraint(fields=["route_name", "slug"], name="core_page_route_selector"),
             models.CheckConstraint(condition=~models.Q(route_name=""), name="core_page_route_nonempty"),
         ]
+
+
+class AdministratorPageGrant(models.Model):
+    """Explicit page authority for one delegated business membership."""
+
+    membership = models.ForeignKey(
+        "accounts.BusinessEntityMembership", on_delete=models.CASCADE,
+        related_name="page_grants",
+    )
+    page = models.ForeignKey(RegisteredPage, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(
+                fields=["membership", "page"], name="core_admin_page_unique",
+            ),
+        ]
