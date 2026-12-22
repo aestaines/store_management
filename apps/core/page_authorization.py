@@ -9,7 +9,8 @@ from apps.organization.models import PersonnelPositionAssignment
 from apps.stores.models import BusinessEntity, Store
 from .effective_permissions import GrantDecision
 from .entitlements import module_status
-from .models import RegisteredPage
+from .models import AdministratorPageGrant, RegisteredPage
+from .administrator_page_access import DELEGABLE_PAGES
 from .page_registry import BY_KEY
 
 
@@ -17,7 +18,7 @@ def resolve_page_access(*, actor, business_id, page_key, branch_id=None):
     """Evaluate a tenant page grant; callers must still enforce object/workflow scope.
 
     Branch identifiers must originate from trusted context. No legacy fallback.
-    Administrative delegation is intentionally unsupported until separately reviewed.
+    Administrative delegation is limited to reviewed pilot pages.
     """
     if not business_id or not getattr(actor, "is_authenticated", False):
         return GrantDecision(False, "missing_scope_or_actor")
@@ -33,7 +34,7 @@ def resolve_page_access(*, actor, business_id, page_key, branch_id=None):
     ).exists():
         return GrantDecision(False, "unavailable_page")
     role = business_administration_role(current, business_id)
-    if role not in (None, "owner"):
+    if role not in (None, "owner", "administrator"):
         return GrantDecision(False, "unsupported_administration")
     if branch_id is not None:
         if not Store.objects.filter(pk=branch_id, business_entity_id=business_id, is_active=True).exists():
@@ -50,6 +51,15 @@ def resolve_page_access(*, actor, business_id, page_key, branch_id=None):
         return GrantDecision(False, "setup_incomplete")
     if role == "owner":
         return GrantDecision(True, "owner_page")
+    if role == "administrator":
+        if page_key not in DELEGABLE_PAGES or current.is_staff:
+            return GrantDecision(False, "nondelegable_page")
+        allowed = AdministratorPageGrant.objects.filter(
+            membership__business_entity_id=business_id,
+            membership__user=current, membership__is_active=True,
+            membership__role="administrator", page_id=page_key,
+        ).exists()
+        return GrantDecision(allowed, "administrator_grant" if allowed else "no_page_grant")
     try:
         member = validated_personnel_membership(current)
     except PermissionDenied:
