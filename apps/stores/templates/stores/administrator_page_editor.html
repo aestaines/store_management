@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Page access · {{ editor.administrator_name }}{% endblock %}
+{% block content %}
+<div class="org-workspace">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div><h1 class="h4 mb-1">Page access · {{ editor.administrator_name }}</h1>
+      <p class="text-body-secondary mb-0">Choose the functional pages delegated to this administrator.</p></div>
+    <a class="btn btn-outline-secondary" href="{% url 'stores:business_administrators' business_id %}">Back to administrators</a>
+  </div>
+  <div class="alert alert-info">Configuration preview only. Live permissions are unchanged. Unavailable grants are preserved ({{ editor.hidden_grant_count }}).</div>
+  <form method="post" id="page-editor">
+    {% csrf_token %}
+    {{ form.snapshot }}
+    {% if form.errors %}<div class="alert alert-danger" role="alert">{{ form.errors }}</div>{% endif %}
+    <div class="card card-body mb-3">
+      <label class="form-label" for="page-search">Search pages or modules</label>
+      <input class="form-control" type="search" id="page-search" placeholder="Search pages">
+      <p class="small text-body-secondary mt-2 mb-0" id="page-count" aria-live="polite"></p>
+    </div>
+    {% for group in editor.groups %}
+    <section class="card card-body mb-3" data-page-group>
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h2 class="h6 mb-0 text-break" data-module-name>{{ group.module }}</h2>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-sm btn-outline-primary" data-select="yes">Select visible</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-select="no">Clear visible</button>
+        </div>
+      </div>
+      <div class="row g-3">
+        {% for page in group.pages %}
+        <div class="col-12 col-sm-6 col-lg-4" data-page-row>
+          <label class="form-check border rounded p-3 ps-5 h-100">
+            <input class="form-check-input" type="checkbox" name="pages" value="{{ page.key }}" {% if page.selected %}checked{% endif %}>
+            <span class="form-check-label">{{ page.label }}</span>
+          </label>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% empty %}
+    <div class="card card-body text-body-secondary mb-3">No eligible active pages are available.</div>
+    {% endfor %}
+    {% if editor.groups %}
+    <div class="card card-body">
+      <p class="small text-body-secondary">Unchecked pages will not be granted to this administrator. Owner-only functions remain protected.</p>
+      <div><button type="submit" class="btn btn-primary">Save page access</button></div>
+    </div>
+    {% endif %}
+  </form>
+</div>
+<script>
+(() => {
+  const form = document.getElementById("page-editor");
+  const search = document.getElementById("page-search");
+  const count = document.getElementById("page-count");
+  function refresh() {
+    const query = search.value.trim().toLowerCase();
+    for (const group of form.querySelectorAll("[data-page-group]")) {
+      const name = group.querySelector("[data-module-name]").textContent;
+      let visible = false;
+      for (const row of group.querySelectorAll("[data-page-row]")) {
+        row.hidden = !(name + " " + row.textContent).toLowerCase().includes(query);
+        visible = visible || !row.hidden;
+      }
+      group.hidden = !visible;
+    }
+    count.textContent = form.querySelectorAll('input[name="pages"]:checked').length + " of " +
+      form.querySelectorAll('input[name="pages"]').length + " pages selected (including hidden results)";
+  }
+  form.addEventListener("click", event => {
+    const button = event.target.closest("button[data-select]");
+    if (!button) return;
+    for (const row of button.closest("[data-page-group]").querySelectorAll("[data-page-row]")) {
+      if (!row.hidden) row.querySelector("input").checked = button.dataset.select === "yes";
+    }
+    refresh();
+  });
+  search.addEventListener("input", refresh);
+  form.addEventListener("change", refresh);
+  refresh();
+})();
+</script>
+{% endblock %}
