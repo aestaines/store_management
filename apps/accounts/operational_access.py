@@ -69,7 +69,7 @@ RESOURCE_OPERATIONAL_CONTRACTS = {
 }
 
 
-def resource_operational_codes(member, appointment):
+def resource_operational_codes(member, appointment, *, configured=False):
     from apps.organization.models import JobPositionCapability
 
     if not appointment or appointment.membership_id != member.pk:
@@ -79,16 +79,20 @@ def resource_operational_codes(member, appointment):
         or appointment.unit.business_entity_id != member.business_entity_id
     ):
         return set()
-    grants = set(JobPositionCapability.objects.filter(
+    grants = JobPositionCapability.objects.filter(
         position_id=appointment.position_id, position__is_active=True,
         position__business_entity_id=member.business_entity_id,
-        is_active=True, capability__is_active=True,
-        capability__resource__is_active=True, capability__action__is_active=True,
-        capability__resource__module__available=True,
-        capability__resource__module__enabled=True,
-    ).values_list("capability__resource__module_id",
+    )
+    if not configured:
+        grants = grants.filter(
+            is_active=True, capability__is_active=True,
+            capability__resource__is_active=True, capability__action__is_active=True,
+            capability__resource__module__available=True,
+            capability__resource__module__enabled=True,
+        )
+    contracts = set(grants.values_list("capability__resource__module_id",
                   "capability__resource__code", "capability__action__code"))
-    return {code for code, contract in RESOURCE_OPERATIONAL_CONTRACTS.items() if contract in grants}
+    return {code for code, contract in RESOURCE_OPERATIONAL_CONTRACTS.items() if contract in contracts}
 
 
 
@@ -119,7 +123,7 @@ def edit_version(member, current, actor):
         version, member.pk, actor.pk, sorted(editable_override_codes(actor, member.business_entity)),
         sorted(available(member.business_entity_id)[0]),
         scope_for(member, appointment), appointment.position.access_policy if appointment else None,
-        sorted(resource_operational_codes(member, appointment)),
+        sorted(resource_operational_codes(member, appointment)), sorted(resource_operational_codes(member, appointment, configured=True)),
         CashierApproval.objects.filter(member=member).values_list("snapshot", flat=True).first(),
     ], compress=True)
 
@@ -196,6 +200,8 @@ def resolve(member, branch=None):
             # Legacy branch approvals authorize scoped reads only. A past
             # checkout revocation must never be reversed on upgrade.
             inherited = approved_defaults(cards) - PRIMARY
+        # Explicit resource records supersede legacy inheritance for the same action.
+        inherited -= resource_operational_codes(member, appointment, configured=True)
         inherited |= resource_operational_codes(member, appointment)
         if primary:
             allowed = exceptions(member, scope_for(member, appointment), decisions, cards)
