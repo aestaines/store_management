@@ -160,3 +160,18 @@ class DashboardPilotIntegrationTests(TestCase):
         response = self.client.get(reverse("accounts:profile"))
         self.assertEqual(response.status_code, 200)
         self.assertFalse(any(link.get("href") == url for link in response.context["nav"]))
+
+    @override_settings(PAGE_DASHBOARD_PILOT_ENABLED=False)
+    def test_disabled_pilot_preserves_legacy_dispatch_and_grants(self, status):
+        self.login_workspace(self.owner)
+        url = reverse("dashboard:index")
+        with patch("apps.dashboard.dispatch.views.index", return_value=HttpResponse("Legacy dashboard")) as legacy:
+            with patch("apps.dashboard.dispatch.page_pilot.index") as pilot:
+                self.assertContains(self.client.get(url), "Legacy dashboard")
+                legacy.assert_called_once()
+                pilot.assert_not_called()
+        self.grant.refresh_from_db()
+        self.assertTrue(self.grant.is_allowed)
+        with self.settings(PAGE_DASHBOARD_PILOT_ENABLED=True):
+            self.login_workspace(self.worker)
+            self.assertTemplateUsed(self.client.get(url), "dashboard/page_pilot.html")
