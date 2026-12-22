@@ -5,7 +5,7 @@ from django.core.management.base import CommandError
 from django.test import TestCase
 
 from apps.accounts.operational_access import RESOURCE_READ_CONTRACTS
-from apps.core.models import RegisteredModule, ModuleResource, CapabilityAction, ResourceCapability
+from apps.core.models import RegisteredModule, ResourceCapability
 from apps.organization.models import JobPositionCapability
 
 
@@ -13,7 +13,7 @@ class OperationalCapabilityRegistryTests(TestCase):
     def setUp(self):
         for module, _, _ in RESOURCE_READ_CONTRACTS.values():
             RegisteredModule.objects.get_or_create(
-                key=module, defaults={"plugin": "aes.retail", "definition": {}},
+                key=module, defaults={"plugin": module.rpartition(".")[0], "definition": {}},
             )
 
     def test_preview_and_repeatable_apply(self):
