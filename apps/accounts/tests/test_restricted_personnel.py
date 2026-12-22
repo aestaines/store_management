@@ -104,3 +104,20 @@ class RestrictedPersonnelTests(TestCase):
         self.assertTrue(self.member.is_active)
         self.assertTrue(UserStoreAssignment.objects.filter(user=self.user, store=self.branch, is_active=True).exists())
         self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 200)
+
+    def test_sidebar_uses_effective_operational_route_permissions(self):
+        from unittest.mock import patch
+        from apps.core.navigation import build_navigation
+        with patch("apps.core.module_navigation.arrange", side_effect=lambda links: links):
+            def urls(codes):
+                return {link["href"] for link in build_navigation(
+                    self.user, "", capabilities=codes) if link["type"] == "link"}
+            basic = urls({"use_pos"})
+            self.assertIn(reverse("sales:pos"), basic)
+            self.assertNotIn(reverse("sales:hold_list"), basic)
+            self.assertNotIn(reverse("dashboard:index"), basic)
+            self.assertNotIn(reverse("catalog:product_list"), basic)
+            expanded = urls({"use_pos", "resume_sale", "view_dashboard"})
+            self.assertIn(reverse("sales:hold_list"), expanded)
+            self.assertIn(reverse("dashboard:index"), expanded)
+            self.assertNotIn(reverse("organization:index"), expanded)
