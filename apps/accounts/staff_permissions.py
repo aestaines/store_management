@@ -113,7 +113,7 @@ def replace_staff_overrides(*, actor, business_entity, membership_id, overrides,
     target = User.objects.select_for_update().get(pk=member.user_id)
     if (target.is_superuser or target.is_staff or target.groups.exists()
             or target.user_permissions.exists()
-            or BusinessEntityMembership.objects.filter(user=target).exists()
+            or BusinessEntityMembership.objects.filter(user=target, is_active=True).exists()
             or BusinessEntityStaffMembership.objects.filter(user=target).exclude(pk=member.pk).exists()
             or member.lifecycle_status not in ("pending", "active")
             or member.is_active != (member.lifecycle_status == "active")
