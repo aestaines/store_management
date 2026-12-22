@@ -42,6 +42,9 @@
 {% if tab == 'units' %}<td>{{ item.unit_type.name }}</td><td>{{ item.parent.name|default:"—" }}</td>{% endif %}
 {% if tab == 'positions' %}<td><a class="btn btn-sm btn-outline-primary" title="View personnel" href="{% url 'organization:position_personnel' entity.pk item.pk %}" aria-label="View personnel for {{ item.title }}"><i class="fa-solid fa-users me-2"></i>{{ item.personnel_count }}</a></td>{% endif %}
 <td>{% if item.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td><td class="text-nowrap">
+{% if tab == 'positions' and can_edit_resource_capabilities and item.is_active %}
+<a class="btn org-icon" href="{% url 'organization:position_pages' entity.pk item.pk %}" title="Page access (preview)" aria-label="Page access preview for {{ item.title }}"><i class="fa-solid fa-table-list"></i></a>
+{% endif %}
 {% if can_edit_resource_capabilities and item.is_active %}
 <a class="btn org-icon" href="{% url 'organization:position_capabilities' entity.pk item.pk %}" title="Resource capabilities (configuration)" aria-label="Resource capabilities for {{ item.title }}"><i class="fa-solid fa-list-check"></i></a>
 {% endif %}
