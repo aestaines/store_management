@@ -829,3 +829,28 @@ def owner_user_options(request, pk):
     response = JsonResponse(search_user_options(eligible_owner_users(), entity, request.GET.get("q", ""), request.GET.get("page", "1")))
     response["Cache-Control"] = "private, no-store"
     return response
+
+
+@access_required()
+@require_POST
+def business_administrator_purge(request, pk, membership_pk):
+    from apps.accounts.business_access import (
+        business_entities_for_user, can_manage_business_administrators,
+        remove_business_administrator,
+    )
+    from django.db.models.deletion import ProtectedError
+
+    entity = get_object_or_404(business_entities_for_user(request.user), pk=pk)
+    if not can_manage_business_administrators(request.user, entity):
+        raise PermissionDenied
+    membership = get_object_or_404(entity.memberships.select_related("user"),
+        pk=membership_pk, role="administrator", is_active=False)
+    try:
+        remove_business_administrator(actor=request.user, business_entity=entity, user=membership.user)
+    except ValidationError as exc:
+        messages.error(request, "; ".join(exc.messages))
+    except ProtectedError:
+        messages.error(request, "This assignment has protected history and cannot be removed.")
+    else:
+        messages.success(request, "Administrator assignment removed. User account retained.")
+    return redirect("stores:business_administrators", pk=entity.pk)

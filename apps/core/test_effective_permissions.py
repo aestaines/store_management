@@ -80,3 +80,41 @@ class EffectivePermissionTests(TestCase):
         membership.is_active = False
         membership.save(update_fields=["is_active"])
         self.assertFalse(admin(self.staff, self.business).granted)
+
+    def test_restricted_personnel_explicit_grant_requires_valid_scope(self):
+        from apps.accounts.models import BusinessEntityMembership, UserStoreAssignment
+        from apps.stores.models import Store
+        BusinessEntityMembership.objects.filter(user=self.staff, business_entity=self.other).update(is_active=False)
+        self.member.restricted_login = True
+        self.member.lifecycle_status = "active"
+        self.member.is_active = True
+        self.member.save(update_fields=["restricted_login", "lifecycle_status", "is_active"])
+        branch = Store.objects.create(name="Main", code="MAIN", business_entity=self.business)
+        self.staff.store = branch
+        self.staff.save(update_fields=["store"])
+        assignment = UserStoreAssignment.objects.create(user=self.staff, store=branch, is_active=True)
+        self.assertTrue(self.lookup().granted)
+        self.assertFalse(self.lookup(action_code="delete").granted)
+        self.assertFalse(self.lookup(business_id=self.other.pk).granted)
+        assignment.is_active = False
+        assignment.save(update_fields=["is_active"])
+        self.assertFalse(self.lookup().granted)
+
+    def test_operational_resource_read_mapping(self):
+        from apps.accounts.operational_access import resource_read_codes
+        self.assertEqual(resource_read_codes(self.member, self.assignment), set())
+        module = RegisteredModule.objects.create(
+            key="aes.retail.catalog", plugin="aes.retail", definition={}, available=True, enabled=True,
+        )
+        resource = ModuleResource.objects.create(module=module, code="products", name="Products")
+        capability = ResourceCapability.objects.create(resource=resource, action=self.grant.capability.action)
+        grant = JobPositionCapability.objects.create(position=self.position, capability=capability)
+        self.assertEqual(resource_read_codes(self.member, self.assignment), {"view_products"})
+        self.assertEqual(resource_read_codes(self.member, self.assignment, configured=True), {"view_products"})
+        grant.is_active = False
+        grant.save()
+        self.assertEqual(resource_read_codes(self.member, self.assignment), set())
+        self.assertEqual(resource_read_codes(self.member, self.assignment, configured=True), {"view_products"})
+        legacy = {"view_products", "view_sales"}
+        effective = (legacy - resource_read_codes(self.member, self.assignment, configured=True)) | resource_read_codes(self.member, self.assignment)
+        self.assertEqual(effective, {"view_sales"})

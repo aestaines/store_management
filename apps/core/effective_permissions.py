@@ -23,6 +23,16 @@ def resolve_personnel_grant(*, actor, business_id, module_key, resource_code, ac
         return GrantDecision(False, "unauthenticated")
     if not User.objects.filter(pk=actor.pk, is_active=True, is_superuser=False).exists():
         return GrantDecision(False, "inactive_or_platform")
+    from apps.accounts.personnel_middleware import validated_personnel_membership, is_restricted_personnel
+    from django.core.exceptions import PermissionDenied
+    current = User.objects.get(pk=actor.pk)
+    if is_restricted_personnel(current):
+        try:
+            member = validated_personnel_membership(current)
+        except PermissionDenied:
+            return GrantDecision(False, "invalid_personnel_scope")
+        if member.business_entity_id != business_id:
+            return GrantDecision(False, "invalid_personnel_scope")
     from apps.organization.models import PersonnelPositionAssignment
     assignments = PersonnelPositionAssignment.objects.filter(
         membership__user_id=actor.pk,
@@ -31,7 +41,6 @@ def resolve_personnel_grant(*, actor, business_id, module_key, resource_code, ac
         membership__business_entity__is_active=True,
         membership__is_active=True,
         membership__lifecycle_status="active",
-        membership__restricted_login=False,
         ended_at__isnull=True,
         position__business_entity_id=business_id,
         position__is_active=True,

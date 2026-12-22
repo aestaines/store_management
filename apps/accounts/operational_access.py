@@ -55,6 +55,52 @@ def position_codes(position, entity):
     return set(policy.get("codes", ())).intersection(ACTIONS)
 
 
+# Explicit resource-to-handler contracts. Never infer write authority from
+# a module-wide grant or a similarly named resource.
+RESOURCE_OPERATIONAL_CONTRACTS = {
+    "view_products": ("aes.retail.catalog", "products", "view"),
+    "view_inventory": ("aes.retail.inventory", "stock", "view"),
+    "view_sales": ("aes.retail.sales", "sales", "view"),
+    "view_dashboard": ("aes.platform.dashboard", "dashboard", "view"),
+    "use_pos": ("aes.retail.pos", "checkout", "open"),
+    "apply_discounts": ("aes.retail.pos", "checkout", "discount"),
+    "hold_sale": ("aes.retail.pos", "held_sales", "hold"),
+    "resume_sale": ("aes.retail.pos", "held_sales", "resume"),
+}
+
+
+def resource_operational_codes(member, appointment, *, configured=False):
+    from apps.organization.models import JobPositionCapability
+
+    if not appointment or appointment.membership_id != member.pk:
+        return set()
+    if appointment.unit_id and (
+        not appointment.unit.is_active
+        or appointment.unit.business_entity_id != member.business_entity_id
+    ):
+        return set()
+    grants = JobPositionCapability.objects.filter(
+        position_id=appointment.position_id, position__is_active=True,
+        position__business_entity_id=member.business_entity_id,
+    )
+    if not configured:
+        grants = grants.filter(
+            is_active=True, capability__is_active=True,
+            capability__resource__is_active=True, capability__action__is_active=True,
+            capability__resource__module__available=True,
+            capability__resource__module__enabled=True,
+        )
+    contracts = set(grants.values_list("capability__resource__module_id",
+                  "capability__resource__code", "capability__action__code"))
+    return {code for code, contract in RESOURCE_OPERATIONAL_CONTRACTS.items() if contract in contracts}
+
+
+
+# Compatibility aliases for the initial read-only registry integration.
+RESOURCE_READ_CONTRACTS = RESOURCE_OPERATIONAL_CONTRACTS
+resource_read_codes = resource_operational_codes
+
+
 def scope_for(member, appointment):
     assignment = UserStoreAssignment.objects.filter(user_id=member.user_id, is_active=True,
         store_id=member.user.store_id, store__business_entity_id=member.business_entity_id,
@@ -77,6 +123,7 @@ def edit_version(member, current, actor):
         version, member.pk, actor.pk, sorted(editable_override_codes(actor, member.business_entity)),
         sorted(available(member.business_entity_id)[0]),
         scope_for(member, appointment), appointment.position.access_policy if appointment else None,
+        sorted(resource_operational_codes(member, appointment)), sorted(resource_operational_codes(member, appointment, configured=True)),
         CashierApproval.objects.filter(member=member).values_list("snapshot", flat=True).first(),
     ], compress=True)
 
@@ -142,6 +189,10 @@ def resolve(member, branch=None):
     cards = branch_review(member, branch, appointment)
     decisions = dict(member.permission_overrides.values_list("code", "decision"))
     inherited, allowed = set(), set()
+    if appointment and appointment.unit_id and (
+        not appointment.unit.is_active or appointment.unit.business_entity_id != entity.pk
+    ):
+        appointment = None
     if appointment:
         if appointment.position.access_policy:
             inherited = position_codes(appointment.position, entity)
@@ -149,6 +200,9 @@ def resolve(member, branch=None):
             # Legacy branch approvals authorize scoped reads only. A past
             # checkout revocation must never be reversed on upgrade.
             inherited = approved_defaults(cards) - PRIMARY
+        # Explicit resource records supersede legacy inheritance for the same action.
+        inherited -= resource_operational_codes(member, appointment, configured=True)
+        inherited |= resource_operational_codes(member, appointment)
         if primary:
             allowed = exceptions(member, scope_for(member, appointment), decisions, cards)
     if not primary:
@@ -156,6 +210,9 @@ def resolve(member, branch=None):
     denied = set()
     for code, (key, _) in ACTIONS.items():
         aliases = {code, "accounts." + code, key, READ_ACTIONS.get(key, (None, None, ""))[2]}
+        contract = RESOURCE_OPERATIONAL_CONTRACTS.get(code)
+        if contract:
+            aliases.add(".".join(contract))
         if any(decisions.get(alias) == "deny" for alias in aliases):
             denied.add(code)
     eligible, reasons = available(entity.pk, branch, user, inherited | allowed)

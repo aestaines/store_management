@@ -313,3 +313,28 @@ def transfer_business_ownership(*, actor, business_entity, new_owner):
         message="Business primary ownership transferred.",
     )
     return locked_entity
+
+
+@transaction.atomic
+def remove_business_administrator(*, actor, business_entity, user):
+    """Remove only an inactive administrator assignment, never the user."""
+    entity = BusinessEntity.objects.select_for_update().filter(
+        pk=getattr(business_entity, "pk", business_entity), is_active=True,
+    ).first()
+    if entity is None or not can_manage_business_administrators(actor, entity):
+        raise PermissionDenied("Only the owner or platform administrator may remove administrators.")
+    if entity.primary_owner_id == user.pk:
+        raise ValidationError("The primary owner cannot be removed.")
+    membership = BusinessEntityMembership.objects.select_for_update().filter(
+        business_entity=entity, user=user, role=BusinessEntityMembership.Role.ADMINISTRATOR,
+    ).first()
+    if membership is None or membership.is_active:
+        raise ValidationError("Deactivate the administrator before removing the assignment.")
+    _clear_delegated_grants(actor=actor, membership=membership,
+                            reason="Delegated grants cleared before administrator removal.")
+    record(Action.UPDATE, "accounts", user=actor, instance=membership,
+           old={"business_entity_id": entity.pk, "user_id": user.pk,
+                "role": membership.role, "is_active": False},
+           new={"removed": True},
+           message="Inactive administrator assignment removed; user account retained.")
+    membership.delete()

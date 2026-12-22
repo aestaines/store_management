@@ -60,7 +60,7 @@ def validated_personnel_membership(user):
     eligible = assignments.filter(store__business_entity_id=member.business_entity_id, store__is_active=True)
     if (user.is_staff or user.is_superuser or user.groups.exists()
             or user.user_permissions.exists()
-            or BusinessEntityMembership.objects.filter(user=user).exists()
+            or BusinessEntityMembership.objects.filter(user=user, is_active=True).exists()
             or not eligible.filter(store_id=user.store_id).exists()
             or assignments.exclude(pk__in=eligible.values("pk")).exists()):
         raise PermissionDenied

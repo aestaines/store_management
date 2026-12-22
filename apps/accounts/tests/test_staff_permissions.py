@@ -175,3 +175,18 @@ class StaffOverrideServiceTests(TestCase):
         self.assertTrue(rows["view_inventory"]["configured"])
         self.assertContains(response, "Saved · Allow")
         self.assertContains(response, "Saved · Deny")
+
+    def test_inactive_administrator_history_allows_override_edit(self):
+        from apps.accounts.models import BusinessEntityMembership
+        admin = BusinessEntityMembership.objects.create(
+            business_entity=self.entity, user=self.member.user,
+            role="administrator", is_active=False,
+        )
+        self.replace({"view_inventory": "allow", "view_sales": "deny"})
+        self.assertEqual(dict(self.member.permission_overrides.values_list("code", "decision")),
+                         {"view_inventory": "allow", "view_sales": "deny"})
+        admin.is_active = True
+        admin.save(update_fields=["is_active"])
+        with self.assertRaises(ValidationError):
+            self.replace({})
+        self.assertEqual(self.member.permission_overrides.count(), 2)
