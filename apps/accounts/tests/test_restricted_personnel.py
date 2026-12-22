@@ -139,6 +139,8 @@ class RestrictedPersonnelTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, portrait)
         self.assertEqual(response["Cache-Control"], "private, no-store")
+        page = self.client.get(reverse("accounts:profile"))
+        self.assertContains(page, f\'src="{url}" width="32" height="32"\')
         admin.is_active = True
         admin.save(update_fields=["is_active"])
         self.assertEqual(self.client.get(url).status_code, 403)
