@@ -79,3 +79,28 @@ class RestrictedPersonnelTests(TestCase):
         membership.is_active = False
         membership.save(update_fields=["is_active"])
         self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 200)
+
+    def test_remove_inactive_administrator_preserves_personnel(self):
+        from apps.accounts.business_access import remove_business_administrator
+        from apps.accounts.models import BusinessEntityMembership
+        from django.core.exceptions import PermissionDenied, ValidationError
+        platform = get_user_model().objects.create_superuser(
+            username="platform", email="platform@example.test", password="Strong-example!42")
+        membership = BusinessEntityMembership.objects.create(
+            business_entity=self.entity, user=self.user,
+            role="administrator", is_active=True,
+        )
+        with self.assertRaises(PermissionDenied):
+            remove_business_administrator(actor=self.user, business_entity=self.entity, user=self.user)
+        with self.assertRaises(ValidationError):
+            remove_business_administrator(actor=platform, business_entity=self.entity, user=self.user)
+        membership.is_active = False
+        membership.save(update_fields=["is_active"])
+        remove_business_administrator(actor=platform, business_entity=self.entity, user=self.user)
+        self.assertFalse(BusinessEntityMembership.objects.filter(pk=membership.pk).exists())
+        self.user.refresh_from_db()
+        self.member.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.assertTrue(self.member.is_active)
+        self.assertTrue(UserStoreAssignment.objects.filter(user=self.user, store=self.branch, is_active=True).exists())
+        self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 200)
