@@ -1,0 +1,80 @@
+from unittest.mock import patch
+
+from django.core.exceptions import PermissionDenied
+from django.http import HttpResponse
+from django.test import RequestFactory, TestCase
+from django.urls import resolve, reverse
+
+from apps.accounts.business_access import create_business_entity
+from apps.accounts.models import User, BusinessEntityStaffMembership, UserStoreAssignment
+from apps.core.entitlements import ModuleStatus
+from apps.core.models import RegisteredModule, RegisteredPage, PageRoute
+from apps.core.page_navigation import build_page_navigation
+from apps.organization.models import JobPosition, PersonnelPositionAssignment, JobPositionPageAccess, PersonnelPageOverride
+from apps.stores.models import Store
+from apps.stores.workspace import KEY
+from .page_pilot import index
+
+
+@patch("apps.core.page_authorization.module_status", return_value=ModuleStatus(True, "ready"))
+class DashboardPilotIntegrationTests(TestCase):
+    def setUp(self):
+        owner = User.objects.create_user(username="pilot-owner", email="owner@example.test")
+        self.worker = User.objects.create_user(username="pilot-worker", email="worker@example.test")
+        business = create_business_entity(owner=owner, code="PILOT", registered_name="Pilot")
+        self.branch = Store.objects.create(name="Main", code="MAIN", business_entity=business)
+        self.worker.store = self.branch
+        self.worker.save(update_fields=["store"])
+        UserStoreAssignment.objects.update_or_create(user=self.worker, store=self.branch,
+                                                     defaults={"is_active": True})
+        self.member = BusinessEntityStaffMembership.objects.create(
+            business_entity=business, user=self.worker, created_by=owner, employee_id="EMP001",
+            lifecycle_status="active", is_active=True, restricted_login=True)
+        position = JobPosition.objects.create(business_entity=business, code="cashier", title="Cashier")
+        PersonnelPositionAssignment.objects.create(membership=self.member, position=position)
+        module = RegisteredModule.objects.create(key="aes.platform.dashboard", plugin="aes.platform",
+                                                  definition={}, available=True, enabled=True)
+        self.page = RegisteredPage.objects.create(key="dashboard.home", module=module,
+                                                  label="Dashboard", is_active=True)
+        PageRoute.objects.create(page=self.page, route_name="dashboard:index")
+        self.grant = JobPositionPageAccess.objects.create(position=position, page=self.page, is_allowed=True)
+
+    def request(self):
+        path = reverse("dashboard:index")
+        request = RequestFactory().get(path)
+        request.user = self.worker
+        request.session = {KEY: self.branch.pk}
+        request.resolver_match = resolve(path)
+        return request
+
+    def assert_consistent(self, allowed):
+        nav = build_page_navigation(actor=self.worker, branch=self.branch,
+                                    reviewed_routes=("dashboard:index",))
+        self.assertEqual(bool(nav), allowed)
+        with patch("apps.dashboard.page_pilot.render", return_value=HttpResponse("OK")) as render:
+            if allowed:
+                self.assertEqual(index(self.request()).status_code, 200)
+                render.assert_called_once()
+            else:
+                with self.assertRaises(PermissionDenied):
+                    index(self.request())
+                render.assert_not_called()
+
+    def test_grant_override_revocation_and_suspension(self, status):
+        self.assert_consistent(True)
+        override = PersonnelPageOverride.objects.create(membership=self.member, page=self.page, decision="deny")
+        self.assert_consistent(False)
+        override.delete()
+        self.assert_consistent(True)
+        self.grant.is_allowed = False
+        self.grant.save(update_fields=["is_allowed"])
+        self.assert_consistent(False)
+        self.grant.is_allowed = True
+        self.grant.save(update_fields=["is_allowed"])
+        status.return_value = ModuleStatus(False, "suspended")
+        self.assert_consistent(False)
+        status.return_value = ModuleStatus(True, "ready")
+        self.assert_consistent(True)
+        self.page.is_active = False
+        self.page.save(update_fields=["is_active"])
+        self.assert_consistent(False)
