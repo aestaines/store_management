@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from .effective_permissions import GrantDecision
@@ -57,3 +57,34 @@ class PageNavigationTests(SimpleTestCase):
         self.branch = None
         self.assertEqual(self.build(("dashboard:index",)), [])
         guard.assert_not_called()
+
+
+class PageNavigationArrangementTests(TestCase):
+    @patch("apps.core.page_navigation.resolve_page_route_access")
+    def test_arrangement_preserves_authorized_subset(self, guard):
+        from .models import RegisteredModule
+
+        actor = SimpleNamespace(is_authenticated=True, is_active=True, is_superuser=False)
+        branch = SimpleNamespace(pk=12, business_entity_id=34, is_active=True)
+        for key, label, order in (
+            ("aes.platform.dashboard", "Workspace", 20),
+            ("aes.retail.sales", "Sales records", 10),
+            ("aes.retail.inventory", "Private inventory", 1),
+        ):
+            RegisteredModule.objects.create(
+                key=key, plugin=key.rsplit(".", 1)[0], definition={},
+                available=True, enabled=True, sidebar_group="Operations",
+                sort_order=order, label_override=label,
+            )
+        guard.side_effect = lambda **kwargs: GrantDecision(
+            kwargs["route_name"] != "inventory:overview", "test")
+        result = build_page_navigation(
+            actor=actor, branch=branch, current="dashboard:index",
+            reviewed_routes=("dashboard:index", "sales:sale_list", "inventory:overview"),
+            apply_arrangement=True,
+        )
+        self.assertEqual([item["label"] for item in result],
+                         ["Operations", "Sales records", "Workspace"])
+        self.assertEqual([item["href"] for item in result if item["type"] == "link"],
+                         [reverse("sales:sale_list"), reverse("dashboard:index")])
+        self.assertTrue(result[-1]["active"])
