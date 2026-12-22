@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import resolve, reverse
 
 from apps.accounts.business_access import create_business_entity
@@ -78,3 +78,21 @@ class DashboardPilotIntegrationTests(TestCase):
         self.page.is_active = False
         self.page.save(update_fields=["is_active"])
         self.assert_consistent(False)
+
+    @override_settings(PAGE_DASHBOARD_PILOT_ENABLED=True)
+    def test_live_dashboard_permission_revocation(self, status):
+        self.client.force_login(self.worker)
+        session = self.client.session
+        session[KEY] = self.branch.pk
+        session.save()
+        url = reverse("dashboard:index")
+        with patch("apps.dashboard.page_pilot.render", return_value=HttpResponse("Pilot dashboard")) as render:
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, "Pilot dashboard")
+            render.assert_called_once()
+            self.grant.is_allowed = False
+            self.grant.save(update_fields=["is_allowed"])
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 403)
+            render.assert_called_once()
