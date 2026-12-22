@@ -109,3 +109,35 @@ class PageRegistrySyncTests(TestCase):
             self.sync(True)
         self.assertTrue(PageRoute.objects.filter(page_id=page.key, route_name="test:new_route").exists())
         self.assertFalse(RegisteredPage.objects.get(pk=page.key).is_active)
+
+
+class CombinedRegistryPreviewTests(TestCase):
+    def test_fresh_database_preview_never_executes_write_sql(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        self.assertFalse(RegisteredModule.objects.exists())
+        output = StringIO()
+        with CaptureQueriesContext(connection) as queries:
+            call_command("sync_module_registry", menus=True, pages=True, stdout=output)
+        writes = [query["sql"] for query in queries.captured_queries
+                  if query["sql"].lstrip().upper().startswith(
+                      ("INSERT ", "UPDATE ", "DELETE ", "REPLACE ", "CREATE ", "ALTER ", "DROP "))]
+        self.assertEqual(writes, [])
+        self.assertIn("Register inactive page", output.getvalue())
+        self.assertFalse(RegisteredModule.objects.exists())
+        self.assertFalse(RegisteredPage.objects.exists())
+        self.assertFalse(PageRoute.objects.exists())
+
+    def test_prospective_preview_cannot_apply(self):
+        with self.assertRaisesMessage(CommandError, "preview-only"):
+            call_command("sync_page_registry", apply=True, prospective_modules=True, stdout=StringIO())
+        self.assertFalse(RegisteredPage.objects.exists())
+
+    def test_combined_apply_registers_inactive_pages_and_is_idempotent(self):
+        call_command("sync_module_registry", pages=True, apply=True, stdout=StringIO())
+        self.assertEqual(RegisteredPage.objects.count(), len(PAGES))
+        self.assertFalse(RegisteredPage.objects.filter(is_active=True).exists())
+        output = StringIO()
+        call_command("sync_module_registry", pages=True, apply=True, stdout=output)
+        self.assertIn("Applied 0 change(s). No grants assigned.", output.getvalue())
