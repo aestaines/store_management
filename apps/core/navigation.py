@@ -133,16 +133,30 @@ def _link(item, current):
 
 
 def build_navigation(user, current, *, capabilities=(), branch_links=()):
+    from apps.accounts.personnel_middleware import is_restricted_personnel
+    from apps.accounts.operational_access import ROUTES
+    from apps.accounts.personnel_middleware import ALLOWED_VIEWS
+
+    restricted = is_restricted_personnel(user)
+
+    def visible(item):
+        if not restricted:
+            return _allowed(user, item)
+        route = item["url"]
+        if route in ROUTES:
+            return ROUTES[route] in capabilities
+        return (route in ALLOWED_VIEWS or route == "core:help_center") and _allowed(user, item)
+
     nav = []
     for entry in NAVIGATION:
         if "section" in entry:
-            links = [_link(i, current) for i in entry["items"] if _allowed(user, i)]
+            links = [_link(i, current) for i in entry["items"] if visible(i)]
             if links:
                 nav.append({"type": "section", "label": entry["section"]})
                 nav.extend(links)
         elif (entry["url"] == "sales:pos" and "use_pos" in capabilities
               or entry["url"] == "dashboard:index" and "view_dashboard" in capabilities
-              or _allowed(user, entry)):
+              or visible(entry)):
             nav.append(_link(entry, current))
     from .module_navigation import arrange
     return arrange(nav + list(branch_links))
