@@ -119,6 +119,7 @@ def edit_version(member, current, actor):
         version, member.pk, actor.pk, sorted(editable_override_codes(actor, member.business_entity)),
         sorted(available(member.business_entity_id)[0]),
         scope_for(member, appointment), appointment.position.access_policy if appointment else None,
+        sorted(resource_operational_codes(member, appointment)),
         CashierApproval.objects.filter(member=member).values_list("snapshot", flat=True).first(),
     ], compress=True)
 
