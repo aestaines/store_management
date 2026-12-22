@@ -72,8 +72,8 @@ def samples(limit):
         yield Item(f"DEMO-{n:04d}", prefix + check_digit(prefix), 4 if n % 17 == 0 else 24, row)
 
 
-def references(items):
-    # Use existing shared reference data only if its meaning matches the sample.
+def references(items, *, business):
+    # Reuse only reference data owned by the target business.
     units = {abbr: (name, decimal) for name, abbr, decimal in UNITS}
     categories = {name: code for name, code, _ in CATEGORIES}
     specs = {}
@@ -91,9 +91,10 @@ def references(items):
 
     existing = {}
     for model in (UnitOfMeasurement, Category, Subcategory, Brand):
-        rows = model.objects.all()
         if model is Subcategory:
-            rows = rows.select_related("category")
+            rows = model.objects.filter(category__business_entity=business).select_related("category")
+        else:
+            rows = model.objects.filter(business_entity=business)
         for obj in rows:
             if model is Subcategory:
                 keys = [("sub", obj.category.name, obj.name)]
@@ -116,7 +117,7 @@ def references(items):
         if obj is None:
             missing[key] = (model, fields)
         elif not obj.is_active or any(getattr(obj, k) != value for k, value in fields.items() if "__" not in k):
-            raise CommandError(f"Inactive or conflicting shared reference {key}. No changes made.")
+            raise CommandError(f"Inactive or conflicting business reference {key}. No changes made.")
         else:
             refs[key] = obj
     return refs, missing
@@ -154,7 +155,7 @@ def plan(business, warehouse, limit):
                                             movement_type=StockMovement.Type.OPENING, variant_id__in=[v.pk for v in existing.values()]).values("variant_id").distinct().order_by()
     if previous.count() != len(existing):
         raise CommandError("Existing sample products lack matching opening entries at this location.")
-    refs, missing = references(pending)
+    refs, missing = references(pending, business=business)
     contacts = []
     for model, names in ((Supplier, SUPPLIERS), (Customer, CUSTOMERS)):
         for name in names:
@@ -172,6 +173,8 @@ def apply_plan(business, warehouse, pending, refs, missing, contacts):
     for key, (model, fields) in missing.items():
         if model is Subcategory:
             fields = dict(name=key[2], category=refs["category", key[1]])
+        else:
+            fields = dict(fields, business_entity=business)
         refs[key] = model.objects.create(**fields)
     for model, name in contacts:
         model.objects.create(name=name, business_entity=business, notes=MARK)
