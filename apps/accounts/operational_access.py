@@ -57,7 +57,7 @@ def position_codes(position, entity):
 
 # Explicit resource-to-handler contracts. Never infer write authority from
 # a module-wide grant or a similarly named resource.
-RESOURCE_READ_CONTRACTS = {
+RESOURCE_OPERATIONAL_CONTRACTS = {
     "view_products": ("aes.retail.catalog", "products", "view"),
     "view_inventory": ("aes.retail.inventory", "stock", "view"),
     "view_sales": ("aes.retail.sales", "sales", "view"),
@@ -69,7 +69,7 @@ RESOURCE_READ_CONTRACTS = {
 }
 
 
-def resource_read_codes(member, appointment):
+def resource_operational_codes(member, appointment):
     from apps.organization.models import JobPositionCapability
 
     if not appointment or appointment.membership_id != member.pk:
@@ -88,7 +88,13 @@ def resource_read_codes(member, appointment):
         capability__resource__module__enabled=True,
     ).values_list("capability__resource__module_id",
                   "capability__resource__code", "capability__action__code"))
-    return {code for code, contract in RESOURCE_READ_CONTRACTS.items() if contract in grants}
+    return {code for code, contract in RESOURCE_OPERATIONAL_CONTRACTS.items() if contract in grants}
+
+
+
+# Compatibility aliases for the initial read-only registry integration.
+RESOURCE_READ_CONTRACTS = RESOURCE_OPERATIONAL_CONTRACTS
+resource_read_codes = resource_operational_codes
 
 
 def scope_for(member, appointment):
@@ -185,7 +191,7 @@ def resolve(member, branch=None):
             # Legacy branch approvals authorize scoped reads only. A past
             # checkout revocation must never be reversed on upgrade.
             inherited = approved_defaults(cards) - PRIMARY
-        inherited |= resource_read_codes(member, appointment)
+        inherited |= resource_operational_codes(member, appointment)
         if primary:
             allowed = exceptions(member, scope_for(member, appointment), decisions, cards)
     if not primary:
