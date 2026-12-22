@@ -199,6 +199,9 @@ def resolve(member, branch=None):
     denied = set()
     for code, (key, _) in ACTIONS.items():
         aliases = {code, "accounts." + code, key, READ_ACTIONS.get(key, (None, None, ""))[2]}
+        contract = RESOURCE_OPERATIONAL_CONTRACTS.get(code)
+        if contract:
+            aliases.add(".".join(contract))
         if any(decisions.get(alias) == "deny" for alias in aliases):
             denied.add(code)
     eligible, reasons = available(entity.pk, branch, user, inherited | allowed)
