@@ -132,7 +132,7 @@ def _link(item, current):
     }
 
 
-def build_navigation(user, current, *, capabilities=(), branch_links=()):
+def build_navigation(user, current, *, capabilities=(), branch_links=(), workspace_branch=None):
     from apps.accounts.personnel_middleware import is_restricted_personnel
     from apps.accounts.operational_access import ROUTES
     from apps.accounts.personnel_middleware import ALLOWED_VIEWS
@@ -147,8 +147,15 @@ def build_navigation(user, current, *, capabilities=(), branch_links=()):
             return ROUTES[route] in capabilities
         return (route in ALLOWED_VIEWS or route == "core:help_center") and _allowed(user, item)
 
+    from .page_pilot_policy import pilot_enabled_for
+    pilot = pilot_enabled_for(user, "dashboard:index")
     nav = []
     for entry in NAVIGATION:
+        if pilot and entry.get("url") == "dashboard:index":
+            from .page_navigation import build_page_navigation
+            nav.extend(build_page_navigation(actor=user, branch=workspace_branch,
+                                             current=current, reviewed_routes=("dashboard:index",)))
+            continue
         if "section" in entry:
             links = [_link(i, current) for i in entry["items"] if visible(i)]
             if links:
