@@ -52,3 +52,46 @@ def issue_challenge(*, user_id, binding):
         resend_after=now + timedelta(seconds=RESEND_COOLDOWN_SECONDS),
     )
     return challenge, code
+
+
+@transaction.atomic
+def verify_challenge(*, user_id, challenge_id, binding, code):
+    """Consume a delivered challenge once; caller enforces aggregate rate limits.
+
+    Return False rather than raising on a wrong code so failed attempts commit.
+    This is not itself authorization to establish an authenticated session.
+    """
+    from .otp_crypto import MAX_ATTEMPTS, matches_code
+
+    if type(user_id) is not int or not 0 < user_id < 2**63:
+        return False
+    if not isinstance(challenge_id, str) or len(challenge_id) != 43:
+        return False
+    try:
+        digest = binding_digest(binding)
+    except ValueError:
+        return False
+    user = User.objects.select_for_update().filter(pk=user_id, is_active=True).first()
+    if user is None or not user.has_usable_password():
+        return False
+    challenge = OTPChallenge.objects.select_for_update().filter(pk=challenge_id, user=user).first()
+    if challenge is None or not hmac.compare_digest(challenge.session_binding_digest, digest):
+        return False
+    now = timezone.now()
+    if (
+        challenge.delivered_at is None
+        or challenge.consumed_at is not None
+        or challenge.invalidated_at is not None
+        or challenge.expires_at <= now
+        or challenge.failed_attempts >= MAX_ATTEMPTS
+    ):
+        return False
+    if not matches_code(challenge_id=challenge.pk, user_id=user.pk, code=code, digest=challenge.code_digest):
+        challenge.failed_attempts += 1
+        if challenge.failed_attempts >= MAX_ATTEMPTS:
+            challenge.invalidated_at = now
+        challenge.save(update_fields=["failed_attempts", "invalidated_at"])
+        return False
+    challenge.consumed_at = now
+    challenge.save(update_fields=["consumed_at"])
+    return True
