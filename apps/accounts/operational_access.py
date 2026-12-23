@@ -243,7 +243,18 @@ def landing(user):
         live = resolve(validated_personnel_membership(user))["live"]
     except PermissionDenied:
         return "accounts:profile"
-    if "view_dashboard" in live:
+    from apps.core.page_pilot_policy import pilot_enabled_for
+    if pilot_enabled_for(user, "dashboard:index"):
+        from apps.core.page_route_authorization import resolve_page_route_access
+        from apps.stores.workspace import choices
+        branch = choices(user).filter(pk=user.store_id).first()
+        if branch and resolve_page_route_access(
+            actor=user, business_id=branch.business_entity_id,
+            branch_id=branch.pk, route_name="dashboard:index",
+        ).granted:
+            return "dashboard:index"
+        live = live - {"view_dashboard"}
+    elif "view_dashboard" in live:
         return "dashboard:index"
     if "use_pos" in live:
         return "sales:pos"

@@ -2,6 +2,7 @@ import json
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 
 from apps.core.module_manifests import PLUGINS, SETUP
@@ -13,6 +14,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--menus", action="store_true", help="Include navigation groups and pages.")
+        parser.add_argument("--pages", action="store_true", help="Include functional page metadata.")
         mode = parser.add_mutually_exclusive_group()
         mode.add_argument("--manifest", action="store_true", help="Print validated code definitions as JSON.")
         mode.add_argument("--apply", action="store_true")
@@ -21,8 +23,8 @@ class Command(BaseCommand):
         apply = options["apply"]
         try:
             if options["manifest"]:
-                if options["menus"]:
-                    raise CommandError("--menus cannot be combined with --manifest.")
+                if options["menus"] or options["pages"]:
+                    raise CommandError("--menus and --pages cannot be combined with --manifest.")
                 self.stdout.write(json.dumps({"modules": validate(PLUGINS), "setup": SETUP},
                                              sort_keys=True, indent=2))
                 return
@@ -31,6 +33,11 @@ class Command(BaseCommand):
                 if options["menus"]:
                     from apps.core.menu_registry import sync_menus
                     additions, extras = sync_menus(dry_run=not apply)
+                if options["pages"]:
+                    if not apply:
+                        call_command("sync_page_registry", prospective_modules=True, stdout=self.stdout)
+                    else:
+                        call_command("sync_page_registry", apply=True, stdout=self.stdout)
         except (ValueError, ValidationError) as exc:
             raise CommandError(str(exc)) from exc
         for operation, key in changes:

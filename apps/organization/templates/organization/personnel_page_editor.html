@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Individual page access · {{ editor.user_name }}{% endblock %}
+{% block content %}
+<div class="org-workspace">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+      <h1 class="h4 mb-1">Individual page access · {{ editor.user_name }}</h1>
+      <p class="text-body-secondary mb-0">Job position: {{ editor.position_title|default:"No valid position assignment" }}</p>
+    </div>
+    <a class="btn btn-outline-secondary" href="{% url 'organization:overview' business_id %}">Back to organization</a>
+  </div>
+  <div class="alert alert-info">Configuration preview only. Live permissions are unchanged. Unavailable exceptions are preserved ({{ editor.hidden_grant_count }}).</div>
+  <form method="post" id="personnel-page-editor">
+    {% csrf_token %}
+    {{ form.snapshot }}
+    {% if form.errors %}<div class="alert alert-danger" role="alert">{{ form.errors }}</div>{% endif %}
+    <div class="card card-body mb-3">
+      <label class="form-label" for="page-search">Search pages or modules</label>
+      <input class="form-control" type="search" id="page-search" placeholder="Search pages">
+      <p class="small text-body-secondary mt-2 mb-0" id="page-count" aria-live="polite"></p>
+    </div>
+    {% for group in editor.groups %}
+    <section class="card card-body mb-3" data-page-group>
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h2 class="h6 mb-0 text-break" data-module-name>{{ group.module }}</h2>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-reset>Restore visible defaults</button>
+      </div>
+      {% for page in group.pages %}
+      <div class="border rounded p-3 mb-2" data-page-row>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <div>
+            <div class="fw-semibold">{{ page.label }}</div>
+            <div class="small text-body-secondary">Position default: {% if page.inherited == None %}Undetermined{% elif page.inherited %}Allowed{% else %}Denied{% endif %}</div>
+          </div>
+          <fieldset class="border-0 m-0 p-0">
+            <legend class="visually-hidden">{{ page.label }} exception</legend>
+            <div class="d-flex flex-wrap gap-3">
+              {% for radio in page.field %}
+              <div class="form-check">{{ radio.tag }} <label class="form-check-label" for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label></div>
+              {% endfor %}
+            </div>
+          </fieldset>
+        </div>
+      </div>
+      {% endfor %}
+    </section>
+    {% empty %}
+    <div class="card card-body text-body-secondary mb-3">No eligible active pages are available.</div>
+    {% endfor %}
+    {% if editor.groups %}
+    <div class="card card-body">
+      <p class="small text-body-secondary">Inherit follows the job position. Allow and Deny are individual exceptions, subject to all security and eligibility checks.</p>
+      <div><button type="submit" class="btn btn-primary">Save individual page access</button></div>
+    </div>
+    {% endif %}
+  </form>
+</div>
+<script>
+(() => {
+  const form = document.getElementById("personnel-page-editor");
+  const search = document.getElementById("page-search");
+  const count = document.getElementById("page-count");
+  function refresh() {
+    const query = search.value.trim().toLowerCase();
+    for (const group of form.querySelectorAll("[data-page-group]")) {
+      const name = group.querySelector("[data-module-name]").textContent;
+      let visible = false;
+      for (const row of group.querySelectorAll("[data-page-row]")) {
+        row.hidden = !(name + " " + row.textContent).toLowerCase().includes(query);
+        visible = visible || !row.hidden;
+      }
+      group.hidden = !visible;
+    }
+    const selected = [...form.querySelectorAll('input[type="radio"]:checked')];
+    count.textContent = selected.filter(input => input.value !== "inherit").length +
+      " individual exceptions across " + selected.length + " selected pages (including hidden results)";
+  }
+  form.addEventListener("click", event => {
+    const button = event.target.closest("button[data-reset]");
+    if (!button) return;
+    for (const row of button.closest("[data-page-group]").querySelectorAll("[data-page-row]")) {
+      if (!row.hidden) row.querySelector('input[value="inherit"]').checked = true;
+    }
+    refresh();
+  });
+  search.addEventListener("input", refresh);
+  form.addEventListener("change", refresh);
+  refresh();
+})();
+</script>
+{% endblock %}

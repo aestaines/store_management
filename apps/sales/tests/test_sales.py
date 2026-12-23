@@ -38,7 +38,6 @@ from apps.sales.services import SaleError
 from apps.stores.models import POSTerminal
 from apps.stores.terminal_services import acquire_terminal
 
-TODAY = timezone.localdate()
 D = Decimal
 
 
@@ -174,8 +173,8 @@ class DiscountComparisonTests(SalesBase):
             name=name,
             discount_type=Promotion.DiscountType.PERCENT,
             discount_value=D(discount_value),
-            starts_on=TODAY,
-            ends_on=TODAY,
+            starts_on=timezone.localdate(),
+            ends_on=timezone.localdate(),
             is_active=True,
         )
         promotion.products.add(self.item.product)
@@ -522,9 +521,9 @@ class StockEffectTests(SalesBase):
 
     def test_batches_are_sold_earliest_expiry_first_and_expired_ones_never(self):
         milk = make_product("Milk", price="100.00", expiry=True, tax="exempt")
-        stock_in(milk, self.wh, 5, batch_number="OLD", expiry=TODAY - dt.timedelta(days=1))
-        stock_in(milk, self.wh, 5, batch_number="LATE", expiry=TODAY + dt.timedelta(days=20))
-        stock_in(milk, self.wh, 5, batch_number="SOON", expiry=TODAY + dt.timedelta(days=2))
+        stock_in(milk, self.wh, 5, batch_number="OLD", expiry=timezone.localdate() - dt.timedelta(days=1))
+        stock_in(milk, self.wh, 5, batch_number="LATE", expiry=timezone.localdate() + dt.timedelta(days=20))
+        stock_in(milk, self.wh, 5, batch_number="SOON", expiry=timezone.localdate() + dt.timedelta(days=2))
         sale, _ = self.sell(lines=[{"variant": milk, "quantity": D("7")}])
         used = {a.batch.batch_number: a.base_quantity for a in sale.items.get().allocations.all()}
         self.assertEqual(used, {"SOON": D("5"), "LATE": D("2")})
@@ -634,8 +633,8 @@ class ReturnTests(SalesBase):
 
     def test_returns_go_back_to_the_batches_they_came_from(self):
         milk = make_product("Milk", price="100.00", expiry=True, tax="exempt")
-        stock_in(milk, self.wh, 5, batch_number="SOON", expiry=TODAY + dt.timedelta(days=3))
-        stock_in(milk, self.wh, 5, batch_number="LATE", expiry=TODAY + dt.timedelta(days=30))
+        stock_in(milk, self.wh, 5, batch_number="SOON", expiry=timezone.localdate() + dt.timedelta(days=3))
+        stock_in(milk, self.wh, 5, batch_number="LATE", expiry=timezone.localdate() + dt.timedelta(days=30))
         sale, _ = self.sell(lines=[{"variant": milk, "quantity": D("7")}])
         self.make_return(sale, "6")
         levels = {l.batch.batch_number: l.quantity for l in StockLevel.objects.filter(variant=milk)}
@@ -839,7 +838,7 @@ class PosViewTests(SalesBase):
         self.assertEqual([s.pk for s in resp.context["page_obj"]], [sale.pk])
         resp = self.client.get(reverse("sales:sale_list"), {"q": sale.number})
         self.assertEqual(len(resp.context["page_obj"]), 1)
-        tomorrow = (TODAY + dt.timedelta(days=1)).isoformat()
+        tomorrow = (timezone.localdate() + dt.timedelta(days=1)).isoformat()
         self.assertEqual(len(self.client.get(reverse("sales:sale_list"), {"from": tomorrow}).context["page_obj"]), 0)
 
     def test_return_views_and_permissions(self):
@@ -896,8 +895,8 @@ class PosViewTests(SalesBase):
             name="10 Percent Preview Promotion",
             discount_type=Promotion.DiscountType.PERCENT,
             discount_value=D("10"),
-            starts_on=TODAY,
-            ends_on=TODAY,
+            starts_on=timezone.localdate(),
+            ends_on=timezone.localdate(),
             is_active=True,
         )
         promotion.products.add(self.item.product)

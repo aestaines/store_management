@@ -45,6 +45,16 @@ def switch(request):
         request.session[KEY] = branch.pk
         if request.user.is_superuser or not tenant_stores(request.user).filter(pk=branch.pk).exists():
             return redirect(reverse("stores:settings") + "?tab=branches")
+    from apps.core.page_pilot_policy import pilot_enabled_for
+    if pilot_enabled_for(request.user, "dashboard:index"):
+        from apps.core.page_route_authorization import resolve_page_route_access
+        selected = current(request)
+        if selected and resolve_page_route_access(
+            actor=request.user, business_id=selected.business_entity_id,
+            branch_id=selected.pk, route_name="dashboard:index",
+        ).granted:
+            return redirect("dashboard:index")
+        return redirect("accounts:profile")
     if request.user.has_perm("accounts.view_dashboard"):
         return redirect("dashboard:index")
     return redirect("accounts:profile")

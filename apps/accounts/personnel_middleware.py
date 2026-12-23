@@ -33,7 +33,13 @@ class RestrictedPersonnelMiddleware:
 
         member = validated_personnel_membership(request.user)
         name = request.resolver_match.view_name
-        if name not in ALLOWED_VIEWS and name not in ROUTES:
+        from apps.core.page_pilot_policy import pilot_enabled_for
+        pilot = pilot_enabled_for(request.user, name)
+        if pilot:
+            from apps.core.page_request_access import resolve_branch_request_access
+            if not resolve_branch_request_access(request).granted:
+                raise PermissionDenied
+        if not pilot and name not in ALLOWED_VIEWS and name not in ROUTES:
             raise PermissionDenied
         try:
             state = resolve(member)
@@ -41,7 +47,9 @@ class RestrictedPersonnelMiddleware:
             request.personnel_state = state
         except (PermissionDenied, UserStoreAssignment.DoesNotExist):
             request.operational_access = set()
-        if name in ROUTES and ROUTES[name] not in request.operational_access:
+        # Keep legacy navigation state for unrelated pages, but never use it
+        # to override the reviewed pilot authorization decision.
+        if not pilot and name in ROUTES and ROUTES[name] not in request.operational_access:
             raise PermissionDenied
         return None
 

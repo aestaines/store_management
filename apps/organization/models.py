@@ -149,3 +149,38 @@ class JobPositionCapability(TimeStampedModel):
     def save(self, *args, **kwargs):
         self.full_clean()
         return super().save(*args, **kwargs)
+
+
+class JobPositionPageAccess(TimeStampedModel):
+    """Explicit page grant; absence means no inherited grant."""
+
+    position = models.ForeignKey(JobPosition, on_delete=models.PROTECT, related_name="page_grants")
+    page = models.ForeignKey("core.RegisteredPage", on_delete=models.PROTECT)
+    is_allowed = models.BooleanField(default=False)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=["position", "page"], name="org_position_page_unique"),
+        ]
+
+
+class PersonnelPageOverride(TimeStampedModel):
+    """Tenant membership-specific exception; absence means inherit."""
+
+    class Decision(models.TextChoices):
+        ALLOW = "allow", "Allow"
+        DENY = "deny", "Deny"
+
+    membership = models.ForeignKey("accounts.BusinessEntityStaffMembership", on_delete=models.PROTECT,
+                                   related_name="page_overrides")
+    page = models.ForeignKey("core.RegisteredPage", on_delete=models.PROTECT)
+    decision = models.CharField(max_length=5, choices=Decision.choices)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=["membership", "page"], name="org_member_page_unique"),
+            models.CheckConstraint(condition=models.Q(decision__in=["allow", "deny"]),
+                                   name="org_page_override_valid"),
+        ]
