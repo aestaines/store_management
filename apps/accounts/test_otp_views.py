@@ -64,4 +64,6 @@ class OTPControllerTests(TestCase):
 
     def test_unsupported_method_rejected(self):
         request = self.factory.put("/otp/")
+        # Isolate method validation; CSRF rejection is tested separately.
+        request._dont_enforce_csrf_checks = True
         self.assertEqual(verify_login(request).status_code, 405)
