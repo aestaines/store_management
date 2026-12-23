@@ -67,3 +67,18 @@ class OTPControllerTests(TestCase):
         # Isolate method validation; CSRF rejection is tested separately.
         request._dont_enforce_csrf_checks = True
         self.assertEqual(verify_login(request).status_code, 405)
+
+    @patch("apps.accounts.views.LoginView.get_default_redirect_url", return_value="/dashboard/")
+    @patch("apps.accounts.otp_views.establish_verified_session")
+    @patch("apps.accounts.otp_views.verify_pending")
+    @patch("apps.accounts.otp_views.verification_context")
+    def test_verified_login_uses_role_aware_default(self, context, verify, establish, landing):
+        context.return_value = self.context
+        request = self.request("post", {
+            "action": "verify", "code": "123456", "next": "https://example.invalid/",
+        })
+        response = verify_login(request)
+        establish.assert_called_once_with(request, verify.return_value)
+        landing.assert_called_once_with()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, "/dashboard/")
