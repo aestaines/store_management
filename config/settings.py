@@ -26,6 +26,14 @@ if not SECRET_KEY:
     )
 
 DEBUG = env_bool("DJANGO_DEBUG", False)
+
+# OTP bypass is explicitly limited to nonproduction debug environments.
+from apps.accounts.authentication_policy import validate_test_bypass
+
+APP_ENV = os.environ.get("APP_ENV", "production").strip().lower()
+OTP_TEST_BYPASS = validate_test_bypass(
+    app_env=APP_ENV, raw_value=os.environ.get("OTP_TEST_BYPASS", "false"), debug=DEBUG,
+)
 # ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS","localhost,127.0.0.1").split(",") if h.strip(), ".trycloudflare.com"]
 ALLOWED_HOSTS = ['localhost', '127.0.0.1', '.trycloudflare.com',"tlm3r2bk-8000.asse.devtunnels.ms",]
 CSRF_TRUSTED_ORIGINS = [
