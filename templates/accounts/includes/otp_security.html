@@ -18,6 +18,20 @@
     {% else %}
       <p class="small text-muted mb-0">Your personal preference applies across all business workspaces.</p>
     {% endif %}
+    {% if otp_security.enforcement_ready and not otp_security.mandatory %}
+      <form method="post" action="{% url 'accounts:otp_preference' %}" class="mt-3">
+        {% csrf_token %}
+        <div class="form-check form-switch mb-3">
+          <input type="hidden" name="enabled" value="false">
+          <input class="form-check-input" type="checkbox" role="switch" id="otp-enabled" name="enabled" value="true" {% if otp_security.enabled %}checked{% endif %}>
+          <label class="form-check-label" for="otp-enabled">Require email OTP at sign-in</label>
+        </div>
+        <label for="otp-current-password" class="form-label">Confirm current password</label>
+        <input type="password" class="form-control" id="otp-current-password" name="current_password" autocomplete="current-password" required>
+        <p class="form-text">Changing this preference signs you out of your active sessions. Disabling OTP requires a verified email session.</p>
+        <button type="submit" class="btn btn-brand">Save security preference</button>
+      </form>
+    {% endif %}
     {% if not otp_security.enforcement_ready %}
       <p class="small text-muted mt-2 mb-0">OTP sign-in is not active yet. Security preference changes will be available after verification is enabled.</p>
     {% endif %}
