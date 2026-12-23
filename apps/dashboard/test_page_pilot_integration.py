@@ -230,3 +230,30 @@ class DashboardPilotIntegrationTests(TestCase):
     def test_personnel_landing_ignores_pilot_grants_when_disabled(self, status):
         from apps.accounts.operational_access import landing
         self.assertEqual(landing(self.worker), "accounts:profile")
+
+    @override_settings(PAGE_DASHBOARD_PILOT_ENABLED=True)
+    def test_business_default_login_destination(self, status):
+        from apps.accounts.views import LoginView
+        admin = User.objects.create_user(username="landing-admin")
+        membership = BusinessEntityMembership.objects.create(
+            business_entity=self.branch.business_entity, user=admin,
+            role="administrator", is_active=True)
+        UserStoreAssignment.objects.update_or_create(
+            user=admin, store=self.branch, defaults={"is_active": True})
+
+        def destination(user, selected=True):
+            request = RequestFactory().get(reverse("accounts:profile"))
+            request.user = user
+            request.session = {KEY: self.branch.pk} if selected else {}
+            view = LoginView()
+            view.setup(request)
+            return view.get_default_redirect_url()
+
+        self.assertEqual(destination(self.owner), reverse("dashboard:index"))
+        self.assertEqual(destination(admin), reverse("accounts:business_user_list"))
+        grant = AdministratorPageGrant.objects.create(membership=membership, page=self.page)
+        self.assertEqual(destination(admin), reverse("dashboard:index"))
+        grant.delete()
+        self.assertEqual(destination(admin), reverse("accounts:business_user_list"))
+        self.assertEqual(destination(self.owner, selected=False),
+                         reverse("accounts:business_user_list"))
