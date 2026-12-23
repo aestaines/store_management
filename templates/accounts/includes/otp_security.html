@@ -1,0 +1,26 @@
+{% if otp_security %}
+<section class="card mb-3" aria-labelledby="otp-security-heading">
+  <div class="card-header">
+    <h2 class="h6 mb-0" id="otp-security-heading"><i class="fa-solid fa-shield-halved me-2" aria-hidden="true"></i>Login security</h2>
+  </div>
+  <div class="card-body">
+    {% if otp_security.bypass %}
+      <div class="alert alert-warning small" role="status">Development OTP bypass is active. Do not expose this environment publicly.</div>
+    {% endif %}
+    <div class="d-flex align-items-center justify-content-between gap-3 mb-2">
+      <div class="fw-semibold">Email verification (OTP)</div>
+      {% if otp_security.mandatory %}<span class="badge text-bg-secondary">Required</span>
+      {% elif otp_security.enabled %}<span class="badge text-bg-secondary">On</span>
+      {% else %}<span class="badge text-bg-secondary">Off</span>{% endif %}
+    </div>
+    {% if otp_security.mandatory %}
+      <p class="small text-muted mb-0">Your account privileges require email verification at sign-in. This setting cannot be disabled.</p>
+    {% else %}
+      <p class="small text-muted mb-0">Your personal preference applies across all business workspaces.</p>
+    {% endif %}
+    {% if not otp_security.enforcement_ready %}
+      <p class="small text-muted mt-2 mb-0">OTP sign-in is not active yet. Security preference changes will be available after verification is enabled.</p>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
