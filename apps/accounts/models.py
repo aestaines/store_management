@@ -381,3 +381,15 @@ class OTPChallenge(models.Model):
                 name="otp_terminal_state_exclusive",
             ),
         ]
+
+
+class OTPRateLimit(models.Model):
+    """Shared database counters for OTP request throttling."""
+
+    key = models.CharField(primary_key=True, max_length=64, editable=False)
+    window_started_at = models.DateTimeField()
+    expires_at = models.DateTimeField(db_index=True)
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        default_permissions = ()
