@@ -175,3 +175,19 @@ class DashboardPilotIntegrationTests(TestCase):
         with self.settings(PAGE_DASHBOARD_PILOT_ENABLED=True):
             self.login_workspace(self.worker)
             self.assertTemplateUsed(self.client.get(url), "dashboard/page_pilot.html")
+
+    @override_settings(PAGE_DASHBOARD_PILOT_ENABLED=True)
+    def test_dashboard_does_not_query_operational_records(self, status):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.login_workspace(self.worker)
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(reverse("dashboard:index"))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "dashboard/page_pilot.html")
+        forbidden_prefixes = ("sales_", "inventory_", "expenses_", "purchases_", "catalog_")
+        operational_queries = [
+            query["sql"] for query in queries.captured_queries
+            if any(prefix in query["sql"].lower() for prefix in forbidden_prefixes)
+        ]
+        self.assertEqual(operational_queries, [])
