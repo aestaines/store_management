@@ -147,8 +147,19 @@ def profile(request):
                          message="Profile updated")
         messages.success(request, "Your profile was updated.")
         return redirect("accounts:profile")
+    from django.conf import settings
+    from .account_otp import resolve_account_otp
+    from .authentication_policy import OTPPolicy
+
+    policy, required = resolve_account_otp(request.user)
+    otp_security = {
+        "mandatory": policy is OTPPolicy.REQUIRED,
+        "enabled": required,
+        "bypass": settings.OTP_TEST_BYPASS,
+        "enforcement_ready": False,
+    }
     history = LoginHistory.objects.filter(user=request.user, event=LoginHistory.Event.LOGIN)[:8]
-    return render(request, "accounts/profile.html", {"form": form, "history": history, "has_profile_photo": _profile_photo_queryset(request.user).exists(), "can_edit_profile_photo": _can_edit_profile_photo(request.user)})
+    return render(request, "accounts/profile.html", {"otp_security": otp_security, "form": form, "history": history, "has_profile_photo": _profile_photo_queryset(request.user).exists(), "can_edit_profile_photo": _can_edit_profile_photo(request.user)})
 
 
 @access_required()
