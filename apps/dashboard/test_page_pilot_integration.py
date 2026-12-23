@@ -257,3 +257,25 @@ class DashboardPilotIntegrationTests(TestCase):
         self.assertEqual(destination(admin), reverse("accounts:business_user_list"))
         self.assertEqual(destination(self.owner, selected=False),
                          reverse("accounts:business_user_list"))
+
+    @override_settings(PAGE_DASHBOARD_PILOT_ENABLED=True)
+    def test_workspace_switch_respects_page_grants(self, status):
+        from apps.stores.workspace import switch
+        from django.http import Http404
+
+        def change(value):
+            request = RequestFactory().post("/", {"branch": value})
+            request.user = self.worker
+            request.session = {}
+            return switch(request)
+
+        self.assertEqual(change(str(self.branch.pk)).url, reverse("dashboard:index"))
+        self.grant.is_allowed = False
+        self.grant.save(update_fields=["is_allowed"])
+        self.assertEqual(change(str(self.branch.pk)).url, reverse("accounts:profile"))
+        self.grant.is_allowed = True
+        self.grant.save(update_fields=["is_allowed"])
+        status.return_value = ModuleStatus(False, "suspended")
+        self.assertEqual(change(str(self.branch.pk)).url, reverse("accounts:profile"))
+        with self.assertRaises(Http404):
+            change("invalid")
