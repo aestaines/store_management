@@ -1,0 +1,39 @@
+{% extends "base_auth.html" %}
+{% block title %}Verify your identity{% endblock %}
+{% block auth_subtitle %}Secure sign-in verification{% endblock %}
+{% block content %}
+<div class="text-center mb-4">
+  <i class="fa-solid fa-shield-halved fa-2x mb-3" aria-hidden="true"></i>
+  <h1 class="h4 fw-bold">Verify your identity</h1>
+  <p class="text-body-secondary small mb-2">Enter the six-digit code sent to your registered email address.</p>
+  {% if masked_email %}<p class="fw-semibold mb-0">{{ masked_email }}</p>{% endif %}
+</div>
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+{% if notice %}<div class="alert alert-info" role="status">{{ notice }}</div>{% endif %}
+<form method="post" class="mb-3">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="verify">
+  <label for="otp-code" class="form-label fw-semibold">Verification code</label>
+  <input id="otp-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
+         pattern="[0-9]{6}" maxlength="6" minlength="6" required
+         class="form-control form-control-lg text-center font-monospace"
+         style="letter-spacing: .45em" aria-describedby="otp-expiry">
+  <p id="otp-expiry" class="small text-body-secondary text-center mt-2">
+    {% if expires_at %}Code expires at {{ expires_at|date:"g:i:s A T" }}.{% else %}Codes expire five minutes after issuance.{% endif %}
+  </p>
+  <button class="btn btn-brand w-100 py-2" type="submit">Verify and sign in</button>
+</form>
+<form method="post" class="text-center mb-3">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="resend">
+  <button class="btn btn-outline-secondary w-100" type="submit"{% if not can_resend %} disabled{% endif %}>Resend code</button>
+  {% if not can_resend %}<p class="small text-body-secondary mt-2">Please wait before requesting another code.</p>{% endif %}
+</form>
+<form method="post" class="text-center">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="cancel">
+  <button class="btn btn-link text-decoration-none" type="submit">Cancel and return to login</button>
+</form>
+<hr>
+<p class="small text-body-secondary text-center mb-0"><i class="fa-solid fa-lock me-1" aria-hidden="true"></i>Never share your verification code with anyone.</p>
+{% endblock %}
