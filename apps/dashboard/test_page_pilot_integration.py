@@ -208,3 +208,25 @@ class DashboardPilotIntegrationTests(TestCase):
         dashboard_links = {link["href"] for link in response.context["nav"] if "href" in link}
         profile_links = {link["href"] for link in profile.context["nav"] if "href" in link}
         self.assertEqual(dashboard_links, profile_links)
+
+    @override_settings(PAGE_DASHBOARD_PILOT_ENABLED=True)
+    def test_personnel_landing_follows_page_permission(self, status):
+        from apps.accounts.operational_access import landing
+        self.assertEqual(landing(self.worker), "dashboard:index")
+        self.grant.is_allowed = False
+        self.grant.save(update_fields=["is_allowed"])
+        self.assertEqual(landing(self.worker), "accounts:profile")
+        self.grant.is_allowed = True
+        self.grant.save(update_fields=["is_allowed"])
+        override = PersonnelPageOverride.objects.create(
+            membership=self.member, page=self.page, decision="deny")
+        self.assertEqual(landing(self.worker), "accounts:profile")
+        override.delete()
+        self.assertEqual(landing(self.worker), "dashboard:index")
+        status.return_value = ModuleStatus(False, "suspended")
+        self.assertEqual(landing(self.worker), "accounts:profile")
+
+    @override_settings(PAGE_DASHBOARD_PILOT_ENABLED=False)
+    def test_personnel_landing_ignores_pilot_grants_when_disabled(self, status):
+        from apps.accounts.operational_access import landing
+        self.assertEqual(landing(self.worker), "accounts:profile")
