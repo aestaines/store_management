@@ -45,6 +45,7 @@
       <a class="btn btn-outline-primary btn-sm" href="{% url 'accounts:password_change' %}"><i class="fa-solid fa-key me-1"></i>Change password</a>
       <a class="btn btn-outline-secondary btn-sm" href="{% url 'accounts:sessions' %}"><i class="fa-solid fa-laptop me-1"></i>My sessions</a>
     </div></div>
+    {% include "accounts/includes/otp_security.html" %}
     <div class="card"><div class="card-header"><i class="fa-solid fa-clock-rotate-left me-1"></i>Recent sign-ins</div>
       <table class="table table-sm mb-0">
         {% for h in history %}<tr><td>{{ h.created_at|date:"M d, Y H:i" }}</td><td class="text-muted">{{ h.ip_address|default:"-" }}</td></tr>
