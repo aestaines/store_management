@@ -7,6 +7,7 @@ from . import roles
 class User(AbstractUser):
     email = models.EmailField("email address", unique=True)
     phone = models.CharField(max_length=30, blank=True)
+    otp_enabled = models.BooleanField(default=False, help_text="Require email OTP at login when optional.")
     store = models.ForeignKey(
         "stores.Store", null=True, blank=True, on_delete=models.SET_NULL, related_name="staff",
         help_text="The store this user normally works in.",
