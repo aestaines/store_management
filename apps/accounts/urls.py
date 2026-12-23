@@ -1,6 +1,8 @@
 from django.contrib.auth.views import LogoutView
 from django.urls import path
 
+from . import otp_views
+
 from . import administrator_invitations, views, personnel_views, personnel_branch_views, business_user_views
 
 from . import personnel_acceptance, personnel_invitation_views, personnel_lifecycle_views
@@ -32,6 +34,7 @@ urlpatterns = [
          administrator_invitations.cancel, name="cancel_administrator_invitation"),
     path("accept-administrator/", administrator_invitations.accept, name="accept_administrator"),
     path("login/", views.LoginView.as_view(), name="login"),
+    path("login/verify/", otp_views.verify_login, name="otp_verify"),
     path("logout/", LogoutView.as_view(), name="logout"),
 
     path("profile/photo/update/", views.profile_photo_update, name="profile_photo_update"),
