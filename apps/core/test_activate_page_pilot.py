@@ -45,3 +45,26 @@ class ActivatePagePilotTests(TestCase):
             call_command("activate_page_pilot", "--apply")
         self.page.refresh_from_db()
         self.assertFalse(self.page.is_active)
+
+    def test_activation_audit_only_on_change(self):
+        from apps.audit_logs.models import AuditLog
+        entries = AuditLog.objects.filter(record_type="RegisteredPage", record_id=self.page.pk)
+        call_command("activate_page_pilot")
+        self.assertFalse(entries.exists())
+        call_command("activate_page_pilot", "--apply")
+        entry = entries.get()
+        self.assertEqual(entry.action, AuditLog.Action.CONFIG)
+        self.assertEqual(entry.old_values, {"is_active": False})
+        self.assertEqual(entry.new_values, {"is_active": True})
+        self.assertIsNone(entry.user_id)
+        call_command("activate_page_pilot", "--apply")
+        self.assertEqual(entries.count(), 1)
+
+    def test_audit_failure_rolls_back_activation(self):
+        from unittest.mock import patch
+        with patch("apps.core.management.commands.activate_page_pilot.AuditLog.objects.create",
+                   side_effect=RuntimeError("Audit unavailable")):
+            with self.assertRaises(RuntimeError):
+                call_command("activate_page_pilot", "--apply")
+        self.page.refresh_from_db()
+        self.assertFalse(self.page.is_active)
