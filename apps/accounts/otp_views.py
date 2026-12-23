@@ -1,6 +1,7 @@
 """OTP verification controller, intentionally not registered until integration review."""
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect, render
+from django.http import HttpResponseRedirect
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
@@ -32,8 +33,11 @@ def verify_login(request):
                 user = verify_pending(request, request.POST.get("code", ""))
                 if user is not None:
                     establish_verified_session(request, user)
-                    # Conservative destination until existing landing logic is integrated.
-                    return redirect("accounts:profile")
+                    # Use the existing role-aware default; never trust a POST next URL.
+                    from .views import LoginView
+                    landing = LoginView()
+                    landing.setup(request)
+                    return HttpResponseRedirect(landing.get_default_redirect_url())
                 error = "Verification failed. Check your code or request another."
             elif action == "resend":
                 if resend_pending(request):
