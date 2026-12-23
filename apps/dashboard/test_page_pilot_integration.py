@@ -191,3 +191,20 @@ class DashboardPilotIntegrationTests(TestCase):
             if any(prefix in query["sql"].lower() for prefix in forbidden_prefixes)
         ]
         self.assertEqual(operational_queries, [])
+
+    @override_settings(PAGE_DASHBOARD_PILOT_ENABLED=True)
+    def test_dashboard_preserves_legacy_navigation_state(self, status):
+        self.login_workspace(self.worker)
+        from apps.accounts.operational_access import resolve as resolve_legacy
+        with patch("apps.accounts.operational_access.resolve", wraps=resolve_legacy) as legacy:
+            response = self.client.get(reverse("dashboard:index"))
+        self.assertEqual(response.status_code, 200)
+        legacy.assert_called()
+        self.assertEqual(response.context["employment"]["branch"].pk, self.branch.pk)
+        self.assertEqual(response.context["employment"]["live"],
+                         resolve_legacy(self.member)["live"])
+        profile = self.client.get(reverse("accounts:profile"))
+        self.assertEqual(profile.status_code, 200)
+        dashboard_links = {link["href"] for link in response.context["nav"] if "href" in link}
+        profile_links = {link["href"] for link in profile.context["nav"] if "href" in link}
+        self.assertEqual(dashboard_links, profile_links)
