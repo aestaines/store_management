@@ -11,10 +11,10 @@ from .business_workspace import businesses, branches
 
 class BusinessWorkspaceTests(TestCase):
     def setUp(self):
-        self.owner = User.objects.create_user(username="workspace-owner")
-        self.other = User.objects.create_user(username="workspace-other")
-        self.admin = User.objects.create_user(username="workspace-admin")
-        self.worker = User.objects.create_user(username="workspace-worker")
+        self.owner = User.objects.create_user(username="workspace-owner", email="workspace-owner@example.test")
+        self.other = User.objects.create_user(username="workspace-other", email="workspace-other@example.test")
+        self.admin = User.objects.create_user(username="workspace-admin", email="workspace-admin@example.test")
+        self.worker = User.objects.create_user(username="workspace-worker", email="workspace-worker@example.test")
         self.a = create_business_entity(owner=self.owner, code="WA", registered_name="Workspace A")
         self.b = create_business_entity(owner=self.owner, code="WB", registered_name="Workspace B")
         self.foreign = create_business_entity(owner=self.other, code="WF", registered_name="Foreign")
@@ -60,7 +60,7 @@ class BusinessWorkspaceTests(TestCase):
         self.assertFalse(businesses(self.owner).exists())
 
     def test_platform_anonymous_and_unassigned(self):
-        platform = User.objects.create_superuser(username="workspace-platform", password="test-password")
+        platform = User.objects.create_superuser(username="workspace-platform", email="workspace-platform@example.test", password="test-password")
         for actor in (platform, AnonymousUser(), self.admin):
             self.assertFalse(businesses(actor).exists())
             self.assertFalse(branches(actor, self.a.pk).exists())
