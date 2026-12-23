@@ -43,6 +43,19 @@ class LoginView(auth_views.LoginView):
             if is_restricted_personnel(user):
                 from .operational_access import landing
                 return reverse(landing(user))
+        from apps.core.page_pilot_policy import pilot_enabled_for
+        if pilot_enabled_for(user, "dashboard:index"):
+            from .business_access import business_entities_for_user
+            from apps.stores.workspace import current
+            from apps.core.page_route_authorization import resolve_page_route_access
+            if business_entities_for_user(user).exists():
+                branch = current(self.request)
+                if branch and resolve_page_route_access(
+                    actor=user, business_id=branch.business_entity_id,
+                    branch_id=branch.pk, route_name="dashboard:index",
+                ).granted:
+                    return reverse("dashboard:index")
+                return reverse("accounts:business_user_list")
         if user.is_authenticated and not user.has_perm("accounts.view_dashboard"):
             from .business_access import business_entities_for_user
             if business_entities_for_user(user).exists():
