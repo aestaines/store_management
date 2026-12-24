@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from .models import OTPChallenge, User
 from .otp_crypto import matches_code
+from .otp_email_policy import otp_email_transport_allowed
 
 
 def deliver_challenge(*, user_id, challenge_id, code):
@@ -26,6 +27,10 @@ def deliver_challenge(*, user_id, challenge_id, code):
         if challenge.expires_at <= timezone.now():
             return False
         if not matches_code(challenge_id=challenge.pk, user_id=user.pk, code=code, digest=challenge.code_digest):
+            return False
+        if not otp_email_transport_allowed():
+            challenge.invalidated_at = timezone.now()
+            challenge.save(update_fields=["invalidated_at"])
             return False
         try:
             context = {"display_name": user.display_name, "code": code}
