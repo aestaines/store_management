@@ -5,7 +5,8 @@ from django.core import mail
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
-from .models import User
+from .models import User, BusinessEntityMembership
+from .business_access import create_business_entity
 from .otp_session import ASSURANCE_KEY
 from .otp_preauth import KEY
 
@@ -99,3 +100,26 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.assertRedirects(response, self.url, fetch_redirect_response=False)
         self.assertNotIn(KEY, self.client.session)
         self.assertNotIn("_auth_user_id", self.client.session)
+
+
+    def test_business_owner_requires_otp(self):
+        create_business_entity(owner=self.user, code="OTP-HTTP-OWNER",
+                               registered_name="OTP HTTP Owner")
+        response = self.submit()
+        self.assertRedirects(response, reverse("accounts:otp_verify"), fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertIn(KEY, self.client.session)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_business_administrator_requires_otp(self):
+        owner = User.objects.create_user(username="otp-http-owner", email="owner@example.com")
+        business = create_business_entity(owner=owner, code="OTP-HTTP-ADMIN",
+                                          registered_name="OTP HTTP Admin")
+        BusinessEntityMembership.objects.create(
+            user=self.user, business_entity=business, role="administrator",
+        )
+        response = self.submit()
+        self.assertRedirects(response, reverse("accounts:otp_verify"), fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertIn(KEY, self.client.session)
+        self.assertEqual(len(mail.outbox), 1)
