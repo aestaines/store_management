@@ -148,3 +148,49 @@ class OTPDeliveryTests(TransactionTestCase):
         self.challenge.refresh_from_db()
         self.assertIsNotNone(self.challenge.invalidated_at)
         self.assertIsNone(self.challenge.delivered_at)
+
+    def assert_invalidated(self):
+        self.challenge.refresh_from_db()
+        self.assertIsNotNone(self.challenge.invalidated_at)
+        self.assertIsNone(self.challenge.consumed_at)
+
+    def test_email_changed_before_delivery(self):
+        User.objects.filter(pk=self.user.pk).update(email="new@example.com")
+        with patch("apps.accounts.otp_delivery.EmailMultiAlternatives.send") as send:
+            self.assertFalse(self.deliver())
+            send.assert_not_called()
+        self.assert_invalidated()
+
+    def test_password_changed_before_delivery(self):
+        self.user.set_password("changed-password")
+        self.user.save(update_fields=["password"])
+        with patch("apps.accounts.otp_delivery.EmailMultiAlternatives.send") as send:
+            self.assertFalse(self.deliver())
+            send.assert_not_called()
+        self.assert_invalidated()
+
+    def test_email_changed_after_delivery(self):
+        self.assertTrue(self.deliver())
+        User.objects.filter(pk=self.user.pk).update(email="new@example.com")
+        self.assertFalse(self.verify())
+        self.assert_invalidated()
+
+    def test_password_changed_after_delivery(self):
+        self.assertTrue(self.deliver())
+        self.user.set_password("changed-password")
+        self.user.save(update_fields=["password"])
+        self.assertFalse(self.verify())
+        self.assert_invalidated()
+
+    def test_legacy_empty_digest_cannot_be_delivered(self):
+        type(self.challenge).objects.filter(pk=self.challenge.pk).update(credential_digest="")
+        with patch("apps.accounts.otp_delivery.EmailMultiAlternatives.send") as send:
+            self.assertFalse(self.deliver())
+            send.assert_not_called()
+        self.assert_invalidated()
+
+    def test_legacy_empty_digest_cannot_be_verified(self):
+        self.assertTrue(self.deliver())
+        type(self.challenge).objects.filter(pk=self.challenge.pk).update(credential_digest="")
+        self.assertFalse(self.verify())
+        self.assert_invalidated()
