@@ -55,3 +55,21 @@ class OTPConcurrencyTests(TransactionTestCase):
         self.assertIsNone(self.challenge.consumed_at)
         self.assertFalse(verify_challenge(user_id=self.user.pk, challenge_id=self.challenge.pk,
                                           binding=self.binding, code=self.code))
+
+    def test_valid_and_final_wrong_attempt_are_serialized(self):
+        wrong = "000000" if self.code != "000000" else "111111"
+        self.challenge.failed_attempts = 4
+        self.challenge.save(update_fields=["failed_attempts"])
+        valid, invalid = self.parallel_verify([self.code, wrong])
+        self.assertFalse(invalid)
+        self.challenge.refresh_from_db()
+        if valid:
+            self.assertIsNotNone(self.challenge.consumed_at)
+            self.assertIsNone(self.challenge.invalidated_at)
+            self.assertEqual(self.challenge.failed_attempts, 4)
+        else:
+            self.assertIsNone(self.challenge.consumed_at)
+            self.assertIsNotNone(self.challenge.invalidated_at)
+            self.assertEqual(self.challenge.failed_attempts, 5)
+        self.assertFalse(verify_challenge(user_id=self.user.pk, challenge_id=self.challenge.pk,
+                                          binding=self.binding, code=self.code))
