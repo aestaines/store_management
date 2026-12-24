@@ -33,7 +33,10 @@ class OTPPreferenceUpdateTests(TestCase):
         entry = AuditLog.objects.get(user=self.user, message="Personal OTP preference changed.")
         self.assertEqual(entry.old_values, {"otp_enabled": False})
         self.assertEqual(entry.new_values, {"otp_enabled": True})
-        self.assertTrue(self.update(enabled=False))
+        with self.assertRaises(PermissionDenied):
+            self.update(enabled=False)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.otp_enabled)
 
     def test_wrong_password_and_invalid_input(self):
         for enabled, password in ((True, "wrong"), ("true", "Test-password-123!")):
@@ -53,7 +56,8 @@ class OTPPreferenceUpdateTests(TestCase):
             update_otp_preference(actor=AnonymousUser(), enabled=True, current_password="x")
 
     def test_no_change_has_no_audit(self):
-        self.assertFalse(self.update(enabled=False))
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        self.assertFalse(self.update(enabled=True))
         self.assertFalse(AuditLog.objects.filter(user=self.user, message="Personal OTP preference changed.").exists())
 
     def test_audit_failure_rolls_back(self):
