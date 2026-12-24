@@ -216,3 +216,31 @@ class OTPLoginHTTPTests(TransactionTestCase):
         response = self.client.get(reverse("accounts:profile"))
         self.assertRedirects(response, self.url, fetch_redirect_response=False)
         self.assertNotIn("_auth_user_id", self.client.session)
+
+
+    def test_password_assurance_allows_profile_access(self):
+        self.assertEqual(self.submit().status_code, 302)
+        response = self.client.get(reverse("accounts:profile"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.session["_auth_user_id"], str(self.user.pk))
+
+    def test_email_otp_assurance_allows_profile_access(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        self.assertEqual(self.submit().status_code, 302)
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        self.assertEqual(self.client.post(reverse("accounts:otp_verify"),
+                         {"action": "verify", "code": code},
+                         REMOTE_ADDR="192.0.2.1").status_code, 302)
+        response = self.client.get(reverse("accounts:profile"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.session[ASSURANCE_KEY]["method"], "email_otp")
+
+    def test_development_bypass_session_requires_active_bypass(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        with self.settings(OTP_TEST_BYPASS=True):
+            self.assertEqual(self.submit().status_code, 302)
+            self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 200)
+            self.assertEqual(self.client.session[ASSURANCE_KEY]["method"], "development_bypass")
+        response = self.client.get(reverse("accounts:profile"))
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
