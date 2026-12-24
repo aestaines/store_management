@@ -29,6 +29,13 @@ class LoginView(auth_views.LoginView):
     authentication_form = LoginForm
     redirect_authenticated_user = True
 
+    def form_valid(self, form):
+        from django.conf import settings
+        if getattr(settings, "OTP_LOGIN_INTEGRATION_ENABLED", False):
+            from .otp_login_integration import complete_login_form
+            return complete_login_form(self, form)
+        return super().form_valid(form)
+
     def get_success_url(self):
         from .personnel_middleware import is_restricted_personnel
         if is_restricted_personnel(self.request.user):
