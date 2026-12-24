@@ -408,3 +408,90 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.user.refresh_from_db()
         self.assertTrue(self.user.otp_enabled)
         self.assertEqual(len(mail.outbox), 1)
+
+
+
+    def test_optional_profile_displays_enable_control(self):
+        self.assertEqual(self.submit().status_code, 302)
+        response = self.client.get(reverse("accounts:profile"))
+
+        self.assertContains(response, "Enable OTP")
+        self.assertContains(
+            response,
+            'action="%s"' % reverse("accounts:otp_preference"),
+        )
+        self.assertNotContains(
+            response,
+            'action="%s"' % reverse("accounts:otp_disable_start"),
+        )
+
+    def test_verified_optional_profile_displays_disable_control(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        self.assertEqual(self.submit().status_code, 302)
+
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        response = self.client.post(
+            reverse("accounts:otp_verify"),
+            {"action": "verify", "code": code},
+            REMOTE_ADDR="192.0.2.1",
+        )
+        self.assertEqual(response.status_code, 302)
+
+        response = self.client.get(reverse("accounts:profile"))
+        self.assertContains(response, "Disable OTP")
+        self.assertContains(
+            response,
+            'action="%s"' % reverse("accounts:otp_disable_start"),
+        )
+        self.assertNotContains(
+            response,
+            'action="%s"' % reverse("accounts:otp_preference"),
+        )
+
+    def test_privileged_profile_hides_preference_controls(self):
+        User.objects.filter(pk=self.user.pk).update(is_staff=True)
+        self.assertEqual(self.submit().status_code, 302)
+
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        response = self.client.post(
+            reverse("accounts:otp_verify"),
+            {"action": "verify", "code": code},
+            REMOTE_ADDR="192.0.2.1",
+        )
+        self.assertEqual(response.status_code, 302)
+
+        response = self.client.get(reverse("accounts:profile"))
+        self.assertContains(response, "This setting cannot be disabled.")
+        self.assertNotContains(
+            response,
+            'action="%s"' % reverse("accounts:otp_preference"),
+        )
+        self.assertNotContains(
+            response,
+            'action="%s"' % reverse("accounts:otp_disable_start"),
+        )
+
+    @override_settings(OTP_TEST_BYPASS=True)
+    def test_profile_displays_development_bypass_warning(self):
+        self.assertEqual(self.submit().status_code, 302)
+        response = self.client.get(reverse("accounts:profile"))
+
+        self.assertContains(
+            response,
+            "Development OTP bypass is active.",
+        )
+
+    @override_settings(OTP_LOGIN_INTEGRATION_ENABLED=False)
+    def test_staged_disabled_profile_hides_preference_controls(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("accounts:profile"))
+
+        self.assertContains(response, "OTP sign-in is not active yet.")
+        self.assertNotContains(
+            response,
+            'action="%s"' % reverse("accounts:otp_preference"),
+        )
+        self.assertNotContains(
+            response,
+            'action="%s"' % reverse("accounts:otp_disable_start"),
+        )
