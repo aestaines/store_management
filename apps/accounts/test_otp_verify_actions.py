@@ -13,7 +13,7 @@ from .otp_preauth import KEY, begin_preauth
 from .otp_verify_actions import cancel_pending, resend_pending, verify_pending
 
 
-@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+@override_settings(APP_ENV="test", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class OTPVerificationActionTests(TransactionTestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="otp-actions", email="actions@example.com", password="test-password")
