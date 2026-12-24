@@ -8,9 +8,12 @@ from .otp_login_start import start_login
 from .otp_password_session import establish_password_session
 from .otp_preauth import clear_preauth
 from .views import LoginView
+from .secure_login_form import SecureLoginForm
 
 
 class SecureLoginView(LoginView):
+    authentication_form = SecureLoginForm
+
     def form_valid(self, form):
         actor = form.get_user()
         try:
