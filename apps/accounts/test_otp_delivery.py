@@ -11,7 +11,7 @@ from .otp_challenges import issue_challenge, verify_challenge
 from .otp_delivery import deliver_challenge
 
 
-@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+@override_settings(APP_ENV="test", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class OTPDeliveryTests(TransactionTestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="otp-delivery", email="otp@example.com", password="test-password")
@@ -72,3 +72,13 @@ class OTPDeliveryTests(TransactionTestCase):
         with transaction.atomic():
             with self.assertRaises(RuntimeError):
                 self.deliver()
+
+    @override_settings(APP_ENV="production")
+    def test_production_memory_transport_invalidates_without_sending(self):
+        with patch("apps.accounts.otp_delivery.EmailMultiAlternatives.send") as send:
+            self.assertFalse(self.deliver())
+            send.assert_not_called()
+        self.challenge.refresh_from_db()
+        self.assertIsNotNone(self.challenge.invalidated_at)
+        self.assertIsNone(self.challenge.delivered_at)
+        self.assertFalse(self.verify())
