@@ -11,6 +11,7 @@ from .models import OTPChallenge, User
 from .otp_crypto import matches_code
 from .otp_preauth import credential_digest
 from .otp_email_policy import otp_email_transport_allowed
+from .otp_purposes import OTPPurpose, email_copy
 
 
 def deliver_challenge(*, user_id, challenge_id, code):
@@ -36,6 +37,13 @@ def deliver_challenge(*, user_id, challenge_id, code):
             challenge.invalidated_at = timezone.now()
             challenge.save(update_fields=["invalidated_at"])
             return False
+        try:
+            copy = email_copy(OTPPurpose(challenge.purpose))
+        except ValueError:
+            challenge.invalidated_at = timezone.now()
+            challenge.save(update_fields=["invalidated_at"])
+            return False
+        reserved_purpose = challenge.purpose
         challenge.delivery_started_at = timezone.now()
         challenge.save(update_fields=["delivery_started_at"])
         reserved_at = challenge.delivery_started_at
@@ -45,11 +53,11 @@ def deliver_challenge(*, user_id, challenge_id, code):
 
     # SMTP must not hold account or challenge row locks.
     try:
-        context = {"display_name": display_name, "code": code}
+        context = {"display_name": display_name, "code": code, "heading": copy.heading, "instruction": copy.instruction}
         plain = render_to_string("accounts/emails/otp.txt", context)
         html = render_to_string("accounts/emails/otp.html", context)
         message = EmailMultiAlternatives(
-            subject="AESBizNiz sign-in verification", body=plain,
+            subject=copy.subject, body=plain,
             from_email=settings.DEFAULT_FROM_EMAIL, to=[email],
         )
         message.attach_alternative(html, "text/html")
@@ -66,7 +74,7 @@ def deliver_challenge(*, user_id, challenge_id, code):
                 or challenge.delivered_at or challenge.consumed_at or challenge.invalidated_at):
             return False
         now = timezone.now()
-        if (not sent or challenge.expires_at <= now or not user.is_active
+        if (not sent or challenge.purpose != reserved_purpose or challenge.expires_at <= now or not user.is_active
                 or not hmac.compare_digest(reserved_digest, credential_digest(user))
                 or not hmac.compare_digest(challenge.credential_digest, reserved_digest)
                 or not user.has_usable_password()):
