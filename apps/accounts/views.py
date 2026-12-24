@@ -158,12 +158,24 @@ def profile(request):
     from .account_otp import resolve_account_otp
     from .authentication_policy import OTPPolicy
 
+    from .otp_assurance import session_assurance
+    from .otp_stepup_state import eligible_user
+
     policy, required = resolve_account_otp(request.user)
+    enforcement_ready = getattr(settings, "OTP_LOGIN_INTEGRATION_ENABLED", False)
+    can_change_otp = False
+
+    if enforcement_ready and policy is OTPPolicy.OPTIONAL:
+        if required:
+            can_change_otp = eligible_user(request) is not None
+        else:
+            can_change_otp = session_assurance(request) is not None
     otp_security = {
         "mandatory": policy is OTPPolicy.REQUIRED,
         "enabled": required,
         "bypass": settings.OTP_TEST_BYPASS,
-        "enforcement_ready": getattr(settings, "OTP_LOGIN_INTEGRATION_ENABLED", False),
+        "enforcement_ready": enforcement_ready,
+        "can_change": can_change_otp,
     }
     history = LoginHistory.objects.filter(user=request.user, event=LoginHistory.Event.LOGIN)[:8]
     return render(request, "accounts/profile.html", {"otp_security": otp_security, "form": form, "history": history, "has_profile_photo": _profile_photo_queryset(request.user).exists(), "can_edit_profile_photo": _can_edit_profile_photo(request.user)})

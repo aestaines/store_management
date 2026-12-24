@@ -495,3 +495,67 @@ class OTPLoginHTTPTests(TransactionTestCase):
             response,
             'action="%s"' % reverse("accounts:otp_disable_start"),
         )
+    def test_profile_otp_switch_editable_for_optional_user(self):
+        self.submit()
+        response = self.client.get(reverse("accounts:profile"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "OTP Required in Login")
+        self.assertContains(response, 'role="switch"')
+        self.assertContains(response, 'data-saved="false"')
+        self.assertContains(response, 'data-editable="true"')
+        self.assertContains(response, "data-otp-confirmation")
+        self.assertContains(response, "data-otp-cancel")
+        self.assertContains(response, "js/otp_security.js")
+        self.assertTrue(response.context["otp_security"]["can_change"])
+
+    @override_settings(OTP_TEST_BYPASS=True)
+    def test_profile_otp_switch_locked_for_opted_in_bypass_session(self):
+        self.user.otp_enabled = True
+        self.user.save(update_fields=["otp_enabled"])
+
+        self.submit()
+        response = self.client.get(reverse("accounts:profile"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "OTP Required in Login")
+        self.assertContains(response, 'data-saved="true"')
+        self.assertNotContains(response, 'data-editable="true"')
+        self.assertNotContains(response, "data-otp-confirmation")
+        self.assertNotContains(
+            response,
+            reverse("accounts:otp_disable_start"),
+        )
+        self.assertContains(
+            response,
+            "Sign in with email verification before requesting to disable OTP.",
+        )
+        self.assertFalse(response.context["otp_security"]["can_change"])
+
+    @override_settings(OTP_TEST_BYPASS=True)
+    def test_profile_otp_switch_locked_for_privileged_user(self):
+        self.user.is_staff = True
+        self.user.save(update_fields=["is_staff"])
+
+        self.submit()
+        response = self.client.get(reverse("accounts:profile"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'data-saved="true"')
+        self.assertNotContains(response, 'data-editable="true"')
+        self.assertNotContains(response, "data-otp-confirmation")
+        self.assertContains(response, "This setting cannot be disabled.")
+        self.assertTrue(response.context["otp_security"]["mandatory"])
+        self.assertFalse(response.context["otp_security"]["can_change"])
+
+    @override_settings(OTP_LOGIN_INTEGRATION_ENABLED=False)
+    def test_profile_otp_switch_locked_when_enforcement_is_staged(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("accounts:profile"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "OTP Required in Login")
+        self.assertNotContains(response, 'data-editable="true"')
+        self.assertNotContains(response, "data-otp-confirmation")
+        self.assertContains(response, "OTP sign-in is not active yet.")
+        self.assertFalse(response.context["otp_security"]["can_change"])
