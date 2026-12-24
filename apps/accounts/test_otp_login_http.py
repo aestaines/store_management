@@ -184,3 +184,35 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.assertEqual(self.client.session["_auth_user_id"], str(self.user.pk))
         self.assertEqual(self.client.session[ASSURANCE_KEY]["method"], "email_otp")
         self.assertNotIn(KEY, self.client.session)
+
+
+    def test_missing_assurance_redirects_authenticated_request(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("accounts:profile"))
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_missing_assurance_rejects_authenticated_post(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("accounts:profile"), {})
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_password_session_revoked_after_privilege_elevation(self):
+        self.assertEqual(self.submit().status_code, 302)
+        self.assertEqual(self.client.session[ASSURANCE_KEY]["method"], "password_only")
+        User.objects.filter(pk=self.user.pk).update(is_staff=True)
+        response = self.client.get(reverse("accounts:profile"))
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_expired_assurance_revokes_session(self):
+        self.assertEqual(self.submit().status_code, 302)
+        session = self.client.session
+        record = session[ASSURANCE_KEY]
+        record["verified_at"] = 0
+        session[ASSURANCE_KEY] = record
+        session.save()
+        response = self.client.get(reverse("accounts:profile"))
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
