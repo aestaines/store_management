@@ -1,3 +1,4 @@
+import re
 from unittest.mock import patch
 
 from django.core import mail
@@ -72,3 +73,29 @@ class OTPLoginHTTPTests(TransactionTestCase):
         issue.assert_called_once()
         self.assertNotIn("_auth_user_id", self.client.session)
         self.assertNotIn(KEY, self.client.session)
+
+
+    def test_complete_otp_login_and_replay(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        self.assertEqual(self.submit().status_code, 302)
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        verify_url = reverse("accounts:otp_verify")
+        response = self.client.post(verify_url, {"action": "verify", "code": code},
+                                    REMOTE_ADDR="192.0.2.1")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session["_auth_user_id"], str(self.user.pk))
+        self.assertEqual(self.client.session[ASSURANCE_KEY]["method"], "email_otp")
+        self.assertNotIn(KEY, self.client.session)
+        self.client.logout()
+        self.client.post(verify_url, {"action": "verify", "code": code},
+                         REMOTE_ADDR="192.0.2.1")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_cancel_pending_login(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        self.assertEqual(self.submit().status_code, 302)
+        response = self.client.post(reverse("accounts:otp_verify"), {"action": "cancel"},
+                                    REMOTE_ADDR="192.0.2.1")
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.assertNotIn(KEY, self.client.session)
+        self.assertNotIn("_auth_user_id", self.client.session)
