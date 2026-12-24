@@ -5,6 +5,7 @@ from django.core.exceptions import PermissionDenied
 from django.test import RequestFactory, TestCase
 
 from .models import User
+from .otp_purposes import OTPPurpose
 from .otp_stepup_start import start_disable_stepup
 from .otp_stepup_state import KEY
 
@@ -33,7 +34,7 @@ class OTPStepupStartTests(TestCase):
         state = self.request.session[KEY]
         self.assertEqual(state["challenge_id"], challenge)
         self.issue.assert_called_once_with(
-            user_id=self.user.pk, binding=state["binding"], client_ip="127.0.0.1",
+            user_id=self.user.pk, binding=state["binding"], client_ip="127.0.0.1", purpose=OTPPurpose.DISABLE_OTP,
         )
 
     def test_wrong_password_denied(self):
