@@ -7,6 +7,7 @@ ALLOWED_VIEWS = frozenset({
     "accounts:my_permissions", "accounts:branch_records", "accounts:staff_expense", "accounts:staff_expense_edit", "accounts:staff_stock", "accounts:staff_order",
     "core:communications", "core:messages", "core:chat_file",
     "accounts:profile", "accounts:appearance", "accounts:profile_photo", "accounts:profile_photo_update", "accounts:logout", "accounts:password_change",
+    "accounts:otp_preference", "accounts:otp_disable_start", "accounts:otp_disable_verify",
     "accounts:sessions", "accounts:session_revoke", "accounts:session_revoke_others",
 })
 
