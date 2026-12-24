@@ -367,6 +367,7 @@ class OTPChallenge(models.Model):
     expires_at = models.DateTimeField(db_index=True)
     resend_after = models.DateTimeField()
     failed_attempts = models.PositiveSmallIntegerField(default=0)
+    delivery_started_at = models.DateTimeField(null=True, blank=True)
     delivered_at = models.DateTimeField(null=True, blank=True)
     consumed_at = models.DateTimeField(null=True, blank=True)
     invalidated_at = models.DateTimeField(null=True, blank=True)
