@@ -10,6 +10,7 @@ from .otp_preauth import KEY
 
 
 @override_settings(
+    APP_ENV="test",
     OTP_LOGIN_INTEGRATION_ENABLED=True,
     OTP_TEST_BYPASS=False,
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
