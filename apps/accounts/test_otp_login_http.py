@@ -362,3 +362,49 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.assertEqual(response.status_code, 403)
         self.user.refresh_from_db()
         self.assertTrue(self.user.otp_enabled)
+
+
+    def test_optional_otp_disable_requires_fresh_verification(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        self.assertEqual(self.submit().status_code, 302)
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        self.assertEqual(self.client.post(reverse("accounts:otp_verify"),
+                         {"action": "verify", "code": code},
+                         REMOTE_ADDR="192.0.2.1").status_code, 302)
+        OTPChallenge.objects.filter(user=self.user).update(
+            resend_after=timezone.now() - timedelta(seconds=1))
+        response = self.client.post(reverse("accounts:otp_disable_start"),
+                                    {"current_password": "test-password"},
+                                    REMOTE_ADDR="192.0.2.1")
+        self.assertRedirects(response, reverse("accounts:otp_disable_verify"),
+                             fetch_redirect_response=False)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.otp_enabled)
+        fresh_code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        self.assertEqual(len(mail.outbox), 2)
+        response = self.client.post(reverse("accounts:otp_disable_verify"),
+                                    {"action": "verify", "code": fresh_code},
+                                    REMOTE_ADDR="192.0.2.1")
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.otp_enabled)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertEqual(self.submit().status_code, 302)
+        self.assertEqual(self.client.session[ASSURANCE_KEY]["method"], "password_only")
+
+    def test_privileged_account_cannot_start_otp_disable(self):
+        User.objects.filter(pk=self.user.pk).update(is_staff=True, otp_enabled=True)
+        self.assertEqual(self.submit().status_code, 302)
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        self.assertEqual(self.client.post(reverse("accounts:otp_verify"),
+                         {"action": "verify", "code": code},
+                         REMOTE_ADDR="192.0.2.1").status_code, 302)
+        OTPChallenge.objects.filter(user=self.user).update(
+            resend_after=timezone.now() - timedelta(seconds=1))
+        response = self.client.post(reverse("accounts:otp_disable_start"),
+                                    {"current_password": "test-password"},
+                                    REMOTE_ADDR="192.0.2.1")
+        self.assertEqual(response.status_code, 403)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.otp_enabled)
+        self.assertEqual(len(mail.outbox), 1)
