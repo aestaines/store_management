@@ -278,6 +278,9 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.assertRedirects(response, f"{self.url}?next={reverse('accounts:profile')}",
                              fetch_redirect_response=False)
         self.assertNotIn("_auth_user_id", self.client.session)
+        # A consumed challenge still enforces the issuance cooldown.
+        OTPChallenge.objects.filter(user=self.user).update(
+            resend_after=timezone.now() - timedelta(seconds=1))
         self.assertRedirects(self.submit("Replacement-password-482!"),
                              reverse("accounts:otp_verify"), fetch_redirect_response=False)
         self.assertNotIn("_auth_user_id", self.client.session)
