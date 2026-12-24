@@ -12,7 +12,7 @@ from .otp_login_start import start_login
 from .otp_preauth import KEY, current_preauth
 
 
-@override_settings(OTP_TEST_BYPASS=False, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+@override_settings(APP_ENV="test", OTP_TEST_BYPASS=False, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class OTPLoginStartTests(TransactionTestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="otp-start", email="start@example.com", password="test-password")
