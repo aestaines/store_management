@@ -324,3 +324,41 @@ class OTPLoginHTTPTests(TransactionTestCase):
                              fetch_redirect_response=False)
         self.assertNotIn("_auth_user_id", self.client.session)
         self.assertIn(KEY, self.client.session)
+
+
+    def test_enable_otp_from_password_session_requires_new_login(self):
+        self.assertEqual(self.submit().status_code, 302)
+        response = self.client.post(reverse("accounts:otp_preference"), {
+            "enabled": "true", "current_password": "test-password",
+        }, REMOTE_ADDR="192.0.2.1")
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.otp_enabled)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertRedirects(self.submit(), reverse("accounts:otp_verify"),
+                             fetch_redirect_response=False)
+
+    def test_enable_otp_rejects_wrong_current_password(self):
+        self.assertEqual(self.submit().status_code, 302)
+        response = self.client.post(reverse("accounts:otp_preference"), {
+            "enabled": "true", "current_password": "incorrect-password",
+        }, REMOTE_ADDR="192.0.2.1")
+        self.assertRedirects(response, reverse("accounts:profile"),
+                             fetch_redirect_response=False)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.otp_enabled)
+        self.assertEqual(self.client.session[ASSURANCE_KEY]["method"], "password_only")
+
+    def test_direct_disable_preference_rejected_with_verified_session(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        self.assertEqual(self.submit().status_code, 302)
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        self.assertEqual(self.client.post(reverse("accounts:otp_verify"),
+                         {"action": "verify", "code": code},
+                         REMOTE_ADDR="192.0.2.1").status_code, 302)
+        response = self.client.post(reverse("accounts:otp_preference"), {
+            "enabled": "false", "current_password": "test-password",
+        }, REMOTE_ADDR="192.0.2.1")
+        self.assertEqual(response.status_code, 403)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.otp_enabled)
