@@ -82,3 +82,69 @@ class OTPDeliveryTests(TransactionTestCase):
         self.assertIsNotNone(self.challenge.invalidated_at)
         self.assertIsNone(self.challenge.delivered_at)
         self.assertFalse(self.verify())
+
+    def test_send_runs_outside_transaction_and_reservation_blocks_duplicate(self):
+        observations = []
+        def send(**kwargs):
+            self.challenge.refresh_from_db()
+            observations.append((transaction.get_autocommit(), self.challenge.delivery_started_at is not None, self.deliver(), self.verify()))
+            return 1
+        with patch("apps.accounts.otp_delivery.EmailMultiAlternatives.send", side_effect=send) as transport:
+            self.assertTrue(self.deliver())
+            transport.assert_called_once()
+        self.assertEqual(observations, [(True, True, False, False)])
+        self.assertTrue(self.verify())
+
+    def test_credentials_changed_during_send_invalidate(self):
+        def send(**kwargs):
+            User.objects.filter(pk=self.user.pk).update(email="changed@example.com")
+            return 1
+        with patch("apps.accounts.otp_delivery.EmailMultiAlternatives.send", side_effect=send):
+            self.assertFalse(self.deliver())
+        self.challenge.refresh_from_db()
+        self.assertIsNotNone(self.challenge.invalidated_at)
+        self.assertIsNone(self.challenge.delivered_at)
+        self.assertFalse(self.verify())
+
+    def test_password_changed_during_send_invalidates(self):
+        def send(**kwargs):
+            self.user.set_password("new-test-password")
+            self.user.save(update_fields=["password"])
+            return 1
+        with patch("apps.accounts.otp_delivery.EmailMultiAlternatives.send", side_effect=send):
+            self.assertFalse(self.deliver())
+        self.challenge.refresh_from_db()
+        self.assertIsNotNone(self.challenge.invalidated_at)
+        self.assertIsNone(self.challenge.delivered_at)
+
+    def test_cancel_during_send_prevents_finalization(self):
+        from .otp_cancellation import invalidate_challenge
+        def send(**kwargs):
+            invalidate_challenge(user_id=self.user.pk, challenge_id=self.challenge.pk, binding=self.binding)
+            return 1
+        with patch("apps.accounts.otp_delivery.EmailMultiAlternatives.send", side_effect=send):
+            self.assertFalse(self.deliver())
+        self.challenge.refresh_from_db()
+        self.assertIsNotNone(self.challenge.invalidated_at)
+        self.assertIsNone(self.challenge.delivered_at)
+        self.assertFalse(self.verify())
+
+    def test_deactivation_during_send_invalidates(self):
+        def send(**kwargs):
+            User.objects.filter(pk=self.user.pk).update(is_active=False)
+            return 1
+        with patch("apps.accounts.otp_delivery.EmailMultiAlternatives.send", side_effect=send):
+            self.assertFalse(self.deliver())
+        self.challenge.refresh_from_db()
+        self.assertIsNotNone(self.challenge.invalidated_at)
+        self.assertIsNone(self.challenge.delivered_at)
+
+    def test_expiry_during_send_invalidates(self):
+        def send(**kwargs):
+            type(self.challenge).objects.filter(pk=self.challenge.pk).update(expires_at=timezone.now()-timedelta(seconds=1))
+            return 1
+        with patch("apps.accounts.otp_delivery.EmailMultiAlternatives.send", side_effect=send):
+            self.assertFalse(self.deliver())
+        self.challenge.refresh_from_db()
+        self.assertIsNotNone(self.challenge.invalidated_at)
+        self.assertIsNone(self.challenge.delivered_at)
