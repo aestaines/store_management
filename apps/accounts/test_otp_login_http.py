@@ -275,7 +275,8 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.user.set_password("Replacement-password-482!")
         self.user.save(update_fields=["password"])
         response = self.client.get(reverse("accounts:profile"))
-        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.assertRedirects(response, f"{self.url}?next={reverse('accounts:profile')}",
+                             fetch_redirect_response=False)
         self.assertNotIn("_auth_user_id", self.client.session)
         self.assertRedirects(self.submit("Replacement-password-482!"),
                              reverse("accounts:otp_verify"), fetch_redirect_response=False)
