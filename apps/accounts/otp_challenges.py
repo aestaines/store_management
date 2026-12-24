@@ -9,6 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import OTPChallenge, User
+from .otp_preauth import credential_digest
 from .otp_crypto import (
     CODE_TTL_SECONDS, RESEND_COOLDOWN_SECONDS, code_digest,
     generate_challenge_id, generate_code,
@@ -48,6 +49,7 @@ def issue_challenge(*, user_id, binding):
         id=challenge_id, user=user,
         code_digest=code_digest(challenge_id=challenge_id, user_id=user.pk, code=code),
         session_binding_digest=digest,
+        credential_digest=credential_digest(user),
         expires_at=now + timedelta(seconds=CODE_TTL_SECONDS),
         resend_after=now + timedelta(seconds=RESEND_COOLDOWN_SECONDS),
     )
@@ -85,6 +87,10 @@ def verify_challenge(*, user_id, challenge_id, binding, code):
         or challenge.expires_at <= now
         or challenge.failed_attempts >= MAX_ATTEMPTS
     ):
+        return False
+    if not hmac.compare_digest(challenge.credential_digest, credential_digest(user)):
+        challenge.invalidated_at = now
+        challenge.save(update_fields=["invalidated_at"])
         return False
     if not matches_code(challenge_id=challenge.pk, user_id=user.pk, code=code, digest=challenge.code_digest):
         challenge.failed_attempts += 1
