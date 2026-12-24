@@ -2,12 +2,13 @@ from unittest.mock import Mock, patch
 
 from django.contrib.auth.models import AnonymousUser
 from django.http import HttpResponse
-from django.test import RequestFactory, SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase, override_settings
 from django.urls import reverse
 
 from .otp_assurance_middleware import OTPAssuranceMiddleware
 
 
+@override_settings(OTP_LOGIN_INTEGRATION_ENABLED=True)
 class OTPAssuranceMiddlewareTests(SimpleTestCase):
     def setUp(self):
         self.factory = RequestFactory()
@@ -65,3 +66,12 @@ class OTPAssuranceMiddlewareTests(SimpleTestCase):
                 self.assertIn("no-store", response["Cache-Control"])
                 logout.assert_called_once_with(request)
         self.downstream.assert_not_called()
+
+
+    @override_settings(OTP_LOGIN_INTEGRATION_ENABLED=False)
+    @patch("apps.accounts.otp_assurance_middleware.session_assurance")
+    def test_staged_disabled_switch_passes_without_assurance_check(self, assurance):
+        request = self.request()
+        self.assertEqual(self.middleware(request).status_code, 200)
+        assurance.assert_not_called()
+        self.downstream.assert_called_once_with(request)
