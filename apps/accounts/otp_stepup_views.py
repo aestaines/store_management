@@ -8,6 +8,7 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST, require_http_methods
 
+from .otp_cancellation import invalidate_challenge
 from .otp_stepup_start import start_disable_stepup
 from .otp_stepup_state import clear_stepup, current_stepup
 from .otp_stepup_verify import verify_disable_stepup
@@ -30,7 +31,14 @@ def start_disable(request):
 @require_http_methods(["GET", "POST"])
 def verify_disable(request):
     if request.method == "POST" and request.POST.get("action") == "cancel":
-        clear_stepup(request)
+        try:
+            pending = current_stepup(request)
+            if pending is not None:
+                user, state = pending
+                invalidate_challenge(user_id=user.pk, challenge_id=state.get("challenge_id"),
+                                     binding=state.get("binding"))
+        finally:
+            clear_stepup(request)
         return redirect("accounts:profile")
     if current_stepup(request) is None:
         return redirect("accounts:profile")
