@@ -6,6 +6,7 @@ from .models import User
 from .otp_challenges import verify_challenge
 from .otp_client_ip import resolve_client_ip
 from .otp_rate_limits import allow_request
+from .otp_purposes import OTPPurpose
 from .otp_stepup_state import clear_stepup, current_stepup
 from .services import terminate_sessions
 
@@ -21,7 +22,7 @@ def _consume_and_disable(request, user_id, code):
     state = pending[1]
     if not verify_challenge(
         user_id=user.pk, challenge_id=state.get("challenge_id"),
-        binding=state["binding"], code=code,
+        binding=state["binding"], code=code, purpose=OTPPurpose.DISABLE_OTP,
     ):
         return False
     user.otp_enabled = False
