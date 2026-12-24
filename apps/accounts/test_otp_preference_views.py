@@ -30,8 +30,8 @@ class OTPPreferenceControllerTests(SimpleTestCase):
 
     @patch("apps.accounts.otp_preference_views.update_otp_preference")
     @patch("apps.accounts.otp_preference_views.session_assurance")
-    def test_disable_requires_verified_otp(self, assurance, update):
-        for method in ("password_only", "development_bypass"):
+    def test_direct_disable_denied_for_all_assurance_methods(self, assurance, update):
+        for method in ("password_only", "development_bypass", "email_otp", None):
             with self.subTest(method=method):
                 assurance.return_value = method
                 with self.assertRaises(PermissionDenied):
@@ -42,9 +42,9 @@ class OTPPreferenceControllerTests(SimpleTestCase):
     @patch("apps.accounts.otp_preference_views.update_otp_preference", return_value=True)
     @patch("apps.accounts.otp_preference_views.session_assurance", return_value="email_otp")
     def test_changed_preference_logs_out_current_browser(self, assurance, update, logout):
-        request = self.request("false")
+        request = self.request("true")
         response = change_preference(request)
-        update.assert_called_once_with(actor=request.user, enabled=False, current_password="test-password")
+        update.assert_called_once_with(actor=request.user, enabled=True, current_password="test-password")
         logout.assert_called_once_with(request)
         self.assertEqual(response.url, reverse("accounts:login"))
 
