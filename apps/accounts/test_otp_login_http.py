@@ -1,11 +1,13 @@
 import re
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.core import mail
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
-from .models import User, BusinessEntityMembership
+from .models import User, BusinessEntityMembership, OTPChallenge
 from .business_access import create_business_entity
 from .otp_session import ASSURANCE_KEY
 from .otp_preauth import KEY
@@ -123,3 +125,38 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.assertNotIn("_auth_user_id", self.client.session)
         self.assertIn(KEY, self.client.session)
         self.assertEqual(len(mail.outbox), 1)
+
+
+    def test_wrong_code_keeps_user_anonymous(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        self.assertEqual(self.submit().status_code, 302)
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        wrong = "000000" if code != "000000" else "111111"
+        response = self.client.post(reverse("accounts:otp_verify"),
+                                    {"action": "verify", "code": wrong},
+                                    REMOTE_ADDR="192.0.2.1")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertIn(KEY, self.client.session)
+
+    def test_expired_code_cannot_authenticate(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        self.assertEqual(self.submit().status_code, 302)
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        challenge_id = self.client.session[KEY]["challenge_id"]
+        OTPChallenge.objects.filter(pk=challenge_id).update(
+            expires_at=timezone.now() - timedelta(seconds=1))
+        self.client.post(reverse("accounts:otp_verify"),
+                         {"action": "verify", "code": code},
+                         REMOTE_ADDR="192.0.2.1")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_immediate_resend_does_not_replace_challenge(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        self.assertEqual(self.submit().status_code, 302)
+        challenge_id = self.client.session[KEY]["challenge_id"]
+        self.client.post(reverse("accounts:otp_verify"), {"action": "resend"},
+                         REMOTE_ADDR="192.0.2.1")
+        self.assertEqual(self.client.session[KEY]["challenge_id"], challenge_id)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertNotIn("_auth_user_id", self.client.session)
