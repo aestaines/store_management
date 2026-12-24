@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from .models import OTPChallenge, User
 from .otp_preauth import credential_digest
+from .otp_purposes import OTPPurpose
 from .otp_crypto import (
     CODE_TTL_SECONDS, RESEND_COOLDOWN_SECONDS, code_digest,
     generate_challenge_id, generate_code,
@@ -24,7 +25,7 @@ def binding_digest(binding):
 
 
 @transaction.atomic
-def issue_challenge(*, user_id, binding):
+def issue_challenge(*, user_id, binding, purpose=OTPPurpose.LOGIN):
     """Caller must establish password proof and enforce aggregate rate limits.
 
     Returns (challenge, plaintext code) for immediate delivery only.
@@ -32,6 +33,8 @@ def issue_challenge(*, user_id, binding):
     """
     if type(user_id) is not int or not 0 < user_id < 2**63:
         raise PermissionDenied("Invalid account.")
+    if not isinstance(purpose, OTPPurpose):
+        raise ValueError("Unsupported OTP purpose.")
     digest = binding_digest(binding)
     user = User.objects.select_for_update().filter(pk=user_id, is_active=True).first()
     if user is None or not user.email or not user.has_usable_password():
@@ -50,6 +53,7 @@ def issue_challenge(*, user_id, binding):
         code_digest=code_digest(challenge_id=challenge_id, user_id=user.pk, code=code),
         session_binding_digest=digest,
         credential_digest=credential_digest(user),
+        purpose=purpose.value,
         expires_at=now + timedelta(seconds=CODE_TTL_SECONDS),
         resend_after=now + timedelta(seconds=RESEND_COOLDOWN_SECONDS),
     )
@@ -57,13 +61,16 @@ def issue_challenge(*, user_id, binding):
 
 
 @transaction.atomic
-def verify_challenge(*, user_id, challenge_id, binding, code):
+def verify_challenge(*, user_id, challenge_id, binding, code, purpose=OTPPurpose.LOGIN):
     """Consume a delivered challenge once; caller enforces aggregate rate limits.
 
     Return False rather than raising on a wrong code so failed attempts commit.
     This is not itself authorization to establish an authenticated session.
     """
     from .otp_crypto import MAX_ATTEMPTS, matches_code
+
+    if not isinstance(purpose, OTPPurpose):
+        return False
 
     if type(user_id) is not int or not 0 < user_id < 2**63:
         return False
@@ -77,7 +84,8 @@ def verify_challenge(*, user_id, challenge_id, binding, code):
     if user is None or not user.has_usable_password():
         return False
     challenge = OTPChallenge.objects.select_for_update().filter(pk=challenge_id, user=user).first()
-    if challenge is None or not hmac.compare_digest(challenge.session_binding_digest, digest):
+    if (challenge is None or challenge.purpose != purpose.value
+            or not hmac.compare_digest(challenge.session_binding_digest, digest)):
         return False
     now = timezone.now()
     if (
