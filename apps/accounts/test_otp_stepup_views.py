@@ -44,9 +44,13 @@ class OTPStepupViewTests(SimpleTestCase):
 
     @patch("apps.accounts.otp_stepup_views.redirect", return_value=HttpResponse(status=302))
     @patch("apps.accounts.otp_stepup_views.clear_stepup")
-    def test_cancel_clears_state(self, clear, redirect):
+    @patch("apps.accounts.otp_stepup_views.invalidate_challenge")
+    @patch("apps.accounts.otp_stepup_views.current_stepup")
+    def test_cancel_clears_state(self, current, invalidate, clear, redirect):
+        current.return_value = (self.user, {"challenge_id": "c" * 43, "binding": "b" * 43})
         request = self.request(data={"action": "cancel"})
         verify_disable(request)
+        invalidate.assert_called_once_with(user_id=1, challenge_id="c" * 43, binding="b" * 43)
         clear.assert_called_once_with(request)
         redirect.assert_called_once_with("accounts:profile")
 
