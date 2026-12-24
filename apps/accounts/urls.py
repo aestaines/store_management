@@ -1,7 +1,7 @@
 from django.contrib.auth.views import LogoutView
 from django.urls import path
 
-from . import otp_views
+from . import otp_views, otp_preference_views, otp_stepup_views
 
 from . import administrator_invitations, views, personnel_views, personnel_branch_views, business_user_views
 
@@ -39,6 +39,9 @@ urlpatterns = [
 
     path("profile/photo/update/", views.profile_photo_update, name="profile_photo_update"),
     path("profile/photo/", views.profile_photo, name="profile_photo"),
+    path("profile/security/otp/", otp_preference_views.change_preference, name="otp_preference"),
+    path("profile/security/otp/disable/", otp_stepup_views.start_disable, name="otp_disable_start"),
+    path("profile/security/otp/disable/verify/", otp_stepup_views.verify_disable, name="otp_disable_verify"),
     path("profile/", views.profile, name="profile"),
     path("password/change/", views.PasswordChangeView.as_view(), name="password_change"),
     path("password/reset/", views.PasswordResetView.as_view(), name="password_reset"),
