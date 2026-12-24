@@ -23,6 +23,7 @@ from apps.core.decorators import access_any, access_required
 from apps.core.exporting import export_response
 from apps.stores.models import BusinessEntity
 from apps.stores.selectors import get_active_store
+from apps.stores import workspace
 from apps.core.tables import Column, choice_filter
 
 from . import ean, importer
@@ -66,6 +67,22 @@ VIEW, MANAGE = "accounts.view_products", "accounts.manage_products"
 
 def _business_id(request):
     store = get_active_store(request.user)
+    selected = getattr(request, "session", {}).get(workspace.KEY)
+    if store is None or selected:
+        branch = workspace.current(request)
+        if branch is not None and workspace.primary_owner_branches(request.user).filter(pk=branch.pk).exists():
+            from apps.core.entitlements import module_status
+
+            if not module_status(business_id=branch.business_entity_id, key="aes.retail.catalog",
+                                 branch_id=branch.pk).entitled:
+                raise PermissionDenied
+            return branch.business_entity_id
+        if selected and (branch is None or store is None or branch.business_entity_id != store.business_entity_id):
+            # Do not silently write to the duty tenant when a selected
+            # workspace has expired or points to a different business.
+            raise PermissionDenied
+    # Other module entry points and POS continue to use the existing
+    # operational assignment; a workspace branch is not a duty assignment.
     if store is None:
         # Legacy installations can prepare an unassigned catalog before store setup.
         if BusinessEntity.objects.exists():

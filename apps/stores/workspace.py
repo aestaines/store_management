@@ -7,6 +7,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
+from apps.accounts.models import BusinessEntityMembership
 from apps.accounts.tenant_access import tenant_stores
 from .models import Store
 from .setup_scope import owned_businesses
@@ -21,12 +22,32 @@ def choices(user):
     return rows.select_related("business_entity").order_by("business_entity__registered_name", "name", "pk")
 
 
+def primary_owner_branches(user):
+    """Active branches of the current, active primary owner only."""
+    rows = Store.objects.filter(is_active=True, business_entity__is_active=True)
+    if not user.is_authenticated or not user.is_active or user.is_superuser:
+        return rows.none()
+    memberships = BusinessEntityMembership.objects.filter(
+        user_id=user.pk, is_active=True, user__is_active=True,
+        role=BusinessEntityMembership.Role.OWNER, business_entity__primary_owner_id=user.pk,
+    )
+    return rows.filter(business_entity_id__in=memberships.values("business_entity_id"))
+
+
 def current(request):
     if not hasattr(request, "_workspace_branch"):
         key = getattr(request, "session", {}).get(KEY)
         if key is None and not request.user.is_superuser:
             key = request.user.store_id
-        request._workspace_branch = choices(request.user).filter(pk=key).first() if key else None
+        branch = choices(request.user).filter(pk=key).first() if key else None
+        # Only infer a workspace when no branch was explicitly selected and
+        # there is exactly one owned business with an active branch.
+        if branch is None and not getattr(request, "session", {}).get(KEY):
+            owner_rows = primary_owner_branches(request.user)
+            businesses = list(owner_rows.order_by().values_list("business_entity_id", flat=True).distinct()[:2])
+            if len(businesses) == 1:
+                branch = owner_rows.select_related("business_entity").order_by("-is_default", "pk").first()
+        request._workspace_branch = branch
     return request._workspace_branch
 
 
@@ -43,7 +64,10 @@ def switch(request):
         if not branch:
             raise Http404
         request.session[KEY] = branch.pk
-        if request.user.is_superuser or not tenant_stores(request.user).filter(pk=branch.pk).exists():
+        if request.user.is_superuser or not (
+            tenant_stores(request.user).filter(pk=branch.pk).exists()
+            or primary_owner_branches(request.user).filter(pk=branch.pk).exists()
+        ):
             return redirect(reverse("stores:settings") + "?tab=branches")
     from apps.core.page_pilot_policy import pilot_enabled_for
     if pilot_enabled_for(request.user, "dashboard:index"):
