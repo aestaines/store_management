@@ -1,6 +1,8 @@
 Hello, {{ display_name }}.
 
-Your AESBizNiz sign-in verification code is:
+{{ heading }}
+
+{{ instruction }}
 
 {{ code }}
 
