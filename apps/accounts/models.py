@@ -363,6 +363,7 @@ class OTPChallenge(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="otp_challenges")
     code_digest = models.CharField(max_length=64, editable=False)
     session_binding_digest = models.CharField(max_length=64, editable=False)
+    credential_digest = models.CharField(max_length=64, editable=False, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField(db_index=True)
     resend_after = models.DateTimeField()
