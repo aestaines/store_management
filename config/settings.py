@@ -82,6 +82,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.accounts.otp_assurance_middleware.OTPAssuranceMiddleware",
     "apps.core.module_navigation.ModuleAvailabilityMiddleware",
     "apps.accounts.personnel_middleware.RestrictedPersonnelMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
