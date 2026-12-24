@@ -11,7 +11,7 @@ from django.utils import timezone
 from .models import OTPRateLimit
 
 WINDOW = timedelta(minutes=15)
-LIMITS = {"issue": (5, 30), "verify": (10, 60)}
+LIMITS = {"issue": (5, 30), "verify": (10, 60), "preference": (5, 30)}
 
 
 def bucket_key(action, scope, identity):
