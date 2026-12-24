@@ -1,6 +1,7 @@
 """Internal OTP actions; successful verification is not yet Django login."""
 from django.core.exceptions import PermissionDenied
 
+from .otp_cancellation import invalidate_challenge
 from .otp_client_ip import resolve_client_ip
 from .otp_engine import request_code, submit_code
 from .otp_preauth import KEY, clear_preauth, current_preauth
@@ -43,4 +44,11 @@ def resend_pending(request):
 
 
 def cancel_pending(request):
-    clear_preauth(request)
+    try:
+        pending = current_preauth(request)
+        if pending is not None:
+            user, state = pending
+            invalidate_challenge(user_id=user.pk, challenge_id=state.get("challenge_id"),
+                                 binding=state.get("binding"))
+    finally:
+        clear_preauth(request)
