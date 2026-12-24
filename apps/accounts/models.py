@@ -364,6 +364,7 @@ class OTPChallenge(models.Model):
     code_digest = models.CharField(max_length=64, editable=False)
     session_binding_digest = models.CharField(max_length=64, editable=False)
     credential_digest = models.CharField(max_length=64, editable=False, default="")
+    purpose = models.CharField(max_length=16, choices=[("login", "Sign-in"), ("disable_otp", "Disable OTP")], default="login", editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField(db_index=True)
     resend_after = models.DateTimeField()
