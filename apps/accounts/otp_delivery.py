@@ -1,4 +1,6 @@
 """Internal OTP email delivery; backend acceptance is not inbox confirmation."""
+import hmac
+
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
@@ -7,6 +9,7 @@ from django.utils import timezone
 
 from .models import OTPChallenge, User
 from .otp_crypto import matches_code
+from .otp_preauth import credential_digest
 from .otp_email_policy import otp_email_transport_allowed
 
 
@@ -28,7 +31,8 @@ def deliver_challenge(*, user_id, challenge_id, code):
             return False
         if not matches_code(challenge_id=challenge.pk, user_id=user.pk, code=code, digest=challenge.code_digest):
             return False
-        if not otp_email_transport_allowed():
+        if (not hmac.compare_digest(challenge.credential_digest, credential_digest(user))
+                or not otp_email_transport_allowed()):
             challenge.invalidated_at = timezone.now()
             challenge.save(update_fields=["invalidated_at"])
             return False
@@ -36,7 +40,7 @@ def deliver_challenge(*, user_id, challenge_id, code):
         challenge.save(update_fields=["delivery_started_at"])
         reserved_at = challenge.delivery_started_at
         email = user.email
-        password = user.password
+        reserved_digest = credential_digest(user)
         display_name = user.display_name
 
     # SMTP must not hold account or challenge row locks.
@@ -63,7 +67,8 @@ def deliver_challenge(*, user_id, challenge_id, code):
             return False
         now = timezone.now()
         if (not sent or challenge.expires_at <= now or not user.is_active
-                or user.email != email or user.password != password
+                or not hmac.compare_digest(reserved_digest, credential_digest(user))
+                or not hmac.compare_digest(challenge.credential_digest, reserved_digest)
                 or not user.has_usable_password()):
             challenge.invalidated_at = now
             challenge.save(update_fields=["invalidated_at"])
