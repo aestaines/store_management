@@ -1,4 +1,5 @@
 """Session assurance enforcement; register only with secure login activation."""
+from django.conf import settings
 from django.contrib.auth import logout
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect
@@ -12,6 +13,8 @@ class OTPAssuranceMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        if not getattr(settings, "OTP_LOGIN_INTEGRATION_ENABLED", False):
+            return self.get_response(request)
         if request.user.is_authenticated and session_assurance(request) is None:
             logout(request)
             if request.method in ("GET", "HEAD"):
