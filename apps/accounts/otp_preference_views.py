@@ -11,6 +11,8 @@ from django.views.decorators.http import require_POST
 
 from .otp_assurance import session_assurance
 from .otp_preferences import update_otp_preference
+from .otp_client_ip import resolve_client_ip
+from .otp_rate_limits import allow_request
 
 
 @never_cache
@@ -28,6 +30,11 @@ def change_preference(request):
     # Never let a password-only or development-bypass session disable OTP.
     if value == "false" and assurance != "email_otp":
         raise PermissionDenied("Verified email authentication required.")
+    client_ip = resolve_client_ip(request)
+    if client_ip is None or not allow_request(
+        action="preference", user_id=request.user.pk, client_ip=client_ip,
+    ):
+        raise PermissionDenied("Unable to change login security. Try again later.")
     try:
         changed = update_otp_preference(
             actor=request.user,
