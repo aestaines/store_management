@@ -160,3 +160,27 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.assertEqual(self.client.session[KEY]["challenge_id"], challenge_id)
         self.assertEqual(len(mail.outbox), 1)
         self.assertNotIn("_auth_user_id", self.client.session)
+
+
+    def test_resend_replaces_challenge_and_new_code_authenticates(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        self.assertEqual(self.submit().status_code, 302)
+        previous_id = self.client.session[KEY]["challenge_id"]
+        OTPChallenge.objects.filter(pk=previous_id).update(
+            resend_after=timezone.now() - timedelta(seconds=1))
+        verify_url = reverse("accounts:otp_verify")
+        response = self.client.post(verify_url, {"action": "resend"},
+                                    REMOTE_ADDR="192.0.2.1")
+        self.assertRedirects(response, verify_url, fetch_redirect_response=False)
+        replacement_id = self.client.session[KEY]["challenge_id"]
+        self.assertNotEqual(previous_id, replacement_id)
+        self.assertIsNotNone(OTPChallenge.objects.get(pk=previous_id).invalidated_at)
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        response = self.client.post(verify_url, {"action": "verify", "code": code},
+                                    REMOTE_ADDR="192.0.2.1")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session["_auth_user_id"], str(self.user.pk))
+        self.assertEqual(self.client.session[ASSURANCE_KEY]["method"], "email_otp")
+        self.assertNotIn(KEY, self.client.session)
