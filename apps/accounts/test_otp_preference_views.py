@@ -76,3 +76,24 @@ class OTPPreferenceControllerTests(SimpleTestCase):
         request = self.request()
         request._dont_enforce_csrf_checks = False
         self.assertEqual(change_preference(request).status_code, 403)
+
+    @patch("apps.accounts.otp_preference_views.update_otp_preference")
+    @patch("apps.accounts.otp_preference_views.session_assurance", return_value="password_only")
+    def test_exhausted_quota_rejects_before_password_validation(self, assurance, update):
+        self.throttle.return_value = False
+        request = self.request()
+        with self.assertRaises(PermissionDenied):
+            change_preference(request)
+        self.throttle.assert_called_once_with(action="preference", user_id=1, client_ip="127.0.0.1")
+        update.assert_not_called()
+
+    @patch("apps.accounts.otp_preference_views.update_otp_preference")
+    @patch("apps.accounts.otp_preference_views.session_assurance", return_value="password_only")
+    def test_missing_client_ip_fails_closed(self, assurance, update):
+        request = self.request()
+        request.META.pop("REMOTE_ADDR", None)
+        request.META["HTTP_X_FORWARDED_FOR"] = "192.0.2.1"
+        with self.assertRaises(PermissionDenied):
+            change_preference(request)
+        self.throttle.assert_not_called()
+        update.assert_not_called()
