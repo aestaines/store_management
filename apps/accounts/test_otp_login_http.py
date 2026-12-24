@@ -244,3 +244,39 @@ class OTPLoginHTTPTests(TransactionTestCase):
         response = self.client.get(reverse("accounts:profile"))
         self.assertRedirects(response, self.url, fetch_redirect_response=False)
         self.assertNotIn("_auth_user_id", self.client.session)
+
+
+    def test_password_change_requires_fresh_authentication(self):
+        self.assertEqual(self.submit().status_code, 302)
+        new_password = "New-secure-password-482!"
+        response = self.client.post(reverse("accounts:password_change"), {
+            "old_password": "test-password",
+            "new_password1": new_password,
+            "new_password2": new_password,
+        })
+        self.assertEqual(response.status_code, 302)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(new_password))
+        response = self.client.get(reverse("accounts:profile"))
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertEqual(self.submit("test-password").status_code, 200)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertEqual(self.submit(new_password).status_code, 302)
+        self.assertEqual(self.client.session[ASSURANCE_KEY]["method"], "password_only")
+
+    def test_otp_session_revoked_after_password_replacement(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        self.assertEqual(self.submit().status_code, 302)
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        self.assertEqual(self.client.post(reverse("accounts:otp_verify"),
+                         {"action": "verify", "code": code},
+                         REMOTE_ADDR="192.0.2.1").status_code, 302)
+        self.user.set_password("Replacement-password-482!")
+        self.user.save(update_fields=["password"])
+        response = self.client.get(reverse("accounts:profile"))
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertRedirects(self.submit("Replacement-password-482!"),
+                             reverse("accounts:otp_verify"), fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
