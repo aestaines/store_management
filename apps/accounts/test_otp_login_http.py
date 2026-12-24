@@ -284,3 +284,43 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.assertRedirects(self.submit("Replacement-password-482!"),
                              reverse("accounts:otp_verify"), fetch_redirect_response=False)
         self.assertNotIn("_auth_user_id", self.client.session)
+
+
+    def test_password_reset_revokes_otp_session_and_requires_otp_again(self):
+        from django.contrib.auth.tokens import default_token_generator
+        from django.test import Client
+        from django.utils.encoding import force_bytes
+        from django.utils.http import urlsafe_base64_encode
+
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        self.assertEqual(self.submit().status_code, 302)
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        self.assertEqual(self.client.post(reverse("accounts:otp_verify"),
+                         {"action": "verify", "code": code},
+                         REMOTE_ADDR="192.0.2.1").status_code, 302)
+        self.user.refresh_from_db()
+        uid = urlsafe_base64_encode(force_bytes(self.user.pk))
+        token = default_token_generator.make_token(self.user)
+        reset_client = Client()
+        response = reset_client.get(reverse("accounts:password_reset_confirm",
+                                            kwargs={"uidb64": uid, "token": token}))
+        self.assertEqual(response.status_code, 302)
+        reset_url = response.url
+        new_password = "Reset-secure-password-482!"
+        response = reset_client.post(reset_url, {
+            "new_password1": new_password, "new_password2": new_password,
+        })
+        self.assertRedirects(response, reverse("accounts:password_reset_complete"),
+                             fetch_redirect_response=False)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(new_password))
+        self.assertNotIn("_auth_user_id", reset_client.session)
+        self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 302)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertEqual(self.submit().status_code, 200)
+        OTPChallenge.objects.filter(user=self.user).update(
+            resend_after=timezone.now() - timedelta(seconds=1))
+        self.assertRedirects(self.submit(new_password), reverse("accounts:otp_verify"),
+                             fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertIn(KEY, self.client.session)
