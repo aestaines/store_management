@@ -58,6 +58,8 @@ class OTPVerificationActionTests(TransactionTestCase):
 
     def test_cancel_clears_pending_context(self):
         cancel_pending(self.request)
+        self.challenge.refresh_from_db()
+        self.assertIsNotNone(self.challenge.invalidated_at)
         self.assertNotIn(KEY, self.request.session)
         with self.assertRaises(PermissionDenied):
             verify_pending(self.request, self.code)
