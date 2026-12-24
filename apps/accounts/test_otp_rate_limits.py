@@ -53,3 +53,29 @@ class OTPRateLimitTests(TestCase):
         for args in ({"action": "unknown"}, {"user_id": True}, {"user_id": 0}, {"client_ip": "invalid"}, {"client_ip": "fe80::1%eth0"}):
             self.assertFalse(self.allow(**args))
         self.assertFalse(OTPRateLimit.objects.exists())
+
+    def test_preference_account_quota_across_ips(self):
+        for index in range(5):
+            self.assertTrue(self.allow(action="preference", client_ip=f"192.0.2.{index+1}"))
+        self.assertFalse(self.allow(action="preference", client_ip="192.0.2.99"))
+        self.assertTrue(self.allow(action="preference", user_id=2))
+
+    def test_preference_shared_ip_quota(self):
+        for user_id in range(1, 31):
+            self.assertTrue(self.allow(action="preference", user_id=user_id))
+        self.assertFalse(self.allow(action="preference", user_id=31))
+        self.assertTrue(self.allow(action="preference", user_id=32, client_ip="192.0.2.2"))
+
+    def test_preference_quota_independent_of_login_otp(self):
+        for _ in range(5):
+            self.assertTrue(self.allow(action="preference"))
+        self.assertFalse(self.allow(action="preference"))
+        self.assertTrue(self.allow(action="issue"))
+        self.assertTrue(self.allow(action="verify"))
+
+    def test_preference_expired_window_resets(self):
+        for _ in range(5):
+            self.assertTrue(self.allow(action="preference"))
+        self.assertFalse(self.allow(action="preference"))
+        OTPRateLimit.objects.update(expires_at=timezone.now()-timedelta(seconds=1))
+        self.assertTrue(self.allow(action="preference"))
