@@ -4,6 +4,7 @@ from django.core.exceptions import PermissionDenied
 from .otp_client_ip import resolve_client_ip
 from .otp_engine import request_code
 from .otp_rate_limits import allow_request
+from .otp_purposes import OTPPurpose
 from .otp_stepup_state import KEY, begin_stepup, clear_stepup, current_stepup, eligible_user
 
 
@@ -24,7 +25,7 @@ def start_disable_stepup(request, current_password):
         pending = current_stepup(request)
         if pending is None or pending[0].password != user.password or pending[0].email != user.email:
             raise PermissionDenied("Unable to start security verification.")
-        challenge_id = request_code(user_id=user.pk, binding=state["binding"], client_ip=ip)
+        challenge_id = request_code(user_id=user.pk, binding=state["binding"], client_ip=ip, purpose=OTPPurpose.DISABLE_OTP)
         if not challenge_id or current_stepup(request) is None:
             raise PermissionDenied("Unable to start security verification.")
         state["challenge_id"] = challenge_id
