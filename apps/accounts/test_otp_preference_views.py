@@ -8,11 +8,16 @@ from .otp_preference_views import change_preference
 
 
 class OTPPreferenceControllerTests(SimpleTestCase):
+    def setUp(self):
+        throttle = patch("apps.accounts.otp_preference_views.allow_request", return_value=True, create=True)
+        self.throttle = throttle.start()
+        self.addCleanup(throttle.stop)
+
     def request(self, enabled="true"):
         request = RequestFactory().post("/security/", {
             "enabled": enabled, "current_password": "test-password",
         })
-        request.user = Mock(is_authenticated=True)
+        request.user = Mock(is_authenticated=True, pk=1)
         request._dont_enforce_csrf_checks = True
         return request
 
