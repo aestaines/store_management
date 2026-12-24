@@ -1,0 +1,17 @@
+.sidebar button.nav-section {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  white-space: normal;
+  min-height: 2.75rem;
+}
+.sidebar button.nav-section::after { content: "▸"; }
+.sidebar button.nav-section[aria-expanded="true"]::after { content: "▾"; }
+.sidebar nav [hidden] { display: none !important; }
+@media (min-width: 992px) {
+  body.sidebar-collapsed .menu-search { display: none; }
+}
