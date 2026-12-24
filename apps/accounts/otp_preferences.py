@@ -11,11 +11,13 @@ from .services import terminate_sessions
 
 @transaction.atomic
 def update_otp_preference(*, actor, enabled, current_password):
-    """Change only the authenticated actor's own optional OTP preference."""
+    """Enable only the authenticated actor's own optional OTP preference."""
     if not getattr(actor, "is_authenticated", False):
         raise PermissionDenied("Authentication required.")
     if type(enabled) is not bool:
         raise ValidationError("Choose a valid OTP preference.")
+    if not enabled:
+        raise PermissionDenied("Fresh email verification required to disable OTP.")
     user = User.objects.select_for_update().filter(pk=actor.pk, is_active=True).first()
     if user is None:
         raise PermissionDenied("Inactive account.")
