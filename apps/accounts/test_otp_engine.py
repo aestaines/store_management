@@ -9,7 +9,7 @@ from .models import OTPChallenge, OTPRateLimit, User
 from .otp_engine import request_code, submit_code
 
 
-@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+@override_settings(APP_ENV="test", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class OTPEngineTests(TransactionTestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="engine-user", email="engine@example.com", password="test-password")
