@@ -27,9 +27,9 @@ def change_preference(request):
     assurance = session_assurance(request)
     if assurance is None:
         raise PermissionDenied("Reauthentication required.")
-    # Never let a password-only or development-bypass session disable OTP.
-    if value == "false" and assurance != "email_otp":
-        raise PermissionDenied("Verified email authentication required.")
+    # Disabling is exclusively handled by the fresh step-up verification flow.
+    if value == "false":
+        raise PermissionDenied("Fresh email verification required to disable OTP.")
     client_ip = resolve_client_ip(request)
     if client_ip is None or not allow_request(
         action="preference", user_id=request.user.pk, client_ip=client_ip,
@@ -38,7 +38,7 @@ def change_preference(request):
     try:
         changed = update_otp_preference(
             actor=request.user,
-            enabled=value == "true",
+            enabled=True,
             current_password=request.POST.get("current_password", ""),
         )
     except ValidationError:
