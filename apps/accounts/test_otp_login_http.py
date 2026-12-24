@@ -1,0 +1,73 @@
+from unittest.mock import patch
+
+from django.core import mail
+from django.test import TransactionTestCase, override_settings
+from django.urls import reverse
+
+from .models import User
+from .otp_session import ASSURANCE_KEY
+from .otp_preauth import KEY
+
+
+@override_settings(
+    OTP_LOGIN_INTEGRATION_ENABLED=True,
+    OTP_TEST_BYPASS=False,
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+)
+class OTPLoginHTTPTests(TransactionTestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="otp-http", email="otp-http@example.com", password="test-password",
+        )
+        self.url = reverse("accounts:login")
+
+    def submit(self, password="test-password"):
+        return self.client.post(self.url, {
+            "username": self.user.username, "password": password,
+        }, REMOTE_ADDR="192.0.2.1")
+
+    def test_optional_user_establishes_password_session(self):
+        response = self.submit()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session["_auth_user_id"], str(self.user.pk))
+        self.assertEqual(self.client.session[ASSURANCE_KEY]["method"], "password_only")
+        self.assertNotIn(KEY, self.client.session)
+
+    def test_opted_in_user_remains_anonymous(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        response = self.submit()
+        self.assertRedirects(response, reverse("accounts:otp_verify"), fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertIn(KEY, self.client.session)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_superuser_requires_otp_even_when_preference_disabled(self):
+        User.objects.filter(pk=self.user.pk).update(is_superuser=True, is_staff=True, otp_enabled=False)
+        response = self.submit()
+        self.assertRedirects(response, reverse("accounts:otp_verify"), fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    @override_settings(OTP_TEST_BYPASS=True)
+    def test_development_bypass_has_distinct_assurance(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        response = self.submit()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session[ASSURANCE_KEY]["method"], "development_bypass")
+        self.assertNotIn(KEY, self.client.session)
+
+    def test_invalid_password_never_issues_challenge(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        response = self.submit("wrong-password")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertNotIn(KEY, self.client.session)
+        self.assertFalse(getattr(mail, "outbox", []))
+
+    @patch("apps.accounts.otp_login_start.request_code", return_value=None)
+    def test_delivery_failure_does_not_authenticate(self, issue):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        response = self.submit()
+        self.assertEqual(response.status_code, 200)
+        issue.assert_called_once()
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertNotIn(KEY, self.client.session)
