@@ -5,6 +5,7 @@ from django.test import RequestFactory, TransactionTestCase
 from django.utils import timezone
 
 from .models import User
+from .otp_purposes import OTPPurpose
 from .otp_challenges import issue_challenge
 from .otp_stepup_state import KEY, begin_stepup
 from .otp_stepup_verify import verify_disable_stepup
@@ -28,7 +29,7 @@ class OTPStepupVerifyTests(TransactionTestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         state = begin_stepup(self.request)
-        self.challenge, self.code = issue_challenge(user_id=self.user.pk, binding=state["binding"])
+        self.challenge, self.code = issue_challenge(user_id=self.user.pk, binding=state["binding"], purpose=OTPPurpose.DISABLE_OTP)
         self.challenge.delivered_at = timezone.now()
         self.challenge.save(update_fields=["delivered_at"])
         state["challenge_id"] = self.challenge.pk
