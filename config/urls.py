@@ -26,6 +26,15 @@ urlpatterns = [
             query_string=False,
         ),
     ),
+    # Use the centralized ERP password change workflow.
+    path(
+        "admin/password_change/",
+        RedirectView.as_view(
+            pattern_name="accounts:password_change",
+            permanent=False,
+            query_string=False,
+        ),
+    ),
     path("admin/", admin.site.urls),
     path("core/", include("apps.core.urls")),
     path("organization/", include("apps.organization.urls")),

@@ -798,3 +798,69 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.assertFalse(
             response.context["password_change_requires_reauthentication"]
         )
+
+    @override_settings(OTP_TEST_BYPASS=True)
+    def test_admin_password_change_uses_centralized_view(self):
+        self.user.is_staff = True
+        self.user.is_superuser = True
+        self.user.save(update_fields=["is_staff", "is_superuser"])
+
+        self.assertEqual(self.submit().status_code, 302)
+
+        response = self.client.get(
+            reverse("admin:password_change")
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:password_change"),
+            fetch_redirect_response=False,
+        )
+
+    @override_settings(OTP_TEST_BYPASS=True)
+    def test_admin_password_change_post_cannot_change_password(self):
+        self.user.is_staff = True
+        self.user.is_superuser = True
+        self.user.save(update_fields=["is_staff", "is_superuser"])
+
+        self.assertEqual(self.submit().status_code, 302)
+
+        response = self.client.post(
+            reverse("admin:password_change"),
+            {
+                "old_password": "test-password",
+                "new_password1": "New-secure-password-482!",
+                "new_password2": "New-secure-password-482!",
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:password_change"),
+            fetch_redirect_response=False,
+        )
+
+        self.user.refresh_from_db()
+        self.assertTrue(
+            self.user.check_password("test-password")
+        )
+        self.assertFalse(
+            self.user.check_password("New-secure-password-482!")
+        )
+
+    def test_anonymous_admin_password_change_requires_login(self):
+        response = self.client.get(
+            reverse("admin:password_change")
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:password_change"),
+            fetch_redirect_response=False,
+        )
+
+        response = self.client.get(response.url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.url.startswith(self.url))
+        self.assertNotIn("_auth_user_id", self.client.session)
