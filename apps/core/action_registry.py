@@ -30,6 +30,9 @@ INVENTORY_ACTIONS = (
     ActionContract(INVENTORY, "transfers", "create", "Create stock transfer"),
     ActionContract(INVENTORY, "counts", "view", "View stock counts"),
     ActionContract(INVENTORY, "counts", "create", "Create stock count"),
+    ActionContract(INVENTORY, "counts", "update", "Save counted quantities"),
+    ActionContract(INVENTORY, "counts", "apply", "Apply stock count"),
+    ActionContract(INVENTORY, "counts", "cancel", "Cancel stock count"),
     ActionContract(INVENTORY, "expiry", "view", "View expiration tracking"),
     ActionContract(INVENTORY, "expiry", "export", "Export expiration records"),
 )

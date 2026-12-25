@@ -15,7 +15,7 @@ from .action_registry import (
 class ActionRegistryTests(SimpleTestCase):
 
     def test_inventory_contract_count(self):
-        self.assertEqual(len(INVENTORY_ACTIONS), 9)
+        self.assertEqual(len(INVENTORY_ACTIONS), 12)
 
     def test_all_contracts_are_unique(self):
         self.assertEqual(len(BY_KEY), len(INVENTORY_ACTIONS) + len(CATALOG_ACTIONS))
@@ -81,7 +81,7 @@ class CatalogActionRegistryTests(SimpleTestCase):
         self.assertEqual(len(CATALOG_ACTIONS), 24)
 
     def test_total_registry_count(self):
-        self.assertEqual(len(BY_KEY), 33)
+        self.assertEqual(len(BY_KEY), 36)
 
     def test_catalog_contracts_are_unique(self):
         keys = {contract.key for contract in CATALOG_ACTIONS}
@@ -137,6 +137,6 @@ class CatalogActionRegistryTests(SimpleTestCase):
             )
 
     def test_inventory_contracts_are_preserved(self):
-        self.assertEqual(len(INVENTORY_ACTIONS), 9)
+        self.assertEqual(len(INVENTORY_ACTIONS), 12)
         for contract in INVENTORY_ACTIONS:
             self.assertEqual(BY_KEY[contract.key], contract)

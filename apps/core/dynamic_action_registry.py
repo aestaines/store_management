@@ -1,4 +1,4 @@
-﻿"""Resolve dynamic action contracts from validated operation state.
+"""Resolve dynamic action contracts from validated operation state.
 
 This module does not authorize requests or retrieve records.
 Callers must supply trusted, tenant-scoped database state.
@@ -6,7 +6,7 @@ Callers must supply trusted, tenant-scoped database state.
 
 from types import MappingProxyType
 
-from .action_registry import CATALOG, action_for
+from .action_registry import CATALOG, INVENTORY, action_for
 
 
 TOGGLE_RESOURCES = MappingProxyType({
@@ -62,3 +62,38 @@ def resolve_conversion_delete_action(*, product_specific):
         "product_conversions",
         "delete",
     )
+
+
+STOCK_COUNT_ACTIONS = MappingProxyType({
+    "save": ("update",),
+    "apply": ("update", "apply"),
+    "cancel": ("cancel",),
+})
+
+
+def resolve_stock_count_actions(operation, *, is_open):
+    """Resolve all capabilities required by a stock count operation.
+
+    Callers must supply trusted, tenant-scoped record state.
+    An unresolved operation must not authorize a mutation.
+    """
+    if is_open is not True:
+        return None
+
+    if not isinstance(operation, str):
+        return None
+
+    actions = STOCK_COUNT_ACTIONS.get(operation)
+
+    if actions is None:
+        return None
+
+    contracts = tuple(
+        action_for(INVENTORY, "counts", action)
+        for action in actions
+    )
+
+    if any(contract is None for contract in contracts):
+        return None
+
+    return contracts
