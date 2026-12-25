@@ -19,8 +19,15 @@ class OTPProfileTests(TestCase):
             self.assertEqual(response.context["otp_security"], {
                 "mandatory": False, "enabled": enabled, "bypass": False,
                 "enforcement_ready": False,
+                "can_change": False,
             })
-            self.assertContains(response, "Email verification (OTP)")
+            self.assertContains(response, "OTP Required in Login")
+            self.assertContains(response, 'role="switch"')
+            self.assertContains(response, "data-otp-switch")
+            self.assertContains(
+                response,
+                f'data-saved="{str(enabled).lower()}"',
+            )
             self.assertContains(response, "OTP sign-in is not active yet")
 
     @override_settings(OTP_TEST_BYPASS=False)
