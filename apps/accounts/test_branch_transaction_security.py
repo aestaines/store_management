@@ -1011,3 +1011,190 @@ class BranchTransactionSecurityTests(TransactionTestCase):
         self.assertFalse(self.member.is_active)
         self.assertFalse(self.worker.is_active)
         self.assertFalse(self.worker.has_usable_password())
+
+    def test_delegated_admin_cannot_replace_with_granted_position(self):
+        from apps.organization.services import (
+            assign_position,
+            replace_position,
+        )
+        from apps.organization.models import (
+            JobPosition,
+            PersonnelPositionAssignment,
+        )
+
+        self.assign(self.branch)
+        admin = self.create_delegated_security_admin()
+        privileged = self.create_shared_granted_position()
+
+        ordinary = JobPosition.objects.create(
+            business_entity=self.business,
+            code="ordinary-security",
+            title="Ordinary Security Position",
+        )
+
+        original = assign_position(
+            actor=self.owner,
+            business_entity=self.business,
+            membership_id=self.member.pk,
+            position_id=ordinary.pk,
+        )
+
+        with self.assertRaises(PermissionDenied):
+            replace_position(
+                actor=admin,
+                business_entity=self.business,
+                membership_id=self.member.pk,
+                position_id=privileged.pk,
+                expected_assignment_id=original.pk,
+            )
+
+        original.refresh_from_db()
+        self.assertIsNone(original.ended_at)
+
+        self.assertEqual(
+            PersonnelPositionAssignment.objects.get(
+                membership=self.member,
+                ended_at__isnull=True,
+            ).pk,
+            original.pk,
+        )
+
+    def test_bulk_replacement_cannot_bypass_granular_restrictions(self):
+        from apps.organization.services import (
+            assign_position,
+            bulk_assign_position,
+        )
+        from apps.organization.models import (
+            JobPosition,
+            PersonnelPositionAssignment,
+        )
+
+        self.assign(self.branch)
+        admin = self.create_delegated_security_admin()
+        privileged = self.create_shared_granted_position()
+
+        ordinary = JobPosition.objects.create(
+            business_entity=self.business,
+            code="ordinary-bulk",
+            title="Ordinary Bulk Position",
+        )
+
+        original = assign_position(
+            actor=self.owner,
+            business_entity=self.business,
+            membership_id=self.member.pk,
+            position_id=ordinary.pk,
+        )
+
+        with self.assertRaises(PermissionDenied):
+            bulk_assign_position(
+                actor=admin,
+                business_entity=self.business,
+                position_id=privileged.pk,
+                expected_assignments={
+                    self.member.pk: original.pk,
+                },
+                confirm_replacements=True,
+            )
+
+        original.refresh_from_db()
+        self.assertIsNone(original.ended_at)
+
+        self.assertEqual(
+            PersonnelPositionAssignment.objects.get(
+                membership=self.member,
+                ended_at__isnull=True,
+            ).position_id,
+            ordinary.pk,
+        )
+
+    def test_position_page_replacement_waits_for_business_lock(self):
+        from unittest.mock import patch
+        from apps.organization.page_assignments import (
+            replace_position_pages,
+        )
+
+        position = self.create_shared_granted_position()
+        page_key = position.page_grants.get().page_id
+
+        with patch(
+            "apps.organization.page_assignments.editable_pages",
+            return_value={page_key},
+        ):
+            self.assert_branch_writer_waits(
+                lambda: replace_position_pages(
+                    actor=self.owner,
+                    business_id=self.business.pk,
+                    position_id=position.pk,
+                    page_keys=[],
+                    expected_selected={page_key},
+                    expected_editable={page_key},
+                )
+            )
+
+        self.assertFalse(
+            position.page_grants.filter(
+                is_allowed=True,
+            ).exists()
+        )
+
+    def test_position_capability_replacement_waits_for_business_lock(self):
+        from apps.organization.capability_assignments import (
+            replace_position_capabilities,
+        )
+
+        position = self.create_shared_granted_position()
+
+        self.assert_branch_writer_waits(
+            lambda: replace_position_capabilities(
+                actor=self.owner,
+                business_id=self.business.pk,
+                position_id=position.pk,
+                capability_ids=[],
+            )
+        )
+
+        self.assertFalse(
+            position.capability_grants.filter(
+                is_active=True,
+            ).exists()
+        )
+
+    def test_stale_position_page_replacement_is_rejected(self):
+        from unittest.mock import patch
+        from django.core.exceptions import ValidationError
+        from apps.organization.page_assignments import (
+            replace_position_pages,
+        )
+
+        position = self.create_shared_granted_position()
+        page_key = position.page_grants.get().page_id
+
+        args = dict(
+            actor=self.owner,
+            business_id=self.business.pk,
+            position_id=position.pk,
+            expected_selected={page_key},
+            expected_editable={page_key},
+        )
+
+        with patch(
+            "apps.organization.page_assignments.editable_pages",
+            return_value={page_key},
+        ):
+            replace_position_pages(
+                **args,
+                page_keys=[],
+            )
+
+            with self.assertRaises(ValidationError):
+                replace_position_pages(
+                    **args,
+                    page_keys=[page_key],
+                )
+
+        self.assertFalse(
+            position.page_grants.filter(
+                is_allowed=True,
+            ).exists()
+        )
