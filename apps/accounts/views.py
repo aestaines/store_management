@@ -77,15 +77,47 @@ class PasswordChangeView(auth_views.PasswordChangeView):
     form_class = StyledPasswordChangeForm
     success_url = reverse_lazy("accounts:profile")
 
+    def get_context_data(self, **kwargs):
+        from django.conf import settings
+
+        context = super().get_context_data(**kwargs)
+        context["password_change_requires_reauthentication"] = getattr(
+            settings, "OTP_LOGIN_INTEGRATION_ENABLED", False
+        )
+        return context
+
     def form_valid(self, form):
         old_key = self.request.session.session_key
         response = super().form_valid(form)  # saves and rotates the session key
         new_key = self.request.session.session_key
         if old_key and new_key:
             UserSession.objects.filter(session_key=old_key).update(session_key=new_key)
-        terminate_sessions(self.request.user, keep_key=new_key)
+        from django.conf import settings
+        from django.contrib.auth import logout
+
+        actor = self.request.user
+        enforcement_ready = getattr(
+            settings, "OTP_LOGIN_INTEGRATION_ENABLED", False
+        )
+
+        if enforcement_ready:
+            terminate_sessions(actor)
+        else:
+            terminate_sessions(actor, keep_key=new_key)
+
         audit.record(Action.PASSWORD_CHANGE, "accounts", request=self.request,
-                     instance=self.request.user, message="Password changed by the user")
+                     instance=actor, message="Password changed by the user")
+
+        if enforcement_ready:
+            logout(self.request)
+            messages.success(
+                self.request,
+                "Your password was changed successfully. "
+                "All devices were signed out. "
+                "Please sign in again using your new password.",
+            )
+            return redirect("accounts:login")
+
         messages.success(self.request, "Your password was changed. Other devices were signed out.")
         return response
 

@@ -254,11 +254,15 @@ class OTPLoginHTTPTests(TransactionTestCase):
             "new_password1": new_password,
             "new_password2": new_password,
         })
-        self.assertEqual(response.status_code, 302)
+        self.assertRedirects(
+            response, self.url, fetch_redirect_response=False
+        )
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertNotIn(ASSURANCE_KEY, self.client.session)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(new_password))
         response = self.client.get(reverse("accounts:profile"))
-        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.assertEqual(response.status_code, 302)
         self.assertNotIn("_auth_user_id", self.client.session)
         self.assertEqual(self.submit("test-password").status_code, 200)
         self.assertNotIn("_auth_user_id", self.client.session)
@@ -639,4 +643,158 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(
             response.url.startswith(reverse("admin:login"))
+        )
+
+    def test_password_change_terminates_all_devices(self):
+        from django.test import Client
+        from django.contrib.sessions.models import Session
+        from apps.accounts.models import UserSession
+
+        other = Client()
+        other.post(self.url, {
+            "username": self.user.username,
+            "password": "test-password",
+        }, REMOTE_ADDR="192.0.2.2")
+
+        self.assertEqual(self.submit().status_code, 302)
+        self.assertEqual(
+            other.session.get("_auth_user_id"), str(self.user.pk)
+        )
+        self.assertEqual(
+            self.client.session.get("_auth_user_id"), str(self.user.pk)
+        )
+
+        other_key = other.session.session_key
+        current_key = self.client.session.session_key
+
+        new_password = "New-secure-password-482!"
+
+        response = self.client.post(
+            reverse("accounts:password_change"),
+            {
+                "old_password": "test-password",
+                "new_password1": new_password,
+                "new_password2": new_password,
+            },
+        )
+
+        self.assertRedirects(
+            response, self.url, fetch_redirect_response=False
+        )
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertNotIn(ASSURANCE_KEY, self.client.session)
+
+        self.assertFalse(
+            Session.objects.filter(
+                session_key__in=[other_key, current_key]
+            ).exists()
+        )
+        self.assertFalse(
+            UserSession.objects.filter(user=self.user).exists()
+        )
+
+        self.assertEqual(
+            other.get(reverse("accounts:profile")).status_code, 302
+        )
+        self.assertNotIn("_auth_user_id", other.session)
+
+    def test_privileged_password_change_requires_otp_again(self):
+        User.objects.filter(pk=self.user.pk).update(
+            is_staff=True, is_superuser=True
+        )
+
+        self.assertRedirects(
+            self.submit(),
+            reverse("accounts:otp_verify"),
+            fetch_redirect_response=False,
+        )
+
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+
+        response = self.client.post(
+            reverse("accounts:otp_verify"),
+            {"action": "verify", "code": code},
+            REMOTE_ADDR="192.0.2.1",
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            self.client.session[ASSURANCE_KEY]["method"], "email_otp"
+        )
+
+        new_password = "New-secure-password-482!"
+
+        response = self.client.post(
+            reverse("accounts:password_change"),
+            {
+                "old_password": "test-password",
+                "new_password1": new_password,
+                "new_password2": new_password,
+            },
+        )
+
+        self.assertRedirects(
+            response, self.url, fetch_redirect_response=False
+        )
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertNotIn(ASSURANCE_KEY, self.client.session)
+
+        self.assertEqual(self.submit("test-password").status_code, 200)
+
+        OTPChallenge.objects.filter(user=self.user).update(
+            resend_after=timezone.now() - timedelta(seconds=1)
+        )
+
+        self.assertRedirects(
+            self.submit(new_password),
+            reverse("accounts:otp_verify"),
+            fetch_redirect_response=False,
+        )
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_wrong_current_password_preserves_authenticated_session(self):
+        self.assertEqual(self.submit().status_code, 302)
+
+        response = self.client.post(
+            reverse("accounts:password_change"),
+            {
+                "old_password": "incorrect-password",
+                "new_password1": "New-secure-password-482!",
+                "new_password2": "New-secure-password-482!",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            self.client.session.get("_auth_user_id"), str(self.user.pk)
+        )
+        self.assertEqual(
+            self.client.session[ASSURANCE_KEY]["method"], "password_only"
+        )
+
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("test-password"))
+
+    def test_password_change_displays_security_notice(self):
+        self.assertEqual(self.submit().status_code, 302)
+
+        response = self.client.get(
+            reverse("accounts:password_change")
+        )
+
+        self.assertContains(response, "Security notice")
+        self.assertTrue(
+            response.context["password_change_requires_reauthentication"]
+        )
+
+    @override_settings(OTP_LOGIN_INTEGRATION_ENABLED=False)
+    def test_staged_password_change_hides_security_notice(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("accounts:password_change")
+        )
+
+        self.assertNotContains(response, "Security notice")
+        self.assertFalse(
+            response.context["password_change_requires_reauthentication"]
         )
