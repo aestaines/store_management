@@ -49,12 +49,23 @@ def reopen_personnel(*, actor, membership):
     PersonnelInvitation.objects.filter(membership=member).delete()
     PersonnelTemporaryCredential.objects.filter(membership=member).delete()
     terminate_sessions(user)
-    # Explicit owner/platform review is required before clearing saved overrides.
-    if member.permission_overrides.exists():
+    # Historical individual permissions require owner/platform review.
+    if (
+        member.permission_overrides.exists()
+        or member.page_overrides.exists()
+        or member.capability_overrides.exists()
+    ):
         from .business_access import can_manage_business_administrators
+
+        if not can_manage_business_administrators(
+            actor, member.business_entity
+        ):
+            raise ValidationError(
+                "The owner or platform must review this account before reopening."
+            )
+
+    if member.permission_overrides.exists():
         from apps.audit_logs.services import Action, record
-        if not can_manage_business_administrators(actor, member.business_entity):
-            raise ValidationError("The owner or platform must review this account before reopening.")
         previous = dict(member.permission_overrides.values_list("code", "decision"))
         member.permission_overrides.all().delete()
         record(Action.PERMISSION_CHANGE, "accounts", user=actor, instance=member,

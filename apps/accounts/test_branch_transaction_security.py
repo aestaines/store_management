@@ -864,3 +864,150 @@ class BranchTransactionSecurityTests(TransactionTestCase):
                 ended_at__isnull=True,
             ).exists()
         )
+
+    def create_delegated_security_admin(self):
+        from apps.accounts.business_access import add_business_administrator
+        from apps.accounts.business_permission_service import (
+            replace_business_permissions,
+        )
+
+        admin = get_user_model().objects.create_user(
+            username="delegated-security-admin",
+            email="delegated-security@example.test",
+        )
+
+        membership = add_business_administrator(
+            actor=self.owner,
+            business_entity=self.business,
+            user=admin,
+        )
+
+        replace_business_permissions(
+            actor=self.owner,
+            business_entity=self.business,
+            membership_id=membership.pk,
+            codes=["personnel.manage", "staff_access.manage"],
+        )
+
+        return admin
+
+    def test_delegated_admin_cannot_assign_granted_position(self):
+        from apps.organization.services import assign_position
+        from apps.organization.models import PersonnelPositionAssignment
+
+        self.assign(self.branch)
+        admin = self.create_delegated_security_admin()
+        position = self.create_shared_granted_position()
+
+        with self.assertRaisesMessage(
+            PermissionDenied,
+            "Only the business owner may assign positions",
+        ):
+            assign_position(
+                actor=admin,
+                business_entity=self.business,
+                membership_id=self.member.pk,
+                position_id=position.pk,
+            )
+
+        self.assertFalse(
+            PersonnelPositionAssignment.objects.filter(
+                membership=self.member,
+                ended_at__isnull=True,
+            ).exists()
+        )
+
+    def test_delegated_admin_can_assign_ordinary_position(self):
+        from apps.organization.services import assign_position
+        from apps.organization.models import JobPosition
+
+        self.assign(self.branch)
+        admin = self.create_delegated_security_admin()
+
+        position = JobPosition.objects.create(
+            business_entity=self.business,
+            code="ordinary-position",
+            title="Ordinary Position",
+        )
+
+        assignment = assign_position(
+            actor=admin,
+            business_entity=self.business,
+            membership_id=self.member.pk,
+            position_id=position.pk,
+        )
+
+        self.assertEqual(assignment.position_id, position.pk)
+        self.assertIsNone(assignment.ended_at)
+
+    def test_delegated_admin_cannot_clear_historical_page_override(self):
+        from django.core.exceptions import ValidationError
+        from apps.accounts.personnel_lifecycle import reopen_personnel
+
+        admin = self.create_delegated_security_admin()
+        self.assign(self.branch)
+        self.deactivate_personnel_account()
+        self.create_granular_overrides()
+        self.member.capability_overrides.all().delete()
+
+        before = AuditLog.objects.count()
+
+        with self.assertRaisesMessage(
+            ValidationError,
+            "The owner or platform must review this account",
+        ):
+            reopen_personnel(
+                actor=admin,
+                membership=self.member,
+            )
+
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.lifecycle_status, "inactive")
+        self.assertEqual(self.member.page_overrides.count(), 1)
+        self.assertEqual(AuditLog.objects.count(), before)
+
+    def test_delegated_admin_cannot_clear_historical_capability_override(self):
+        from django.core.exceptions import ValidationError
+        from apps.accounts.personnel_lifecycle import reopen_personnel
+
+        admin = self.create_delegated_security_admin()
+        self.assign(self.branch)
+        self.deactivate_personnel_account()
+        self.create_granular_overrides()
+        self.member.page_overrides.all().delete()
+
+        before = AuditLog.objects.count()
+
+        with self.assertRaisesMessage(
+            ValidationError,
+            "The owner or platform must review this account",
+        ):
+            reopen_personnel(
+                actor=admin,
+                membership=self.member,
+            )
+
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.lifecycle_status, "inactive")
+        self.assertEqual(self.member.capability_overrides.count(), 1)
+        self.assertEqual(AuditLog.objects.count(), before)
+
+    def test_delegated_admin_can_reopen_clean_account(self):
+        from apps.accounts.personnel_lifecycle import reopen_personnel
+
+        admin = self.create_delegated_security_admin()
+        self.assign(self.branch)
+        self.deactivate_personnel_account()
+
+        reopen_personnel(
+            actor=admin,
+            membership=self.member,
+        )
+
+        self.member.refresh_from_db()
+        self.worker.refresh_from_db()
+
+        self.assertEqual(self.member.lifecycle_status, "pending")
+        self.assertFalse(self.member.is_active)
+        self.assertFalse(self.worker.is_active)
+        self.assertFalse(self.worker.has_usable_password())
