@@ -136,6 +136,9 @@ class PasswordResetDoneView(auth_views.PasswordResetDoneView):
 
 
 class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
+    # Recovery must never bypass centralized login and OTP enforcement.
+    post_reset_login = False
+
     template_name = "accounts/password_reset_confirm.html"
     form_class = StyledSetPasswordForm
     success_url = reverse_lazy("accounts:password_reset_complete")

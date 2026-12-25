@@ -864,3 +864,239 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.url.startswith(self.url))
         self.assertNotIn("_auth_user_id", self.client.session)
+
+
+    def complete_recovery_for_security_test(self):
+        from django.contrib.auth.tokens import default_token_generator
+        from django.test import Client
+        from django.utils.encoding import force_bytes
+        from django.utils.http import urlsafe_base64_encode
+
+        self.user.refresh_from_db()
+
+        uid = urlsafe_base64_encode(force_bytes(self.user.pk))
+        token = default_token_generator.make_token(self.user)
+
+        original_url = reverse(
+            "accounts:password_reset_confirm",
+            kwargs={"uidb64": uid, "token": token},
+        )
+
+        recovery_client = Client()
+
+        response = recovery_client.get(original_url)
+        self.assertEqual(response.status_code, 302)
+
+        reset_url = response.url
+        new_password = "Quartz!Mountain#9637"
+
+        response = recovery_client.post(
+            reset_url,
+            {
+                "new_password1": new_password,
+                "new_password2": new_password,
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:password_reset_complete"),
+            fetch_redirect_response=False,
+        )
+
+        self.assertNotIn(
+            "_auth_user_id", recovery_client.session
+        )
+
+        self.assertNotIn(
+            ASSURANCE_KEY, recovery_client.session
+        )
+
+        self.user.refresh_from_db()
+
+        self.assertTrue(
+            self.user.check_password(new_password)
+        )
+
+        self.assertFalse(
+            self.user.check_password("test-password")
+        )
+
+        self.assertFalse(
+            default_token_generator.check_token(
+                self.user, token
+            )
+        )
+
+        replay_client = Client()
+        response = replay_client.get(original_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.context["validlink"])
+
+        self.assertNotIn(
+            "_auth_user_id", replay_client.session
+        )
+
+        return new_password
+
+    def test_recovery_superuser_requires_mandatory_otp(self):
+        User.objects.filter(pk=self.user.pk).update(
+            is_superuser=True,
+            is_staff=True,
+            otp_enabled=False,
+        )
+
+        password = self.complete_recovery_for_security_test()
+
+        self.assertFalse(self.user.otp_enabled)
+
+        self.assertRedirects(
+            self.submit(password),
+            reverse("accounts:otp_verify"),
+            fetch_redirect_response=False,
+        )
+
+        self.assertNotIn(
+            "_auth_user_id", self.client.session
+        )
+
+    def test_recovery_owner_requires_mandatory_otp(self):
+        create_business_entity(
+            owner=self.user,
+            code="RECOVERY-OWNER",
+            registered_name="Recovery Test Business",
+        )
+
+        password = self.complete_recovery_for_security_test()
+
+        self.assertFalse(self.user.otp_enabled)
+
+        self.assertRedirects(
+            self.submit(password),
+            reverse("accounts:otp_verify"),
+            fetch_redirect_response=False,
+        )
+
+        self.assertNotIn(
+            "_auth_user_id", self.client.session
+        )
+
+    def test_recovery_optional_user_preserves_disabled_otp(self):
+        password = self.complete_recovery_for_security_test()
+
+        self.assertFalse(self.user.otp_enabled)
+
+        response = self.submit(password)
+
+        self.assertEqual(response.status_code, 302)
+
+        self.assertEqual(
+            self.client.session.get("_auth_user_id"),
+            str(self.user.pk),
+        )
+
+        self.assertEqual(
+            self.client.session[ASSURANCE_KEY]["method"],
+            "password_only",
+        )
+
+        self.assertEqual(
+            self.client.get(
+                reverse("accounts:profile")
+            ).status_code,
+            200,
+        )
+
+    def test_recovery_optional_user_preserves_enabled_otp(self):
+        User.objects.filter(pk=self.user.pk).update(
+            otp_enabled=True,
+        )
+
+        password = self.complete_recovery_for_security_test()
+
+        self.assertTrue(self.user.otp_enabled)
+
+        self.assertRedirects(
+            self.submit(password),
+            reverse("accounts:otp_verify"),
+            fetch_redirect_response=False,
+        )
+
+        self.assertNotIn(
+            "_auth_user_id", self.client.session
+        )
+
+
+    def test_recovery_administrator_requires_mandatory_otp(self):
+        owner = User.objects.create_user(
+            username="recovery-business-owner",
+            email="recovery-owner@example.test",
+        )
+
+        business = create_business_entity(
+            owner=owner,
+            code="RECOVERY-ADMIN",
+            registered_name="Recovery Administrator Business",
+        )
+
+        BusinessEntityMembership.objects.create(
+            user=self.user,
+            business_entity=business,
+            role="administrator",
+        )
+
+        User.objects.filter(pk=self.user.pk).update(
+            otp_enabled=False,
+        )
+
+        password = self.complete_recovery_for_security_test()
+
+        self.assertFalse(self.user.otp_enabled)
+
+        self.assertRedirects(
+            self.submit(password),
+            reverse("accounts:otp_verify"),
+            fetch_redirect_response=False,
+        )
+
+        self.assertNotIn(
+            "_auth_user_id", self.client.session
+        )
+
+        self.assertIn(KEY, self.client.session)
+
+        self.assertEqual(
+            mail.outbox[-1].to,
+            [self.user.email],
+        )
+
+        code = re.search(
+            r"\b[0-9]{6}\b",
+            mail.outbox[-1].body,
+        ).group()
+
+        response = self.client.post(
+            reverse("accounts:otp_verify"),
+            {"action": "verify", "code": code},
+            REMOTE_ADDR="192.0.2.1",
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.assertEqual(
+            self.client.session.get("_auth_user_id"),
+            str(self.user.pk),
+        )
+
+        self.assertEqual(
+            self.client.session[ASSURANCE_KEY]["method"],
+            "email_otp",
+        )
+
+        self.assertEqual(
+            self.client.get(
+                reverse("accounts:profile")
+            ).status_code,
+            200,
+        )
