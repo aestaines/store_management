@@ -35,7 +35,7 @@ _OWNER_CONTROLLED = frozenset({
 
 
 def security_classification(page_key):
-    if page_key not in BY_KEY:
+    if not isinstance(page_key, str) or page_key not in BY_KEY:
         return PageSecurity.REVIEW_REQUIRED
     if page_key in _OWNER_CONTROLLED:
         return PageSecurity.OWNER_CONTROLLED

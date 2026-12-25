@@ -17,6 +17,8 @@ from apps.organization.models import (
 from apps.stores.models import BusinessEntity, Store
 
 from .action_registry import action_for
+from .authorization_scope import valid_scope_id
+from .action_security_policy import ActionSecurity, security_classification
 from .action_overrides import resolve_action_override
 from .effective_permissions import GrantDecision
 from .entitlements import module_status
@@ -40,6 +42,12 @@ def resolve_action_access(
 
     if not business_id or not branch_id:
         return GrantDecision(False, "missing_scope")
+
+    if not valid_scope_id(business_id):
+        return GrantDecision(False, "invalid_business_scope")
+
+    if not valid_scope_id(branch_id):
+        return GrantDecision(False, "invalid_branch_scope")
 
     if not getattr(actor, "is_authenticated", False):
         return GrantDecision(False, "unauthenticated")
@@ -83,6 +91,14 @@ def resolve_action_access(
 
     if role not in (None, "owner", "administrator"):
         return GrantDecision(False, "unsupported_role")
+
+    classification = security_classification(contract.key)
+
+    if classification == ActionSecurity.REVIEW_REQUIRED:
+        return GrantDecision(False, "action_requires_review")
+
+    if classification == ActionSecurity.OWNER_CONTROLLED and role != "owner":
+        return GrantDecision(False, "owner_controlled_action")
 
     if role != "owner":
         if not UserStoreAssignment.objects.filter(

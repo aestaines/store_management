@@ -11,7 +11,12 @@ def resolve_branch_request_access(request):
     their own reviewed scope adapter before activation.
     """
     actor = request.user
-    if not actor.is_authenticated or not actor.is_active or actor.is_superuser:
+    if (
+        not actor.is_authenticated
+        or not actor.is_active
+        or actor.is_superuser
+        or actor.is_staff
+    ):
         return GrantDecision(False, "inactive_or_platform")
     match = getattr(request, "resolver_match", None)
     if match is None:

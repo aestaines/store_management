@@ -12,6 +12,8 @@ from .entitlements import module_status
 from .models import AdministratorPageGrant, RegisteredPage
 from .administrator_page_access import DELEGABLE_PAGES
 from .page_registry import BY_KEY
+from .authorization_scope import valid_scope_id
+from .page_security_policy import PageSecurity, security_classification
 
 
 def resolve_page_access(*, actor, business_id, page_key, branch_id=None):
@@ -22,7 +24,18 @@ def resolve_page_access(*, actor, business_id, page_key, branch_id=None):
     """
     if not business_id or not getattr(actor, "is_authenticated", False):
         return GrantDecision(False, "missing_scope_or_actor")
-    current = User.objects.filter(pk=actor.pk, is_active=True, is_superuser=False).first()
+    if not valid_scope_id(business_id):
+        return GrantDecision(False, "invalid_business_scope")
+    if branch_id is not None and not valid_scope_id(branch_id):
+        return GrantDecision(False, "invalid_branch_scope")
+    if not isinstance(page_key, str):
+        return GrantDecision(False, "unavailable_page")
+    current = User.objects.filter(
+        pk=actor.pk,
+        is_active=True,
+        is_superuser=False,
+        is_staff=False,
+    ).first()
     if current is None:
         return GrantDecision(False, "inactive_or_platform")
     if not BusinessEntity.objects.filter(pk=business_id, is_active=True).exists():
@@ -36,6 +49,11 @@ def resolve_page_access(*, actor, business_id, page_key, branch_id=None):
     role = business_administration_role(current, business_id)
     if role not in (None, "owner", "administrator"):
         return GrantDecision(False, "unsupported_administration")
+    classification = security_classification(page_key)
+    if classification == PageSecurity.REVIEW_REQUIRED:
+        return GrantDecision(False, "page_requires_review")
+    if classification == PageSecurity.OWNER_CONTROLLED and role != "owner":
+        return GrantDecision(False, "owner_controlled_page")
     if branch_id is not None:
         if not Store.objects.filter(pk=branch_id, business_entity_id=business_id, is_active=True).exists():
             return GrantDecision(False, "invalid_branch")

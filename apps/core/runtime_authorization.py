@@ -1,4 +1,4 @@
-﻿"""Transaction-scoped authorization for protected ERP operations.
+"""Transaction-scoped authorization for protected ERP operations.
 
 Callers must supply trusted server-side scope and action contracts.
 Object ownership and workflow validation remain mandatory.
@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from django.core.exceptions import PermissionDenied
 
 from .action_registry import action_for
+from .authorization_scope import valid_scope_id
 from .combined_authorization import resolve_combined_actions
 from .page_registry import BY_KEY
 from .page_action_registry import is_page_action_bound
@@ -34,8 +35,14 @@ def authorized_runtime_transaction(
     ):
         raise PermissionDenied("Invalid operational account.")
 
-    if type(branch_id) is not int or branch_id <= 0:
+    if not valid_scope_id(business_id):
+        raise PermissionDenied("Invalid business scope.")
+
+    if not valid_scope_id(branch_id):
         raise PermissionDenied("Invalid branch scope.")
+
+    if not isinstance(page_key, str):
+        raise PermissionDenied("Invalid operational page.")
 
     page = BY_KEY.get(page_key)
 
