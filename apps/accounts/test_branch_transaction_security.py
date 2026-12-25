@@ -701,3 +701,166 @@ class BranchTransactionSecurityTests(TransactionTestCase):
         self.assertTrue(
             UserSession.objects.filter(session_key=key).exists()
         )
+
+    def create_shared_granted_position(self):
+        from apps.organization.models import (
+            JobPosition,
+            JobPositionPageAccess,
+            JobPositionCapability,
+        )
+
+        self.create_granular_overrides()
+
+        position = JobPosition.objects.create(
+            business_entity=self.business,
+            code="security-cashier",
+            title="Security Cashier",
+        )
+
+        page = self.member.page_overrides.get().page
+        capability = self.member.capability_overrides.get().capability
+
+        JobPositionPageAccess.objects.create(
+            position=position,
+            page=page,
+            is_allowed=True,
+        )
+
+        JobPositionCapability.objects.create(
+            position=position,
+            capability=capability,
+            is_active=True,
+        )
+
+        return position
+
+    def test_deactivation_preserves_shared_position_grants(self):
+        from apps.organization.services import assign_position
+        from apps.organization.models import PersonnelPositionAssignment
+
+        self.assign(self.branch)
+        position = self.create_shared_granted_position()
+
+        second_worker = get_user_model().objects.create_user(
+            username="shared-position-worker",
+            email="shared-position@example.test",
+            password="Strong-example!42",
+        )
+
+        second_member = BusinessEntityStaffMembership.objects.create(
+            business_entity=self.business,
+            user=second_worker,
+            created_by=self.owner,
+            role="Cashier",
+            employee_id="BR-002",
+            restricted_login=True,
+            lifecycle_status="active",
+            is_active=True,
+        )
+
+        for member in (self.member, second_member):
+            assign_position(
+                actor=self.owner,
+                business_entity=self.business,
+                membership_id=member.pk,
+                position_id=position.pk,
+            )
+
+        self.deactivate_personnel_account()
+
+        self.assertTrue(
+            position.page_grants.filter(is_allowed=True).exists()
+        )
+        self.assertTrue(
+            position.capability_grants.filter(is_active=True).exists()
+        )
+        self.assertFalse(
+            PersonnelPositionAssignment.objects.filter(
+                membership=self.member,
+                ended_at__isnull=True,
+            ).exists()
+        )
+        self.assertTrue(
+            PersonnelPositionAssignment.objects.filter(
+                membership=second_member,
+                position=position,
+                ended_at__isnull=True,
+            ).exists()
+        )
+
+    def test_position_assignment_waits_for_business_lock(self):
+        from apps.organization.services import assign_position
+        from apps.organization.models import PersonnelPositionAssignment
+
+        self.assign(self.branch)
+        position = self.create_shared_granted_position()
+
+        self.assert_branch_writer_waits(
+            lambda: assign_position(
+                actor=self.owner,
+                business_entity=self.business,
+                membership_id=self.member.pk,
+                position_id=position.pk,
+            )
+        )
+
+        self.assertTrue(
+            PersonnelPositionAssignment.objects.filter(
+                membership=self.member,
+                position=position,
+                ended_at__isnull=True,
+            ).exists()
+        )
+
+    def test_position_assignment_rolls_back(self):
+        from apps.organization.services import assign_position
+        from apps.organization.models import PersonnelPositionAssignment
+
+        self.assign(self.branch)
+        position = self.create_shared_granted_position()
+
+        with self.assertRaises(RuntimeError):
+            with coordinated_business_transaction(self.business.pk):
+                assign_position(
+                    actor=self.owner,
+                    business_entity=self.business,
+                    membership_id=self.member.pk,
+                    position_id=position.pk,
+                )
+                raise RuntimeError("Simulated assignment failure")
+
+        self.assertFalse(
+            PersonnelPositionAssignment.objects.filter(
+                membership=self.member,
+                ended_at__isnull=True,
+            ).exists()
+        )
+
+        self.assertTrue(
+            position.page_grants.filter(is_allowed=True).exists()
+        )
+        self.assertTrue(
+            position.capability_grants.filter(is_active=True).exists()
+        )
+
+    def test_foreign_owner_cannot_assign_granted_position(self):
+        from apps.organization.services import assign_position
+        from apps.organization.models import PersonnelPositionAssignment
+
+        self.assign(self.branch)
+        position = self.create_shared_granted_position()
+
+        with self.assertRaises(PermissionDenied):
+            assign_position(
+                actor=self.other_owner,
+                business_entity=self.business,
+                membership_id=self.member.pk,
+                position_id=position.pk,
+            )
+
+        self.assertFalse(
+            PersonnelPositionAssignment.objects.filter(
+                membership=self.member,
+                ended_at__isnull=True,
+            ).exists()
+        )
