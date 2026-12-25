@@ -125,9 +125,11 @@ def resolve_action_access(
         return GrantDecision(True, "owner_action")
 
     if role == "administrator":
-        return GrantDecision(
-            False,
-            "action_delegation_not_enabled",
+        return _resolve_administrator_action(
+            actor=current,
+            business_id=business_id,
+            capability=capability,
+            contract=contract,
         )
 
     try:
@@ -182,4 +184,59 @@ def resolve_action_access(
         eligible=True,
         inherited=granted,
         overrides=overrides,
+    )
+
+
+def _resolve_administrator_action(
+    *,
+    actor,
+    business_id,
+    capability,
+    contract,
+):
+    """Resolve an explicit administrator action grant.
+
+    Called only after the centralized resolver validates
+    account, tenant, branch, capability and subscription scope.
+    """
+    from apps.accounts.models import BusinessEntityMembership
+
+    from .action_security_policy import is_delegable_action
+
+    if not is_delegable_action(contract.key):
+        return GrantDecision(
+            False,
+            "action_delegation_not_enabled",
+        )
+
+    member = BusinessEntityMembership.objects.filter(
+        business_entity_id=business_id,
+        business_entity__is_active=True,
+        user_id=actor.pk,
+        role=BusinessEntityMembership.Role.ADMINISTRATOR,
+        is_active=True,
+        user__is_active=True,
+        user__is_staff=False,
+        user__is_superuser=False,
+    ).exclude(
+        business_entity__primary_owner_id=actor.pk,
+    ).first()
+
+    if member is None:
+        return GrantDecision(
+            False,
+            "invalid_administrator_membership",
+        )
+
+    if not member.capability_grants.filter(
+        capability_id=capability.pk,
+    ).exists():
+        return GrantDecision(
+            False,
+            "no_administrator_action_grant",
+        )
+
+    return GrantDecision(
+        True,
+        "administrator_action_grant",
     )
