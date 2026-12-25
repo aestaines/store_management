@@ -93,4 +93,17 @@ BY_KEY = build_action_index(ACTION_CONTRACTS)
 
 def action_for(module, resource, action):
     """Return an exact contract, or None for unknown actions."""
-    return BY_KEY.get(f"{module}.{resource}.{action}")
+    if not all(isinstance(value, str) for value in (module, resource, action)):
+        return None
+
+    contract = BY_KEY.get(f"{module}.{resource}.{action}")
+
+    if contract is None:
+        return None
+
+    if (contract.module, contract.resource, contract.action) != (
+        module, resource, action
+    ):
+        return None
+
+    return contract
