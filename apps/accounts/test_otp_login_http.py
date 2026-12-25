@@ -282,9 +282,7 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.assertRedirects(response, f"{self.url}?next={reverse('accounts:profile')}",
                              fetch_redirect_response=False)
         self.assertNotIn("_auth_user_id", self.client.session)
-        # A consumed challenge still enforces the issuance cooldown.
-        OTPChallenge.objects.filter(user=self.user).update(
-            resend_after=timezone.now() - timedelta(seconds=1))
+        # Completed verification permits fresh authentication.
         self.assertRedirects(self.submit("Replacement-password-482!"),
                              reverse("accounts:otp_verify"), fetch_redirect_response=False)
         self.assertNotIn("_auth_user_id", self.client.session)
@@ -375,8 +373,14 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.assertEqual(self.client.post(reverse("accounts:otp_verify"),
                          {"action": "verify", "code": code},
                          REMOTE_ADDR="192.0.2.1").status_code, 302)
-        OTPChallenge.objects.filter(user=self.user).update(
-            resend_after=timezone.now() - timedelta(seconds=1))
+        # Start fresh verification immediately after successful login.
+        self.assertTrue(
+            OTPChallenge.objects.filter(
+                user=self.user,
+                consumed_at__isnull=False,
+                resend_after__gt=timezone.now(),
+            ).exists()
+        )
         response = self.client.post(reverse("accounts:otp_disable_start"),
                                     {"current_password": "test-password"},
                                     REMOTE_ADDR="192.0.2.1")
@@ -395,6 +399,108 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.assertNotIn("_auth_user_id", self.client.session)
         self.assertEqual(self.submit().status_code, 302)
         self.assertEqual(self.client.session[ASSURANCE_KEY]["method"], "password_only")
+
+
+    def _login_for_disable_regression(self):
+        User.objects.filter(pk=self.user.pk).update(otp_enabled=True)
+        self.assertEqual(self.submit().status_code, 302)
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+        response = self.client.post(
+            reverse("accounts:otp_verify"),
+            {"action": "verify", "code": code},
+            REMOTE_ADDR="192.0.2.1",
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            self.client.session[ASSURANCE_KEY]["method"], "email_otp"
+        )
+
+    def test_disable_wrong_password_preserves_verified_session(self):
+        self._login_for_disable_regression()
+        session_key = self.client.session.session_key
+
+        response = self.client.post(
+            reverse("accounts:otp_disable_start"),
+            {"current_password": "incorrect-password"},
+            REMOTE_ADDR="192.0.2.1",
+        )
+        self.assertRedirects(
+            response, reverse("accounts:profile"),
+            fetch_redirect_response=False,
+        )
+        profile = self.client.get(reverse("accounts:profile"))
+        self.assertContains(profile, "Your current password is incorrect.")
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.otp_enabled)
+        self.assertEqual(self.client.session.session_key, session_key)
+        self.assertEqual(
+            self.client.session[ASSURANCE_KEY]["method"], "email_otp"
+        )
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_disable_delivery_failure_preserves_verified_session(self):
+        from unittest.mock import patch
+
+        self._login_for_disable_regression()
+        session_key = self.client.session.session_key
+
+        with patch(
+            "apps.accounts.otp_stepup_start.request_code",
+            return_value=None,
+        ):
+            response = self.client.post(
+                reverse("accounts:otp_disable_start"),
+                {"current_password": "test-password"},
+                REMOTE_ADDR="192.0.2.1",
+            )
+
+        self.assertRedirects(
+            response, reverse("accounts:profile"),
+            fetch_redirect_response=False,
+        )
+        profile = self.client.get(reverse("accounts:profile"))
+        self.assertContains(
+            profile, "Unable to send a verification code."
+        )
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.otp_enabled)
+        self.assertEqual(self.client.session.session_key, session_key)
+        self.assertEqual(
+            self.client.session[ASSURANCE_KEY]["method"], "email_otp"
+        )
+        self.assertNotIn(
+            "otp_disable_stepup_v1", self.client.session
+        )
+
+    def test_disable_quota_failure_preserves_verified_session(self):
+        from unittest.mock import patch
+
+        self._login_for_disable_regression()
+
+        with patch(
+            "apps.accounts.otp_stepup_start.allow_request",
+            return_value=False,
+        ):
+            response = self.client.post(
+                reverse("accounts:otp_disable_start"),
+                {"current_password": "test-password"},
+                REMOTE_ADDR="192.0.2.1",
+            )
+
+        self.assertRedirects(
+            response, reverse("accounts:profile"),
+            fetch_redirect_response=False,
+        )
+        profile = self.client.get(reverse("accounts:profile"))
+        self.assertContains(
+            profile, "Too many security verification attempts."
+        )
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.otp_enabled)
+        self.assertEqual(
+            self.client.session[ASSURANCE_KEY]["method"], "email_otp"
+        )
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_privileged_account_cannot_start_otp_disable(self):
         User.objects.filter(pk=self.user.pk).update(is_staff=True, otp_enabled=True)

@@ -8,6 +8,10 @@ from .otp_purposes import OTPPurpose
 from .otp_stepup_state import KEY, begin_stepup, clear_stepup, current_stepup, eligible_user
 
 
+class OTPDisableRetryRequired(PermissionDenied):
+    """Recoverable failure during authorized OTP disable initiation."""
+
+
 def start_disable_stepup(request, current_password):
     clear_stepup(request)
     user = eligible_user(request)
@@ -15,9 +19,13 @@ def start_disable_stepup(request, current_password):
     if user is None or ip is None:
         raise PermissionDenied("Unable to start security verification.")
     if not allow_request(action="preference", user_id=user.pk, client_ip=ip):
-        raise PermissionDenied("Unable to start security verification.")
+        raise OTPDisableRetryRequired(
+            "Too many security verification attempts. Please try again later."
+        )
     if not isinstance(current_password, str) or not user.check_password(current_password):
-        raise PermissionDenied("Unable to start security verification.")
+        raise OTPDisableRetryRequired(
+            "Your current password is incorrect."
+        )
     state = begin_stepup(request)
     if state is None:
         raise PermissionDenied("Unable to start security verification.")
@@ -26,8 +34,12 @@ def start_disable_stepup(request, current_password):
         if pending is None or pending[0].password != user.password or pending[0].email != user.email:
             raise PermissionDenied("Unable to start security verification.")
         challenge_id = request_code(user_id=user.pk, binding=state["binding"], client_ip=ip, purpose=OTPPurpose.DISABLE_OTP)
-        if not challenge_id or current_stepup(request) is None:
+        if current_stepup(request) is None:
             raise PermissionDenied("Unable to start security verification.")
+        if not challenge_id:
+            raise OTPDisableRetryRequired(
+                "Unable to send a verification code. Please wait and try again."
+            )
         state["challenge_id"] = challenge_id
         request.session[KEY] = state
         return challenge_id

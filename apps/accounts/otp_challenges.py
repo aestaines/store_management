@@ -40,7 +40,14 @@ def issue_challenge(*, user_id, binding, purpose=OTPPurpose.LOGIN):
     if user is None or not user.email or not user.has_usable_password():
         raise PermissionDenied("Account cannot receive verification.")
     now = timezone.now()
-    recent = OTPChallenge.objects.filter(user=user, resend_after__gt=now)
+    # Completed verification must not block a fresh security operation.
+    # Unconsumed challenges retain the account-wide resend cooldown.
+    # Aggregate account and IP issuance limits remain enforced.
+    recent = OTPChallenge.objects.filter(
+        user=user,
+        consumed_at__isnull=True,
+        resend_after__gt=now,
+    )
     if recent.exists():
         raise PermissionDenied("Please wait before requesting another code.")
     OTPChallenge.objects.filter(
