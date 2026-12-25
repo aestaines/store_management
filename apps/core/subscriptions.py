@@ -161,6 +161,9 @@ class PlanForm(forms.Form):
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
 def publish(request, pk=None):
+    if request.method == "POST":
+        # Serialize plan publication with module availability changes.
+        list(RegisteredModule.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
     current = None
     before = {}
     if pk is not None:
@@ -169,9 +172,6 @@ def publish(request, pk=None):
             messages.warning(request, "Hide a listed plan before editing. For used plans, publish a new revision.")
             return redirect("core:subscription_plans")
         before = _plan_snapshot(current)
-    if request.method == "POST":
-        # Serialize plan publication with module availability changes.
-        list(RegisteredModule.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
     catalog = _catalog()
     form = PlanForm(request.POST if request.method == "POST" else None, initial=before)
     form.fields["modules"].choices = sorted(((k, v["label"]) for k, v in catalog.items()), key=lambda x: x[1])
@@ -217,6 +217,12 @@ def publish(request, pk=None):
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
 def delete_plan(request, pk):
+    if request.method == "POST":
+        list(
+            RegisteredModule.objects.select_for_update()
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
     plan = get_object_or_404(SubscriptionPlan.objects.select_for_update(), pk=pk)
     if _protected([pk]):
         messages.warning(request, "Listed or previously used revisions cannot be deleted.")
@@ -266,6 +272,12 @@ def manage(request, pk):
         businesses = businesses.select_for_update()
         subscriptions = subscriptions.select_for_update()
     business = get_object_or_404(businesses, pk=pk)
+    if posting:
+        list(
+            RegisteredModule.objects.select_for_update()
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
     sub = subscriptions.filter(business=business).first()
     before = _snapshot(sub)
     selection = request.POST if posting else request.GET

@@ -1396,3 +1396,221 @@ class BranchTransactionSecurityTests(TransactionTestCase):
             bill.renewed_until,
             subscription.ends_at,
         )
+
+    def subscription_platform_request(self, data):
+        from django.test import RequestFactory
+        from django.contrib.messages.storage.fallback import (
+            FallbackStorage,
+        )
+        from apps.accounts.models import User
+
+        platform, _ = User.objects.get_or_create(
+            username="subscription-writer-platform",
+            defaults={
+                "email": "subscription-writer@example.test",
+                "is_staff": True,
+                "is_superuser": True,
+                "is_active": True,
+            },
+        )
+
+        request = RequestFactory().post(
+            "/subscriptions/security-test/",
+            data=data,
+        )
+
+        request.user = platform
+        request.session = {}
+        request._messages = FallbackStorage(request)
+
+        return request
+
+    def assert_registry_writer_waits(self, operation):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from django.db import (
+            connections,
+            close_old_connections,
+            transaction,
+        )
+        from apps.core.models import RegisteredModule
+
+        attempting = Event()
+        acquired = Event()
+        completed = Event()
+
+        table = RegisteredModule._meta.db_table.upper()
+
+        def observe(execute, sql, params, many, context):
+            locking = (
+                table in sql.upper()
+                and "FOR UPDATE" in sql.upper()
+            )
+
+            if locking:
+                attempting.set()
+
+            result = execute(sql, params, many, context)
+
+            if locking:
+                acquired.set()
+
+            return result
+
+        def worker():
+            close_old_connections()
+
+            try:
+                with connections["default"].execute_wrapper(
+                    observe,
+                ):
+                    operation()
+
+                completed.set()
+            finally:
+                connections["default"].close()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with transaction.atomic():
+                list(
+                    RegisteredModule.objects
+                    .select_for_update()
+                    .order_by("pk")
+                    .values_list("pk", flat=True)
+                )
+
+                future = executor.submit(worker)
+
+                self.assertTrue(attempting.wait(10))
+                self.assertFalse(acquired.wait(0.5))
+                self.assertFalse(completed.is_set())
+
+            future.result(timeout=15)
+
+        self.assertTrue(acquired.is_set())
+        self.assertTrue(completed.is_set())
+
+    def test_plan_publication_waits_for_registry_lock(self):
+        from unittest.mock import patch
+        from django.template.response import TemplateResponse
+        from apps.core import subscriptions
+
+        self.create_subscription_security_fixture()
+
+        def publish():
+            request = self.subscription_platform_request({
+                "code": "security-new-plan",
+                "version": "1",
+                "modules": ["aes.retail.catalog"],
+            })
+
+            with patch(
+                "apps.core.subscriptions.render",
+                side_effect=lambda request, template, context:
+                    TemplateResponse(request, template, context),
+            ):
+                response = subscriptions.publish(request)
+
+            self.assertEqual(response.status_code, 200)
+
+        self.assert_registry_writer_waits(publish)
+
+    def test_plan_deletion_waits_for_registry_lock(self):
+        from unittest.mock import patch
+        from django.template.response import TemplateResponse
+        from apps.core import subscriptions
+        from apps.core.models import SubscriptionPlan
+
+        self.create_subscription_security_fixture()
+
+        plan = SubscriptionPlan.objects.create(
+            code="security-unused-plan",
+            version=1,
+        )
+
+        def delete():
+            request = self.subscription_platform_request({})
+
+            with patch(
+                "apps.core.subscriptions.render",
+                side_effect=lambda request, template, context:
+                    TemplateResponse(request, template, context),
+            ):
+                response = subscriptions.delete_plan(
+                    request,
+                    plan.pk,
+                )
+
+            self.assertEqual(response.status_code, 200)
+
+        self.assert_registry_writer_waits(delete)
+
+        self.assertTrue(
+            SubscriptionPlan.objects.filter(
+                pk=plan.pk,
+            ).exists()
+        )
+
+    def test_subscription_management_waits_for_business_lock(self):
+        from unittest.mock import patch
+        from django.template.response import TemplateResponse
+        from apps.core import subscriptions
+
+        subscription = self.create_subscription_security_fixture()
+
+        def manage():
+            request = self.subscription_platform_request({
+                "plan": str(subscription.plan_id),
+                "state": "paused",
+                "ends_at": "",
+                "reason": "Security coordination review.",
+            })
+
+            with patch(
+                "apps.core.subscriptions.render",
+                side_effect=lambda request, template, context:
+                    TemplateResponse(request, template, context),
+            ):
+                response = subscriptions.manage(
+                    request,
+                    self.business.pk,
+                )
+
+            self.assertEqual(response.status_code, 200)
+
+        self.assert_branch_writer_waits(manage)
+
+        subscription.refresh_from_db()
+        self.assertTrue(subscription.is_active)
+
+    def test_billing_issuance_waits_for_business_lock(self):
+        from django.utils import timezone
+        from apps.core.billing import issue
+        from apps.core.models import BillingStatement
+
+        subscription = self.create_subscription_security_fixture()
+
+        def create_statement():
+            request = self.subscription_platform_request({
+                "plan": str(subscription.plan_id),
+                "end": subscription.ends_at.isoformat(),
+                "due": timezone.localdate().isoformat(),
+                "instructions": "Security renewal test.",
+            })
+
+            response = issue(
+                request,
+                self.business.pk,
+            )
+
+            self.assertEqual(response.status_code, 302)
+
+        self.assert_branch_writer_waits(create_statement)
+
+        self.assertEqual(
+            BillingStatement.objects.filter(
+                subscription=subscription,
+                status="open",
+            ).count(),
+            1,
+        )
