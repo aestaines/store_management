@@ -1,4 +1,4 @@
-﻿"""Real database tests for shared runtime module coordination."""
+"""Real database tests for shared runtime module coordination."""
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -142,3 +142,192 @@ class RuntimeModuleSecurityTests(TransactionTestCase):
                 pk=self.MODULE,
             ).enabled
         )
+
+    def assert_runtime_waits_for_writer(self, *, rollback):
+        from apps.core.entitlements import deployment_catalog
+
+        attempting = Event()
+        acquired = Event()
+        completed = Event()
+
+        def observe(execute, sql, params, many, context):
+            locking = "LOCK IN SHARE MODE" in sql.upper()
+
+            if locking:
+                attempting.set()
+
+            result = execute(sql, params, many, context)
+
+            if locking:
+                acquired.set()
+
+            return result
+
+        def worker():
+            close_old_connections()
+
+            try:
+                with connections["default"].execute_wrapper(
+                    observe,
+                ):
+                    with transaction.atomic():
+                        lock_runtime_modules([self.MODULE])
+
+                        available = (
+                            self.MODULE in deployment_catalog()
+                        )
+
+                completed.set()
+                return available
+
+            finally:
+                connections["default"].close()
+
+        self.assertIn(self.MODULE, deployment_catalog())
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with transaction.atomic():
+                row = (
+                    RegisteredModule.objects
+                    .select_for_update()
+                    .get(pk=self.MODULE)
+                )
+
+                row.enabled = False
+                row.save(update_fields=["enabled"])
+
+                future = executor.submit(worker)
+
+                self.assertTrue(attempting.wait(10))
+                self.assertFalse(acquired.wait(0.5))
+                self.assertFalse(completed.is_set())
+
+                if rollback:
+                    transaction.set_rollback(True)
+
+            available = future.result(timeout=15)
+
+        self.assertTrue(acquired.is_set())
+        self.assertTrue(completed.is_set())
+        self.assertEqual(available, rollback)
+
+        row.refresh_from_db()
+        self.assertEqual(row.enabled, rollback)
+
+    def test_runtime_waits_for_committed_module_change(self):
+        self.assert_runtime_waits_for_writer(
+            rollback=False,
+        )
+
+    def test_runtime_waits_for_rolled_back_module_change(self):
+        self.assert_runtime_waits_for_writer(
+            rollback=True,
+        )
+
+    def test_runtime_rollback_releases_shared_locks(self):
+        attempting = Event()
+        acquired = Event()
+
+        def observe(execute, sql, params, many, context):
+            locking = "FOR UPDATE" in sql.upper()
+
+            if locking:
+                attempting.set()
+
+            result = execute(sql, params, many, context)
+
+            if locking:
+                acquired.set()
+
+            return result
+
+        def worker():
+            close_old_connections()
+
+            try:
+                with connections["default"].execute_wrapper(
+                    observe,
+                ):
+                    with transaction.atomic():
+                        row = (
+                            RegisteredModule.objects
+                            .select_for_update()
+                            .get(pk=self.MODULE)
+                        )
+
+                        row.enabled = False
+                        row.save(update_fields=["enabled"])
+
+            finally:
+                connections["default"].close()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with transaction.atomic():
+                lock_runtime_modules([self.MODULE])
+
+                future = executor.submit(worker)
+
+                self.assertTrue(attempting.wait(10))
+                self.assertFalse(acquired.wait(0.5))
+
+                transaction.set_rollback(True)
+
+            future.result(timeout=15)
+
+        self.assertTrue(acquired.is_set())
+
+        self.assertFalse(
+            RegisteredModule.objects.get(
+                pk=self.MODULE,
+            ).enabled
+        )
+
+    def test_dependency_availability_after_locking(self):
+        from apps.core.entitlements import (
+            deployment_catalog,
+            required_modules,
+        )
+
+        module = "aes.retail.inventory"
+        catalog = deployment_catalog()
+
+        required = required_modules(module, catalog)
+
+        self.assertIsNotNone(required)
+
+        dependencies = required - {module}
+
+        self.assertTrue(
+            dependencies,
+            "Expected an inventory dependency.",
+        )
+
+        dependency = sorted(dependencies)[0]
+
+        RegisteredModule.objects.filter(
+            pk=dependency,
+        ).update(enabled=False)
+
+        with transaction.atomic():
+            keys = lock_runtime_modules([module])
+
+            self.assertIn(dependency, keys)
+
+            self.assertIsNone(
+                required_modules(
+                    module,
+                    deployment_catalog(),
+                )
+            )
+
+    def test_unsupported_isolation_is_rejected(self):
+        from unittest.mock import patch
+
+        with transaction.atomic():
+            with patch.object(
+                connections["default"],
+                "isolation_level",
+                "repeatable read",
+            ):
+                with self.assertRaises(RuntimeError):
+                    lock_runtime_modules([self.MODULE])
