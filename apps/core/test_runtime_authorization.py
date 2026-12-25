@@ -1,4 +1,4 @@
-﻿"""Integration tests for transaction-scoped ERP authorization."""
+"""Integration tests for transaction-scoped ERP authorization."""
 
 from datetime import timedelta
 
@@ -174,3 +174,241 @@ class RuntimeAuthorizationTests(TransactionTestCase):
         )
 
         self.assert_denied()
+
+    def assert_runtime_after_writer(
+        self,
+        mutation,
+        *,
+        expected,
+        rollback=False,
+        before_release=None,
+    ):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        from django.db import (
+            close_old_connections,
+            connections,
+            transaction,
+        )
+
+        from apps.accounts.models import User
+        from apps.core.transaction_security import (
+            lock_business_for_operation,
+        )
+        from apps.stores.models import BusinessEntity
+
+        attempting = Event()
+        acquired = Event()
+        entered = Event()
+
+        business_table = BusinessEntity._meta.db_table.lower()
+
+        def observe(execute, sql, params, many, context):
+            locking = (
+                business_table in sql.lower()
+                and "FOR UPDATE" in sql.upper()
+            )
+
+            if locking:
+                attempting.set()
+
+            result = execute(sql, params, many, context)
+
+            if locking:
+                acquired.set()
+
+            return result
+
+        def worker():
+            close_old_connections()
+
+            try:
+                actor = User.objects.get(pk=self.staff.pk)
+
+                with connections["default"].execute_wrapper(
+                    observe,
+                ):
+                    try:
+                        with self.runtime(actor=actor):
+                            entered.set()
+
+                        return "authorized"
+
+                    except PermissionDenied:
+                        return "denied"
+
+            finally:
+                connections["default"].close()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with transaction.atomic():
+                lock_business_for_operation(self.business.pk)
+
+                future = executor.submit(worker)
+
+                self.assertTrue(attempting.wait(10))
+                self.assertFalse(acquired.wait(0.5))
+                self.assertFalse(entered.is_set())
+
+                mutation()
+
+                if before_release is not None:
+                    before_release()
+
+                if rollback:
+                    transaction.set_rollback(True)
+
+            result = future.result(timeout=20)
+
+        self.assertTrue(acquired.is_set())
+        self.assertEqual(result, expected)
+
+        self.assertEqual(
+            entered.is_set(),
+            expected == "authorized",
+        )
+
+    def test_permission_revoked_while_runtime_waits(self):
+        with self.runtime():
+            pass
+
+        self.assert_runtime_after_writer(
+            lambda: JobPositionCapability.objects.filter(
+                pk=self.grant.pk,
+            ).update(is_active=False),
+            expected="denied",
+        )
+
+        self.assert_denied()
+
+    def test_permission_revocation_rollback_preserves_access(self):
+        self.assert_runtime_after_writer(
+            lambda: JobPositionCapability.objects.filter(
+                pk=self.grant.pk,
+            ).update(is_active=False),
+            expected="authorized",
+            rollback=True,
+        )
+
+        with self.runtime():
+            pass
+
+    def test_subscription_paused_while_runtime_waits(self):
+        from apps.core.models import BusinessSubscription
+
+        self.assert_runtime_after_writer(
+            lambda: BusinessSubscription.objects.filter(
+                pk=self.subscription.pk,
+            ).update(is_active=False),
+            expected="denied",
+        )
+
+        self.assert_denied()
+
+    def test_subscription_pause_rollback_preserves_access(self):
+        from apps.core.models import BusinessSubscription
+
+        self.assert_runtime_after_writer(
+            lambda: BusinessSubscription.objects.filter(
+                pk=self.subscription.pk,
+            ).update(is_active=False),
+            expected="authorized",
+            rollback=True,
+        )
+
+        with self.runtime():
+            pass
+
+    def test_subscription_expires_while_runtime_waits(self):
+        from time import sleep
+
+        from apps.core.models import BusinessSubscription
+
+        def expire_before_release():
+            expiry = timezone.now() + timedelta(seconds=2)
+
+            BusinessSubscription.objects.filter(
+                pk=self.subscription.pk,
+            ).update(ends_at=expiry)
+
+            remaining = (
+                expiry - timezone.now()
+            ).total_seconds()
+
+            sleep(max(0, remaining) + 0.1)
+
+            self.assertGreaterEqual(
+                timezone.now(),
+                expiry,
+            )
+
+        self.assert_runtime_after_writer(
+            lambda: None,
+            expected="denied",
+            before_release=expire_before_release,
+        )
+
+        self.assert_denied()
+
+    def test_dependency_unavailable_denies_runtime(self):
+        from apps.core.entitlements import (
+            deployment_catalog,
+            required_modules,
+        )
+        from apps.core.models import RegisteredModule
+
+        required = required_modules(
+            self.MODULE,
+            deployment_catalog(),
+        )
+
+        self.assertIsNotNone(required)
+
+        dependencies = required - {self.MODULE}
+
+        self.assertTrue(dependencies)
+
+        dependency = sorted(dependencies)[0]
+
+        with self.runtime():
+            pass
+
+        RegisteredModule.objects.filter(
+            pk=dependency,
+        ).update(enabled=False)
+
+        self.assert_denied()
+        self.assert_denied(actor=self.owner)
+
+        RegisteredModule.objects.filter(
+            pk=dependency,
+        ).update(enabled=True)
+
+        with self.runtime():
+            pass
+
+    def test_restoration_while_waiting_preserves_revocation(self):
+        from apps.core.models import BusinessSubscription
+
+        self.subscription.is_active = False
+        self.subscription.save(update_fields=["is_active"])
+
+        JobPositionCapability.objects.filter(
+            pk=self.grant.pk,
+        ).update(is_active=False)
+
+        self.assert_runtime_after_writer(
+            lambda: BusinessSubscription.objects.filter(
+                pk=self.subscription.pk,
+            ).update(is_active=True),
+            expected="denied",
+        )
+
+        self.subscription.refresh_from_db()
+
+        self.assertTrue(self.subscription.is_active)
+        self.assert_denied()
+
+        with self.runtime(actor=self.owner):
+            pass
