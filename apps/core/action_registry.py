@@ -1,4 +1,4 @@
-﻿"""Trusted action contracts.
+"""Trusted action contracts.
 
 Registration describes a supported operation.
 It does not grant access or activate runtime enforcement.
@@ -57,7 +57,36 @@ def build_action_index(contracts):
     return MappingProxyType(index)
 
 
-ACTION_CONTRACTS = INVENTORY_ACTIONS
+CATALOG = "aes.retail.catalog"
+
+CATALOG_ACTIONS = (
+    ActionContract(CATALOG, "products", "view", "View products"),
+    ActionContract(CATALOG, "products", "create", "Create products"),
+    ActionContract(CATALOG, "products", "update", "Update products"),
+    ActionContract(CATALOG, "products", "activate", "Activate products"),
+    ActionContract(CATALOG, "products", "deactivate", "Deactivate products"),
+    ActionContract(CATALOG, "products", "bulk_activate", "Bulk activate products"),
+    ActionContract(CATALOG, "products", "bulk_deactivate", "Bulk deactivate products"),
+    ActionContract(CATALOG, "products", "import", "Import products"),
+    ActionContract(CATALOG, "products", "export", "Export products"),
+    ActionContract(CATALOG, "products", "print", "Print product listing"),
+    ActionContract(CATALOG, "products", "download_template", "Download import template"),
+    ActionContract(CATALOG, "products", "view_cost", "View cost price"),
+    ActionContract(CATALOG, "products", "update_cost", "Update cost price"),
+    ActionContract(CATALOG, "variants", "create", "Create product variants"),
+    ActionContract(CATALOG, "variants", "update", "Update product variants"),
+    ActionContract(CATALOG, "variants", "activate", "Activate product variants"),
+    ActionContract(CATALOG, "variants", "deactivate", "Deactivate product variants"),
+    ActionContract(CATALOG, "barcodes", "create", "Create barcodes"),
+    ActionContract(CATALOG, "barcodes", "delete", "Delete barcodes"),
+    ActionContract(CATALOG, "product_conversions", "create", "Create product conversions"),
+    ActionContract(CATALOG, "product_conversions", "delete", "Delete product conversions"),
+    ActionContract(CATALOG, "cleanup", "view", "View product cleanup"),
+    ActionContract(CATALOG, "cleanup", "execute", "Execute product cleanup"),
+    ActionContract(CATALOG, "labels", "print", "Print barcode labels"),
+)
+
+ACTION_CONTRACTS = INVENTORY_ACTIONS + CATALOG_ACTIONS
 
 BY_KEY = build_action_index(ACTION_CONTRACTS)
 
