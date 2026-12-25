@@ -1,0 +1,175 @@
+﻿"""Centralized branch-scoped action authorization.
+
+Shadow mode until route, page, object and workflow integration
+has been reviewed and activated.
+"""
+
+from django.core.exceptions import PermissionDenied
+from django.db.models import Q
+
+from apps.accounts.business_access import business_administration_role
+from apps.accounts.models import User, UserStoreAssignment
+from apps.accounts.personnel_middleware import validated_personnel_membership
+from apps.organization.models import (
+    PersonnelPositionAssignment,
+    JobPositionCapability,
+)
+from apps.stores.models import BusinessEntity, Store
+
+from .action_registry import action_for
+from .effective_permissions import GrantDecision
+from .entitlements import module_status
+from .models import ResourceCapability
+
+
+def resolve_action_access(
+    *,
+    actor,
+    business_id,
+    branch_id,
+    module_key,
+    resource_code,
+    action_code,
+):
+    """Resolve a granular action within a trusted branch scope.
+
+    This decision does not replace page authorization,
+    protected-object validation or business workflow checks.
+    """
+
+    if not business_id or not branch_id:
+        return GrantDecision(False, "missing_scope")
+
+    if not getattr(actor, "is_authenticated", False):
+        return GrantDecision(False, "unauthenticated")
+
+    current = User.objects.filter(
+        pk=actor.pk,
+        is_active=True,
+        is_superuser=False,
+        is_staff=False,
+    ).first()
+
+    if current is None:
+        return GrantDecision(False, "inactive_or_platform")
+
+    contract = action_for(
+        module_key,
+        resource_code,
+        action_code,
+    )
+
+    if contract is None:
+        return GrantDecision(False, "unknown_action")
+
+    if not BusinessEntity.objects.filter(
+        pk=business_id,
+        is_active=True,
+    ).exists():
+        return GrantDecision(False, "inactive_business")
+
+    if not Store.objects.filter(
+        pk=branch_id,
+        business_entity_id=business_id,
+        is_active=True,
+    ).exists():
+        return GrantDecision(False, "invalid_branch")
+
+    role = business_administration_role(
+        current,
+        business_id,
+    )
+
+    if role not in (None, "owner", "administrator"):
+        return GrantDecision(False, "unsupported_role")
+
+    if role != "owner":
+        if not UserStoreAssignment.objects.filter(
+            user=current,
+            store_id=branch_id,
+            store__business_entity_id=business_id,
+            store__is_active=True,
+            is_active=True,
+        ).exists():
+            return GrantDecision(False, "branch_not_assigned")
+
+    capability = ResourceCapability.objects.filter(
+        resource__module_id=module_key,
+        resource__code=resource_code,
+        action__code=action_code,
+        is_active=True,
+        resource__is_active=True,
+        action__is_active=True,
+        resource__module__available=True,
+        resource__module__enabled=True,
+    ).first()
+
+    if capability is None:
+        return GrantDecision(False, "unavailable_capability")
+
+    status = module_status(
+        business_id=business_id,
+        key=module_key,
+        branch_id=branch_id,
+        operator_id=current.pk,
+    )
+
+    if not status.entitled:
+        return GrantDecision(False, status.reason)
+
+    if not status.ready:
+        return GrantDecision(False, "setup_incomplete")
+
+    if role == "owner":
+        return GrantDecision(True, "owner_action")
+
+    if role == "administrator":
+        return GrantDecision(
+            False,
+            "action_delegation_not_enabled",
+        )
+
+    try:
+        member = validated_personnel_membership(current)
+    except PermissionDenied:
+        return GrantDecision(False, "invalid_personnel_scope")
+
+    if member is None or member.business_entity_id != business_id:
+        return GrantDecision(False, "invalid_personnel_scope")
+
+    appointments = list(
+        PersonnelPositionAssignment.objects.filter(
+            membership=member,
+            ended_at__isnull=True,
+            position__business_entity_id=business_id,
+            position__is_active=True,
+        ).filter(
+            Q(unit__isnull=True)
+            | Q(
+                unit__business_entity_id=business_id,
+                unit__is_active=True,
+            )
+        )[:2]
+    )
+
+    if len(appointments) != 1:
+        return GrantDecision(False, "invalid_position")
+
+    # Individual overrides require a separately reviewed
+    # granular capability policy. Fail closed until then.
+    if member.permission_overrides.exists():
+        return GrantDecision(
+            False,
+            "individual_overrides_require_review",
+        )
+
+    granted = JobPositionCapability.objects.filter(
+        position_id=appointments[0].position_id,
+        capability=capability,
+        is_active=True,
+    ).exists()
+
+    return GrantDecision(
+        granted,
+        "position_action_grant" if granted else "no_action_grant",
+    )
