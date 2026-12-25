@@ -7,6 +7,9 @@ from django.contrib.auth.forms import AdminPasswordChangeForm
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.shortcuts import redirect
+from django.http import Http404
+from django.utils.decorators import method_decorator
+from django.views.decorators.debug import sensitive_post_parameters
 
 from apps.audit_logs import services as audit
 from .services import terminate_sessions
@@ -48,6 +51,7 @@ class UserAdmin(DjangoUserAdmin):
     list_display = ("username", "email", "first_name", "last_name", "is_active", "is_superuser")
 
 
+    @method_decorator(sensitive_post_parameters())
     @transaction.atomic
     def user_change_password(self, request, id, form_url=""):
         target = self.get_object(request, unquote(id))
@@ -61,7 +65,22 @@ class UserAdmin(DjangoUserAdmin):
         if target.pk == request.user.pk:
             return redirect("accounts:password_change")
 
+        if request.method == "POST":
+            target = (
+                self.get_queryset(request)
+                .select_for_update()
+                .filter(pk=target.pk)
+                .first()
+            )
+
+            if target is None:
+                raise Http404
+
+            if not self.has_change_permission(request, target):
+                raise PermissionDenied
+
         previous_password = target.password
+        old_session_key = request.session.session_key
 
         response = super().user_change_password(
             request, id, form_url
@@ -71,6 +90,18 @@ class UserAdmin(DjangoUserAdmin):
             target.refresh_from_db(fields=["password"])
 
             if target.password != previous_password:
+                new_session_key = request.session.session_key
+
+                if (
+                    old_session_key
+                    and new_session_key
+                    and old_session_key != new_session_key
+                ):
+                    UserSession.objects.filter(
+                        user_id=request.user.pk,
+                        session_key=old_session_key,
+                    ).update(session_key=new_session_key)
+
                 audit.record(
                     audit.Action.PASSWORD_CHANGE,
                     "accounts",
