@@ -1,4 +1,4 @@
-﻿"""Centralized branch-scoped action authorization.
+"""Centralized branch-scoped action authorization.
 
 Shadow mode until route, page, object and workflow integration
 has been reviewed and activated.
@@ -17,6 +17,7 @@ from apps.organization.models import (
 from apps.stores.models import BusinessEntity, Store
 
 from .action_registry import action_for
+from .action_overrides import resolve_action_override
 from .effective_permissions import GrantDecision
 from .entitlements import module_status
 from .models import ResourceCapability
@@ -169,7 +170,16 @@ def resolve_action_access(
         is_active=True,
     ).exists()
 
-    return GrantDecision(
-        granted,
-        "position_action_grant" if granted else "no_action_grant",
+    overrides = [
+        (contract.key, decision)
+        for decision in member.capability_overrides.filter(
+            capability_id=capability.pk,
+        ).values_list("decision", flat=True)
+    ]
+
+    return resolve_action_override(
+        capability_key=contract.key,
+        eligible=True,
+        inherited=granted,
+        overrides=overrides,
     )
