@@ -1,4 +1,4 @@
-﻿from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from apps.accounts.operational_access import RESOURCE_READ_CONTRACTS
@@ -94,6 +94,13 @@ class Command(BaseCommand):
             _, created = ResourceCapability.objects.get_or_create(
                 resource=resource,
                 action=action,
+                defaults={
+                    "is_active": (
+                        module_key,
+                        resource_code,
+                        action_code,
+                    ) in set(RESOURCE_READ_CONTRACTS.values()),
+                },
             )
 
             if created:
