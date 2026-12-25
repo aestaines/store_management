@@ -60,6 +60,8 @@ def reopen_personnel(*, actor, membership):
         record(Action.PERMISSION_CHANGE, "accounts", user=actor, instance=member,
                old={"overrides": previous}, new={"overrides": {}, "business_entity_id": member.business_entity_id},
                message="Individual permissions reset on reopening personnel.")
+    from .personnel_grant_revocation import revoke_personnel_granular_overrides
+    revoke_personnel_granular_overrides(actor=actor, membership=member)
     member.lifecycle_status = "pending"
     member.save(update_fields=["lifecycle_status", "updated_at"])
     _log(actor, member, "Personnel reopened for secure onboarding.")

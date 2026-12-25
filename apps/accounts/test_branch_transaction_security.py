@@ -1,0 +1,705 @@
+﻿from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
+from django.test import TransactionTestCase, skipUnlessDBFeature
+
+from apps.accounts.business_access import create_business_entity
+from apps.accounts.models import (
+    BusinessEntityStaffMembership,
+    UserStoreAssignment,
+)
+from apps.accounts.staff_branch_access import (
+    assign_staff_branch,
+    set_staff_primary_branch,
+    deactivate_staff_branch,
+)
+from apps.audit_logs.models import AuditLog
+from apps.core.transaction_security import (
+    coordinated_business_transaction,
+)
+from apps.stores.models import Store
+
+
+@skipUnlessDBFeature("has_select_for_update")
+class BranchTransactionSecurityTests(TransactionTestCase):
+
+    def setUp(self):
+        User = get_user_model()
+
+        self.owner = User.objects.create_user(
+            username="branch-owner",
+            email="branch-owner@example.test",
+        )
+        self.other_owner = User.objects.create_user(
+            username="foreign-owner",
+            email="foreign-owner@example.test",
+        )
+        self.worker = User.objects.create_user(
+            username="branch-worker",
+            email="branch-worker@example.test",
+            password="Strong-example!42",
+        )
+
+        self.business = create_business_entity(
+            owner=self.owner,
+            code="BRSEC",
+            registered_name="Branch Security Business",
+        )
+        self.foreign_business = create_business_entity(
+            owner=self.other_owner,
+            code="BRFOR",
+            registered_name="Foreign Business",
+        )
+
+        self.branch = Store.objects.create(
+            business_entity=self.business,
+            code="BRSEC-1",
+            name="Main Branch",
+        )
+        self.second = Store.objects.create(
+            business_entity=self.business,
+            code="BRSEC-2",
+            name="Second Branch",
+        )
+        self.foreign = Store.objects.create(
+            business_entity=self.foreign_business,
+            code="BRFOR-1",
+            name="Foreign Branch",
+        )
+
+        self.member = BusinessEntityStaffMembership.objects.create(
+            business_entity=self.business,
+            user=self.worker,
+            created_by=self.owner,
+            role="Cashier",
+            employee_id="BR-001",
+            restricted_login=True,
+            lifecycle_status="active",
+            is_active=True,
+        )
+
+    def arguments(self, branch):
+        return {
+            "actor": self.owner,
+            "business_entity": self.business,
+            "user": self.worker,
+            "store": branch,
+        }
+
+    def assign(self, branch, **kwargs):
+        return assign_staff_branch(
+            **self.arguments(branch), **kwargs
+        )
+
+    def test_first_assignment_becomes_primary(self):
+        assignment = self.assign(self.branch)
+
+        self.worker.refresh_from_db()
+        self.assertTrue(assignment.is_active)
+        self.assertEqual(self.worker.store_id, self.branch.pk)
+
+    def test_additional_assignment_preserves_primary(self):
+        self.assign(self.branch)
+        self.assign(self.second)
+
+        self.worker.refresh_from_db()
+        self.assertEqual(self.worker.store_id, self.branch.pk)
+        self.assertEqual(
+            UserStoreAssignment.objects.filter(
+                user=self.worker, is_active=True
+            ).count(),
+            2,
+        )
+
+    def test_primary_branch_can_be_changed(self):
+        self.assign(self.branch)
+        self.assign(self.second)
+
+        set_staff_primary_branch(
+            **self.arguments(self.second)
+        )
+
+        self.worker.refresh_from_db()
+        self.assertEqual(self.worker.store_id, self.second.pk)
+
+    def test_removing_primary_promotes_eligible_branch(self):
+        self.assign(self.branch)
+        self.assign(self.second)
+
+        deactivate_staff_branch(
+            **self.arguments(self.branch)
+        )
+
+        self.worker.refresh_from_db()
+        self.assertEqual(self.worker.store_id, self.second.pk)
+        self.assertFalse(
+            UserStoreAssignment.objects.get(
+                user=self.worker, store=self.branch
+            ).is_active
+        )
+
+    def test_removing_last_branch_clears_primary(self):
+        self.assign(self.branch)
+
+        deactivate_staff_branch(
+            **self.arguments(self.branch)
+        )
+
+        self.worker.refresh_from_db()
+        self.assertIsNone(self.worker.store_id)
+
+    def test_foreign_branch_assignment_denied(self):
+        with self.assertRaises(PermissionDenied):
+            self.assign(self.foreign)
+
+        self.assertFalse(
+            UserStoreAssignment.objects.filter(
+                user=self.worker
+            ).exists()
+        )
+
+    def test_foreign_owner_cannot_assign_branch(self):
+        args = self.arguments(self.branch)
+        args["actor"] = self.other_owner
+
+        with self.assertRaises(PermissionDenied):
+            assign_staff_branch(**args)
+
+        self.assertFalse(
+            UserStoreAssignment.objects.filter(
+                user=self.worker
+            ).exists()
+        )
+
+    def test_assignment_works_inside_coordinated_transaction(self):
+        with coordinated_business_transaction(self.business.pk):
+            self.assign(self.branch)
+
+        self.worker.refresh_from_db()
+        self.assertEqual(self.worker.store_id, self.branch.pk)
+
+    def test_assignment_and_audit_rollback_together(self):
+        before = AuditLog.objects.count()
+
+        with self.assertRaises(RuntimeError):
+            with coordinated_business_transaction(self.business.pk):
+                self.assign(self.branch)
+                raise RuntimeError("Simulated operation failure")
+
+        self.worker.refresh_from_db()
+
+        self.assertIsNone(self.worker.store_id)
+        self.assertFalse(
+            UserStoreAssignment.objects.filter(
+                user=self.worker
+            ).exists()
+        )
+        self.assertEqual(AuditLog.objects.count(), before)
+
+    def test_primary_change_rolls_back(self):
+        self.assign(self.branch)
+        self.assign(self.second)
+
+        with self.assertRaises(RuntimeError):
+            with coordinated_business_transaction(self.business.pk):
+                set_staff_primary_branch(
+                    **self.arguments(self.second)
+                )
+                raise RuntimeError("Simulated operation failure")
+
+        self.worker.refresh_from_db()
+        self.assertEqual(self.worker.store_id, self.branch.pk)
+
+    def test_branch_revocation_rolls_back(self):
+        self.assign(self.branch)
+
+        with self.assertRaises(RuntimeError):
+            with coordinated_business_transaction(self.business.pk):
+                deactivate_staff_branch(
+                    **self.arguments(self.branch)
+                )
+                raise RuntimeError("Simulated operation failure")
+
+        self.worker.refresh_from_db()
+        self.assertEqual(self.worker.store_id, self.branch.pk)
+        self.assertTrue(
+            UserStoreAssignment.objects.get(
+                user=self.worker, store=self.branch
+            ).is_active
+        )
+
+    def assert_branch_writer_waits(self, operation):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        from django.db import close_old_connections, connections
+
+        attempting_lock = Event()
+        acquired_lock = Event()
+        completed = Event()
+
+        business_table = (
+            self.business._meta.db_table.upper()
+        )
+
+        def observe_lock(execute, sql, params, many, context):
+            normalized = sql.upper()
+
+            if (
+                business_table in normalized
+                and "FOR UPDATE" in normalized
+            ):
+                attempting_lock.set()
+                result = execute(sql, params, many, context)
+                acquired_lock.set()
+                return result
+
+            return execute(sql, params, many, context)
+
+        def worker():
+            close_old_connections()
+
+            try:
+                with connections["default"].execute_wrapper(
+                    observe_lock
+                ):
+                    operation()
+
+                completed.set()
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with coordinated_business_transaction(
+                self.business.pk
+            ):
+                future = executor.submit(worker)
+
+                self.assertTrue(
+                    attempting_lock.wait(timeout=10),
+                    "Writer did not reach the business lock.",
+                )
+
+                self.assertFalse(
+                    acquired_lock.wait(timeout=0.5),
+                    "Writer acquired an already-held business lock.",
+                )
+
+                self.assertFalse(completed.is_set())
+
+            future.result(timeout=15)
+
+        self.assertTrue(acquired_lock.is_set())
+        self.assertTrue(completed.is_set())
+
+    def test_concurrent_branch_assignment_waits(self):
+        self.assert_branch_writer_waits(
+            lambda: self.assign(self.branch)
+        )
+
+        self.worker.refresh_from_db()
+
+        self.assertEqual(
+            self.worker.store_id,
+            self.branch.pk,
+        )
+
+    def test_concurrent_primary_change_waits(self):
+        self.assign(self.branch)
+        self.assign(self.second)
+
+        self.assert_branch_writer_waits(
+            lambda: set_staff_primary_branch(
+                **self.arguments(self.second)
+            )
+        )
+
+        self.worker.refresh_from_db()
+
+        self.assertEqual(
+            self.worker.store_id,
+            self.second.pk,
+        )
+
+    def test_concurrent_branch_revocation_waits(self):
+        self.assign(self.branch)
+
+        self.assert_branch_writer_waits(
+            lambda: deactivate_staff_branch(
+                **self.arguments(self.branch)
+            )
+        )
+
+        self.worker.refresh_from_db()
+
+        self.assertIsNone(self.worker.store_id)
+
+        self.assertFalse(
+            UserStoreAssignment.objects.get(
+                user=self.worker,
+                store=self.branch,
+            ).is_active
+        )
+
+    def test_revoked_branch_denied_in_next_transaction(self):
+        from apps.accounts.store_access import can_access_store
+
+        self.assign(self.branch)
+
+        self.assertTrue(
+            can_access_store(self.worker, self.branch)
+        )
+
+        deactivate_staff_branch(
+            **self.arguments(self.branch)
+        )
+
+        with coordinated_business_transaction(
+            self.business.pk
+        ):
+            self.worker.refresh_from_db()
+
+            self.assertFalse(
+                can_access_store(self.worker, self.branch)
+            )
+
+    def test_primary_change_visible_in_next_transaction(self):
+        from apps.accounts.store_access import primary_store
+
+        self.assign(self.branch)
+        self.assign(self.second)
+
+        set_staff_primary_branch(
+            **self.arguments(self.second)
+        )
+
+        with coordinated_business_transaction(
+            self.business.pk
+        ):
+            self.worker.refresh_from_db()
+
+            self.assertEqual(
+                primary_store(self.worker).pk,
+                self.second.pk,
+            )
+
+    def test_revocation_preserves_other_branch_access(self):
+        from apps.accounts.store_access import can_access_store
+
+        self.assign(self.branch)
+        self.assign(self.second)
+
+        deactivate_staff_branch(
+            **self.arguments(self.branch)
+        )
+
+        with coordinated_business_transaction(
+            self.business.pk
+        ):
+            self.worker.refresh_from_db()
+
+            self.assertFalse(
+                can_access_store(self.worker, self.branch)
+            )
+
+            self.assertTrue(
+                can_access_store(self.worker, self.second)
+            )
+
+    def deactivate_personnel_account(self):
+        from apps.accounts.personnel_lifecycle import (
+            deactivate_personnel,
+        )
+
+        deactivate_personnel(
+            actor=self.owner,
+            membership=self.member,
+        )
+
+    def reopen_personnel_account(self):
+        from apps.accounts.personnel_lifecycle import (
+            reopen_personnel,
+        )
+
+        reopen_personnel(
+            actor=self.owner,
+            membership=self.member,
+        )
+
+    def test_personnel_deactivation_waits_for_business_lock(self):
+        self.assign(self.branch)
+
+        self.assert_branch_writer_waits(
+            self.deactivate_personnel_account
+        )
+
+        self.member.refresh_from_db()
+        self.worker.refresh_from_db()
+
+        self.assertFalse(self.member.is_active)
+        self.assertFalse(self.worker.is_active)
+        self.assertFalse(self.worker.has_usable_password())
+        self.assertIsNone(self.worker.store_id)
+
+    def test_personnel_reopening_waits_for_business_lock(self):
+        self.assign(self.branch)
+        self.deactivate_personnel_account()
+
+        self.assert_branch_writer_waits(
+            self.reopen_personnel_account
+        )
+
+        self.member.refresh_from_db()
+        self.worker.refresh_from_db()
+
+        self.assertEqual(
+            self.member.lifecycle_status, "pending"
+        )
+        self.assertFalse(self.member.is_active)
+        self.assertFalse(self.worker.is_active)
+        self.assertFalse(self.worker.has_usable_password())
+
+    def test_deactivation_revokes_all_branch_assignments(self):
+        self.assign(self.branch)
+        self.assign(self.second)
+
+        self.deactivate_personnel_account()
+
+        self.assertFalse(
+            UserStoreAssignment.objects.filter(
+                user=self.worker,
+                is_active=True,
+            ).exists()
+        )
+
+    def test_personnel_deactivation_rolls_back(self):
+        self.assign(self.branch)
+        before = AuditLog.objects.count()
+
+        with self.assertRaises(RuntimeError):
+            with coordinated_business_transaction(
+                self.business.pk
+            ):
+                self.deactivate_personnel_account()
+                raise RuntimeError("Simulated failure")
+
+        self.member.refresh_from_db()
+        self.worker.refresh_from_db()
+
+        self.assertTrue(self.member.is_active)
+        self.assertTrue(self.worker.is_active)
+        self.assertTrue(self.worker.has_usable_password())
+        self.assertEqual(
+            self.worker.store_id, self.branch.pk
+        )
+        self.assertEqual(AuditLog.objects.count(), before)
+
+    def test_personnel_reopening_rolls_back(self):
+        self.assign(self.branch)
+        self.deactivate_personnel_account()
+
+        with self.assertRaises(RuntimeError):
+            with coordinated_business_transaction(
+                self.business.pk
+            ):
+                self.reopen_personnel_account()
+                raise RuntimeError("Simulated failure")
+
+        self.member.refresh_from_db()
+
+        self.assertEqual(
+            self.member.lifecycle_status, "inactive"
+        )
+
+    def test_reopened_personnel_has_no_active_branches(self):
+        self.assign(self.branch)
+        self.deactivate_personnel_account()
+        self.reopen_personnel_account()
+
+        self.worker.refresh_from_db()
+
+        self.assertIsNone(self.worker.store_id)
+        self.assertFalse(
+            UserStoreAssignment.objects.filter(
+                user=self.worker,
+                is_active=True,
+            ).exists()
+        )
+
+    def create_granular_overrides(self):
+        from apps.core.models import (
+            RegisteredModule,
+            RegisteredPage,
+            ModuleResource,
+            CapabilityAction,
+            ResourceCapability,
+        )
+        from apps.organization.models import (
+            PersonnelPageOverride,
+            PersonnelCapabilityOverride,
+        )
+
+        module, _ = RegisteredModule.objects.get_or_create(
+            key="aes.retail.inventory",
+            defaults={
+                "definition": {},
+                "available": True,
+                "enabled": True,
+            },
+        )
+
+        page, _ = RegisteredPage.objects.get_or_create(
+            key="inventory.overview",
+            defaults={
+                "module": module,
+                "label": "Stock Overview",
+                "is_active": True,
+            },
+        )
+
+        resource, _ = ModuleResource.objects.get_or_create(
+            module=module,
+            code="stock",
+            defaults={"name": "Stock"},
+        )
+
+        action, _ = CapabilityAction.objects.get_or_create(
+            code="view",
+            defaults={"name": "View"},
+        )
+
+        capability, _ = ResourceCapability.objects.get_or_create(
+            resource=resource,
+            action=action,
+        )
+
+        PersonnelPageOverride.objects.create(
+            membership=self.member,
+            page=page,
+            decision="allow",
+        )
+
+        PersonnelCapabilityOverride.objects.create(
+            membership=self.member,
+            capability=capability,
+            decision="deny",
+        )
+
+    def test_deactivation_revokes_granular_overrides(self):
+        self.assign(self.branch)
+        self.create_granular_overrides()
+
+        self.deactivate_personnel_account()
+
+        self.assertFalse(
+            self.member.page_overrides.exists()
+        )
+        self.assertFalse(
+            self.member.capability_overrides.exists()
+        )
+
+    def test_reopening_clears_historical_granular_overrides(self):
+        self.assign(self.branch)
+        self.deactivate_personnel_account()
+
+        # Simulate an inactive account created before
+        # granular permission cleanup was introduced.
+        self.create_granular_overrides()
+
+        self.reopen_personnel_account()
+
+        self.assertFalse(
+            self.member.page_overrides.exists()
+        )
+        self.assertFalse(
+            self.member.capability_overrides.exists()
+        )
+
+    def test_granular_revocation_rolls_back(self):
+        self.assign(self.branch)
+        self.create_granular_overrides()
+
+        with self.assertRaises(RuntimeError):
+            with coordinated_business_transaction(
+                self.business.pk
+            ):
+                self.deactivate_personnel_account()
+                raise RuntimeError("Simulated failure")
+
+        self.assertEqual(
+            self.member.page_overrides.count(), 1
+        )
+        self.assertEqual(
+            self.member.capability_overrides.count(), 1
+        )
+
+        self.member.refresh_from_db()
+        self.assertTrue(self.member.is_active)
+
+    def test_granular_revocation_is_audited(self):
+        self.assign(self.branch)
+        self.create_granular_overrides()
+
+        self.deactivate_personnel_account()
+
+        self.assertTrue(
+            AuditLog.objects.filter(
+                message="Individual granular permissions revoked.",
+                record_id=str(self.member.pk),
+            ).exists()
+        )
+
+    def create_tracked_personnel_session(self):
+        from django.contrib.sessions.backends.db import (
+            SessionStore,
+        )
+        from apps.accounts.models import UserSession
+
+        session = SessionStore()
+        session["_auth_user_id"] = str(self.worker.pk)
+        session.create()
+
+        UserSession.objects.create(
+            user=self.worker,
+            session_key=session.session_key,
+        )
+
+        return session.session_key
+
+    def test_deactivation_revokes_tracked_session(self):
+        from django.contrib.sessions.models import Session
+        from apps.accounts.models import UserSession
+
+        self.assign(self.branch)
+        key = self.create_tracked_personnel_session()
+
+        self.deactivate_personnel_account()
+
+        self.assertFalse(
+            Session.objects.filter(session_key=key).exists()
+        )
+        self.assertFalse(
+            UserSession.objects.filter(session_key=key).exists()
+        )
+
+    def test_session_revocation_rolls_back(self):
+        from django.contrib.sessions.models import Session
+        from apps.accounts.models import UserSession
+
+        self.assign(self.branch)
+        key = self.create_tracked_personnel_session()
+
+        with self.assertRaises(RuntimeError):
+            with coordinated_business_transaction(
+                self.business.pk
+            ):
+                self.deactivate_personnel_account()
+                raise RuntimeError("Simulated failure")
+
+        self.assertTrue(
+            Session.objects.filter(session_key=key).exists()
+        )
+        self.assertTrue(
+            UserSession.objects.filter(session_key=key).exists()
+        )
+
+
