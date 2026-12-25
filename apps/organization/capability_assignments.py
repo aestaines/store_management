@@ -42,8 +42,8 @@ def set_position_capability(*, business_id, position_id, capability_id, is_activ
 def replace_position_capabilities(*, actor, business_id, position_id, capability_ids):
     """Replace explicit grants, not effective permissions, within one tenant."""
     business = BusinessEntity.objects.select_for_update().filter(pk=business_id, is_active=True).first()
-    if business is None or business_administration_role(actor, business) not in ("owner", "administrator"):
-        raise PermissionDenied("Only authorized tenant administrators may manage position capabilities.")
+    if business is None or business_administration_role(actor, business) != "owner":
+        raise PermissionDenied("Only the primary business owner may manage position capabilities.")
     position = JobPosition.objects.select_for_update().filter(
         pk=position_id, business_entity=business, is_active=True,
     ).first()

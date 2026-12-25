@@ -27,8 +27,15 @@ class PageAssignmentTests(TestCase):
         self.foreign = JobPosition.objects.create(business_entity=self.second, code="cashier", title="Cashier")
         self.member = BusinessEntityStaffMembership.objects.create(
             business_entity=self.business, user=self.worker, created_by=self.owner,
-            employee_id="EMP001", lifecycle_status="active", is_active=True,
+            employee_id="EMP001", lifecycle_status="active", is_active=True, restricted_login=True,
         )
+        from apps.stores.models import Store
+        from apps.accounts.store_access import assign_user_to_store
+        branch = Store.objects.create(
+            business_entity=self.business,
+            code="ONE-TEST", name="Test Branch",
+        )
+        assign_user_to_store(self.worker, branch, make_primary=True)
         module = RegisteredModule.objects.create(key="aes.platform.dashboard", plugin="aes.platform", definition={})
         self.page = RegisteredPage.objects.create(key="dashboard.home", module=module, label="Dashboard", is_active=True)
         self.args = dict(actor=self.owner, business_id=self.business.pk, position_id=self.position.pk,

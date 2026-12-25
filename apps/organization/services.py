@@ -57,6 +57,16 @@ def assign_position(*, actor, business_entity, membership_id, position_id, unit_
     unit = OrganizationUnit.objects.filter(pk=unit_id, business_entity=entity, is_active=True).first() if unit_id is not None else None
     if position is None or (unit_id is not None and unit is None):
         raise ValidationError("Choose an active position and unit in this business.")
+    from apps.accounts.business_access import business_administration_role
+    if business_administration_role(actor, entity) != "owner":
+        if (
+            position.page_grants.filter(is_allowed=True).exists()
+            or position.capability_grants.filter(is_active=True).exists()
+        ):
+            raise PermissionDenied(
+                "Only the business owner may assign positions "
+                "with granular permissions."
+            )
     if position.access_policy:
         from apps.accounts.staff_permissions import editable_override_codes
         from apps.accounts.operational_access import position_codes
