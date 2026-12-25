@@ -412,3 +412,237 @@ class RuntimeAuthorizationTests(TransactionTestCase):
 
         with self.runtime(actor=self.owner):
             pass
+
+    def subscription_request(self, data):
+        from apps.core.test_administrator_subscription_concurrency import (
+            AdministratorSubscriptionConcurrencyTests,
+        )
+
+        return (
+            AdministratorSubscriptionConcurrencyTests
+            .subscription_request(self, data)
+        )
+
+    def review_subscription(self, state, suspended=()):
+        from apps.core.test_administrator_subscription_concurrency import (
+            AdministratorSubscriptionConcurrencyTests,
+        )
+
+        return (
+            AdministratorSubscriptionConcurrencyTests
+            .review_subscription(self, state, suspended)
+        )
+
+    def confirm_subscription(self, data):
+        from apps.core.test_administrator_subscription_concurrency import (
+            AdministratorSubscriptionConcurrencyTests,
+        )
+
+        return (
+            AdministratorSubscriptionConcurrencyTests
+            .confirm_subscription(self, data)
+        )
+
+    def test_confirmed_subscription_pause_denies_waiting_runtime(self):
+        proposal = self.review_subscription("paused")
+
+        self.assert_runtime_after_writer(
+            lambda: self.confirm_subscription(proposal),
+            expected="denied",
+        )
+
+        self.subscription.refresh_from_db()
+
+        self.assertFalse(self.subscription.is_active)
+        self.assert_denied()
+
+    def test_confirmed_module_suspension_denies_waiting_runtime(self):
+        proposal = self.review_subscription(
+            "active",
+            suspended=[self.MODULE],
+        )
+
+        self.assert_runtime_after_writer(
+            lambda: self.confirm_subscription(proposal),
+            expected="denied",
+        )
+
+        self.assertTrue(
+            self.subscription.suspended_modules.filter(
+                pk=self.MODULE,
+            ).exists()
+        )
+
+        self.assert_denied()
+
+    def test_confirmed_subscription_restoration_allows_waiting_runtime(self):
+        pause = self.review_subscription("paused")
+        self.confirm_subscription(pause)
+
+        self.assert_denied()
+
+        restore = self.review_subscription("active")
+
+        self.assert_runtime_after_writer(
+            lambda: self.confirm_subscription(restore),
+            expected="authorized",
+        )
+
+        self.subscription.refresh_from_db()
+
+        self.assertTrue(self.subscription.is_active)
+
+        with self.runtime():
+            pass
+
+    def test_confirmed_subscription_rollback_preserves_access(self):
+        proposal = self.review_subscription("paused")
+
+        self.assert_runtime_after_writer(
+            lambda: self.confirm_subscription(proposal),
+            expected="authorized",
+            rollback=True,
+        )
+
+        self.subscription.refresh_from_db()
+
+        self.assertTrue(self.subscription.is_active)
+
+        with self.runtime():
+            pass
+
+    def test_confirmed_restoration_preserves_revoked_permission(self):
+        pause = self.review_subscription("paused")
+        self.confirm_subscription(pause)
+
+        JobPositionCapability.objects.filter(
+            pk=self.grant.pk,
+        ).update(is_active=False)
+
+        restore = self.review_subscription("active")
+
+        self.assert_runtime_after_writer(
+            lambda: self.confirm_subscription(restore),
+            expected="denied",
+        )
+
+        self.subscription.refresh_from_db()
+
+        self.assertTrue(self.subscription.is_active)
+        self.assert_denied()
+
+        with self.runtime(actor=self.owner):
+            pass
+
+    def test_independent_businesses_authorized_concurrently(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        from django.db import (
+            close_old_connections,
+            connections,
+        )
+
+        from apps.accounts.business_access import (
+            create_business_entity,
+        )
+        from apps.accounts.models import User
+        from apps.core.models import BusinessSubscription
+        from apps.stores.models import Store, Warehouse
+
+        second_owner = User.objects.create_user(
+            username="runtime-second-owner",
+            email="runtime-second-owner@example.test",
+        )
+
+        second_business = create_business_entity(
+            owner=second_owner,
+            code="RTSECOND",
+            registered_name="Independent Runtime Business",
+        )
+
+        second_branch = Store.objects.create(
+            business_entity=second_business,
+            code="RTSECOND-1",
+            name="Independent Runtime Branch",
+        )
+
+        Warehouse.objects.create(
+            store=second_branch,
+            code="RTSECOND-WH",
+            name="Independent Runtime Warehouse",
+            is_active=True,
+            is_default=True,
+        )
+
+        BusinessSubscription.objects.create(
+            business=second_business,
+            plan=self.subscription.plan,
+            starts_at=timezone.now() - timedelta(days=1),
+            ends_at=timezone.now() + timedelta(days=30),
+            is_active=True,
+        )
+
+        entered = Event()
+
+        arguments = {
+            "actor": second_owner,
+            "business_id": second_business.pk,
+            "branch_id": second_branch.pk,
+        }
+
+        with self.runtime(**arguments):
+            pass
+
+        self.assert_denied(
+            actor=second_owner,
+        )
+
+        self.assert_denied(
+            actor=self.staff,
+            business_id=second_business.pk,
+            branch_id=second_branch.pk,
+        )
+
+        def worker():
+            close_old_connections()
+
+            try:
+                actor = User.objects.get(pk=second_owner.pk)
+
+                with self.runtime(
+                    actor=actor,
+                    business_id=second_business.pk,
+                    branch_id=second_branch.pk,
+                ) as business:
+
+                    entered.set()
+                    return business.pk
+
+            finally:
+                connections["default"].close()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with self.runtime() as business:
+                self.assertEqual(
+                    business.pk,
+                    self.business.pk,
+                )
+
+                future = executor.submit(worker)
+
+                self.assertTrue(
+                    entered.wait(10),
+                    "Independent tenant operation was blocked.",
+                )
+
+            self.assertEqual(
+                future.result(timeout=20),
+                second_business.pk,
+            )
+
+    def test_same_business_runtime_operations_are_serialized(self):
+        self.assert_runtime_after_writer(
+            lambda: None,
+            expected="authorized",
+        )
