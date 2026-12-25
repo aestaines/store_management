@@ -559,3 +559,71 @@ class AdministratorPageGrant(models.Model):
                 fields=["membership", "page"], name="core_admin_page_unique",
             ),
         ]
+
+
+class AdministratorCapabilityGrant(TimeStampedModel):
+    """Explicit granular action grant for one business administrator.
+
+    Storage alone does not authorize an operation.
+    Runtime authorization must validate membership, scope,
+    delegation policy, subscription and capability eligibility.
+    """
+
+    membership = models.ForeignKey(
+        "accounts.BusinessEntityMembership",
+        on_delete=models.CASCADE,
+        related_name="capability_grants",
+    )
+
+    capability = models.ForeignKey(
+        ResourceCapability,
+        on_delete=models.PROTECT,
+        related_name="administrator_grants",
+    )
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("membership_id", "capability_id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["membership", "capability"],
+                name="core_admin_capability_unique",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+
+        if self.pk is not None:
+            identity = type(self).objects.filter(
+                pk=self.pk,
+            ).values_list(
+                "membership_id",
+                "capability_id",
+            ).first()
+
+            if identity is not None and identity != (
+                self.membership_id,
+                self.capability_id,
+            ):
+                raise ValidationError(
+                    "Membership and capability cannot be changed."
+                )
+
+        if self.membership_id is not None:
+            from apps.accounts.models import BusinessEntityMembership
+
+            if not BusinessEntityMembership.objects.filter(
+                pk=self.membership_id,
+                role=BusinessEntityMembership.Role.ADMINISTRATOR,
+            ).exists():
+                raise ValidationError({
+                    "membership": (
+                        "Only business administrator memberships "
+                        "can receive administrator capability grants."
+                    ),
+                })
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
