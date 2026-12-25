@@ -559,3 +559,84 @@ class OTPLoginHTTPTests(TransactionTestCase):
         self.assertNotContains(response, "data-otp-confirmation")
         self.assertContains(response, "OTP sign-in is not active yet.")
         self.assertFalse(response.context["otp_security"]["can_change"])
+
+    def test_admin_login_redirects_to_centralized_login(self):
+        response = self.client.get(reverse("admin:login"))
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:login"),
+            fetch_redirect_response=False,
+        )
+
+    def test_admin_login_post_does_not_create_authenticated_session(self):
+        self.user.is_staff = True
+        self.user.save(update_fields=["is_staff"])
+
+        response = self.client.post(
+            reverse("admin:login"),
+            {
+                "username": self.user.username,
+                "password": "test-password",
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:login"),
+            fetch_redirect_response=False,
+        )
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_admin_login_does_not_forward_untrusted_redirect(self):
+        response = self.client.get(
+            reverse("admin:login"),
+            {"next": "https://example.invalid/"},
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:login"),
+            fetch_redirect_response=False,
+        )
+
+    def test_admin_access_after_verified_centralized_login(self):
+        self.user.is_staff = True
+        self.user.is_superuser = True
+        self.user.save(update_fields=["is_staff", "is_superuser"])
+
+        self.submit()
+
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        code = re.search(r"\b[0-9]{6}\b", mail.outbox[-1].body).group()
+
+        response = self.client.post(
+            reverse("accounts:otp_verify"),
+            {"action": "verify", "code": code},
+            REMOTE_ADDR="192.0.2.1",
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            self.client.session.get("_auth_user_id"),
+            str(self.user.pk),
+        )
+
+        response = self.client.get(reverse("admin:index"))
+        self.assertEqual(response.status_code, 200)
+
+    def test_regular_user_cannot_access_django_admin(self):
+        self.submit()
+
+        self.assertEqual(
+            self.client.session.get("_auth_user_id"),
+            str(self.user.pk),
+        )
+
+        response = self.client.get(reverse("admin:index"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            response.url.startswith(reverse("admin:login"))
+        )
