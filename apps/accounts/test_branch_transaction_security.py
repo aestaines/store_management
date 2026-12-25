@@ -1198,3 +1198,201 @@ class BranchTransactionSecurityTests(TransactionTestCase):
                 is_allowed=True,
             ).exists()
         )
+
+    def create_subscription_security_fixture(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.core.models import (
+            BusinessSubscription,
+            SubscriptionPlan,
+        )
+        from apps.core.registry import synchronize
+
+        synchronize(dry_run=False)
+
+        plan = SubscriptionPlan.objects.create(
+            code="security-renewal",
+            version=1,
+            price=999,
+            cycle="monthly",
+        )
+
+        plan.modules.add("aes.retail.catalog")
+
+        now = timezone.now()
+
+        return BusinessSubscription.objects.create(
+            business=self.business,
+            plan=plan,
+            starts_at=now - timedelta(days=1),
+            ends_at=now + timedelta(days=30),
+        )
+
+    def test_cli_module_suspension_waits_for_business_lock(self):
+        from io import StringIO
+        from django.core.management import call_command
+
+        subscription = self.create_subscription_security_fixture()
+
+        self.assert_branch_writer_waits(
+            lambda: call_command(
+                "set_module_availability",
+                business=self.business.pk,
+                module="aes.retail.catalog",
+                operation="suspend",
+                reason="Transaction security test.",
+                apply=True,
+                stdout=StringIO(),
+            )
+        )
+
+        self.assertTrue(
+            subscription.suspended_modules.filter(
+                pk="aes.retail.catalog",
+            ).exists()
+        )
+
+    def test_cli_module_resumption_waits_for_business_lock(self):
+        from io import StringIO
+        from django.core.management import call_command
+
+        subscription = self.create_subscription_security_fixture()
+
+        subscription.suspended_modules.add(
+            "aes.retail.catalog",
+        )
+
+        self.assert_branch_writer_waits(
+            lambda: call_command(
+                "set_module_availability",
+                business=self.business.pk,
+                module="aes.retail.catalog",
+                operation="resume",
+                reason="Transaction security test.",
+                apply=True,
+                stdout=StringIO(),
+            )
+        )
+
+        self.assertFalse(
+            subscription.suspended_modules.filter(
+                pk="aes.retail.catalog",
+            ).exists()
+        )
+
+    def test_cli_module_suspension_rolls_back(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from apps.core.transaction_security import (
+            coordinated_business_transaction,
+        )
+
+        subscription = self.create_subscription_security_fixture()
+
+        with self.assertRaises(RuntimeError):
+            with coordinated_business_transaction(
+                self.business.pk,
+            ):
+                call_command(
+                    "set_module_availability",
+                    business=self.business.pk,
+                    module="aes.retail.catalog",
+                    operation="suspend",
+                    reason="Rollback security test.",
+                    apply=True,
+                    stdout=StringIO(),
+                )
+
+                raise RuntimeError("Rollback subscription change.")
+
+        self.assertFalse(
+            subscription.suspended_modules.filter(
+                pk="aes.retail.catalog",
+            ).exists()
+        )
+
+    def test_cli_module_preview_does_not_suspend(self):
+        from io import StringIO
+        from django.core.management import call_command
+
+        subscription = self.create_subscription_security_fixture()
+
+        call_command(
+            "set_module_availability",
+            business=self.business.pk,
+            module="aes.retail.catalog",
+            operation="suspend",
+            reason="Preview security test.",
+            stdout=StringIO(),
+        )
+
+        self.assertFalse(
+            subscription.suspended_modules.filter(
+                pk="aes.retail.catalog",
+            ).exists()
+        )
+
+    def test_billing_processing_waits_for_business_lock(self):
+        from django.test import RequestFactory
+        from django.utils import timezone
+        from unittest.mock import patch
+        from apps.accounts.models import User
+        from apps.core.billing import _process
+        from apps.core.models import BillingStatement
+
+        subscription = self.create_subscription_security_fixture()
+
+        platform = User.objects.create_superuser(
+            username="subscription-security-platform",
+            email="subscription-security@example.test",
+            password="Strong-example!42",
+        )
+
+        bill = BillingStatement.objects.create(
+            subscription=subscription,
+            plan=subscription.plan,
+            amount=subscription.plan.price,
+            cycle=subscription.plan.cycle,
+            previous_end=subscription.ends_at,
+            due=timezone.localdate(),
+            instructions="Security test payment.",
+        )
+
+        previous_end = subscription.ends_at
+
+        def renew():
+            request = RequestFactory().post(
+                "/subscriptions/statement/",
+                {"operation": "submit"},
+            )
+
+            request.user = User.objects.get(pk=platform.pk)
+
+            _process(
+                request,
+                bill.pk,
+                subscription.pk,
+                {
+                    "amount": bill.amount,
+                    "method": "cash",
+                    "reference": "SECURITY-RENEWAL-001",
+                },
+                [],
+            )
+
+        with patch("apps.core.billing.notify"):
+            self.assert_branch_writer_waits(renew)
+
+        subscription.refresh_from_db()
+        bill.refresh_from_db()
+
+        self.assertEqual(bill.status, "paid")
+        self.assertGreater(
+            subscription.ends_at,
+            previous_end,
+        )
+
+        self.assertEqual(
+            bill.renewed_until,
+            subscription.ends_at,
+        )

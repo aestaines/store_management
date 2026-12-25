@@ -21,6 +21,7 @@ from .models import BillingStatement, BusinessSubscription, PaymentAttachment, S
 from .notices import notify
 from .payment_files import admin_attachments, payment_image
 from .subscriptions import platform_only
+from .transaction_security import lock_business_for_operation
 from .utils import listing_pagination
 
 
@@ -123,6 +124,7 @@ def dashboard(request):
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
 def issue(request, pk):
+    lock_business_for_operation(pk)
     sub = get_object_or_404(BusinessSubscription.objects.select_for_update(), business_id=pk, business__is_active=True)
     existing = sub.billingstatement_set.filter(status__in=["open", "review"]).first()
     if existing:
@@ -165,7 +167,18 @@ def _settle(bill, sub, payment, user):
 
 @transaction.atomic
 def _process(request, pk, sub_id, payment_data, attachments):
-    sub = BusinessSubscription.objects.select_for_update().get(pk=sub_id)
+    business_id = get_object_or_404(
+        BusinessSubscription.objects.only("business_id"),
+        pk=sub_id,
+    ).business_id
+
+    lock_business_for_operation(business_id)
+
+    sub = get_object_or_404(
+        BusinessSubscription.objects.select_for_update(),
+        pk=sub_id,
+        business_id=business_id,
+    )
     bill = get_object_or_404(_scope(request.user).select_for_update(), pk=pk, subscription=sub)
     admin = request.user.is_superuser
     operation = request.POST.get("operation")
