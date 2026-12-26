@@ -170,7 +170,9 @@ jobs:
         run: |
           set -o pipefail
           read -ra labels <<< "$TARGETS"
-          python manage.py test "${labels[@]}" --parallel 2 --durations 20 --verbosity 2 2>&1 | tee django-test-results.log
+          # Linux CI only. Inherit Django's initialized test database names in both workers.
+          python -m pip install tblib==3.1.0
+          python -c 'import multiprocessing as mp, runpy; mp.set_start_method("fork"); runpy.run_path("manage.py", run_name="__main__")' test "${labels[@]}" --parallel 2 --durations 20 --verbosity 2 2>&1 | tee django-test-results.log
 
       - name: Upload Django test log
         if: always()
