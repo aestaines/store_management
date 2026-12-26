@@ -27,8 +27,8 @@ def describe_capability(capability):
     if flag:
         status = "Reviewed pilot enabled" if getattr(settings, flag, False) else "Reviewed pilot disabled"
     if contract and resource.module_id == INVENTORY:
-        from apps.core.store_inventory import ROUTES, enabled, operation
-        if any(contract in operation(route, "GET")[1] for route in ROUTES):
+        from apps.core.store_inventory import enabled, reviewed_keys
+        if contract.key in reviewed_keys():
             status = "Reviewed pilot enabled" if enabled() else "Reviewed pilot disabled"
     return {
         "label": contract.label if contract else capability.action.name,

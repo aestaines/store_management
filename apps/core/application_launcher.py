@@ -90,7 +90,7 @@ def application_navigation(ctx, current):
             groups.append({"label": label, "links": entries})
     ctx["store_groups"] = groups
     ctx["store_links"] = links
-    store_page = current == STORE_HOME or current in routes or current.startswith("catalog:")
+    store_page = current == STORE_HOME or current in routes or current.startswith(("catalog:", "inventory:"))
     home = dict(menu[0], label="All Applications", icon="fa-grip")
     if store_page:
         ctx["nav"] = [home]

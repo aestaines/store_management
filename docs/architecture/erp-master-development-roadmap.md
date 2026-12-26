@@ -54,7 +54,7 @@ The two retail pilots are the initial scope for plan locks. Administration and c
 
 ### APP-01G Store Management acceptance
 
-Store Management groups Overview, Catalog and Inventory. The [permission and UI acceptance guide](store-management-acceptance.md) tracks which pages and actions are connected. The inventory pilot introduced in 5f7223d is opt-in. It covers stock movement history, adjustments, transfer and count lists, and expiration reports with a separate export grant. Transfer and count writes remain pending. Verify CI and local acceptance before release.
+Store Management groups Overview, Catalog and Inventory. The [permission and UI acceptance guide](store-management-acceptance.md) tracks which pages and actions are connected. The inventory pilot introduced in 5f7223d is opt-in. It covers stock movement history, adjustments, transfer and count lists, and expiration reports with a separate export grant. The next inventory increment adds transfer creation and details, count creation, quantity entry, application and cancellation with separate actions. Verify CI and local acceptance before release.
 
 ## Product delivery sequence
 

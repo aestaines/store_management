@@ -7,6 +7,7 @@ from django.core.exceptions import PermissionDenied
 from django.utils.cache import add_never_cache_headers
 
 from apps.stores.business_workspace_session import current_workspace
+from .action_registry import INVENTORY, action_for
 from .combined_authorization import resolve_combined_actions
 from .inventory_overview_pilot import enabled as overview_enabled
 from .operational_workspace import require_operational_workspace
@@ -23,7 +24,26 @@ TOOLS = {
     "inventory:expiry": "Find expired batches and upcoming expiration dates.",
 }
 EXPORT = "inventory:expiry_export"
-ROUTES = frozenset(TOOLS) | {EXPORT}
+PARENTS = {
+    EXPORT: "inventory:expiry",
+    "inventory:count_detail": "inventory:count_list",
+    "inventory:count_create": "inventory:count_list",
+    "inventory:transfer_detail": "inventory:transfer_list",
+    "inventory:transfer_create": "inventory:transfer_list",
+}
+ROUTES = frozenset(TOOLS) | PARENTS.keys()
+COUNT_ACTIONS = {"save": ("update",), "apply": ("update", "apply"), "cancel": ("cancel",)}
+
+
+def count_contracts(action):
+    if action not in COUNT_ACTIONS:
+        raise PermissionDenied
+    return tuple(action_for(INVENTORY, "counts", code) for code in COUNT_ACTIONS[action])
+
+
+def reviewed_keys():
+    keys = {c.key for route in ROUTES for c in operation(route, "GET")[1]}
+    return keys | {c.key for action in COUNT_ACTIONS for c in count_contracts(action)}
 
 
 def enabled():
@@ -39,14 +59,19 @@ def operation(route, method):
     if not page or not contract:
         raise PermissionDenied
     contracts = (contract,)
-    if route == EXPORT:
-        contracts = (action_for_route("inventory:expiry", "GET"), contract)
+    if route in PARENTS:
+        parent = action_for_route(PARENTS[route], "GET")
+        if contract != parent:
+            contracts = (parent, contract)
     return page, contracts
 
 
 def synchronized(route, page):
     from .models import PageRoute
-    for name in ((route, "inventory:expiry") if route == EXPORT else (route,)):
+    names = {route, PARENTS.get(route, route)}
+    if route in {"inventory:count_create", "inventory:transfer_create"}:
+        names.add(route.replace("_create", "_detail"))
+    for name in names:
         if not PageRoute.objects.filter(
             route_name=name, slug="", page_id=page.key, page__is_active=True,
             page__module_id=page.module,
@@ -55,10 +80,12 @@ def synchronized(route, page):
     return True
 
 
-def visible(actor, workspace, route):
+def visible(actor, workspace, route, *, count_action=None):
     if not enabled() or not workspace or not workspace.branch_id:
         return False
     page, contracts = operation(route, "GET")
+    if count_action:
+        contracts += count_contracts(count_action)
     return synchronized(route, page) and resolve_combined_actions(
         actor=actor, business_id=workspace.business_id, branch_id=workspace.branch_id,
         page_key=page.key, contracts=contracts,
@@ -76,19 +103,33 @@ def inventory_access(route, permission):
         def dispatch(request, *args, **kwargs):
             if not enabled():
                 return legacy(request, *args, **kwargs)
+            detail = route in {"inventory:count_detail", "inventory:transfer_detail"}
             if (not request.resolver_match or request.resolver_match.view_name != route
-                    or args or kwargs):
+                    or args or set(kwargs) != ({"pk"} if detail else set())):
                 raise PermissionDenied
-            page, contracts = operation(route, request.method)
+            if route == "inventory:count_detail" and request.method == "POST":
+                actions = request.POST.getlist("action")
+                if len(actions) != 1:
+                    raise PermissionDenied
+                page, contracts = operation(route, "GET")
+                contracts += count_contracts(actions[0])
+            else:
+                page, contracts = operation(route, request.method)
             workspace = current_workspace(request.user, request.session)
             if not workspace or not workspace.branch_id:
                 raise PermissionDenied
             if request.method == "POST":
                 if request.POST.getlist("workspace_revision") != [workspace.revision]:
                     raise PermissionDenied("Workspace changed. Reopen the form.")
-                if request.POST.getlist("store") != [str(workspace.branch_id)]:
-                    raise PermissionDenied
-                for key in ("warehouse", "variant", "quantity", "action"):
+                if route in {"inventory:adjust", "inventory:count_create"}:
+                    if request.POST.getlist("store") != [str(workspace.branch_id)]:
+                        raise PermissionDenied
+                if route == "inventory:transfer_create":
+                    if request.POST.getlist("from_store") != [str(workspace.branch_id)]:
+                        raise PermissionDenied
+                for key in request.POST:
+                    if route == "inventory:transfer_create" and key in {"variant", "quantity"}:
+                        continue
                     if len(request.POST.getlist(key)) > 1:
                         raise PermissionDenied
             with authorized_runtime_transaction(
@@ -100,7 +141,7 @@ def inventory_access(route, permission):
                 ) != workspace:
                     raise PermissionDenied
                 request.inventory_overview_workspace = workspace
-                response = view(request)
+                response = view(request, **kwargs)
                 add_never_cache_headers(response)
                 return response
 

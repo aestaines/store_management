@@ -9,7 +9,7 @@ from apps.core.models import (
     AdministratorCapabilityGrant, AdministratorPageGrant, RegisteredModule,
     RegisteredPage, ResourceCapability,
 )
-from apps.core.store_inventory import ROUTES, enabled, operation
+from apps.core.store_inventory import COUNT_ACTIONS, ROUTES, count_contracts, enabled, operation
 from apps.organization.models import (
     JobPositionCapability, JobPositionPageAccess, PersonnelCapabilityOverride, PersonnelPageOverride,
 )
@@ -39,6 +39,9 @@ class Command(BaseCommand):
             definition, contracts = operation(route, "GET")
             pages[definition.key] = definition
             for contract in contracts:
+                actions[contract.key] = contract
+        for action in COUNT_ACTIONS:
+            for contract in count_contracts(action):
                 actions[contract.key] = contract
         pending = []
         for key, definition in sorted(pages.items()):

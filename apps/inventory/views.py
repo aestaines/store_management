@@ -318,6 +318,14 @@ def adjust(request):
 
 
 # ================================================================== transfers
+def _stock_quantity(raw, minimum):
+    from django import forms
+    try:
+        return forms.DecimalField(max_digits=14, decimal_places=3, min_value=minimum).clean(raw)
+    except forms.ValidationError as exc:
+        raise StockError("Enter a valid quantity with up to three decimal places.") from exc
+
+
 def _visible_transfers(user):
     warehouses = tenant_warehouses(user)
     invalid = StockTransferItem.objects.exclude(matching_stock("transfer__from_warehouse"))
@@ -353,6 +361,8 @@ def transfer_list(request):
             | Q(note__icontains=q)
         )
 
+    can_open = not workspace or store_inventory.visible(request.user, workspace, "inventory:transfer_detail")
+    can_create = can_open and (not workspace or store_inventory.visible(request.user, workspace, "inventory:transfer_create"))
     return render_list(
         request,
         qs,
@@ -360,7 +370,7 @@ def transfer_list(request):
         icon="fa-truck-ramp-box",
         search_placeholder="Search transfer number",
 
-        create_url=None if workspace else reverse("inventory:transfer_create"),
+        create_url=None if not can_create else reverse("inventory:transfer_create"),
         create_label="New transfer",
 
         filters=[
@@ -379,7 +389,7 @@ def transfer_list(request):
         ],
 
         columns=[
-            Column("Number", "number") if workspace else Column("Number", "number",
+            Column("Number", "number") if not can_open else Column("Number", "number",
                    link="inventory:transfer_detail"),
             Column("Date", "created_at", "datetime"),
             Column("From Store", "from_warehouse.store.name"),
@@ -391,7 +401,7 @@ def transfer_list(request):
             Column("Status", "status", "status")
         ],
 
-        actions=[] if workspace else [
+        actions=[] if not can_open else [
             {
                 "label": "View",
                 "url": "inventory:transfer_detail",
@@ -403,14 +413,39 @@ def transfer_list(request):
     )
 
 
-@access_required(MANAGE)
+@store_inventory.inventory_access("inventory:transfer_create", MANAGE)
 def transfer_create(request):
+    workspace = getattr(request, "inventory_overview_workspace", None)
     form = TransferForm(request.POST or None, user=request.user)
+    choices = None
+    if workspace:
+        form.initial["from_store"] = workspace.branch_id
+        for prefix in ("from", "to"):
+            stores = form.fields[prefix + "_store"]
+            locations = form.fields[prefix + "_warehouse"]
+            stores.queryset = stores.queryset.filter(business_entity_id=workspace.business_id, is_active=True)
+            if prefix == "from":
+                stores.queryset = stores.queryset.filter(pk=workspace.branch_id)
+            locations.queryset = locations.queryset.filter(store__in=stores.queryset, is_active=True)
+        choices = ProductVariant.objects.select_related("product", "product__base_unit").filter(
+            product__business_entity_id=workspace.business_id, product__is_active=True, is_active=True,
+        ).order_by("product__name", "sku")
     rows = parse_lines(request.POST, ["variant", "quantity"]) if request.method == "POST" else []
     valid = request.method == "POST" and form.is_valid()
     source = form.cleaned_data.get("from_warehouse") if form.is_bound else None
     variants = ProductVariant.objects.none()
-    if source:
+    if workspace:
+        variants = choices
+        if len(request.POST.getlist("variant")) != len(request.POST.getlist("quantity")):
+            raise PermissionDenied
+        for row in rows:
+            value = row["variant"]
+            if not value:
+                form.add_error(None, "Choose a product for each line or remove the empty line.")
+                valid = False
+            elif not (value.isascii() and value.isdecimal() and len(value) <= 19 and valid_scope_id(int(value))):
+                raise PermissionDenied
+    elif source:
         variants = ProductVariant.objects.select_related("product", "product__base_unit").filter(
             product__business_entity_id=source.store.business_entity_id,
         )
@@ -419,7 +454,8 @@ def transfer_create(request):
             lines = []
             for row in rows:
                 variant = get_object_or_404(variants, pk=row["variant"])
-                qty = decimal_or_error(row["quantity"], "Quantity", minimum=Decimal("0.001"), error=StockError)
+                qty = (_stock_quantity(row["quantity"], Decimal("0.001")) if workspace else
+                       decimal_or_error(row["quantity"], "Quantity", minimum=Decimal("0.001"), error=StockError))
                 if not variant.product.base_unit.allow_decimal and qty != qty.to_integral_value():
                     raise StockError(f"{variant.display_name} cannot be split; use a whole number.")
                 lines.append((variant, qty))
@@ -437,12 +473,22 @@ def transfer_create(request):
         if v:
             initial_lines.append({"id": v.pk, "name": v.display_name, "sku": v.sku, "unit": v.product.base_unit.abbreviation,
                                   "values": {"quantity": row.get("quantity", "1")}})
-    return render(request, "inventory/transfer_form.html", {"form": form, "initial_lines": initial_lines})
+    return render(request, "inventory/transfer_form.html", {
+        "form": form, "initial_lines": initial_lines, "transfer_variants": choices,
+        "inventory_revision": workspace.revision if workspace else None,
+    })
 
 
-@access_required(MANAGE)
+@store_inventory.inventory_access("inventory:transfer_detail", MANAGE)
 def transfer_detail(request, pk):
-    transfer = get_object_or_404(_visible_transfers(request.user), pk=pk)
+    workspace = getattr(request, "inventory_overview_workspace", None)
+    transfers = _visible_transfers(request.user)
+    if workspace:
+        transfers = transfers.filter(
+            Q(from_warehouse__store_id=workspace.branch_id) | Q(to_warehouse__store_id=workspace.branch_id),
+            from_warehouse__store__business_entity_id=workspace.business_id,
+        )
+    transfer = get_object_or_404(transfers, pk=pk)
     items = transfer.items.select_related("variant", "variant__product", "variant__product__base_unit", "batch")
     return render(request, "inventory/transfer_detail.html", {"transfer": transfer, "items": items})
 
@@ -468,6 +514,8 @@ def count_list(request):
     if warehouse_id:
         qs = qs.filter(warehouse_id=warehouse_id)
 
+    can_open = not workspace or store_inventory.visible(request.user, workspace, "inventory:count_detail")
+    can_create = can_open and (not workspace or store_inventory.visible(request.user, workspace, "inventory:count_create"))
     return render_list(
         request,
         qs,
@@ -475,7 +523,7 @@ def count_list(request):
         icon="fa-clipboard-check",
         searchable=False,
 
-        create_url=None if workspace else reverse("inventory:count_create"),
+        create_url=None if not can_create else reverse("inventory:count_create"),
         create_label="Start a count",
 
         filters=[
@@ -496,7 +544,7 @@ def count_list(request):
         ],
 
         columns=[
-            Column("Number", "number") if workspace else Column("Number", "number",
+            Column("Number", "number") if not can_open else Column("Number", "number",
                    link="inventory:count_detail"),
             Column("Store", "warehouse.store.name"),
             Column("Warehouse", "warehouse.name"),
@@ -506,7 +554,7 @@ def count_list(request):
             Column("Status", "status", "status")
         ],
 
-        actions=[] if workspace else [
+        actions=[] if not can_open else [
             {
                 "label": "Open",
                 "url": "inventory:count_detail",
@@ -518,25 +566,40 @@ def count_list(request):
     )
 
 
-@access_required(MANAGE)
+@store_inventory.inventory_access("inventory:count_create", MANAGE)
 def count_create(request):
+    workspace = getattr(request, "inventory_overview_workspace", None)
     form = CountForm(request.POST or None, user=request.user)
+    if workspace:
+        form.initial["store"] = workspace.branch_id
+        form.fields["store"].queryset = form.fields["store"].queryset.filter(pk=workspace.branch_id)
+        form.fields["warehouse"].queryset = form.fields["warehouse"].queryset.filter(
+            store_id=workspace.branch_id, is_active=True,
+        )
+        form.fields["category"].queryset = Category.objects.filter(pk__in=ProductVariant.objects.filter(
+            product__business_entity_id=workspace.business_id,
+        ).values("product__category_id"))
     if request.method == "POST" and form.is_valid():
         count = services.create_count(warehouse=form.cleaned_data["warehouse"], user=request.user,
                                       note=form.cleaned_data["note"], category=form.cleaned_data["category"])
         messages.success(request, f"Count {count.number} started with {count.items.count()} lines.")
         return redirect("inventory:count_detail", pk=count.pk)
     return render(request, "form_page.html", {
+        "inventory_revision": workspace.revision if workspace else None,
         "form": form, "title": "Start a physical stock count", "submit_label": "Start count",
         "back_url": reverse("inventory:count_list"),
         "subtitle": "The system lists what it expects to find. You then enter what you actually counted.",
     })
 
 
-@access_required(MANAGE)
+@store_inventory.inventory_access("inventory:count_detail", MANAGE)
 @transaction.atomic
 def count_detail(request, pk):
-    counts = _visible_counts(tenant_warehouses(request.user))
+    workspace = getattr(request, "inventory_overview_workspace", None)
+    warehouses = tenant_warehouses(request.user)
+    if workspace:
+        warehouses = warehouses.filter(store_id=workspace.branch_id)
+    counts = _visible_counts(warehouses)
     if request.method == "POST":
         counts = counts.select_for_update()
     count = get_object_or_404(counts.select_related("warehouse", "created_by"), pk=pk)
@@ -550,8 +613,16 @@ def count_detail(request, pk):
             try:
                 for item in items:
                     raw = request.POST.get(f"counted_{item.pk}", "").strip()
-                    item.counted_quantity = decimal_or_error(raw, f"Counted quantity for {item.variant.display_name}",
-                                                             minimum=Decimal("0"), error=StockError) if raw != "" else None
+                    if workspace:
+                        if f"counted_{item.pk}" not in request.POST:
+                            raise PermissionDenied
+                        item.counted_quantity = _stock_quantity(raw, Decimal("0")) if raw else None
+                        if (item.counted_quantity is not None and not item.variant.product.base_unit.allow_decimal
+                                and item.counted_quantity != item.counted_quantity.to_integral_value()):
+                            raise StockError("Enter a whole number for this product.")
+                    else:
+                        item.counted_quantity = decimal_or_error(raw, f"Counted quantity for {item.variant.display_name}",
+                                                                 minimum=Decimal("0"), error=StockError) if raw != "" else None
                     item.save(update_fields=["counted_quantity"])
                 if action == "apply":
                     adjusted = services.apply_count(count, request.user, request=request)
@@ -566,7 +637,15 @@ def count_detail(request, pk):
             count.save(update_fields=["status", "updated_at"])
             messages.success(request, "Count cancelled. No stock was changed.")
         return redirect("inventory:count_detail", pk=pk)
-    return render(request, "inventory/count_detail.html", {"count": count, "items": items})
+    permissions = {
+        "can_" + action: not workspace or store_inventory.visible(
+            request.user, workspace, "inventory:count_detail", count_action=action,
+        ) for action in store_inventory.COUNT_ACTIONS
+    }
+    return render(request, "inventory/count_detail.html", {
+        "count": count, "items": items, **permissions,
+        "inventory_revision": workspace.revision if workspace else None,
+    })
 
 
 # ================================================================== expiry

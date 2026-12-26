@@ -13,12 +13,12 @@ A page controls entry. An action controls an operation on that page. Both are re
 | Inventory | Stock overview | View stock | Read quantities |
 | Inventory | Stock movements | View stock movements | Read movement history for the selected branch |
 | Inventory | Stock adjustments | Adjust stock | Post a correction with a reason. This changes real stock. |
-| Inventory | Stock transfers | View stock transfers | List transfers involving the selected branch with both locations authorized |
-| Inventory | Stock counts | View stock counts | List counts at the selected branch |
+| Inventory | Stock transfers | View stock transfers | List and inspect transfers involving the selected branch with both locations authorized |
+| Inventory | Stock counts | View stock counts | List and inspect counts at the selected branch |
 | Inventory | Expiration tracking | View expiration tracking | Review dated batches |
 | Inventory | Expiration tracking | View expiration tracking and Export expiration records | Download the filtered report |
 
-Transfer and count creation, details, application and cancellation remain unavailable in this inventory pilot. Do not grant those actions on the assumption that they are operational. No new administrator delegation is included.
+Keep the view permission for each workflow. **Create stock transfer** immediately moves stock from the selected branch to an authorized location in the same business. **Create stock count** starts a physical count. **Save counted quantities** allows entry without changing stock. The combined Save and apply button requires both **Save counted quantities** and **Apply stock count**. **Cancel stock count** closes the count without changing stock. No new administrator delegation is included.
 
 ## Local installation
 
@@ -36,7 +36,7 @@ python manage.py prepare_store_inventory
 
 If the command reports missing page or action definitions, preview the relevant registry sync with `python manage.py sync_page_registry` or `python manage.py sync_operational_capabilities`. Review any unrelated registry changes before using the corresponding command with `--apply`. Then repeat the preparation preview. If a retained grant is reported, review its holders before activation. Do not delete grants as a workaround.
 
-Check the database name and expected changes. Activation is global on that database. It enables up to five pages and six action definitions without assigning positions, modifying subscriptions or posting inventory. Existing active grants still apply.
+Check the database name and expected changes. Activation is global on that database. It enables up to five pages and eleven action definitions without assigning positions, modifying subscriptions or posting inventory. Existing active grants still apply.
 
 ```powershell
 python manage.py prepare_store_inventory --apply
@@ -52,13 +52,13 @@ To return to the previous route behavior, set `ERP_STORE_INVENTORY_ENABLED` to `
 3. Remove the action and refresh the URL. Expect access denied and no menu link. Restore the action and remove the page. Expect the same outcome.
 4. Repeat with **Expiration tracking**. With view alone the report opens and export is unavailable. Grant export as well and check CSV, Excel and PDF. Revoke view and verify exports stop working.
 5. Use a test branch with disposable stock for adjustments. Switch branches in a second tab before submitting an old form. Verify rejection and unchanged stock. Submit a fresh correction and verify the quantity and movement record.
-6. Confirm the transfer and count lists have no create or edit controls. Switch businesses and verify the previous branch and its inventory disappear.
+6. Confirm that view-only staff can inspect transfers and counts without creating them. Add transfer creation on a test branch and move one unit. Check the two location balances and the ledger.
+7. Start a count and grant only view and save to the clerk. Check that saving preserves the stock balance. Test apply and cancel with different counts and separate grants. Switch businesses and verify the previous branch and its inventory disappear.
 
 ## Remaining work in the Store Management launcher
 
 | Area | Next workflows to connect and test |
 |---|---|
-| Inventory | Transfer details and creation, stock count entry, application and cancellation |
 | Sales and POS | Terminal acquisition, checkout, transactions, held sales, sales returns and approvals |
 | Payment and invoicing | Payment proof review and files, invoice series administration, readings and closing |
 | Purchasing | Suppliers, purchase orders, approval, receiving and purchase returns |
