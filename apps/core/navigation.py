@@ -146,7 +146,11 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
 
     from . import store_inventory, store_sales, store_pos, store_purchasing
 
+    from . import store_customers
+
     def visible(item):
+        if item["url"] in store_customers.TOOLS and store_customers.enabled():
+            return store_customers.visible(user, operational_workspace)
         if item["url"].startswith(("purchases:", "suppliers:")) and store_purchasing.enabled():
             return item["url"] in store_purchasing.TOOLS and store_purchasing.visible(user, operational_workspace, item["url"])
         if item["url"] in store_sales.TOOLS and store_sales.enabled():

@@ -40,6 +40,8 @@ from .personnel_page_editor import personnel_page_editor
 
 SALT = "organization.permissions.v1"
 DEPENDENCIES = {
+    "aes.retail.customers.directory.discount": "aes.retail.customers.directory.update",
+    "aes.retail.customers.directory.eligibility": "aes.retail.customers.directory.update",
     "aes.retail.suppliers.directory.link": "aes.retail.suppliers.directory.catalogue",
     "aes.retail.suppliers.directory.unlink": "aes.retail.suppliers.directory.catalogue",
     "aes.retail.sales.payment_proofs.approve": "aes.retail.sales.payment_proofs.view_image",
@@ -65,7 +67,7 @@ def capabilities():
 
 
 def reviewed_actions():
-    from apps.core import store_inventory, store_sales, store_purchasing
+    from apps.core import store_inventory, store_sales, store_purchasing, store_customers
     keys = set()
     if settings.ERP_CATALOG_PRODUCTS_PILOT_ENABLED:
         keys.update(f"{CATALOG}.products.{code}" for code in (
@@ -74,6 +76,8 @@ def reviewed_actions():
         keys.add(f"{INVENTORY}.stock.view")
     if store_inventory.enabled():
         keys.update(store_inventory.reviewed_keys())
+    if store_customers.enabled():
+        keys.update(contract.key for contract in store_customers.CUSTOMER_ACTIONS)
     if store_purchasing.enabled():
         keys.update(contract.key for contract in store_purchasing.PURCHASING_ACTIONS)
     if store_sales.enabled():

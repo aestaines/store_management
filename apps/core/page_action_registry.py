@@ -12,13 +12,14 @@ from .action_registry import (
     INVENTORY,
     SALES,
     POS,
-    PURCHASES, SUPPLIERS,
+    PURCHASES, SUPPLIERS, CUSTOMERS,
 )
 
 from .page_registry import BY_KEY as PAGES
 
 
 PAGE_ACTION_BINDINGS = (
+    ("business.customers", CUSTOMERS, "directory", ("view", "create", "update", "discount", "eligibility", "status")),
     ("purchasing.suppliers", SUPPLIERS, "directory", ("view", "create", "update", "status", "catalogue", "link", "unlink",)),
     ("purchases.orders", PURCHASES, "orders", ("view", "create", "update", "submit", "cancel", "print", "revise",)),
     ("purchases.payments", PURCHASES, "payments", ("view", "record")),

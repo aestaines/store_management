@@ -234,3 +234,13 @@ Keep the existing purchasing flag enabled in development. Repeat both preparatio
 5. Reject overpayments and returns above received or available stock. For a settled order, a subsequent return creates a credit balance, without issuing cash.
 
 The payment page shows branch orders only. Unallocated legacy payments are excluded from those figures. The server also checks the overall supplier balance before posting, so the amount available to pay may be lower than the order balance. Return credits use remaining receipt value, including discounts and tax, allocated in proportion to original line costs.
+
+## Customers
+
+Enable ERP_STORE_CUSTOMERS_ENABLED and ERP_BUSINESS_WORKSPACE_ENABLED in local development. Keep the reviewed POS enabled for customer search. Preview sync_operational_capabilities and prepare_store_customers, applying each with --apply after reviewing its output. Expect one page and six actions. The plan must include Customers.
+
+1. Grant the Customers page and View business customers. Open Store Management → Sales → Customers. Check search and status filters. Verify another business's customers are absent. Check another authorized branch in the same business shares the directory.
+2. Add customer contacts creates active customers at zero discount. Edit customer contacts permits contact changes only. Verify that editing a phone preserves existing discounts and eligibility.
+3. Add Set standing discounts or Manage statutory and BNPC verification to an editor. Verify the corresponding fields appear independently. Revoke the grant with an edit tab open and verify the old form cannot change those fields.
+4. Activate or deactivate customers controls a separate button on the profile. Resolve held sales before deactivation. Verify inactive customers disappear from POS lookup.
+5. Test a cashier with POS customer selection and no Customers page. Verify masked lookup is available and the directory is denied. Customer sales history is excluded from this directory. Use authorized Sales transactions to review sales.

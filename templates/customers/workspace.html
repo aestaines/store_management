@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{% if not customer.pk %}Add customer{% elif form %}Edit customer{% else %}{{ customer.name }}{% endif %}{% endblock %}
+{% block heading %}{% if not customer.pk %}Add customer{% elif form %}Edit customer{% else %}{{ customer.name }}{% endif %}{% endblock %}
+{% block content %}
+<a href="{% url 'customers:customer_list' %}">← Customers</a>
+<div class="card card-body my-3">
+{% if form %}
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="workspace_revision" value="{{ revision }}">
+  <input type="hidden" name="version" value="{{ version }}">
+  {{ form.non_field_errors }}
+  <h2 class="h5">Contact details</h2>
+  <p class="text-body-secondary">Shared across branches of this business.</p>
+  <div class="row g-3">
+  {% for field in form %}
+    {% if field.name == "discount_percent" %}<div class="col-12"><h2 class="h5 border-top pt-3">Standing discount</h2></div>{% endif %}
+    {% if field.name == "statutory_discount_type" %}<div class="col-12"><h2 class="h5 border-top pt-3">Eligibility verification</h2></div>{% endif %}
+    <div class="col-md-6 col-xl-4">
+      {% if field.field.widget.input_type == "checkbox" %}
+      <div class="form-check">{{ field }} <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
+      {% else %}
+      <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+      {{ field }}
+      {% endif %}
+      {{ field.errors }}
+      {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+    </div>
+  {% endfor %}
+  </div>
+  <div class="d-flex gap-2 mt-4">
+    <button class="btn btn-primary">Save customer</button>
+    <a class="btn btn-outline-secondary" href="{% if customer.pk %}{% url 'customers:customer_detail' customer.pk %}{% else %}{% url 'customers:customer_list' %}{% endif %}">Cancel</a>
+  </div>
+</form>
+{% else %}
+<div class="d-flex justify-content-between align-items-center">
+  <h2 class="h5 mb-0">Customer profile</h2>
+  <span class="badge {% if customer.is_active %}bg-success{% else %}bg-secondary{% endif %}">{{ customer.is_active|yesno:"Active,Inactive" }}</span>
+</div>
+<dl class="row mt-3 text-break">
+  <dt class="col-md-3">Phone</dt><dd class="col-md-9">{{ customer.phone|default:"—" }}</dd>
+  <dt class="col-md-3">Email</dt><dd class="col-md-9">{{ customer.email|default:"—" }}</dd>
+  <dt class="col-md-3">Address</dt><dd class="col-md-9">{{ customer.address|default:"—" }}</dd>
+  <dt class="col-md-3">Standing discount</dt><dd class="col-md-9">{{ customer.discount_percent }}%</dd>
+  <dt class="col-md-3">Loyalty points</dt><dd class="col-md-9">{{ customer.loyalty_points }}</dd>
+  <dt class="col-md-3">Notes</dt><dd class="col-md-9">{{ customer.notes|default:"—" }}</dd>
+</dl>
+<div class="d-flex gap-2 flex-wrap">
+  {% if edit %}<a class="btn btn-primary" href="{% url 'customers:customer_edit' customer.pk %}">Edit customer</a>{% endif %}
+  {% if toggle %}
+    {% if blocked %}<span class="align-self-center">{{ blocked }}</span>{% else %}
+    <form method="post" action="{% url 'customers:customer_toggle' customer.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="workspace_revision" value="{{ revision }}">
+      <input type="hidden" name="version" value="{{ version }}">
+      <button class="btn {% if customer.is_active %}btn-outline-danger{% else %}btn-outline-success{% endif %}">{{ customer.is_active|yesno:"Deactivate,Activate" }}</button>
+    </form>
+    {% endif %}
+  {% endif %}
+</div>
+{% endif %}
+</div>
+{% endblock %}

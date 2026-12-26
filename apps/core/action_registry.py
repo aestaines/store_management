@@ -147,7 +147,17 @@ PURCHASING_ACTIONS = (
     ActionContract(PURCHASES, "receipts", "receive", "Receive approved orders into stock (requires Purchase orders view)"),
 )
 
-ACTION_CONTRACTS = INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
+CUSTOMERS = "aes.retail.customers"
+CUSTOMER_ACTIONS = (
+    ActionContract(CUSTOMERS, "directory", "view", "View business customers"),
+    ActionContract(CUSTOMERS, "directory", "create", "Add customer contacts"),
+    ActionContract(CUSTOMERS, "directory", "update", "Edit customer contacts"),
+    ActionContract(CUSTOMERS, "directory", "discount", "Set standing discounts"),
+    ActionContract(CUSTOMERS, "directory", "eligibility", "Manage statutory and BNPC verification"),
+    ActionContract(CUSTOMERS, "directory", "status", "Activate or deactivate customers"),
+)
+
+ACTION_CONTRACTS = CUSTOMER_ACTIONS + INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
 
 BY_KEY = build_action_index(ACTION_CONTRACTS)
 
