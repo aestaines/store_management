@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Compare plans{% endblock %}
+{% block heading %}Compare plans{% endblock %}
+{% block content %}
+<a href="{% url 'core:my_subscription' %}">← My Subscription</a>
+<section class="card card-body my-3">
+  <div class="text-body-secondary">{{ business.business_name|default:business.registered_name }} · {{ business.code }}</div>
+  <div class="d-flex flex-wrap justify-content-between gap-2 my-2">
+    <h2 class="h4 mb-0">{{ sub.plan.public_name }} · v{{ sub.plan.version }}</h2>
+    <strong>{{ sub.plan.terms }}</strong>
+  </div>
+  <div>{% for m in sub.plan.modules.all %}<span class="org-pill my-1">{{ m.definition.label }}</span> {% endfor %}</div>
+  <div class="mt-2 small">Current term ends {{ sub.ends_at|date:"M j, Y H:i"|default:"on no fixed date" }}. Staff permissions and module suspensions still apply.</div>
+</section>
+{% if pending %}
+<section class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div><strong>Awaiting review · {{ pending.target.public_name }} v{{ pending.target.version }}</strong><br>Your current plan remains in effect.</div>
+  <form method="post">{% csrf_token %}<input type="hidden" name="change" value="{{ pending.pk }}">
+    <button class="btn btn-outline-secondary" name="operation" value="withdraw">Withdraw request</button>
+  </form>
+</section>
+{% endif %}
+<h2 class="h5 mt-4">Available plans</h2>
+<p>Approval switches your plan immediately and keeps your current end date. No payment or automatic billing adjustment is made here.</p>
+<div class="row g-3">
+{% for option in options %}
+  <div class="col-md-6 col-xl-4">
+    <article class="card card-body h-100">
+      <h3 class="h5">{{ option.plan.public_name }} · v{{ option.plan.version }}</h3>
+      <strong class="fs-5 text-primary">{{ option.plan.terms }}</strong>
+      <p class="mt-2 text-break">{{ option.plan.description }}</p>
+      <div class="border-top pt-3 mb-3"><strong>Added modules</strong><p>{{ option.added|join:", "|default:"None" }}</p>
+      <strong>Removed modules</strong><div>{{ option.removed|join:", "|default:"None" }}</div></div>
+      {% if option.removed %}<p class="small mt-auto">Contact your platform administrator to schedule a reduction in coverage.</p>
+      {% elif not pending %}
+        <form method="post" class="mt-auto">{% csrf_token %}
+          <input type="hidden" name="offer" value="{{ option.token }}">
+          <button class="btn btn-primary w-100" data-confirm="Submit this plan for review?">Request plan change</button>
+        </form>
+      {% endif %}
+    </article>
+  </div>
+{% empty %}<p>No other public plans are available for this subscription. Contact your platform administrator.</p>{% endfor %}
+</div>
+<h2 class="h5 mt-4">Recent requests</h2>
+<section class="card card-body">
+{% for item in history %}
+  <div class="py-2 {% if not forloop.last %}border-bottom{% endif %}">
+    <strong>{{ item.target.public_name }} · v{{ item.target.version }}</strong> · {{ item.status|capfirst }}
+    <div class="small text-body-secondary">{{ item.updated_at|date:"M j, Y H:i" }}</div>
+    {% if item.reason %}<div class="text-break">{{ item.reason }}</div>{% endif %}
+  </div>
+{% empty %}No requests yet.{% endfor %}
+</section>
+{% endblock %}

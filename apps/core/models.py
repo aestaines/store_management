@@ -627,3 +627,15 @@ class AdministratorCapabilityGrant(TimeStampedModel):
     def save(self, *args, **kwargs):
         self.full_clean()
         return super().save(*args, **kwargs)
+
+
+class PlanChangeRequest(TimeStampedModel):
+    subscription = models.ForeignKey(BusinessSubscription, on_delete=models.PROTECT)
+    target = models.ForeignKey(SubscriptionPlan, on_delete=models.PROTECT)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    proposal = models.JSONField()
+    status = models.CharField(max_length=16, default="pending")
+    reason = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        default_permissions = ()

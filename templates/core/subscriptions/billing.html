@@ -9,7 +9,7 @@
   {% for business in businesses %}{% with sub=business.businesssubscription %}
     <section class="card org-panel mb-3">
       <div class="org-heading">
-        <div><h2>{{ business.registered_name }}</h2>
+        <div><h2>{{ business.business_name|default:business.registered_name }} · {{ business.code }}</h2>
         {% if sub %}<p>{{ sub.plan.code }} · v{{ sub.plan.version }} · {{ sub.plan.terms }}</p>
           <p>End date · {{ sub.ends_at|date:"M j, Y H:i"|default:"Open-ended" }}</p>
         {% else %}<p>No subscription yet. Contact your platform administrator to enroll.</p>{% endif %}
@@ -23,6 +23,7 @@
         {% endif %}
       </div>
       {% if sub %}<div class="px-4 pb-3">
+        <a class="btn btn-outline-primary mb-3" href="{% url 'core:compare_plans' business.pk %}">Compare plans &amp; requests</a>
         <div class="small fw-semibold mb-2">Plan modules</div>
         {% for m in sub.plan.modules.all %}<span class="org-pill mb-1">{{ m.definition.label }}{% if m in sub.suspended_modules.all %} · Suspended{% endif %}</span> {% endfor %}
         <div class="org-sub">Availability also depends on required modules and staff permissions.</div>

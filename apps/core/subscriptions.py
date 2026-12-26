@@ -96,6 +96,8 @@ def _protected(ids):
     used = set(SubscriptionPlan.objects.filter(pk__in=ids, is_public=True).values_list("pk", flat=True))
     used.update(BusinessSubscription.objects.filter(plan_id__in=ids).values_list("plan_id", flat=True))
     used.update(BillingStatement.objects.filter(plan_id__in=ids).values_list("plan_id", flat=True))
+    from .models import PlanChangeRequest
+    used.update(PlanChangeRequest.objects.filter(target_id__in=ids).values_list("target_id", flat=True))
     # Revision switches retain the previous plan ID in the immutable change log.
     history = AuditLog.objects.filter(
         module="core", record_type=BusinessSubscription._meta.label, old_values__plan__in=list(ids),

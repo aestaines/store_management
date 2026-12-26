@@ -1,10 +1,13 @@
 from django.urls import path
 
-from . import module_admin, collaboration, acquisition, directory, notices, billing, subscriptions, views
+from . import plan_changes, module_admin, collaboration, acquisition, directory, notices, billing, subscriptions, views
 
 app_name = "core"
 
 urlpatterns = [
+    path("my-subscription/<int:pk>/plans/", plan_changes.compare, name="compare_plans"),
+    path("subscriptions/changes/", plan_changes.queue, name="plan_changes"),
+    path("subscriptions/changes/<int:pk>/", plan_changes.decide, name="decide_plan_change"),
     path("modules/", module_admin.index, name="modules"),
     path("modules/refresh/", module_admin.refresh, name="module_refresh"),
     path("modules/<str:key>/configure/", module_admin.configure, name="module_configure"),

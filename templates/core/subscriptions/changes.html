@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Plan changes{% endblock %}
+{% block heading %}Plan changes{% endblock %}
+{% block content %}
+{% include "core/subscriptions/_tabs.html" with changes_tab=True %}
+<div class="d-flex align-items-center justify-content-between mb-3">
+  <h2 class="h5 mb-0">{% if history %}Decision history{% else %}Pending requests{% endif %} · {{ page_obj.paginator.count }}</h2>
+  {% if history %}<a href="{% url 'core:plan_changes' %}">Pending requests</a>{% else %}<a href="?history=1">Decision history</a>{% endif %}
+</div>
+{% for item in page_obj %}
+{% with business=item.subscription.business old=item.proposal.old new=item.proposal.new %}
+<section class="card card-body mb-3">
+  <h3 class="h5">{{ business.business_name|default:business.registered_name }} · {{ business.code }}</h3>
+  <p class="small text-body-secondary">Request #{{ item.pk }} · {{ item.created_at|date:"M j, Y H:i" }} · {{ item.status|capfirst }}</p>
+  <div class="row g-3 mb-3">
+    <div class="col-md-6"><div class="border rounded p-3 h-100">
+      <div class="small text-body-secondary">Original plan</div><strong>{{ old.code }} v{{ old.version }}</strong>
+      <div>{% if old.price %}₱{{ old.price }} · {{ old.cycle }}{% else %}Unpriced{% endif %}</div>
+    </div></div>
+    <div class="col-md-6"><div class="border border-primary rounded p-3 h-100">
+      <div class="small text-body-secondary">Requested plan</div><strong>{{ new.code }} v{{ new.version }}</strong>
+      <div>₱{{ new.price }} · {{ new.cycle }}</div>
+    </div></div>
+  </div>
+  <p>Added modules · {% for key in new.modules %}{% if key not in old.modules %}<span class="org-pill">{{ key }}</span> {% endif %}{% endfor %}{% if old.modules == new.modules %}None{% endif %}</p>
+  {% if history %}<div class="text-break">{{ item.reason }}</div>
+  {% else %}
+    <p>Verify payment arrangements before approval. Access changes immediately. The end date and suspensions stay in place.</p>
+    <form method="post" action="{% url 'core:decide_plan_change' item.pk %}">{% csrf_token %}
+      <label class="form-label" for="reason-{{ item.pk }}">Decision note visible to the owner</label>
+      <input class="form-control mb-3" id="reason-{{ item.pk }}" name="reason" required maxlength="500">
+      <div class="d-flex flex-wrap gap-2 align-items-center">
+        <button class="btn btn-primary" name="decision" value="approve">Approve and switch plan</button>
+        <button class="btn btn-outline-danger" name="decision" value="decline">Decline</button>
+        <a href="{% url 'core:subscription_manage' business.pk %}">Review subscription</a>
+      </div>
+    </form>
+  {% endif %}
+</section>
+{% endwith %}
+{% empty %}<div class="card card-body">No requests to display.</div>{% endfor %}
+{% include "partials/_pagination.html" %}
+{% endblock %}
