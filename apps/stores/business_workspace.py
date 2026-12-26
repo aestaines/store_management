@@ -1,6 +1,8 @@
 """Shadow workspace selectors; not a replacement for live route authorization."""
 from django.core.exceptions import PermissionDenied
 
+from apps.core.authorization_scope import valid_scope_id
+
 from apps.accounts.business_access import business_entities_for_user
 from apps.accounts.models import User
 from apps.accounts.personnel_middleware import (
@@ -13,7 +15,14 @@ from .models import BusinessEntity, Store
 def _current_actor(actor):
     if not getattr(actor, "is_authenticated", False) or not getattr(actor, "is_active", False):
         return None
-    return User.objects.filter(pk=actor.pk, is_active=True, is_superuser=False).first()
+    if not valid_scope_id(getattr(actor, "pk", None)):
+        return None
+    return User.objects.filter(
+        pk=actor.pk,
+        is_active=True,
+        is_superuser=False,
+        is_staff=False,
+    ).first()
 
 
 def businesses(actor):
@@ -36,8 +45,12 @@ def businesses(actor):
 def branches(actor, business_id):
     """Operational branches only; owner setup scope is deliberately separate."""
     rows = Store.objects.filter(is_active=True, business_entity__is_active=True)
-    if not businesses(actor).filter(pk=business_id).exists():
+    if not valid_scope_id(business_id):
+        return rows.none()
+    user = _current_actor(actor)
+    if user is None or not businesses(user).filter(pk=business_id).exists():
         return rows.none()
     return rows.filter(
-        business_entity_id=business_id, pk__in=tenant_stores(actor).values("pk"),
+        business_entity_id=business_id,
+        pk__in=tenant_stores(user).values("pk"),
     ).order_by("name", "pk")

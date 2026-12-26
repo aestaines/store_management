@@ -5,6 +5,7 @@ from secrets import token_urlsafe
 from django.core.exceptions import PermissionDenied
 
 from .business_workspace import businesses, branches
+from apps.core.authorization_scope import valid_scope_id
 
 KEY = "business_workspace_v1"
 
@@ -17,12 +18,12 @@ class Workspace:
 
 
 def _validate(actor, business_id, branch_id):
-    if type(business_id) is not int or not 0 < business_id < 2**63:
+    if not valid_scope_id(business_id):
         raise PermissionDenied("Invalid business.")
     if not businesses(actor).filter(pk=business_id).exists():
         raise PermissionDenied("Business unavailable.")
     if branch_id is not None:
-        if type(branch_id) is not int or not 0 < branch_id < 2**63:
+        if not valid_scope_id(branch_id):
             raise PermissionDenied("Invalid branch.")
         if not branches(actor, business_id).filter(pk=branch_id).exists():
             raise PermissionDenied("Branch unavailable.")
@@ -41,9 +42,13 @@ def current_workspace(actor, session):
     """Revalidate on every call; no fallback to a different tenant."""
     value = session.get(KEY)
     if not isinstance(value, dict):
+        session.pop(KEY, None)
         return None
     try:
-        if value["user_id"] != actor.pk:
+        if (
+            not valid_scope_id(value["user_id"])
+            or value["user_id"] != getattr(actor, "pk", None)
+        ):
             raise PermissionDenied("Workspace identity changed.")
         business_id, branch_id, revision = (
             value["business_id"], value["branch_id"], value["revision"])
