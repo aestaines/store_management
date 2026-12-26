@@ -152,6 +152,8 @@ def availability(request, pk):
     active = operation == "restore"
     if plan.is_active == active:
         messages.info(request, "This revision is already in the requested state.")
+    elif plan.planchangerequest_set.filter(status="scheduled").exists():
+        messages.error(request, "This revision is reserved for a scheduled plan change.")
     elif plan.is_public or BusinessSubscription.objects.filter(plan=plan).exists():
         messages.error(request, "Hide this revision and move all assigned businesses before changing availability.")
     else:
@@ -384,7 +386,10 @@ def manage(request, pk):
         data = form.cleaned_data
         now = timezone.now()
         end = data["ends_at"]
-        if outstanding and (sub.plan_id != plan.pk or sub.ends_at != end):
+        if (sub and sub.planchangerequest_set.filter(status="scheduled").exists()
+                and (sub.plan_id != plan.pk or sub.ends_at != end)):
+            form.add_error(None, "Resolve the scheduled change before replacing the plan or end date.")
+        elif outstanding and (sub.plan_id != plan.pk or sub.ends_at != end):
             form.add_error(None, "Resolve the outstanding statement before changing its plan or end date.")
         elif end and end <= max(now, sub.starts_at if sub else now):
             form.add_error("ends_at", "Choose a future end after the subscription starts, or leave it blank.")

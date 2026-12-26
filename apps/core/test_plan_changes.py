@@ -1,4 +1,8 @@
 from datetime import timedelta
+from io import StringIO
+from unittest.mock import patch
+
+from django.core.management import call_command
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -104,5 +108,83 @@ class OwnerPlanChanges(TestCase):
         self.new.save()
         self.new.modules.remove("aes.retail.catalog")
         option = self.client.get(self.url).context["options"][0]
-        self.assertFalse(option["token"])
+        self.assertTrue(option["token"])
+        self.assertTrue(option["deferred"])
         self.assertTrue(option["removed"])
+        self.sub.ends_at = None
+        self.sub.save()
+        self.assertFalse(self.client.get(self.url).context["options"][0]["token"])
+
+    def cancel(self):
+        token = self.client.get(self.url).context["cancel_token"]
+        data = {"operation": "cancel", "terms": token, "ack": "on"}
+        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        return PlanChangeRequest.objects.get(subscription=self.sub), data
+
+    def test_cancel_and_undo_prevent_replay(self):
+        change, data = self.cancel()
+        self.assertContains(self.client.get(self.url), "Undo cancellation")
+        self.assertEqual(self.client.post(self.url, {"operation": "withdraw", "change": change.pk}).status_code, 302)
+        self.assertEqual(self.client.post(self.url, data).status_code, 403)
+        change.refresh_from_db()
+        self.assertEqual(change.status, "withdrawn")
+        self.sub.refresh_from_db()
+        self.assertTrue(self.sub.is_active)
+
+    def test_cancellation_only_at_term(self):
+        change, _ = self.cancel()
+        call_command("process_subscription_changes", apply=True, stdout=StringIO())
+        self.sub.refresh_from_db()
+        self.assertTrue(self.sub.is_active)
+        with patch("apps.core.plan_changes.timezone.now", return_value=self.sub.ends_at):
+            call_command("process_subscription_changes", stdout=StringIO())
+            change.refresh_from_db()
+            self.assertEqual(change.status, "scheduled")
+            call_command("process_subscription_changes", apply=True, stdout=StringIO())
+        self.sub.refresh_from_db()
+        self.assertFalse(self.sub.is_active)
+        change.refresh_from_db()
+        self.assertEqual(change.status, "cancelled")
+
+    def test_deferred_approval_keeps_paid_term_and_requires_renewal(self):
+        self.new.modules.remove("aes.retail.catalog")
+        end = self.sub.ends_at
+        change = self.submit()
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("core:plan_changes")), "Approve for renewal")
+        response = self.client.post(self.decision, {"decision": "approve", "reason": "At renewal"})
+        self.assertEqual(response.status_code, 302)
+        self.assertContains(self.client.get(reverse("core:plan_changes"), {"scheduled": "1"}), "At renewal")
+        self.sub.refresh_from_db()
+        self.assertEqual(self.sub.plan, self.old)
+        self.assertEqual(self.sub.ends_at, end)
+        issue = reverse("core:subscription_issue", args=[self.business.pk])
+        self.assertEqual(self.client.get(issue).status_code, 302)
+        with patch("apps.core.plan_changes.timezone.now", return_value=end):
+            call_command("process_subscription_changes", apply=True, stdout=StringIO())
+            out = StringIO()
+            call_command("process_subscription_changes", apply=True, stdout=out)
+            self.assertIn("0 due requests", out.getvalue())
+            self.sub.refresh_from_db()
+            self.assertEqual(self.sub.plan, self.new)
+            self.assertEqual(self.sub.ends_at, end)
+            self.assertEqual(self.client.get(issue).status_code, 200)
+        change.refresh_from_db()
+        self.assertEqual(change.status, "applied")
+
+    def test_changed_target_is_blocked_at_expiry(self):
+        from django.core.management.base import CommandError
+        self.new.modules.remove("aes.retail.catalog")
+        item = self.submit()
+        self.client.force_login(self.admin)
+        self.client.post(self.decision, {"decision": "approve", "reason": "Reviewed"})
+        self.new.is_active = False
+        self.new.save()
+        with patch("apps.core.plan_changes.timezone.now", return_value=self.sub.ends_at):
+            with self.assertRaises(CommandError):
+                call_command("process_subscription_changes", apply=True, stdout=StringIO())
+            self.client.post(self.decision, {"decision": "release", "reason": "Unavailable"})
+        self.sub.refresh_from_db()
+        item.refresh_from_db()
+        self.assertEqual(item.status, "blocked")
+        self.assertEqual(self.sub.plan, self.old)

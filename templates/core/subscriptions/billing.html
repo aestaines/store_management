@@ -23,7 +23,7 @@
         {% endif %}
       </div>
       {% if sub %}<div class="px-4 pb-3">
-        <a class="btn btn-outline-primary mb-3" href="{% url 'core:compare_plans' business.pk %}">Compare plans &amp; requests</a>
+        <a class="btn btn-outline-primary mb-3" href="{% url 'core:compare_plans' business.pk %}">Compare plans &amp; manage subscription</a>
         <div class="small fw-semibold mb-2">Plan modules</div>
         {% for m in sub.plan.modules.all %}<span class="org-pill mb-1">{{ m.definition.label }}{% if m in sub.suspended_modules.all %} · Suspended{% endif %}</span> {% endfor %}
         <div class="org-sub">Availability also depends on required modules and staff permissions.</div>

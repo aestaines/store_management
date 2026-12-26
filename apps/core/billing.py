@@ -134,6 +134,10 @@ def dashboard(request):
 def issue(request, pk):
     lock_business_for_operation(pk)
     sub = get_object_or_404(BusinessSubscription.objects.select_for_update(), business_id=pk, business__is_active=True)
+    if (sub.planchangerequest_set.filter(status="scheduled").exists()
+            or (not sub.is_active and sub.planchangerequest_set.filter(status="cancelled").exists())):
+        messages.warning(request, "Resolve scheduled changes or reactivate the cancelled subscription before billing.")
+        return redirect("core:subscription_manage", pk)
     existing = sub.billingstatement_set.filter(status__in=["open", "review"]).first()
     if existing:
         return redirect("core:statement", existing.pk)
