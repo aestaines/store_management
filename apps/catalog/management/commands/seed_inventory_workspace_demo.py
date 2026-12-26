@@ -124,7 +124,7 @@ def choose_warehouse(branch, warehouse_id, ensure):
         raise CommandError("No active warehouse. Use --ensure-warehouse to create one for this demo.")
     code = f"ERPDEMO-{branch.pk}"
     if Warehouse.objects.filter(
-        Q(code=code) | Q(store_id=branch.pk, name="ERP Demo Stockroom"),
+        Q(code=code) | Q(name="ERP Demo Stockroom"), store_id=branch.pk,
     ).exists():
         raise CommandError("Demo warehouse identifier is already used. Nothing overwritten.")
     return None

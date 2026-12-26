@@ -268,7 +268,7 @@ class Warehouse(TimeStampedModel):
 
     store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="warehouses")
     name = models.CharField(max_length=150)
-    code = models.CharField(max_length=30, unique=True)
+    code = models.CharField(max_length=30)
     kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.FLOOR)
     is_default = models.BooleanField(default=False, help_text="Used by the POS for this store.")
     is_active = models.BooleanField(default=True)
@@ -277,6 +277,7 @@ class Warehouse(TimeStampedModel):
         ordering = ["store__name", "-is_default", "name"]
         constraints = [
             models.UniqueConstraint(fields=["store", "name"], name="uniq_warehouse_name_per_store"),
+            models.UniqueConstraint(fields=["store", "code"], name="uniq_warehouse_code_per_store"),
         ]
 
     def __str__(self):

@@ -120,6 +120,40 @@ class CatalogProductsPilotTests(TestCase):
         self.assertEqual(self.client.session[KEY]["business_id"], self.business.pk)
         self.assertEqual(self.client.get(self.url()).status_code, 403)
 
+    def test_individual_denials_hide_writes_and_reject_direct_requests(self):
+        self.grant_action("create")
+        self.grant_action("update")
+        self.choose()
+        create = self.url("product_create")
+        edit = self.url("product_edit", self.product)
+        override = PersonnelCapabilityOverride.objects.create(
+            membership=self.member, capability=self.capabilities["create"], decision="deny",
+        )
+        listing = self.client.get(self.url())
+        self.assertNotContains(listing, create)
+        self.assertContains(listing, edit)
+        self.assertEqual(self.client.get(create).status_code, 403)
+        self.assertEqual(self.client.post(create, self.form_data()).status_code, 403)
+        override.delete()
+        PersonnelCapabilityOverride.objects.create(
+            membership=self.member, capability=self.capabilities["update"], decision="deny",
+        )
+        listing = self.client.get(self.url())
+        self.assertContains(listing, create)
+        self.assertNotContains(listing, edit)
+        self.assertFalse(self.client.get(self.url("product_detail", self.product)).context["can_product_edit"])
+        self.assertEqual(self.client.get(edit).status_code, 403)
+        self.assertEqual(self.client.post(edit, self.form_data()).status_code, 403)
+
+    def test_missing_detail_route_hides_both_view_links(self):
+        self.choose()
+        PageRoute.objects.filter(route_name="catalog:product_detail").delete()
+        detail = self.url("product_detail", self.product)
+        response = self.client.get(self.url())
+        self.assertContains(response, self.product.name)
+        self.assertNotContains(response, detail)
+        self.assertEqual(self.client.get(detail).status_code, 403)
+
     def test_view_only_scope_and_buttons(self):
         self.choose()
         response = self.client.get(self.url())

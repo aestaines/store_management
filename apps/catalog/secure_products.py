@@ -163,9 +163,10 @@ def product_list(request, workspace):
     status = request.GET.get("status", "active")
     if status != "all":
         qs = qs.filter(is_active=status != "archived")
+    can_detail = _synchronized("catalog:product_detail")
     columns = [
         Column("SKU", "default_variant.sku", "badge"),
-        Column("Product", "name", "link", link="catalog:product_detail"),
+        Column("Product", "name", "link", link="catalog:product_detail") if can_detail else Column("Product", "name"),
         Column("Category", "category.name"),
         Column("Brand", "brand.name"),
         Column("Price", "default_variant.selling_price", "money", "end"),
@@ -176,7 +177,7 @@ def product_list(request, workspace):
         Column("Unit", "base_unit.abbreviation"),
         Column("Status", "is_active", "bool"),
     ]
-    actions = [{"label": "View", "url": "catalog:product_detail", "icon": "fa-eye"}]
+    actions = [{"label": "View", "url": "catalog:product_detail", "icon": "fa-eye"}] if can_detail else []
     if _button(request, workspace, "catalog:product_edit", "update"):
         actions.append({"label": "Edit", "url": "catalog:product_edit", "icon": "fa-pen"})
     return render_list(

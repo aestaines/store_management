@@ -3,7 +3,7 @@ from django.db.models import Q
 from django.http import QueryDict
 from django.core.exceptions import PermissionDenied
 from django.http import FileResponse, Http404, JsonResponse
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -212,12 +212,25 @@ def store_edit(request, pk):
     })
 
 
+def _save_location(request, form, old):
+    if request.method != "POST" or not form.is_valid():
+        return None
+    try:
+        return _save(request, form, WAREHOUSE_FIELDS, old, "Warehouse", created=not form.instance.pk)
+    except IntegrityError:
+        # Another request may have claimed this code after form validation.
+        if not form.code_conflicts():
+            raise
+        form.add_error("code", form.duplicate_code)
+        return None
+
+
 @access_required()
 def warehouse_create(request):
     scope = SetupScope.for_request(request)
     form = setup_hierarchy(scope.restrict(WarehouseForm(request.POST or None)), scope, current(request))
-    if request.method == "POST" and form.is_valid():
-        obj = _save(request, form, WAREHOUSE_FIELDS, {}, "Warehouse", created=True)
+    obj = _save_location(request, form, {})
+    if obj:
         messages.success(request, f"Warehouse '{obj.name}' was created.")
         return redirect(_settings_url("warehouses"))
     return render(request, "form_page.html", {
@@ -232,8 +245,7 @@ def warehouse_edit(request, pk):
     warehouse = get_object_or_404(scope.warehouses, pk=pk)
     old = audit.snapshot(warehouse, WAREHOUSE_FIELDS)
     form = setup_hierarchy(scope.restrict(WarehouseForm(request.POST or None, instance=warehouse)), scope, current(request))
-    if request.method == "POST" and form.is_valid():
-        _save(request, form, WAREHOUSE_FIELDS, old, "Warehouse", created=False)
+    if _save_location(request, form, old):
         messages.success(request, "Warehouse was saved.")
         return redirect(_settings_url("warehouses"))
     return render(request, "form_page.html", {

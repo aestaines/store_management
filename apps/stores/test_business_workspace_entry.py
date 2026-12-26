@@ -328,3 +328,47 @@ class BusinessWorkspaceEntryTests(TestCase):
         self.assertEqual(self.client.post(url).status_code, 405)
         with self.settings(ERP_BUSINESS_WORKSPACE_ENABLED=False):
             self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_location_codes_are_branch_local_and_workspace_scoped(self):
+        from django.db import IntegrityError, transaction
+        from .models import Warehouse
+
+        self.choose_a()
+        sibling = Store.objects.create(name="Sibling", code="ENTRYA2", business_entity=self.a)
+        create = reverse("stores:warehouse_create")
+
+        def data(branch, name="Stockroom", code=" main "):
+            return {"business_entity": branch.business_entity_id, "store": branch.pk,
+                    "code": code, "name": name, "kind": "warehouse", "is_active": "on"}
+
+        for branch in (self.branch, sibling):
+            self.assertEqual(self.client.post(create, data(branch)).status_code, 302)
+        first = Warehouse.objects.get(store=self.branch, code="MAIN")
+        edit = reverse("stores:warehouse_edit", args=[first.pk])
+        self.assertEqual(self.client.post(edit, data(self.branch, "Updated")).status_code, 302)
+        duplicate = self.client.post(create, data(self.branch, "Second"))
+        self.assertIn("code", duplicate.context["form"].errors)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Warehouse.objects.create(store=self.branch, code="MAIN", name="Bypass")
+        self.assertEqual(self.client.post(create, data(self.other_branch)).status_code, 200)
+        self.assertFalse(Warehouse.objects.filter(store=self.other_branch).exists())
+        self.client.post(self.select, {"business": self.b.pk})
+        self.assertEqual(self.client.post(create, data(self.other_branch)).status_code, 302)
+        self.assertEqual(Warehouse.objects.filter(code="MAIN").count(), 3)
+        self.assertEqual(self.client.post(edit, data(self.branch)).status_code, 404)
+        toggle = reverse("stores:warehouse_toggle", args=[first.pk])
+        self.assertEqual(self.client.post(toggle).status_code, 404)
+
+    def test_location_edit_cannot_bypass_default_deactivation_guard(self):
+        from .models import Warehouse
+
+        self.choose_a()
+        location = Warehouse.objects.create(store=self.branch, code="POS", name="Floor", is_default=True)
+        edit = reverse("stores:warehouse_edit", args=[location.pk])
+        response = self.client.post(edit, {
+            "business_entity": self.a.pk, "store": self.branch.pk,
+            "code": "POS", "name": "Floor", "kind": "floor",
+        })
+        self.assertIn("is_active", response.context["form"].errors)
+        location.refresh_from_db()
+        self.assertTrue(location.is_default and location.is_active)

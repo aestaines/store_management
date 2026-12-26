@@ -166,7 +166,7 @@
     <tbody>
     {% for w in warehouses %}
     <tr><td class="fw-semibold">{{ w.name }} {% if w.is_default %}<span class="badge text-bg-primary">POS default</span>{% endif %}</td>
-      <td>{{ w.store.name }} ({{ w.store.code }})<div class="small text-muted">{{ w.store.business_entity.registered_name|default:"Unassigned" }}</div></td><td>{{ w.code }}</td><td>{{ w.get_kind_display }}</td>
+      <td>{{ w.store.name }} ({{ w.store.code }})<div class="small text-muted">{% if w.store.business_entity %}{{ w.store.business_entity.code }} · {{ w.store.business_entity.registered_name }}{% else %}Unassigned{% endif %}</div></td><td>{{ w.code }}</td><td>{{ w.get_kind_display }}</td>
       <td>{% if w.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
       <td class="text-end text-nowrap"><a class="btn org-icon" href="{% url 'stores:warehouse_edit' w.pk %}?return_tab=warehouses" title="Edit {{ w.name }}" aria-label="Edit {{ w.name }}"><i class="fa-solid fa-pen"></i></a>
         <form method="post" action="{% url 'stores:warehouse_toggle' w.pk %}?tab=warehouses" class="d-inline" data-confirm="{% if w.is_active %}Deactivate{% else %}Activate{% endif %} {{ w.name }}?">{% csrf_token %}
