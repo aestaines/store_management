@@ -14,6 +14,7 @@ from apps.accounts.tenant_access import tenant_stores, tenant_warehouses
 from apps.catalog.models import Category, ProductBarcode, ProductVariant
 from apps.core.crud import render_list
 from apps.core.decorators import access_required
+from apps.core.inventory_overview_pilot import inventory_overview_access
 from apps.core.tables import Column, choice_filter
 from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines, paginate
 from apps.core.exporting import export_response
@@ -41,14 +42,28 @@ def _selected(request, key, choices):
 
 def _inventory_filters(request):
     stores = tenant_stores(request.user)
-    store_id = _selected(request, "store", stores)
-    warehouses = tenant_warehouses(request.user, store=store_id)
+    workspace = getattr(request, "inventory_overview_workspace", None)
+    if workspace is not None:
+        # Neither querystring identifiers nor primary/POS assignments can
+        # widen the selected operational branch.
+        if any(len(request.GET.getlist(key)) > 1 for key in ("store", "warehouse")):
+            raise PermissionDenied("Ambiguous inventory scope.")
+        stores = stores.filter(pk=workspace.branch_id, business_entity_id=workspace.business_id)
+        _selected(request, "store", stores)
+        store_id = str(workspace.branch_id)
+        warehouses = tenant_warehouses(request.user, store=workspace.branch_id).filter(
+            store__business_entity_id=workspace.business_id,
+        )
+    else:
+        store_id = _selected(request, "store", stores)
+        warehouses = tenant_warehouses(request.user, store=store_id)
     return stores, store_id, warehouses, _selected(request, "warehouse", warehouses)
 
 
 # ================================================================== overview
-@access_required(VIEW)
+@inventory_overview_access
 def overview(request):
+    pilot = getattr(request, "inventory_overview_workspace", None) is not None
     allowed_stores, store_id, allowed, wh_id = _inventory_filters(request)
     scope = allowed.filter(pk=wh_id) if wh_id else allowed
 
@@ -87,7 +102,7 @@ def overview(request):
         Column("Level", "state", "badge")
     ]
     summary = []
-    if request.user.has_perm("accounts.view_cost_price"):
+    if not pilot and request.user.has_perm("accounts.view_cost_price"):
         columns.insert(5, Column("Value (cost)", "value", "money", "end"))
         store = allowed_stores.filter(pk=store_id).first() if store_id else None
         symbol = store.currency_symbol if store else "₱"
@@ -130,12 +145,12 @@ def overview(request):
     return render_list(
         request, 
         qs.order_by("product__name", "name"), 
-        title="Stock overview", 
+        title="Stock overview (pilot)" if pilot else "Stock overview",
         icon="fa-boxes-stacked", 
         per_page=30,
         search_placeholder="Search name, SKU or barcode", 
         summary=summary,
-        toolbar=[
+        toolbar=[] if pilot else [
             {
                 "url": "inventory:movement_list", 
                 "icon": "fa-arrow-right-arrow-left", 
@@ -147,7 +162,7 @@ def overview(request):
                 "label": "Expiry"
             }
         ],
-        create_url=reverse("inventory:adjust") if request.user.has_perm(MANAGE) else None, create_label="Adjust stock",
+        create_url=reverse("inventory:adjust") if not pilot and request.user.has_perm(MANAGE) else None, create_label="Adjust stock",
         filters=filters,
         # filters=[choice_filter(request, "store", "All Store", Store.objects.values_list("pk", "name")),
         #          choice_filter(request, "warehouse", "All locations", filtered_warehouses),

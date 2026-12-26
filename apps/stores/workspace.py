@@ -33,15 +33,33 @@ def current(request):
 @login_required
 @require_POST
 def switch(request):
-    value = request.POST.get("branch", "")
+    from .business_workspace import branches
+    from .business_workspace_session import KEY as OPERATIONAL_KEY, select_workspace
+
+    values = request.POST.getlist("branch")
+    if len(values) > 1:
+        raise Http404
+    value = values[0] if values else ""
     if not value:
         request.session.pop(KEY, None)
+        request.session.pop(OPERATIONAL_KEY, None)
     else:
         if not (value.isascii() and value.isdecimal() and len(value) <= 19 and int(value) < 2**63):
             raise Http404
         branch = choices(request.user).filter(pk=value).first()
         if not branch:
             raise Http404
+        # Setup access does not confer operational access. Only an explicitly
+        # assigned branch can establish the strict operational session.
+        if branch.business_entity_id and branches(
+            request.user, branch.business_entity_id,
+        ).filter(pk=branch.pk).exists():
+            select_workspace(
+                request.user, request.session,
+                business_id=branch.business_entity_id, branch_id=branch.pk,
+            )
+        else:
+            request.session.pop(OPERATIONAL_KEY, None)
         request.session[KEY] = branch.pk
         if request.user.is_superuser or not tenant_stores(request.user).filter(pk=branch.pk).exists():
             return redirect(reverse("stores:settings") + "?tab=branches")

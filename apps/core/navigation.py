@@ -132,14 +132,19 @@ def _link(item, current):
     }
 
 
-def build_navigation(user, current, *, capabilities=(), branch_links=(), workspace_branch=None):
+def build_navigation(user, current, *, capabilities=(), branch_links=(), workspace_branch=None,
+                     operational_workspace=None):
     from apps.accounts.personnel_middleware import is_restricted_personnel
     from apps.accounts.operational_access import ROUTES
     from apps.accounts.personnel_middleware import ALLOWED_VIEWS
 
     restricted = is_restricted_personnel(user)
 
+    from .inventory_overview_pilot import enabled as inventory_pilot_enabled, overview_visible
+
     def visible(item):
+        if item["url"] == "inventory:overview" and inventory_pilot_enabled():
+            return overview_visible(user, operational_workspace)
         if not restricted:
             return _allowed(user, item)
         route = item["url"]

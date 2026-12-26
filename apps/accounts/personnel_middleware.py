@@ -40,7 +40,11 @@ class RestrictedPersonnelMiddleware:
             from apps.core.page_request_access import resolve_branch_request_access
             if not resolve_branch_request_access(request).granted:
                 raise PermissionDenied
-        if not pilot and name not in ALLOWED_VIEWS and name not in ROUTES:
+        from apps.core.inventory_overview_pilot import enabled as inventory_pilot_enabled
+        reviewed_inventory_route = inventory_pilot_enabled() and name in {
+            "stores:workspace_switch", "stores:workspace_search", "inventory:overview",
+        }
+        if not pilot and not reviewed_inventory_route and name not in ALLOWED_VIEWS and name not in ROUTES:
             raise PermissionDenied
         try:
             state = resolve(member)
@@ -50,7 +54,7 @@ class RestrictedPersonnelMiddleware:
             request.operational_access = set()
         # Keep legacy navigation state for unrelated pages, but never use it
         # to override the reviewed pilot authorization decision.
-        if not pilot and name in ROUTES and ROUTES[name] not in request.operational_access:
+        if not pilot and not reviewed_inventory_route and name in ROUTES and ROUTES[name] not in request.operational_access:
             raise PermissionDenied
         return None
 

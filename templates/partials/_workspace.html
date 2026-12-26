@@ -1,6 +1,6 @@
 {% if request.resolver_match.view_name == 'sales:pos' %}
   <span class="me-auto small text-truncate">POS · {{ active_store.name|default:"Primary branch" }}</span>
-{% elif restricted_workspace %}
+{% elif restricted_workspace and not inventory_overview_pilot_enabled %}
   <span class="me-auto small text-truncate">{{ active_store.name|default:"My profile" }}</span>
 {% elif not user.is_superuser and legacy_store %}
   <span class="me-auto small text-truncate">{{ legacy_store.name }} ({{ legacy_store.code }})</span>
@@ -16,6 +16,16 @@
   <div class="workspace-panel shadow p-3">
     <strong>{% if user.is_superuser %}Branch setup{% else %}Branch workspace{% endif %}</strong>
     <p class="small text-muted mt-1">Selection sets setup defaults and filters authorized dashboard cards. POS stays on your primary branch. Other forms keep their own branch selection.</p>
+    {% if inventory_overview_pilot_enabled and not user.is_superuser %}
+    <p class="small mt-2 mb-2">
+      <strong>Stock overview pilot:</strong>
+      {% if strict_workspace_branch %}
+        {{ strict_workspace_branch.business_entity.registered_name }} · {{ strict_workspace_branch.name }}
+      {% else %}
+        Select an assigned branch to enter the operational workspace.
+      {% endif %}
+    </p>
+    {% endif %}
     {% if branch_choices %}
     <input type="search" class="form-control mb-2" placeholder="Search business, branch or code" aria-label="Search business, branch or code">
     <form action="{% url 'stores:workspace_switch' %}" method="post" data-no-loading>{% csrf_token %}

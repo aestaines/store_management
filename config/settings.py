@@ -215,3 +215,8 @@ LOGGING = {
 
 # Opt-in tenant Dashboard PBAC pilot; keep disabled until registry and grants are reviewed.
 PAGE_DASHBOARD_PILOT_ENABLED = os.environ.get("PAGE_DASHBOARD_PILOT_ENABLED", "false").strip().lower() == "true"
+
+# Opt-in, read-only operational pilot. Legacy routes remain unchanged.
+ERP_INVENTORY_OVERVIEW_PILOT_ENABLED = os.environ.get(
+    "ERP_INVENTORY_OVERVIEW_PILOT_ENABLED", "false",
+).strip().lower() == "true"

@@ -38,6 +38,21 @@ def app_context(request):
         from apps.stores.workspace import choices, current as workspace_branch
         ctx["branch_choices"] = cache(lambda: choices(user).exists())
         ctx["workspace_branch"] = workspace_branch(request)
+        from .inventory_overview_pilot import enabled as inventory_pilot_enabled
+        ctx["inventory_overview_pilot_enabled"] = inventory_pilot_enabled()
+        operational_workspace = None
+        if ctx["inventory_overview_pilot_enabled"] and not user.is_superuser:
+            from apps.stores.business_workspace_session import current_workspace
+            from apps.stores.models import Store
+            operational_workspace = current_workspace(user, request.session)
+            if operational_workspace and operational_workspace.branch_id:
+                ctx["strict_workspace_branch"] = Store.objects.filter(
+                    pk=operational_workspace.branch_id,
+                    business_entity_id=operational_workspace.business_id,
+                    is_active=True,
+                ).first()
+                if current == "inventory:overview":
+                    ctx["workspace_branch"] = ctx["strict_workspace_branch"]
         from .collaboration import communication_shortcuts
         mailbox = match.kwargs.get("business_id") if current == "core:messages" else None
         ctx["communication_shortcuts"] = cache(
@@ -66,7 +81,8 @@ def app_context(request):
                 branch_links.append(dict(type="link", label=label, icon="fa-list", module_key=f"aes.retail.{module}",
                     href=f"{href}?branch={navigation_state['branch'].pk}", active=request.path == href))
         ctx["nav"] = build_navigation(user, current, capabilities=getattr(request, "operational_access", ()),
-                                      branch_links=branch_links, workspace_branch=ctx["workspace_branch"])
+                                      branch_links=branch_links, workspace_branch=ctx["workspace_branch"],
+                                      operational_workspace=operational_workspace)
         ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)
         ctx["workspace"]["page"] = current.split(":")[-1].replace("_", " ").capitalize()
 

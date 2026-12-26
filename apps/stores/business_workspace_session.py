@@ -1,4 +1,4 @@
-"""Shadow session context. No live routes use this module yet."""
+"""Validated operational session context, independent of POS assignment."""
 from dataclasses import dataclass
 from secrets import token_urlsafe
 
