@@ -108,8 +108,8 @@
           <span class="small text-muted">{{ store.name }}</span>
         </div>
         <div class="card-body p-3">
-          {% if restricted_workspace %}<div class="small text-muted mb-2">Walk-in sale · {{ store.name }}</div>{% endif %}
-          <div class="mb-2 position-relative{% if restricted_workspace %} d-none{% endif %}">
+          {% if restricted_workspace and not config.canCustomer %}<div class="small text-muted mb-2">Walk-in sale · {{ store.name }}</div>{% endif %}
+          <div class="mb-2 position-relative{% if restricted_workspace and not config.canCustomer %} d-none{% endif %}">
             <label class="form-label small mb-1" for="custSearch">Customer</label>
             <div id="custSelected" class="alert alert-info py-2 d-none d-flex justify-content-between align-items-center mb-1"><span></span>
               <button type="button" class="btn-close" id="custClear" aria-label="Remove customer"></button></div>
@@ -118,10 +118,10 @@
           </div>
           <div class="row g-2 mb-2">
             <div class="col-5"><label class="form-label small mb-1" for="priceType">Prices</label>
-              <select id="priceType" class="form-select form-select-sm"><option value="retail">Retail</option><option value="wholesale">Wholesale</option></select></div>
-            <div class="col-7"><label class="form-label small mb-1" for="discValue">Discount</label>
+              <select id="priceType" class="form-select form-select-sm"><option value="retail">Retail</option>{% if not restricted_workspace or config.canWholesale %}<option value="wholesale">Wholesale</option>{% endif %}</select></div>
+            <div class="col-7{% if restricted_workspace and not config.canDiscount %} d-none{% endif %}"><label class="form-label small mb-1" for="discValue">Manual discount</label>
               <div class="input-group input-group-sm"><select id="discType" class="form-select" style="max-width:70px"><option value="percent">%</option><option value="amount">{{ store.currency_symbol }}</option></select>
-                <input id="discValue" type="number" min="0" step="1" class="form-control" placeholder="0"></div></div>
+                <input id="discValue" type="number" min="0" step="0.01" class="form-control" placeholder="0"></div></div>
           </div>
           <div class="pos-totals">
             <div class="d-flex justify-content-between"><span>Subtotal</span><span id="sumSub">0.00</span></div>
@@ -177,5 +177,5 @@
 {{ config|json_script:"pos-config" }}
 {% endblock %}
 {% block extra_js %}
-<script src="{% static 'js/pos.js' %}?v=24"></script>
+<script src="{% static 'js/pos.js' %}?v=25"></script>
 {% endblock %}

@@ -927,19 +927,30 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   function showCustomer() {
     const box = $('custSelected');
     box.classList.toggle('d-none', !customer); $('custSearch').classList.toggle('d-none', !!customer);
-    if (customer) box.querySelector('span').textContent = customer.name + (parseFloat(customer.discount) > 0 ? ' (' + customer.discount + '% discount)' : '');
+    if (customer) box.querySelector('span').textContent = customer.name + (parseFloat(customer.discount) > 0 ? ' (' + customer.discount + (cfg.workspaceRevision ? '% retail discount)' : '% discount)') : '');
   }
   let ct; $('custSearch').addEventListener('input', function (e) {
+    $('custResults').replaceChildren();
     clearTimeout(ct); ct = setTimeout(async function () {
       const q = e.target.value.trim(), box = $('custResults'); box.innerHTML = '';
       if (q.length < 2) return;
-      const data = await (await fetch(cfg.urls.customers + '?q=' + encodeURIComponent(q))).json();
+      let data;
+      try {
+        const response = await fetch(cfg.urls.customers + '?q=' + encodeURIComponent(q), {headers: workspaceHeaders()});
+        if (!response.ok) throw Error();
+        data = await response.json();
+      } catch {
+        if (q === e.target.value.trim()) flash('Customer search unavailable. Reopen POS to refresh access.', false);
+        return;
+      }
+      if (customer || q !== e.target.value.trim()) return;
+      box.replaceChildren();
       data.results.forEach(function (c) {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'list-group-item list-group-item-action';
         b.innerHTML = esc(c.name) + ' <small class="text-muted">' + esc(c.phone) + '</small>';
         b.onclick = function () {
           customer = c; box.innerHTML = ''; e.target.value = '';
-          if (cfg.canDiscount && parseFloat(c.discount) > 0) { $('discType').value = 'percent'; $('discValue').value = c.discount; }
+          if (!cfg.workspaceRevision && cfg.canDiscount && parseFloat(c.discount) > 0) { $('discType').value = 'percent'; $('discValue').value = c.discount; }
           showCustomer(); render();
         };
         box.appendChild(b);

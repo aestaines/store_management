@@ -119,7 +119,7 @@ class StorePosTests(TestCase):
     def test_preparation_does_not_grant(self):
         output = StringIO()
         call_command("prepare_store_pos", stdout=output)
-        self.assertIn("1 pages, 2 actions, 0 changes. No grants assigned.", output.getvalue())
+        self.assertIn("1 pages, 5 actions, 0 changes. No grants assigned.", output.getvalue())
         self.assertEqual(self.client.get(self.pos).status_code, 403)
 
     def held_access(self, *codes):
@@ -219,3 +219,66 @@ class StorePosTests(TestCase):
         self.held_page.delete()
         self.assertEqual(self.post("hold", self.data).status_code, 403)
         self.assertFalse(Sale.objects.exists())
+
+    def test_pricing_options_and_revocation(self):
+        self.allow("checkout")
+        self.held_access("hold", "resume")
+        self.variant.wholesale_price = 8
+        self.variant.save(update_fields=["wholesale_price"])
+        cart = dict(self.data, price_type="wholesale", discount_type="percent", discount_value="10")
+        for endpoint in ("preview", "hold", "checkout"):
+            for extra in ({"price_type": "wholesale"}, {"customer_id": 1},
+                          {"discount_type": "percent", "discount_value": "10"}):
+                self.assertEqual(self.post(endpoint, dict(self.data, **extra)).status_code, 403)
+        self.assertFalse(Sale.objects.exists())
+        self.assertFalse(SuspendedSale.objects.exists())
+        grant = self.allow("wholesale")
+        self.assertEqual(self.post("preview", cart).status_code, 403)
+        self.allow("discount")
+        for bad in ("NaN", "-1", "101", "1.001"):
+            self.assertEqual(self.post("preview", dict(cart, discount_value=bad)).status_code, 400)
+        preview = self.post("preview", cart).json()["items"][0]
+        self.assertEqual((preview["unit_price"], preview["discount"]), ("8.00", "0.80"))
+        self.assertEqual(self.post("hold", cart).status_code, 200)
+        held = SuspendedSale.objects.get()
+        url = self.pos + "?hold=" + str(held.pk)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        grant.delete()
+        self.assertEqual(self.client.get(url).status_code, 404)
+        changed = dict(self.data, hold_id=held.pk, hold_version=held.updated_at.isoformat())
+        self.assertEqual(self.post("checkout", changed).status_code, 400)
+        self.assertFalse(Sale.objects.exists())
+
+    def test_customer_search_and_standing_discount(self):
+        from apps.customers.models import Customer
+        self.plan.modules.add(*required_modules("aes.retail.customers", deployment_catalog()))
+        customer = Customer.objects.create(business_entity=self.business, name="Taylor", phone="09123456789",
+                                           discount_percent=10)
+        foreign = Customer.objects.create(business_entity=self.other, name="Taylor elsewhere")
+        Customer.objects.create(business_entity=self.business, name="Taylor inactive", is_active=False)
+        self.allow("checkout")
+        self.assertFalse(self.open_pos().context["config"]["canCustomer"])
+        url = reverse("customers:api_search") + "?q=Taylor"
+        self.assertEqual(self.client.get(url, **self.headers).status_code, 403)
+        grant = self.allow("select_customer")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        rows = self.client.get(url, **self.headers).json()["results"]
+        self.assertEqual([row["id"] for row in rows], [customer.pk])
+        self.assertNotIn(customer.phone, rows[0]["phone"])
+        self.acquire()
+        self.assertEqual(self.post("checkout", dict(self.data, customer_id=foreign.pk)).status_code, 400)
+        cart = dict(self.data, customer_id=customer.pk)
+        self.assertEqual(self.post("preview", cart).json()["items"][0]["discount_type"], "customer")
+        manual = dict(cart, discount_type="amount", discount_value="0.50")
+        self.assertEqual(self.post("preview", manual).status_code, 403)
+        self.allow("discount")
+        self.assertEqual(self.post("preview", manual).json()["totals"]["discount_total"], "1.00")
+        response = self.post("checkout", cart)
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        sale = Sale.objects.get()
+        self.assertEqual((sale.customer, sale.customer_discount_total, sale.manual_discount_total), (customer, 1, 0))
+        receipt = response.json()["receipt_url"]
+        self.assertEqual(self.client.get(receipt).status_code, 200)
+        grant.delete()
+        self.assertEqual(self.client.get(receipt).status_code, 404)
+        self.assertEqual(self.post("preview", cart).status_code, 403)

@@ -84,7 +84,7 @@ class CatalogActionRegistryTests(SimpleTestCase):
 
     def test_total_registry_count(self):
         self.assertEqual(len(SALES_ACTIONS), 12)
-        self.assertEqual(len(BY_KEY), 50)
+        self.assertEqual(len(BY_KEY), 53)
 
     def test_catalog_contracts_are_unique(self):
         keys = {contract.key for contract in CATALOG_ACTIONS}

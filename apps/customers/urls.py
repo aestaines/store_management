@@ -1,5 +1,6 @@
 from django.urls import path
 
+from apps.core import store_pos
 from . import views
 
 app_name = "customers"
@@ -10,5 +11,5 @@ urlpatterns = [
     path("<int:pk>/", views.customer_detail, name="customer_detail"),
     path("<int:pk>/edit/", views.customer_edit, name="customer_edit"),
     path("<int:pk>/toggle/", views.customer_toggle, name="customer_toggle"),
-    path("api/search/", views.api_search, name="api_search"),
+    path("api/search/", store_pos.guard("customers:api_search", views.api_search), name="api_search"),
 ]

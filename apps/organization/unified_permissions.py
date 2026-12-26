@@ -23,6 +23,7 @@ from apps.audit_logs.services import Action, record
 from apps.core import action_security_policy as ac, page_security_policy as pc
 from apps.core.action_registry import BY_KEY as ACTIONS, CATALOG, HELD_ACTIONS, INVENTORY, SALES_ACTIONS, action_for
 from apps.core.application_registry import APPLICATIONS
+from apps.core import store_pos
 from apps.core.entitlements import module_status, subscription_snapshot
 from apps.core.models import ResourceCapability
 from apps.core.page_action_registry import actions_for_page, page_for_action
@@ -71,7 +72,6 @@ def reviewed_actions():
         keys.update(store_inventory.reviewed_keys())
     if store_sales.enabled():
         keys.update(contract.key for contract in SALES_ACTIONS if contract not in HELD_ACTIONS)
-    from apps.core import store_pos
     if store_pos.ready():
         keys.update(contract.key for contract in store_pos.POS_ACTIONS + HELD_ACTIONS)
     return keys
@@ -102,7 +102,12 @@ def make_rows(business, pages, caps, active, inherited, overrides, personal):
             selectable = bool(cap and cap.pk in active and risk in (
                 ac.ActionSecurity.OPERATIONAL, ac.ActionSecurity.SENSITIVE)
                 and name in reviewed)
-            actions.append(dict(key=name, label=contract.label, base=contract.action == "view",
+            label = contract.label
+            if contract == store_pos.SELECT_CUSTOMER and not module_status(
+                    business_id=business.pk, key="aes.retail.customers", snapshot=snapshot).ready:
+                selectable = False
+                label += " (requires Customers)"
+            actions.append(dict(key=name, label=label, base=contract.action == "view",
                                 sensitive=risk == ac.ActionSecurity.SENSITIVE, available=selectable,
                                 requires=DEPENDENCIES.get(name, "")))
         if not reason:

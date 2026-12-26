@@ -100,12 +100,12 @@ python manage.py prepare_store_pos
 python manage.py prepare_store_pos --apply
 ```
 
-Expect one page and two actions. No grants are assigned. Confirm the subscription covers POS, Sales, Inventory and Catalog. The operator must select their assigned active primary branch, with one active default warehouse and an active POS terminal.
+Expect one page and five actions. No grants are assigned. Confirm the subscription covers POS, Sales, Inventory and Catalog. The operator must select their assigned active primary branch, with one active default warehouse and an active POS terminal.
 
 1. In Position permissions open Store Management, POS, POS Terminal. Grant only Open and reserve a POS terminal. Confirm the cashier can acquire a terminal and preview a walk-in sale but cannot charge. Opening the terminal reserves it for that session.
-2. Grant Charge walk-in sales and print own receipts separately. Reload POS, acquire a terminal and make a test cash sale. Verify the receipt, stock and transaction. Retrying the same checkout key should produce only one sale.
+2. Grant Charge sales and print own receipts separately. Reload POS, acquire a terminal and make a test cash sale. Verify the receipt, stock and transaction. Retrying the same checkout key should produce only one sale.
 3. Remove the checkout permission and verify an open tab cannot charge. Switching away and back requires reloading POS. Release the terminal before switching branches.
-4. Manual discounts and named customers remain unavailable. Held carts require separate permissions. The read-only Sales restrictions still apply. To restore previous POS routing set ERP_STORE_POS_ENABLED=false and restart. Saved grants and completed transactions remain.
+4. Customer selection, manual discounts and wholesale pricing each require separate grants. Held carts require separate permissions. The read-only Sales restrictions still apply. To restore previous POS routing set ERP_STORE_POS_ENABLED=false and restart. Saved grants and completed transactions remain.
 
 ## Held sales in the POS pilot
 
@@ -117,3 +117,13 @@ Under Sales → Held sales, grant View own held sales and select Hold, Resume an
 - In Held sales, resume the cart. Confirm that updating it replaces its reservation. Clearing the working cart leaves the original on hold.
 - Charge with checkout permission and verify that the reservation is consumed once. Verify that reusing the same checkout key does not create a second transaction.
 - Discard a separate cart after confirmation. Verify stock is released without a sale. Check that a stale tab cannot discard or overwrite a newer edit.
+
+### POS pricing and customer checks
+
+Use the same preparation commands above after pulling this update. Keep the existing POS flags enabled.
+
+- With Open and Charge alone, confirm walk-in retail checkout still works and no customer, wholesale or manual discount controls are available.
+- Include Customers in the plan and grant Search and attach business customers. Search by name or phone. Confirm only active customers of the current business appear. Verify the standing retail discount in preview and receipt totals. Removing the customer should recalculate the sale.
+- Grant Apply manual discounts. Test percentage and fixed amounts. The largest eligible discount wins per line. A standing discount never stacks with a promotion, BNPC or manual discount.
+- Grant Use wholesale prices. Confirm wholesale pricing uses the configured wholesale price with retail fallback. Standing retail discounts should no longer apply.
+- Hold a discounted wholesale cart, revoke either pricing grant and verify the old tab cannot complete it. Restore access and resume the cart. Remove customer access and check lookup, receipt and checkout restrictions on a named sale.

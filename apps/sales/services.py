@@ -78,7 +78,7 @@ def _lock_customer(store, customer):
     return customer
 
 
-def prepare_lines(store, lines, price_type, discount_type, discount_value, customer=None):
+def prepare_lines(store, lines, price_type, discount_type, discount_value, customer=None, *, standing=False):
     """Calculate line pricing, compare eligible discounts, and calculate totals."""
     if not lines:
         raise SaleError("The cart is empty.")
@@ -273,6 +273,14 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
             
             
 
+        if standing and customer and price_type == Sale.PriceType.RETAIL:
+            if not 0 <= customer.discount_percent <= 100:
+                raise SaleError("Invalid customer discount.")
+            customer_candidate = money(gross * customer.discount_percent / 100)
+            if customer_candidate > winning_discount:
+                winner = "customer"
+                winning_discount = customer_candidate
+
         promotion_discount = (
             winning_discount if winner == "promotion"
             else Decimal("0.00")
@@ -304,7 +312,7 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
             "bnpc_discount_amount": bnpc_discount,
             "bnpc_qualified_purchase_amount": bnpc_qualified_amount,
 
-            "customer_discount_amount": Decimal("0.00"),
+            "customer_discount_amount": winning_discount if winner == "customer" else Decimal("0.00"),
             "senior_discount_amount": Decimal("0.00"),
             "pwd_discount_amount": Decimal("0.00"),
 
@@ -355,7 +363,7 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
             (p["bnpc_discount_amount"] for p in prepared),
             Decimal("0.00"),
         ),
-        "customer_discount_total": Decimal("0.00"),
+        "customer_discount_total": sum((p["customer_discount_amount"] for p in prepared), Decimal("0.00")),
         "senior_discount_total": Decimal("0.00"),
         "pwd_discount_total": Decimal("0.00"),
         "tax_total": sum(
@@ -530,6 +538,14 @@ def checkout(*, user, store, warehouse, lines, payments, idempotency_key, custom
     return sale, True
 
 
+def _allowed_hold(request, hold, store):
+    if not hasattr(request, "pos_options"):
+        return not hold.customer_id
+    from apps.core.store_pos import held_filter
+    return SuspendedSale.objects.filter(held_filter(request.pos_options, store.business_entity_id),
+                                        pk=hold.pk, store=store).exists()
+
+
 def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, customer, price_type, discount_type,
                  discount_value, hold_id, can_discount, request, terminal=None,
                  terminal_session_key=None, terminal_token=None):
@@ -572,7 +588,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         price_type,
         discount_type,
         discount_value,
-        customer=customer,
+        customer=customer, standing=hasattr(request, "pos_options"),
     )
 
     # Lock the suspended sale, if this checkout is completing a hold.
@@ -585,7 +601,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
 
         if hasattr(request, "operational_access") and (
                 "resume_sale" not in request.operational_access or not hold or hold.cashier_id != user.pk
-                or hold.warehouse_id != warehouse.pk or hold.customer_id):
+                or hold.warehouse_id != warehouse.pk or not _allowed_hold(request, hold, store)):
             raise SaleError("This held sale is unavailable.")
 
         if hasattr(request, "pos_revision") and request.hold_version != hold.updated_at.isoformat():
@@ -759,7 +775,7 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
             hold = SuspendedSale.objects.select_for_update().filter(pk=hold.pk).first()
             if not hold or (hasattr(request, "operational_access") and (
                     "resume_sale" not in request.operational_access or hold.cashier_id != user.pk
-                    or hold.store_id != store.pk or hold.warehouse_id != warehouse.pk or hold.customer_id)):
+                    or hold.store_id != store.pk or hold.warehouse_id != warehouse.pk or not _allowed_hold(request, hold, store))):
                 raise SaleError("This held sale is unavailable.")
             if hasattr(request, "pos_revision") and request.hold_version != hold.updated_at.isoformat():
                 raise SaleError("This cart changed. Resume the latest version before updating.")

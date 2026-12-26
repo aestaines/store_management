@@ -18,7 +18,7 @@ from .page_registry import BY_KEY as PAGES
 
 
 PAGE_ACTION_BINDINGS = (
-    ("pos.checkout", POS, "terminal", ("view", "checkout")),
+    ("pos.checkout", POS, "terminal", ("view", "checkout", "select_customer", "discount", "wholesale")),
     ("sales.transactions", SALES, "transactions", ("view", "view_branch")),
     ("sales.held", SALES, "held", ("view", "view_branch", "hold", "resume", "discard")),
     ("sales.returns", SALES, "returns", ("view", "view_branch")),

@@ -110,7 +110,10 @@ SALES_ACTIONS = HELD_ACTIONS + (
 POS = "aes.retail.pos"
 POS_ACTIONS = (
     ActionContract(POS, "terminal", "view", "Open and reserve a POS terminal"),
-    ActionContract(POS, "terminal", "checkout", "Charge walk-in sales and print own receipts"),
+    ActionContract(POS, "terminal", "checkout", "Charge sales and print own receipts"),
+    ActionContract(POS, "terminal", "select_customer", "Search and attach business customers"),
+    ActionContract(POS, "terminal", "discount", "Apply manual discounts"),
+    ActionContract(POS, "terminal", "wholesale", "Use wholesale prices"),
 )
 
 ACTION_CONTRACTS = INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS

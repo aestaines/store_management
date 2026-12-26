@@ -59,11 +59,11 @@ def sales_page(request, workspace, route, wide, pk=None):
         actions = []
         if store_pos.visible(request.user, workspace):
             rights = store_pos.held_permissions(request.user, workspace)
-            own = Q(cashier=request.user, customer__isnull=True, warehouse__is_default=True,
-                    warehouse__is_active=True)
+            own = Q(cashier=request.user, warehouse__is_default=True, warehouse__is_active=True)
+            own &= store_pos.held_filter(store_pos.options(request.user, workspace), business)
             rows = rows.annotate(
                 own_cart=Case(When(own, then=Value(True)), default=Value(False), output_field=BooleanField()),
-                resumable=Case(When(own & Q(discount_value=0), then=Value(True)),
+                resumable=Case(When(own, then=Value(True)),
                                default=Value(False), output_field=BooleanField()))
             if "resume" in rights:
                 actions.append(dict(label="Resume", url="sales:hold_resume", icon="fa-play",
@@ -74,7 +74,7 @@ def sales_page(request, workspace, route, wide, pk=None):
                                     confirm="Discard this cart and release its reserved stock?",
                                     **{"class": "btn-outline-danger"}))
             if actions:
-                subtitle += " · Only your own walk-in carts can be changed. Stock stays reserved until checkout or discard."
+                subtitle += " · Only your own permitted carts can be changed. Stock stays reserved until checkout or discard."
         return listing(rows.select_related("cashier", "warehouse"), "Held sales", [
             Column("Label", "label"), when, Column("Cashier", "cashier.username"),
             Column("Location", "warehouse.name"),

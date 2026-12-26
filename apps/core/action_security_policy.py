@@ -42,6 +42,9 @@ _OPERATIONAL = frozenset({
 _SENSITIVE = frozenset({
     f"{POS}.terminal.view",
     f"{POS}.terminal.checkout",
+    f"{POS}.terminal.select_customer",
+    f"{POS}.terminal.discount",
+    f"{POS}.terminal.wholesale",
     f"{SALES}.transactions.view_branch",
     f"{SALES}.held.view_branch",
     f"{SALES}.held.hold",

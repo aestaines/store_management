@@ -1,9 +1,14 @@
 """Opt-in primary-branch POS. No grants inferred from a legacy cashier role."""
+import json
+import re
+from decimal import Decimal
 from functools import wraps
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db.models import Q
+from django.http import JsonResponse
 from django.utils.cache import add_never_cache_headers
 
 from apps.stores.business_workspace_session import current_workspace
@@ -16,10 +21,12 @@ from .page_registry import BY_KEY
 from .runtime_authorization import authorized_runtime_transaction
 
 PAGE = "pos.checkout"
-OPEN, CHECKOUT = POS_ACTIONS
+OPEN, CHECKOUT, SELECT_CUSTOMER, DISCOUNT, WHOLESALE = POS_ACTIONS
+CUSTOMERS = "customers:api_search"
+CART = {"sales:api_checkout", "sales:api_preview", "sales:api_hold"}
 HOLD_ROUTES = {"sales:hold_resume": "resume", "sales:hold_discard": "discard"}
-ROUTES = frozenset(BY_KEY[PAGE].routes) | {"sales:receipt", *HOLD_ROUTES}
-READ = {"sales:hold_resume", "sales:pos", "sales:api_terminal_options", "sales:api_lookup", "sales:api_search", "sales:receipt"}
+ROUTES = frozenset(BY_KEY[PAGE].routes) | {CUSTOMERS, "sales:receipt", *HOLD_ROUTES}
+READ = {CUSTOMERS, "sales:hold_resume", "sales:pos", "sales:api_terminal_options", "sales:api_lookup", "sales:api_search", "sales:receipt"}
 PAY = {"sales:api_payment_proof_upload", "sales:api_checkout"}
 WRITE = PAY | {"sales:hold_discard", "sales:api_hold", "sales:api_preview", "sales:api_terminal_acquire",
                "sales:api_terminal_heartbeat", "sales:api_terminal_release"}
@@ -65,6 +72,63 @@ def held_permissions(actor, scope):
     return result
 
 
+def options(actor, scope):
+    from .entitlements import module_status
+    allowed = {c.action for c in (SELECT_CUSTOMER, DISCOUNT, WHOLESALE)
+               if permitted(actor, scope, (OPEN, c))}
+    if "select_customer" in allowed and not module_status(
+            business_id=scope.business_id, key="aes.retail.customers").ready:
+        allowed.remove("select_customer")
+    return allowed
+
+
+def held_filter(allowed, business_id):
+    match = Q(customer__isnull=True)
+    if "select_customer" in allowed:
+        match |= Q(customer__business_entity_id=business_id, customer__is_active=True)
+    if "discount" not in allowed:
+        match &= Q(discount_value=0)
+    return match & Q(price_type__in=["retail", "wholesale"] if "wholesale" in allowed else ["retail"])
+
+
+def valid_cart_options(request):
+    try:
+        data = json.loads(request.body)
+    except (ValueError, UnicodeError):
+        return False
+    if not isinstance(data, dict) or data.get("price_type", "retail") not in ("retail", "wholesale"):
+        return False
+    if data.get("price_type") == "wholesale" and "wholesale" not in request.pos_options:
+        raise PermissionDenied
+    if data.get("customer_id") not in (None, "") and "select_customer" not in request.pos_options:
+        raise PermissionDenied
+    raw = str(data.get("discount_value", 0))
+    if not re.fullmatch(r"[0-9]{1,10}(?:\.[0-9]{1,2})?", raw):
+        return False
+    value = Decimal(raw)
+    if value and "discount" not in request.pos_options:
+        raise PermissionDenied
+    kind = data.get("discount_type", "")
+    return (kind == "amount" or (kind == "percent" and value <= 100) or (not value and kind == ""))
+
+
+def search_customers(request, scope):
+    from apps.customers.models import Customer
+    if "select_customer" not in request.pos_options:
+        raise PermissionDenied
+    query = request.GET.get("q", "").strip()
+    if not 2 <= len(query) <= 80:
+        return JsonResponse({"results": []})
+    rows = Customer.objects.filter(
+        Q(name__icontains=query) | Q(phone__icontains=query),
+        business_entity_id=scope.business_id, is_active=True,
+    ).only("name", "phone", "discount_percent").order_by("name", "pk")[:10]
+    return JsonResponse({"results": [
+        {"id": row.pk, "name": row.name, "phone": "••••" + row.phone[-4:] if len(row.phone) > 4 else "",
+         "discount": str(row.discount_percent)} for row in rows
+    ]})
+
+
 def guard(route, legacy):
     """Run the original checkout/lease services only after a fresh scoped decision."""
     @wraps(legacy)
@@ -84,14 +148,14 @@ def guard(route, legacy):
             raise PermissionDenied
         revision = (request.POST.get("workspace_revision") if route == "sales:hold_discard"
                     else request.headers.get("X-POS-Workspace"))
-        if route in WRITE and revision != scope.revision:
+        if (route in WRITE or route == CUSTOMERS) and revision != scope.revision:
             raise PermissionDenied("Reopen the POS terminal in the current workspace.")
         if route in PAY | {"sales:api_hold"} and (
                 not request.session.get("pos_terminal_token")
                 or request.headers.get("X-POS-Terminal") != str(request.session.get("pos_terminal_id"))
                 or request.headers.get("X-POS-Lease") != request.session.get("pos_terminal_token")):
             raise PermissionDenied("Acquire the terminal before charging a sale.")
-        contracts = POS_ACTIONS if route in PAY or route == "sales:receipt" else (OPEN,)
+        contracts = (OPEN, CHECKOUT) if route in PAY or route == "sales:receipt" else (OPEN,)
         with authorized_runtime_transaction(actor=request.user, business_id=scope.business_id,
                                             branch_id=scope.branch_id, page_key=PAGE, contracts=contracts):
             store = get_active_store(request.user)
@@ -100,10 +164,12 @@ def guard(route, legacy):
                     or store.warehouses.filter(is_active=True, is_default=True).count() != 1):
                 raise PermissionDenied
             request.pos_revision = scope.revision
-            request.pos_checkout = route == "sales:pos" and permitted(request.user, scope, POS_ACTIONS)
-            # The original handlers also enforce the lease, stock, proof and payment
-            # rules. Force their walk-in-only path even for a business owner.
+            request.pos_checkout = route == "sales:pos" and permitted(request.user, scope, (OPEN, CHECKOUT))
             request.operational_access = {"use_pos"}
+            if route in READ or route in CART or route in HOLD_ROUTES:
+                request.pos_options = options(request.user, scope)
+                if "discount" in request.pos_options:
+                    request.operational_access.add("apply_discounts")
             if route in HOLD_ROUTES or route in {"sales:pos", "sales:api_hold", "sales:api_checkout"}:
                 rights = held_permissions(request.user, scope)
                 request.pos_view_holds = bool(rights)
@@ -118,7 +184,11 @@ def guard(route, legacy):
                     raise PermissionDenied
                 if route == "sales:pos" and "hold" in request.GET and "resume" not in rights:
                     raise PermissionDenied
-            if route in HOLD_ROUTES:
+            if route in CART and not valid_cart_options(request):
+                response = JsonResponse({"error": "Invalid pricing or discount. Check the cart."}, status=400)
+            elif route == CUSTOMERS:
+                response = search_customers(request, scope)
+            elif route in HOLD_ROUTES:
                 if HOLD_ROUTES[route] not in rights:
                     raise PermissionDenied
                 from apps.sales.views import workspace_held_action
