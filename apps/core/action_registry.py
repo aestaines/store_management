@@ -89,7 +89,20 @@ CATALOG_ACTIONS = (
     ActionContract(CATALOG, "labels", "print", "Print barcode labels"),
 )
 
-ACTION_CONTRACTS = INVENTORY_ACTIONS + CATALOG_ACTIONS
+SALES = "aes.retail.sales"
+SALES_ACTIONS = (
+    ActionContract(SALES, "transactions", "view", "View own transactions"),
+    ActionContract(SALES, "transactions", "view_branch", "Include other cashiers’ transactions"),
+    ActionContract(SALES, "held", "view", "View own held sales"),
+    ActionContract(SALES, "held", "view_branch", "Include other cashiers’ held sales"),
+    ActionContract(SALES, "returns", "view", "View returns you processed"),
+    ActionContract(SALES, "returns", "view_branch", "Include returns processed by others"),
+    ActionContract(SALES, "payment_proofs", "view", "View your payment proof statuses"),
+    ActionContract(SALES, "payment_proofs", "view_branch", "Include other uploaders’ payment statuses"),
+    ActionContract(SALES, "invoice_series", "view", "View invoice series (owner only)"),
+)
+
+ACTION_CONTRACTS = INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS
 
 BY_KEY = build_action_index(ACTION_CONTRACTS)
 

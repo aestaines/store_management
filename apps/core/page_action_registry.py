@@ -10,12 +10,18 @@ from .action_registry import (
     BY_KEY as ACTIONS,
     CATALOG,
     INVENTORY,
+    SALES,
 )
 
 from .page_registry import BY_KEY as PAGES
 
 
 PAGE_ACTION_BINDINGS = (
+    ("sales.transactions", SALES, "transactions", ("view", "view_branch")),
+    ("sales.held", SALES, "held", ("view", "view_branch")),
+    ("sales.returns", SALES, "returns", ("view", "view_branch")),
+    ("sales.payment_verification", SALES, "payment_proofs", ("view", "view_branch")),
+    ("settings.invoice_series", SALES, "invoice_series", ("view",)),
     (
         "inventory.overview",
         INVENTORY,

@@ -172,6 +172,6 @@ class ActionSecurityPolicyTests(SimpleTestCase):
             self.assertFalse(is_delegable_action(key))
 
     def test_classification_counts(self):
-        self.assertEqual(len(_OPERATIONAL), 16)
-        self.assertEqual(len(_SENSITIVE), 18)
-        self.assertEqual(len(_OWNER_CONTROLLED), 2)
+        self.assertEqual(len(_OPERATIONAL), 18)
+        self.assertEqual(len(_SENSITIVE), 24)
+        self.assertEqual(len(_OWNER_CONTROLLED), 3)

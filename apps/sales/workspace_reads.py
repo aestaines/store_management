@@ -1,0 +1,114 @@
+"""Read-only projections. Never expose proof files, private carts or item costs."""
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+
+from apps.core.crud import render_list
+from apps.core.store_sales import synchronized
+from apps.core.tables import Column, choice_filter
+from .models import InvoiceSeries, PaymentProof, Sale, SaleReturn, SuspendedSale
+
+
+def sales_page(request, workspace, route, wide, pk=None):
+    branch = workspace.branch_id
+    business = workspace.business_id
+    q = request.GET.get("q", "").strip()[:100]
+    subtitle = "All authorized records at this branch" if wide else "Your records at this branch"
+    when = Column("Date", "created_at", "datetime")
+    sales = Sale.objects.filter(
+        store_id=branch, store__business_entity_id=business, warehouse__store_id=branch,
+    ).filter(Q(terminal__isnull=True) | Q(terminal__store_id=branch))
+
+    def listing(rows, title, columns, *, detail=None, filters=(), search="Search receipt number"):
+        actions = []
+        if detail and synchronized(detail):
+            actions.append({"label": "View", "url": detail, "icon": "fa-eye"})
+        return render_list(request, rows, title=title, subtitle=subtitle, columns=columns,
+                           actions=actions, filters=filters, search_placeholder=search,
+                           searchable=bool(search), per_page=30)
+
+    if route in {"sales:sale_list", "sales:sale_detail"}:
+        if not wide:
+            sales = sales.filter(cashier=request.user)
+        if pk:
+            sale = get_object_or_404(sales, pk=pk)
+            items = sale.items.filter(variant__product__business_entity_id=business).defer("unit_cost")
+            subtitle = f"{sale.get_status_display()} · Total {sale.total:,.2f}"
+            return listing(items, f"Transaction {sale.number or sale.pk}", [
+                Column("SKU", "sku"), Column("Product", "product_name"), Column("Quantity", "quantity", "qty"),
+                Column("Unit", "unit"), Column("Price", "unit_price", "money"),
+                Column("Line total", "line_total", "money"),
+            ], search=None)
+        if q:
+            sales = sales.filter(number__icontains=q)
+        status = request.GET.get("status")
+        if status:
+            sales = sales.filter(status=status)
+        return listing(sales.select_related("cashier"), "Sales transactions", [
+            Column("Receipt", "number"), when, Column("Cashier", "cashier.username"),
+            Column("Total", "total", "money"), Column("Status", "get_status_display"),
+        ], detail="sales:sale_detail", filters=[choice_filter(request, "status", "All statuses", Sale.Status.choices)])
+
+    if route == "sales:hold_list":
+        rows = SuspendedSale.objects.filter(store_id=branch, warehouse__store_id=branch,
+                                            store__business_entity_id=business).defer("cart")
+        if not wide:
+            rows = rows.filter(cashier=request.user)
+        if q:
+            rows = rows.filter(label__icontains=q)
+        return listing(rows.select_related("cashier", "warehouse"), "Held sales", [
+            Column("Label", "label"), when, Column("Cashier", "cashier.username"),
+            Column("Location", "warehouse.name"),
+        ], search="Search held sale label")
+
+    if route in {"sales:return_list", "sales:return_detail"}:
+        rows = SaleReturn.objects.filter(sale__in=sales).select_related("sale", "created_by")
+        if not wide:
+            rows = rows.filter(created_by=request.user)
+        if pk:
+            record = get_object_or_404(rows, pk=pk)
+            items = record.items.filter(sale_item__sale_id=record.sale_id,
+                                        sale_item__variant__product__business_entity_id=business).select_related("sale_item")
+            subtitle = f"Receipt {record.sale.number} · Refund {record.refund_amount:,.2f}"
+            return listing(items, f"Return {record.number or record.pk}", [
+                Column("SKU", "sale_item.sku"), Column("Product", "sale_item.product_name"),
+                Column("Quantity", "quantity", "qty"), Column("Condition", "get_condition_display"),
+                Column("Refund", "refund_amount", "money"),
+            ], search=None)
+        if q:
+            rows = rows.filter(Q(number__icontains=q) | Q(sale__number__icontains=q))
+        return listing(rows, "Sales returns", [
+            Column("Return", "number"), Column("Receipt", "sale.number"), when,
+            Column("Processed by", "created_by.username"), Column("Refund", "refund_amount", "money"),
+            Column("Method", "get_refund_method_display"),
+        ], detail="sales:return_detail", search="Search return or receipt number")
+
+    if route == "sales:payment_proof_list":
+        rows = PaymentProof.objects.filter(store_id=branch, payment__sale__in=sales).select_related(
+            "payment__sale").defer("image", "reference")
+        if not wide:
+            rows = rows.filter(uploaded_by=request.user)
+        if q:
+            rows = rows.filter(payment__sale__number__icontains=q)
+        status = request.GET.get("status")
+        if status:
+            rows = rows.filter(status=status)
+        return listing(rows, "Payment proofs", [
+            Column("Receipt", "payment.sale.number"), when, Column("Method", "get_method_display"),
+            Column("Amount", "amount", "money"), Column("Status", "get_status_display"),
+        ], filters=[choice_filter(request, "status", "All statuses", PaymentProof.Status.choices)])
+
+    if route == "sales:invoice_series_list":
+        subtitle = "Business-wide series and series assigned to this branch or its terminals"
+        rows = InvoiceSeries.objects.filter(business_entity_id=business, regulatory_approval__business_entity_id=business).filter(
+            Q(scope="taxpayer", store__isnull=True, terminal__isnull=True)
+            | Q(scope="branch", store_id=branch, terminal__isnull=True)
+            | Q(scope="terminal", store_id=branch, terminal__store_id=branch)
+        )
+        if q:
+            rows = rows.filter(Q(prefix__icontains=q) | Q(document_type__icontains=q))
+        return listing(rows, "Invoice series", [
+            Column("Scope", "get_scope_display"), Column("Document", "document_type"),
+            Column("Prefix", "prefix"), Column("Start", "number_start"), Column("End", "number_end"),
+            Column("Next", "next_number"), Column("Status", "get_status_display"),
+        ], search="Search document type or prefix")
+    raise ValueError("Unknown sales route")

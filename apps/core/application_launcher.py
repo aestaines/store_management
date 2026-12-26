@@ -69,8 +69,9 @@ STORE_HOME = "stores:store_management"
 
 def application_navigation(ctx, current):
     """Split the already filtered business menu without creating module grants."""
+    from .store_sales import TOOLS as SALES_TOOLS
     from .store_inventory import TOOLS
-    routes = ("dashboard:index", "catalog:product_list", "inventory:overview", *TOOLS)
+    routes = ("dashboard:index", "catalog:product_list", "inventory:overview", *TOOLS, *SALES_TOOLS)
     urls = [reverse(route) for route in routes]
     menu = ctx["nav"]
     visible = {item["href"]: item for item in menu if item["type"] == "link"}
@@ -78,19 +79,20 @@ def application_navigation(ctx, current):
     ready = {card["href"] for card in launcher.get("available", ())}
     # Dashboard has its own reviewed page policy in build_navigation.
     ready.add(urls[0])
-    links = [visible[url] for url in urls if url in visible and url in ready]
+    links = [visible[url] for url in urls[:3] if url in visible and url in ready]
     # Additional pages pass their own combined authorization in build_navigation.
     # An operator can have movements access without an overview grant.
     links.extend(dict(visible[reverse(route)], description=description)
-                 for route, description in TOOLS.items() if reverse(route) in visible)
+                 for route, description in {**TOOLS, **SALES_TOOLS}.items() if reverse(route) in visible)
     groups = []
-    for label, paths in (("Overview", urls[:1]), ("Catalog", urls[1:2]), ("Inventory", urls[2:])):
+    for label, paths in (("Overview", urls[:1]), ("Catalog", urls[1:2]), ("Inventory", urls[2:3 + len(TOOLS)]),
+                         ("Sales", urls[3 + len(TOOLS):])):
         entries = [link for link in links if link["href"] in paths]
         if entries:
             groups.append({"label": label, "links": entries})
     ctx["store_groups"] = groups
     ctx["store_links"] = links
-    store_page = current == STORE_HOME or current in routes or current.startswith(("catalog:", "inventory:"))
+    store_page = current == STORE_HOME or current in routes or current.startswith(("catalog:", "inventory:", "sales:"))
     home = dict(menu[0], label="All Applications", icon="fa-grip")
     if store_page:
         ctx["nav"] = [home]

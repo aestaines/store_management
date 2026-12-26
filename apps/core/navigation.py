@@ -144,9 +144,11 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
 
     from apps.catalog.secure_products import enabled as catalog_enabled, products_visible
 
-    from . import store_inventory
+    from . import store_inventory, store_sales
 
     def visible(item):
+        if item["url"] in store_sales.TOOLS and store_sales.enabled():
+            return store_sales.visible(user, operational_workspace, item["url"])
         if item["url"] in store_inventory.TOOLS and store_inventory.enabled():
             return store_inventory.visible(user, operational_workspace, item["url"])
         if catalog_enabled() and item["url"].startswith("catalog:"):

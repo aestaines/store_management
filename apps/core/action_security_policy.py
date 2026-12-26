@@ -6,7 +6,7 @@ Unknown and unreviewed actions are denied by default.
 
 from enum import Enum
 
-from .action_registry import BY_KEY, INVENTORY, CATALOG
+from .action_registry import BY_KEY, INVENTORY, CATALOG, SALES
 
 
 class ActionSecurity(str, Enum):
@@ -17,6 +17,8 @@ class ActionSecurity(str, Enum):
 
 
 _OPERATIONAL = frozenset({
+    f"{SALES}.transactions.view",
+    f"{SALES}.held.view",
     f"{INVENTORY}.stock.view",
     f"{INVENTORY}.movements.view",
     f"{INVENTORY}.transfers.view",
@@ -38,6 +40,12 @@ _OPERATIONAL = frozenset({
 
 
 _SENSITIVE = frozenset({
+    f"{SALES}.transactions.view_branch",
+    f"{SALES}.held.view_branch",
+    f"{SALES}.returns.view",
+    f"{SALES}.returns.view_branch",
+    f"{SALES}.payment_proofs.view",
+    f"{SALES}.payment_proofs.view_branch",
     f"{INVENTORY}.stock.adjust",
     f"{INVENTORY}.transfers.create",
     f"{INVENTORY}.counts.apply",
@@ -61,6 +69,7 @@ _SENSITIVE = frozenset({
 
 
 _OWNER_CONTROLLED = frozenset({
+    f"{SALES}.invoice_series.view",
     f"{CATALOG}.cleanup.view",
     f"{CATALOG}.cleanup.execute",
 })

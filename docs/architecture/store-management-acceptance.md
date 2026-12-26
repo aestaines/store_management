@@ -66,3 +66,21 @@ To return to the previous route behavior, set `ERP_STORE_INVENTORY_ENABLED` to `
 | Expenses and reporting | Expense recording, branch reports, financial visibility and exports |
 
 These are integration targets. Existing legacy pages can have different permissions. Test the menu, direct requests, data scope, writes, exports and revocation for each workflow before enabling it in the new launcher.
+
+## Sales read pilot
+
+Use a local development database with the business workspace enabled and a subscription covering Sales and its dependencies. Set `ERP_STORE_SALES_READ_ENABLED=true` and restart Django. Preview `python manage.py sync_operational_capabilities`, review the additions and repeat with `--apply`. Run `python manage.py prepare_store_sales` and review the database and proposed changes before repeating with `--apply`. Expect five pages and nine actions. Neither command assigns permissions. Resolve missing registry entries or retained grants before activation.
+
+In Position permissions grant the page and its basic view action together. Use a test position. Check both the sidebar and cards after selecting the branch.
+
+| Page | Basic access | Additional permission |
+| --- | --- | --- |
+| Transactions | Own sales and line items | Include other cashiers at this branch |
+| Held sales | Own labels and locations | Include other cashiers at this branch |
+| Sales returns | Returns processed by this user | Include other processors at this branch |
+| Payment verification | Status of own uploads linked to sales | Include other uploaders at this branch |
+| Invoice series | Owner only, business and selected branch ranges | None |
+
+Verify a second cashier's transaction is hidden and its detail URL returns 404 until the branch permission is added. Switch branches and verify the old receipt is inaccessible. Revoke basic access and confirm direct requests are denied even with branch access.
+
+While enabled, these five pages replace legacy views for all users. Held cart resume and discard, return creation, proof images and decisions, and invoice series maintenance are unavailable on those routes. POS checkout and receipt printing retain their separate legacy rules. Keep the pilot off in live stores. Set the flag to false and restart to restore the legacy routes. Definitions and grants remain stored.

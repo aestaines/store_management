@@ -14,4 +14,7 @@ def reviewed_branch_reads():
         routes["catalog"] = ("catalog:product_list", "Products", products_visible)
     if inventory_enabled():
         routes["inventory"] = ("inventory:overview", "Stock overview", overview_visible)
+    from . import store_sales
+    if store_sales.enabled():
+        routes["sales"] = ("sales:sale_list", "Transactions", store_sales.transactions_visible)
     return routes
