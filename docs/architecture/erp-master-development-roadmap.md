@@ -1,0 +1,65 @@
+# AESBizNiz ERP — Master Development Roadmap
+
+Approved direction: 2026-12-26. This is a living implementation guide, not a release-date commitment. The [secure workspace architecture](secure-business-workspace.md) governs security and architecture; this roadmap governs sequencing and acceptance. Record deviations explicitly.
+
+## Product strategy
+
+One industry-extensible SaaS ERP, one login, multiple authorized businesses and independently navigable applications. Use a modular Django monolith, shared services and tenant-scoped data. Industry solutions and suites group reusable applications; applications contain submodules and action capabilities. Complete one commercially useful application before expanding. Preserve working retail functionality and existing data; no unnecessary database reset or wholesale rewrite.
+
+## Current baseline
+
+Business-first workspace committed at 0c9e8df; user reported 53 targeted automated tests and 24 manual checks passed. Full CI and unchanged security dependencies are not independently confirmed here. Architecture decisions committed at 08643a5 and 6fc9dd5. Feature activation and production merge remain gated. Local OTP settings and review artifacts must not be committed.
+
+## Immediate milestone ERP-APP-01
+
+| Batch | Deliverable | Acceptance gate |
+|---|---|---|
+| APP-01A | Inventory existing registry, routes, plans, capabilities; extend stable application metadata | Idempotent registration, unique keys, dependency validation, migration compatibility, default-deny new grants |
+| APP-01B | Industry and suite grouping, catalog metadata | One application can belong to multiple suites without duplicate grants or records |
+| APP-01C | Business home, launcher, available/locked/coming-soon states | Owners see authorized catalog; operational staff see permitted apps; no tenant data in previews |
+| APP-01D | Application context and switcher | Business/branch/warehouse/terminal scope validated; stale tabs and active POS protected |
+| APP-01E | Dedicated dashboards and registry-driven navigation | Correct sidebar, direct URL guards, responsive UI, all themes |
+| APP-01F | Subscription and capability integration | Verified effective upgrades unlock entitled released apps only; downgrade/revocation restricts access; no automatic personnel grant expansion |
+| APP-01G | Integrate existing retail routes and services | POS, catalog, inventory, purchasing and sales regression; no duplicate implementation |
+| APP-01H | Security and release-readiness review | Cross-tenant, direct API, export, file access, stale forms, OTP, plan changes, CI and UI acceptance |
+
+Implement in small reviewed batches. Inspect current source before choosing schema or moving folders. A metadata-only application is not a working product.
+
+## Product delivery sequence
+
+| Stage | Scope | Dependency / exit criterion |
+|---|---|---|
+| 0 | Secure shared platform | Authentication, tenant isolation, membership, OTP, recovery, audit, subscriptions, capability and workspace controls validated |
+| 1 | ERP-APP-01 | Launcher, catalog, application-specific navigation and scope gates accepted |
+| 2 | Commercial Retail/POS | End-to-end sales, payments, returns, terminal shifts, receipts, stock and necessary procurement dependencies; independent regulatory validation |
+| 3 | Inventory and Procurement expansion | Catalog, warehouses, movements, transfers, counts, expiry, suppliers, purchasing and receiving |
+| 4 | Human Capital | HRIS and recruitment first, then schedules/attendance/leave, then payroll using approved time and compensation; validate local statutory requirements |
+| 5 | Finance | Accounting, expenses, receivables/payables, ledger, reporting; controlled postings from retail and payroll |
+| 6 | Education | Admissions/enrollment, SIS, academic periods, curriculum, class schedules, grades, school finance, student/parent/faculty portals; evaluate LMS integration versus native implementation |
+| 7 | Transportation | Fleet, drivers, routes, schedules, dispatch, ticketing, fuel, maintenance and trip finance |
+| 8 | Automotive | Vehicles, appointments, estimates, job orders, workshop, parts, car wash/detailing, invoices and warranty |
+| 9 | Further expansion | Commerce, delivery/logistics, collaboration, BI and future industries according to dependencies and commercial priorities |
+
+Stages are priority guidance, not rigid dependencies: minimum inventory and purchasing functionality needed for POS must ship with POS. Existing collaboration features remain supported. Do not start multiple unfinished industry products merely to populate the catalog.
+
+## Subscription and application catalog
+
+Released + entitled + authorized + valid scope: open. Released but unsubscribed: locked with upgrade details for owners/authorized administrators. Missing personal permission: hidden by default. Unreleased: optional coming-soon preview, never purchasable as working functionality. Maintenance: temporarily unavailable. Separate catalog visibility, release readiness, business entitlement and personal capabilities.
+
+Upgrade flow: authorized billing actor selects plan, reviews pricing and effective date, submits payment/approval, verified activation updates entitlements, launcher refreshes, personnel grants remain separately controlled. Downgrade preserves records subject to retention rules; define in-flight operation handling and authorized export/retention access before rollout. Actual plan names, prices, proration and payment automation require separate approval.
+
+## Definition of done per application
+
+- Approved scope, data ownership, dependencies, capability and operational scope matrix.
+- Tenant isolation at queries, views, APIs, mutations, exports and files; no platform-admin tenant operational access by default.
+- Professional responsive UI, dedicated dashboard/navigation, shared themes and accessible controls.
+- Incremental migrations, rollback/recovery plan, idempotent integrations, audit trail.
+- Scoped automated tests, security regression, CI and user UI acceptance; no obsolete tests silently removed to hide failures.
+- User/admin documentation, setup and demo data, operational support and applicable compliance review.
+- Release status only changed after explicit readiness review. No claim of production compliance solely from automated tests.
+
+## Working agreement and change control
+
+Developer inspects source, implements scoped changes, writes tests, reviews CI and documents functionality. Master Alex performs local UI/business acceptance and approves functionality. Routine safe scoped work may proceed without repeated approvals; stop for failures, security/data risks or merge decisions. Use targeted CI for scoped changes and broader DB/security regression for schema/auth/permission changes. Documentation-only changes should not trigger unnecessary application regression when workflow policy permits.
+
+Keep development branch until acceptance and merge readiness. Never commit local OTP settings, credentials, or temporary review artifacts. Maintain this roadmap and architecture document when approved requirements change. Record actual commit, test results, blockers and acceptance evidence per batch; do not mark planned features implemented.
