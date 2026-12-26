@@ -122,24 +122,29 @@ class StorePosTests(TestCase):
         self.assertIn("1 pages, 5 actions, 0 changes. No grants assigned.", output.getvalue())
         self.assertEqual(self.client.get(self.pos).status_code, 403)
 
-    def held_access(self, *codes):
+    def sales_access(self, resource_code, *codes):
+        page_key = "sales." + ("payment_verification" if resource_code == "payment_proofs" else resource_code)
         page, _ = RegisteredPage.objects.update_or_create(
-            key="sales.held", defaults={"module_id": SALES, "label": "Held sales", "is_active": True})
-        for name in BY_KEY["sales.held"].routes:
+            key=page_key, defaults={"module_id": SALES, "label": BY_KEY[page_key].label, "is_active": True})
+        for name in BY_KEY[page_key].routes:
             PageRoute.objects.update_or_create(route_name=name, slug="", defaults={"page": page})
-        self.held_page = JobPositionPageAccess.objects.create(position=self.position, page=page, is_allowed=True)
-        resource, _ = ModuleResource.objects.get_or_create(module_id=SALES, code="held", defaults={"name": "Held"})
-        self.held_grants = {}
+        access = JobPositionPageAccess.objects.create(position=self.position, page=page, is_allowed=True)
+        resource, _ = ModuleResource.objects.get_or_create(module_id=SALES, code=resource_code, defaults={"name": resource_code})
+        grants = {}
         for contract in SALES_ACTIONS:
-            if contract.resource != "held":
+            if contract.resource != resource_code:
                 continue
             action, _ = CapabilityAction.objects.get_or_create(
                 code=contract.action, defaults={"name": contract.action})
             cap, _ = ResourceCapability.objects.update_or_create(resource=resource, action=action,
                                                                   defaults={"is_active": True})
             if action.code in codes or action.code == "view":
-                self.held_grants[action.code] = JobPositionCapability.objects.create(
+                grants[action.code] = JobPositionCapability.objects.create(
                     position=self.position, capability=cap)
+        return access, grants
+
+    def held_access(self, *codes):
+        self.held_page, self.held_grants = self.sales_access("held", *codes)
         self.open_pos()
         self.acquire()
 
@@ -285,3 +290,100 @@ class StorePosTests(TestCase):
         grant.delete()
         self.assertEqual(self.client.get(receipt).status_code, 404)
         self.assertEqual(self.post("preview", cart).status_code, 403)
+
+    def test_store_cycle_receiving_to_verified_sale_and_partial_return(self):
+        """Connect purchasing services and transfer ledger to actual workspace requests."""
+        from datetime import date
+        from decimal import Decimal
+        from io import BytesIO
+        from unittest.mock import patch
+        from django.core.files.storage import InMemoryStorage
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        from apps.inventory.models import StockLevel, StockMovement
+        from apps.inventory.services import transfer_stock
+        from apps.purchases import services as buying
+        from apps.purchases.selectors import supplier_balance
+        from apps.sales.models import PaymentProof, ReturnRequest
+        from apps.suppliers.models import Supplier
+
+        levels = StockLevel.objects.filter(variant=self.variant)
+        levels.update(quantity=0)
+        supplier = Supplier.objects.create(business_entity=self.business, name="Cycle supplier")
+        line = {"variant": self.variant, "quantity": 12, "unit_cost": 5}
+        order = buying.save_order(user=self.staff, supplier=supplier, warehouse=self.warehouse,
+                                  order_date=date.today(), expected_date=None, discount_amount=0,
+                                  tax_rate=0, notes="", lines=[line])
+        buying.submit(order, self.staff)
+        buying.approve(order, self.owner)
+        buying.receive(order, self.staff, [{"item": order.items.get(), "quantity": 10}])
+        self.assertEqual(order.items.get().remaining_quantity, 2)
+        buying.create_return(supplier=supplier, warehouse=self.warehouse, lines=[dict(line, quantity=1)],
+                             reason="Damaged package", user=self.staff, purchase_order=order)
+        self.assertEqual(supplier_balance(supplier), 45)
+        buying.record_payment(supplier=supplier, user=self.owner, amount=45, method="cash", purchase_order=order)
+        self.assertEqual(supplier_balance(supplier), 0)
+        self.assertEqual(order.balance_due, 0)
+        transfer_stock(from_warehouse=self.warehouse, to_warehouse=self.sibling_warehouse,
+                       lines=[(self.variant, 2)], user=self.staff)
+        self.assertEqual(levels.get(warehouse=self.warehouse).quantity, 7)
+        self.assertEqual(levels.get(warehouse=self.sibling_warehouse).quantity, 2)
+
+        storage = patch.object(PaymentProof._meta.get_field("image"), "storage", InMemoryStorage())
+        storage.start()
+        self.addCleanup(storage.stop)
+        self.allow("checkout")
+        self.sales_access("transactions")
+        self.sales_access("returns", "request", "approve")
+        self.sales_access("payment_proofs", "view_branch", "view_image", "approve")
+        self.held_access("hold", "resume")
+        self.data["items"][0]["quantity"] = 2
+        held = self.park()
+        self.assertEqual(levels.get(warehouse=self.warehouse).quantity, 7)
+        total = self.post("preview", self.data).json()["totals"]["total"]
+        payment = dict(method="gcash", amount=total, payment_key=str(uuid4()), reference="CYCLE-001")
+        photo = BytesIO()
+        Image.new("RGB", (3, 3), "blue").save(photo, "PNG")
+        upload = self.client.post(reverse("sales:api_payment_proof_upload"), dict(
+            payment, checkout_key=self.data["key"],
+            image=SimpleUploadedFile("proof.png", photo.getvalue(), content_type="image/png")), **self.headers)
+        self.assertEqual(upload.status_code, 201, upload.content[:300])
+        cart = dict(self.data, hold_id=held.pk, hold_version=held.updated_at.isoformat(), payments=[payment])
+        response = self.post("checkout", cart)
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.assertTrue(self.post("checkout", cart).json()["duplicate"])
+        self.assertFalse(StockReservation.objects.filter(warehouse=self.warehouse).exists())
+        self.assertEqual(levels.get(warehouse=self.warehouse).quantity, 5)
+        sale = Sale.objects.get()
+        self.assertEqual(sale.total, Decimal(total))
+        self.assertEqual(self.client.get(response.json()["receipt_url"]).status_code, 200)
+        proof = PaymentProof.objects.get(payment__sale=sale)
+        item = sale.items.get()
+        form = reverse("sales:return_create", args=[sale.pk])
+        ctx = self.client.get(form).context
+        data = {"workspace_revision": ctx["revision"], "snapshot": ctx["snapshot"], "reason": "Extra unit",
+                "refund_method": "gcash", f"qty_{item.pk}": 1, f"condition_{item.pk}": "resellable",
+                f"restock_{item.pk}": "on"}
+        self.assertEqual(self.client.post(form, data).status_code, 302)
+        self.assertEqual(levels.get(warehouse=self.warehouse).quantity, 5)
+
+        self.client.force_login(self.owner)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(self.switch, {"branch": self.branch.pk})
+        detail = reverse("sales:payment_proof_detail", args=[proof.pk])
+        ctx = self.client.get(detail).context
+        self.assertRedirects(self.client.post(reverse("sales:payment_proof_approve", args=[proof.pk]), {
+            "workspace_revision": ctx["revision"], "snapshot": ctx["snapshot"]}), detail)
+        proof.refresh_from_db()
+        self.assertEqual(proof.status, "verified")
+        queue = reverse("sales:return_start")
+        proposal = ReturnRequest.objects.get()
+        self.client.post(queue, {"workspace_revision": self.client.get(queue).context["revision"],
+                                 "decision": "approve", "proposal": proposal.pk})
+        proposal.refresh_from_db()
+        self.assertEqual(proposal.result.refund_amount, proposal.amount)
+        self.assertEqual(levels.get(warehouse=self.warehouse).quantity, 6)
+        self.assertEqual(levels.get(warehouse=self.sibling_warehouse).quantity, 2)
+        for level in levels:
+            moves = StockMovement.objects.filter(warehouse=level.warehouse, variant=self.variant)
+            self.assertEqual(sum(move.quantity for move in moves), level.quantity)

@@ -173,8 +173,11 @@ Use one test business, two branches, two staff accounts and a second business as
 Run focused tests during development. Keep the full MySQL and browser checks for the integrated branch, including migrations and access control. For example, from the project root in PowerShell run:
 
 ```powershell
+python manage.py test apps.core.test_store_pos.StorePosTests.test_store_cycle_receiving_to_verified_sale_and_partial_return --keepdb
 python manage.py test apps.core.test_store_sales apps.core.test_store_pos --keepdb
 python manage.py test apps.sales.tests --tag legacy_sales --keepdb
 ```
+
+The first test covers purchasing and stock transfers through services and the sale, proof and return through Django requests. It does not test the purchasing screens or authorize staff for those operations. It verifies that the movement ledger reconciles at both locations after a partial customer refund.
 
 The four role-based payment proof suites cover the fallback routes when Sales workspace is off. They are tagged separately because their cross-store expectations must never be used as acceptance criteria for the workspace. Retire them only when the corresponding fallback is removed. A full run includes both modes. A passing smoke run does not certify the complete purchasing-to-close cycle.
