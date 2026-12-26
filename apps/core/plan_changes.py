@@ -238,7 +238,8 @@ def apply_due(pk, business_id, *, check_only=False):
         if check_only:
             return "ready"
         sub.is_active = False
-        sub.save(update_fields=["is_active"])
+        sub.closure = "cancelled"
+        sub.save(update_fields=["is_active", "closure"])
         change.status = "cancelled"
         message = "Cancellation completed at the end of the term."
     else:

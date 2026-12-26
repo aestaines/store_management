@@ -75,7 +75,10 @@ def index(request):
     active = Q(businesssubscription__is_active=True, businesssubscription__plan__is_active=True)
     filters = {
         "Unenrolled": Q(businesssubscription__isnull=True),
-        "Paused": Q(businesssubscription__is_active=False) | Q(businesssubscription__plan__is_active=False),
+        "Paused": Q(businesssubscription__closure="") & (
+            Q(businesssubscription__is_active=False) | Q(businesssubscription__plan__is_active=False)),
+        "Terminated": Q(businesssubscription__closure="terminated"),
+        "Cancelled": Q(businesssubscription__closure="cancelled"),
         "Scheduled": active & Q(businesssubscription__starts_at__gt=now),
         "Expired": active & Q(businesssubscription__ends_at__lte=now),
         "Active": active & Q(businesssubscription__starts_at__lte=now) & (
@@ -332,7 +335,7 @@ class TermsForm(forms.Form):
 def _snapshot(sub):
     if not sub:
         return {}
-    return {"plan": sub.plan_id, "active": sub.is_active, "start": sub.starts_at.isoformat(),
+    return {**({"closure": sub.closure} if sub.closure else {}), "plan": sub.plan_id, "active": sub.is_active, "start": sub.starts_at.isoformat(),
             "end": sub.ends_at.isoformat() if sub.ends_at else None,
             "suspended": sorted(sub.suspended_modules.values_list("pk", flat=True))}
 
@@ -377,6 +380,10 @@ def manage(request, pk):
     initial = {"state": "paused" if sub and not sub.is_active else "active",
                "ends_at": sub.ends_at if sub else None, "suspended": before.get("suspended", [])}
     form = TermsForm(request.POST if posting else None, initial=initial)
+    if sub and sub.closure:
+        form.fields["state"].choices = [("reactivate", "Reactivate with a new term")]
+        form.initial.update(state="reactivate", ends_at=None)
+        form.fields["ends_at"].required = True
     form.fields["suspended"].choices = sorted(
         ((k, catalog[k]["label"]) for k in keys if k != "aes.platform.help"), key=lambda x: x[1])
     previous = {m.pk: m.definition.get("label", m.pk) for m in sub.plan.modules.all()} if sub else {}
@@ -386,12 +393,17 @@ def manage(request, pk):
         data = form.cleaned_data
         now = timezone.now()
         end = data["ends_at"]
-        if (sub and sub.planchangerequest_set.filter(status="scheduled").exists()
+        reopening = bool(sub and sub.closure)
+        if reopening and outstanding:
+            form.add_error(None, "Resolve the outstanding statement before reactivation.")
+        elif reopening and not (set(before["suspended"]) & keys) <= set(data["suspended"]):
+            form.add_error(None, "Keep all existing module suspensions during reactivation. Review them separately.")
+        elif (sub and sub.planchangerequest_set.filter(status="scheduled").exists()
                 and (sub.plan_id != plan.pk or sub.ends_at != end)):
             form.add_error(None, "Resolve the scheduled change before replacing the plan or end date.")
         elif outstanding and (sub.plan_id != plan.pk or sub.ends_at != end):
             form.add_error(None, "Resolve the outstanding statement before changing its plan or end date.")
-        elif end and end <= max(now, sub.starts_at if sub else now):
+        elif end and end <= max(now, sub.starts_at if sub and not reopening else now):
             form.add_error("ends_at", "Choose a future end after the subscription starts, or leave it blank.")
         else:
             suspended = set(data["suspended"])
@@ -406,7 +418,10 @@ def manage(request, pk):
                 sub = sub or BusinessSubscription(business=business, starts_at=now)
                 sub.plan = plan
                 sub.ends_at = end
-                sub.is_active = data["state"] == "active"
+                if reopening:
+                    sub.starts_at = now
+                    sub.closure = ""
+                sub.is_active = data["state"] in {"active", "reactivate"}
                 sub.save()
                 # A downgrade must not silently clear a suspension if the module returns later.
                 retained = set(before.get("suspended", [])) - keys
@@ -453,3 +468,55 @@ def presentation(request, pk):
         messages.success(request, "Plan presentation updated. Subscription terms are unchanged.")
         return redirect("core:subscription_plans")
     return render(request, "core/subscriptions/presentation.html", {"form": form, "plan": plan})
+
+
+class TerminationForm(forms.Form):
+    reason = forms.CharField(max_length=250, label="Reason visible to the business owner",
+                             widget=forms.Textarea(attrs={"class": "form-control", "rows": 3}))
+    acknowledge = forms.BooleanField(label="I understand that subscribed module access will stop immediately.")
+
+
+@platform_only
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def terminate(request, pk):
+    from .notices import notify_business
+    from .plan_changes import locked_subscription, log
+
+    sub = locked_subscription(pk)
+    if sub.closure:
+        messages.warning(request, "This subscription is already closed.")
+        return redirect("core:subscription_manage", pk)
+    if sub.billingstatement_set.filter(status__in=["open", "review"]).exists():
+        messages.error(request, "Resolve the outstanding statement before termination.")
+        return redirect("core:subscription_manage", pk)
+    changes = list(sub.planchangerequest_set.select_for_update().filter(
+        status__in=["pending", "scheduled"]).order_by("pk"))
+    form = TerminationForm(request.POST if request.method == "POST" else None)
+    token = None
+    if form.is_valid():
+        before = _snapshot(sub)
+        reason = form.cleaned_data["reason"]
+        proposal = {"business": pk, "code": sub.business.code, "owner": sub.business.primary_owner_id,
+                    "subscription": sub.pk, "before": before, "reason": reason,
+                    "requests": [[c.pk, c.status, c.target_id] for c in changes]}
+        token = _review(request, form, proposal)
+        if token is None:
+            for change in changes:
+                change.status = "superseded"
+                change.reason = "Closed by subscription termination."
+                change.save(update_fields=["status", "reason", "updated_at"])
+                log(request, change)
+            sub.is_active = False
+            sub.closure = "terminated"
+            sub.save(update_fields=["is_active", "closure"])
+            record(Action.CONFIG, "core", request=request, instance=sub, old=before,
+                   new={**_snapshot(sub), "business_id": pk, "closed_requests": [c.pk for c in changes]},
+                   message=reason)
+            notify_business(sub.business, "subscription", "Subscription terminated",
+                            f"{sub.business.code} · Access ended immediately. {reason}")
+            messages.success(request, "Subscription terminated for " + sub.business.code + ".")
+            return redirect("core:subscription_manage", pk)
+    return render(request, "core/subscriptions/terminate.html", {
+        "form": form, "token": token, "business": sub.business, "sub": sub, "changes": changes,
+    })

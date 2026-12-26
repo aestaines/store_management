@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Terminate subscription{% endblock %}
+{% block heading %}{% if token %}Review termination{% else %}Terminate subscription{% endif %}{% endblock %}
+{% block content %}
+<section class="card card-body mx-auto" style="max-width:48rem">
+  <h2 class="h4">{{ business.business_name|default:business.registered_name }} · {{ business.code }}</h2>
+  <p>{{ sub.plan.public_name }} v{{ sub.plan.version }} · {{ sub.plan.terms }}</p>
+  <div class="alert alert-danger">
+    <strong>Subscribed module access ends immediately on confirmation.</strong>
+    <div>Business records and payment history are retained. Termination does not issue a refund.</div>
+  </div>
+  {% if changes %}
+  <h3 class="h6">Requests that will close</h3>
+  <ul>{% for change in changes %}
+    <li>#{{ change.pk }} · {{ change.status|capfirst }} · {% if change.proposal.kind == "cancel" %}Cancellation{% else %}{{ change.target.public_name }} v{{ change.target.version }}{% endif %}</li>
+  {% endfor %}</ul>
+  {% endif %}
+  <form method="post">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% if token %}
+      {% for field in form %}{{ field.as_hidden }}{% endfor %}
+      <input type="hidden" name="confirm" value="{{ token }}">
+      <h3 class="h6">Message to the owner</h3>
+      <p class="text-break">{{ form.cleaned_data.reason }}</p>
+    {% else %}
+      {{ form.reason.label_tag }}{{ form.reason }}{{ form.reason.errors }}
+      <div class="my-3">{{ form.acknowledge }} {{ form.acknowledge.label_tag }}{{ form.acknowledge.errors }}</div>
+    {% endif %}
+    <div class="d-flex flex-wrap justify-content-end gap-2">
+      <a class="btn btn-outline-secondary" href="{% url 'core:subscription_manage' business.pk %}">Go back</a>
+      <button class="btn btn-danger">{% if token %}Confirm immediate termination{% else %}Review termination{% endif %}</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

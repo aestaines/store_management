@@ -78,6 +78,8 @@ class BusinessSubscription(models.Model):
     is_active = models.BooleanField(default=True)
     suspended_modules = models.ManyToManyField(RegisteredModule, blank=True, related_name="+")
     compatibility = models.BooleanField(default=False)
+    closure = models.CharField(max_length=10, blank=True, default="",
+                               choices=[("cancelled", "Cancelled"), ("terminated", "Terminated")])
 
     class Meta:
         default_permissions = ()
@@ -85,6 +87,10 @@ class BusinessSubscription(models.Model):
             models.CheckConstraint(
                 condition=models.Q(ends_at__isnull=True) | models.Q(ends_at__gt=models.F("starts_at")),
                 name="core_valid_subscription_dates",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(closure="") | models.Q(is_active=False, closure__in=["cancelled", "terminated"]),
+                name="core_closed_subscription_inactive",
             ),
         ]
 

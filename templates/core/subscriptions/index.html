@@ -29,6 +29,7 @@
         <td class="d-none d-lg-table-cell">{{ sub.starts_at|date:"M j, Y"|default:"—" }}</td>
         <td class="d-none d-md-table-cell">{% if sub %}{{ sub.ends_at|date:"M j, Y H:i"|default:"Open-ended" }}{% else %}—{% endif %}</td>
         <td>{% if not sub %}<span class="org-pill is-inactive">Unenrolled</span>
+        {% elif sub.closure %}<span class="org-pill is-inactive">{{ sub.get_closure_display }}</span>
         {% elif not sub.is_active or not sub.plan.is_active %}<span class="org-pill is-pending">Paused</span>
         {% elif sub.starts_at > now %}<span class="org-pill">Scheduled</span>
         {% elif sub.ends_at and sub.ends_at <= now %}<span class="org-pill is-inactive">Expired</span>

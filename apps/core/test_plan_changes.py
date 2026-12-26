@@ -189,3 +189,69 @@ class OwnerPlanChanges(TestCase):
         item.refresh_from_db()
         self.assertEqual(item.status, "blocked")
         self.assertEqual(self.sub.plan, self.old)
+
+    def termination_review(self):
+        self.client.force_login(self.admin)
+        url = reverse("core:subscription_terminate", args=[self.business.pk])
+        data = {"reason": "Closed by request", "acknowledge": "on"}
+        review = self.client.post(url, data)
+        self.assertContains(review, "Confirm immediate termination")
+        self.sub.refresh_from_db()
+        self.assertTrue(self.sub.is_active)
+        return url, dict(data, confirm=review.context["token"])
+
+    def test_termination_requires_review_and_supersedes_plan_changes(self):
+        item = self.submit()
+        url = reverse("core:subscription_terminate", args=[self.business.pk])
+        self.assertEqual(self.client.get(url).status_code, 403)
+        url, data = self.termination_review()
+        self.assertContains(self.client.post(url, dict(data, reason="Changed")), "review expired or changed")
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.sub.refresh_from_db()
+        item.refresh_from_db()
+        self.assertFalse(self.sub.is_active)
+        self.assertEqual(self.sub.closure, "terminated")
+        self.assertEqual(item.status, "superseded")
+        self.assertEqual(self.client.post(self.decision, {"decision": "approve", "reason": "Old"}).status_code, 403)
+        self.assertEqual(self.client.get(reverse("core:subscription_issue", args=[self.business.pk])).status_code, 302)
+        self.client.force_login(self.owner)
+        self.select(self.business)
+        self.assertContains(self.client.get(reverse("core:my_subscription")), "Terminated")
+
+    def test_changed_request_and_open_bill_block_termination(self):
+        item, _ = self.cancel()
+        url, data = self.termination_review()
+        item.status = "withdrawn"
+        item.save()
+        self.assertContains(self.client.post(url, data), "review expired or changed")
+        url, data = self.termination_review()
+        BillingStatement.objects.create(subscription=self.sub, plan=self.old, amount=100,
+            cycle="monthly", due=timezone.localdate(), previous_end=self.sub.ends_at, status="review")
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.sub.refresh_from_db()
+        self.assertTrue(self.sub.is_active)
+
+    def test_reactivate_requires_new_term_and_preserves_suspensions(self):
+        self.sub.suspended_modules.add("aes.retail.catalog")
+        start = self.sub.starts_at
+        url, data = self.termination_review()
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        manage = reverse("core:subscription_manage", args=[self.business.pk])
+        self.assertContains(self.client.get(manage), "Reactivate subscription")
+        terms = {"plan": self.new.pk, "state": "active", "reason": "New contract"}
+        self.assertTrue(self.client.post(manage, terms).context["form"].errors)
+        terms.update(state="reactivate", ends_at=(timezone.localtime()+timedelta(days=31)).strftime("%Y-%m-%dT%H:%M:%S"))
+        self.assertContains(self.client.post(manage, terms), "Keep all existing module suspensions")
+        terms.update(suspended=["aes.retail.catalog"])
+        review = self.client.post(manage, terms)
+        self.assertContains(review, "Confirm reactivation")
+        self.assertEqual(self.client.post(manage, dict(terms, confirm=review.context["token"])).status_code, 302)
+        self.sub.refresh_from_db()
+        self.assertTrue(self.sub.is_active)
+        self.assertEqual(self.sub.closure, "")
+        self.assertGreater(self.sub.starts_at, start)
+        self.assertEqual(self.sub.plan_id, self.new.pk)
+        self.assertTrue(self.sub.suspended_modules.filter(pk="aes.retail.catalog").exists())
+        self.client.post(url, data)
+        self.sub.refresh_from_db()
+        self.assertTrue(self.sub.is_active)

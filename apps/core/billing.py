@@ -135,8 +135,8 @@ def issue(request, pk):
     lock_business_for_operation(pk)
     sub = get_object_or_404(BusinessSubscription.objects.select_for_update(), business_id=pk, business__is_active=True)
     if (sub.planchangerequest_set.filter(status="scheduled").exists()
-            or (not sub.is_active and sub.planchangerequest_set.filter(status="cancelled").exists())):
-        messages.warning(request, "Resolve scheduled changes or reactivate the cancelled subscription before billing.")
+            or sub.closure):
+        messages.warning(request, "Resolve scheduled changes or reactivate the closed subscription before billing.")
         return redirect("core:subscription_manage", pk)
     existing = sub.billingstatement_set.filter(status__in=["open", "review"]).first()
     if existing:
@@ -158,7 +158,7 @@ def issue(request, pk):
 
 
 def _settle(bill, sub, payment, user):
-    if sub.plan_id != bill.plan_id or sub.ends_at != bill.previous_end:
+    if sub.closure or sub.plan_id != bill.plan_id or sub.ends_at != bill.previous_end:
         raise ValidationError("Subscription changed. Reconcile this payment against the current terms.")
     now = timezone.now()
     payment.reviewed_by = user

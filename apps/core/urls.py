@@ -5,6 +5,7 @@ from . import plan_changes, module_admin, collaboration, acquisition, directory,
 app_name = "core"
 
 urlpatterns = [
+    path("subscriptions/<int:pk>/terminate/", subscriptions.terminate, name="subscription_terminate"),
     path("my-subscription/<int:pk>/plans/", plan_changes.compare, name="compare_plans"),
     path("subscriptions/changes/", plan_changes.queue, name="plan_changes"),
     path("subscriptions/changes/<int:pk>/", plan_changes.decide, name="decide_plan_change"),

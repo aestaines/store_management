@@ -5,13 +5,19 @@
 {% block content %}
 <section class="card org-panel">
   <div class="org-heading"><div>
-    <h2>{% if token %}Review subscription{% elif sub %}Manage subscription{% else %}Enroll business{% endif %}</h2>
-    <p>{% if sub %}Current plan · {{ sub.plan.code }} v{{ sub.plan.version }} · {{ sub.is_active|yesno:"Enabled,Paused" }} · Start {{ sub.starts_at|date:"M j, Y H:i" }} · {% if sub.ends_at %}Ends {{ sub.ends_at|date:"M j, Y H:i" }}{% else %}No end date{% endif %}{% else %}This business has no subscription.{% endif %}</p>
+    <h2>{% if sub.closure and token %}Review reactivation{% elif sub.closure %}Reactivate subscription{% elif token %}Review subscription{% elif sub %}Manage subscription{% else %}Enroll business{% endif %}</h2>
+    <p>{% if sub %}Current plan · {{ sub.plan.code }} v{{ sub.plan.version }} · {% if sub.closure %}{{ sub.get_closure_display }}{% else %}{{ sub.is_active|yesno:"Enabled,Paused" }}{% endif %} · Start {{ sub.starts_at|date:"M j, Y H:i" }} · {% if sub.ends_at %}{% if sub.closure %}Previous term end{% else %}Ends{% endif %} {{ sub.ends_at|date:"M j, Y H:i" }}{% else %}No end date{% endif %}{% else %}This business has no subscription.{% endif %}</p>
   </div>
     {% if outstanding %}<a class="btn btn-outline-primary" href="{% url 'core:statement' outstanding.pk %}">View statement</a>
+    {% elif sub.closure %}<span class="org-pill is-inactive">{{ sub.get_closure_display }}</span>
     {% elif sub.plan.price and sub.ends_at %}<a class="btn btn-primary" href="{% url 'core:subscription_issue' business.pk %}"><i class="fa-solid fa-file-invoice me-2"></i>Issue statement</a>
     {% elif sub %}<p>Renewal billing requires a priced plan and an end date.</p>{% endif %}
   </div>
+  {% if sub.closure %}
+  <div class="alert alert-warning mx-4">Reactivation starts a new term immediately. Verify payment arrangements first. Enter a future end date and keep existing module suspensions.</div>
+  {% elif sub and not token and not outstanding %}
+  <div class="px-4 pb-3"><a class="btn btn-sm btn-outline-danger" href="{% url 'core:subscription_terminate' business.pk %}">Terminate subscription</a></div>
+  {% endif %}
   {% if not token %}
     <form class="org-toolbar" method="get">
       <label for="choosePlan" class="fw-semibold">Plan revision</label>
@@ -31,7 +37,7 @@
       {% if token %}
         {% for field in form %}{{ field.as_hidden }}{% endfor %}
         <input type="hidden" name="confirm" value="{{ token }}">
-        <p>{{ form.state.value|capfirst }} · {% if sub %}Original start retained{% else %}Starts on confirmation{% endif %} · {% if form.cleaned_data.ends_at %}Ends {{ form.cleaned_data.ends_at|date:"M j, Y H:i" }} ({{ zone }}){% else %}No end date{% endif %}</p>
+        <p>{{ form.state.value|capfirst }} · {% if sub and not sub.closure %}Original start retained{% else %}Starts on confirmation{% endif %} · {% if form.cleaned_data.ends_at %}Ends {{ form.cleaned_data.ends_at|date:"M j, Y H:i" }} ({{ zone }}){% else %}No end date{% endif %}</p>
         <div class="border rounded-3 p-3 mb-3"><h3 class="h6">Effective module access after confirmation</h3><p class="mb-0">Available when subscription is active and within its term · {{ enabled|join:", "|default:"None" }}</p></div>
         {% if not enabled %}<div class="alert alert-warning" role="alert"><strong>No covered modules will be available.</strong> Return to subscription settings if this is not intentional.</div>{% endif %}
         {% if form.state.value == "paused" %}<div class="alert alert-warning">Subscription is paused. Included modules will not be accessible until resumed.</div>{% endif %}
@@ -44,7 +50,7 @@
         {{ form.non_field_errors }}
         <div class="row g-3 my-1">
           <div class="col-md-4">{{ form.state.label_tag }}{{ form.state }}{{ form.state.errors }}</div>
-          <div class="col-md-8">{{ form.ends_at.label_tag }}{{ form.ends_at }}{{ form.ends_at.errors }}<small class="text-muted">{{ zone }} · Leave blank for an open-ended subscription.</small></div>
+          <div class="col-md-8">{{ form.ends_at.label_tag }}{{ form.ends_at }}{{ form.ends_at.errors }}<small class="text-muted">{{ zone }} · {% if sub.closure %}Required for the new term.{% else %}Leave blank for an open-ended subscription.{% endif %}</small></div>
         </div>
         <fieldset class="my-4" id="module-access">
           <legend class="h6 fw-semibold">Included module access</legend>
@@ -101,7 +107,7 @@
     <footer class="org-toolbar border-top justify-content-end">
       {% if token %}<a class="btn btn-outline-secondary" href="{% url 'core:subscription_manage' business.pk %}?plan={{ plan.pk }}">Return to settings</a>{% endif %}
       <a class="btn btn-outline-secondary" href="{% url 'core:subscriptions' %}">Cancel</a>
-      <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="fa-solid fa-check me-2"></i>{% if token %}Confirm subscription{% else %}Review subscription{% endif %}</button>
+      <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="fa-solid fa-check me-2"></i>{% if token and sub.closure %}Confirm reactivation{% elif sub.closure %}Review reactivation{% elif token %}Confirm subscription{% else %}Review subscription{% endif %}</button>
     </footer>
   </form>
   {% endif %}

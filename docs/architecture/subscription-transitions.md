@@ -20,3 +20,11 @@ Schedule the second command every five minutes in the deployment scheduler. For 
 After a downgrade is applied, issue a statement at the new rate and verify the full renewal payment. Cancellation deactivates the subscription and keeps business records. Return to subscription management to arrange later reactivation.
 
 A changed owner, disabled target, conflicting statement or inconsistent terms can block processing. Inspect Plan changes → Scheduled. Resolve the condition and retry or close a blocked request with a reason. Closing leaves the term expired and requires manual reconciliation. Repeated runs skip completed changes.
+
+## Immediate termination and new terms
+
+Platform administrators can terminate a subscription from Manage subscription. Use Pause for temporary restrictions. Resolve open statements and payments under review before termination. Enter a reason suitable for the owner and acknowledge the immediate loss of access. Review the business, plan and affected requests before confirming.
+
+Confirmation closes pending and scheduled requests as superseded. The closed subscription keeps its former dates, billing history, module suspensions and business records. The audit entry records when access ended. No refund is issued.
+
+After termination or completed cancellation, the administrator can choose an active plan revision and supply a future end date. Verify payment arrangements separately. Review and confirm reactivation to start a new term immediately. Existing suspensions must be retained during reactivation and can be reviewed separately afterward.
