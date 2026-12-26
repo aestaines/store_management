@@ -76,10 +76,11 @@ def app_context(request):
         )
         from .collaboration import communication_shortcuts
         mailbox = match.kwargs.get("business_id") if current == "core:messages" else None
-        if ctx["business_workspace_enabled"] and operational_workspace and mailbox is None:
-            mailbox = operational_workspace.business_id
+        if ctx["business_workspace_enabled"]:
+            mailbox = operational_workspace.business_id if operational_workspace else None
         ctx["communication_shortcuts"] = cache(
-            lambda: communication_shortcuts(user, ctx["workspace_branch"], mailbox)
+            lambda: {} if ctx["business_workspace_enabled"] and not mailbox else
+            communication_shortcuts(user, ctx["workspace_branch"], mailbox)
         )
         ctx["notice_preview"] = cache(lambda: preview(user))
         if user.is_superuser:
