@@ -1,3 +1,4 @@
+from dataclasses import asdict
 import json
 
 from django.core.exceptions import ValidationError
@@ -5,8 +6,8 @@ from django.db import transaction
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 
-from apps.core.module_manifests import PLUGINS, SETUP
-from apps.core.registry import synchronize, validate
+from apps.core.module_manifests import SETUP
+from apps.core.registry import deployment_manifest, synchronize
 
 
 class Command(BaseCommand):
@@ -17,16 +18,22 @@ class Command(BaseCommand):
         parser.add_argument("--pages", action="store_true", help="Include functional page metadata.")
         mode = parser.add_mutually_exclusive_group()
         mode.add_argument("--manifest", action="store_true", help="Print validated code definitions as JSON.")
+        mode.add_argument("--applications", action="store_true", help="Print validated application metadata as JSON.")
         mode.add_argument("--apply", action="store_true")
 
     def handle(self, *args, **options):
         apply = options["apply"]
         try:
-            if options["manifest"]:
+            if options["manifest"] or options["applications"]:
                 if options["menus"] or options["pages"]:
-                    raise CommandError("--menus and --pages cannot be combined with --manifest.")
-                self.stdout.write(json.dumps({"modules": validate(PLUGINS), "setup": SETUP},
-                                             sort_keys=True, indent=2))
+                    flag = "--applications" if options["applications"] else "--manifest"
+                    raise CommandError(f"--menus and --pages cannot be combined with {flag}.")
+                modules, applications = deployment_manifest()
+                if options["applications"]:
+                    payload = {"applications": [asdict(app) for app in applications.values()]}
+                else:
+                    payload = {"modules": modules, "setup": SETUP}
+                self.stdout.write(json.dumps(payload, sort_keys=True, indent=2))
                 return
             with transaction.atomic():
                 changes = synchronize(dry_run=not apply)

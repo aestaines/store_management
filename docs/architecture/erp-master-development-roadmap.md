@@ -25,6 +25,14 @@ Business-first workspace committed at 0c9e8df; user reported 53 targeted automat
 
 Implement in small reviewed batches. Inspect current source before choosing schema or moving folders. A metadata-only application is not a working product.
 
+### APP-01A registry checkpoint
+
+The built-in registry preview and apply paths validate application references before module writes. Run `python manage.py sync_module_registry --applications` to inspect the ordered application definitions without writing data. The existing `--manifest` export retains its modules and setup fields. Custom plugin inventories retain their own module validation.
+
+The 12 definitions describe planned or development workspaces. Grouping modules does not change subscriptions, grants, menus or launch routes. No migration is required. APP-01B adds suite and industry grouping.
+
+The metadata baseline at [7e39060](https://github.com/aestaines/store_management/actions/runs/51903655777) passed all four CI jobs. The integration passed five metadata and four command tests in isolated Django with SQLite and fixture routes. Verify the integration commit separately in project CI before acceptance.
+
 ## Product delivery sequence
 
 | Stage | Scope | Dependency / exit criterion |
