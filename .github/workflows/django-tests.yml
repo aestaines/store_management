@@ -170,7 +170,7 @@ jobs:
         run: |
           set -o pipefail
           read -ra labels <<< "$TARGETS"
-          python manage.py test "${labels[@]}" --verbosity 2 2>&1 | tee django-test-results.log
+          python manage.py test "${labels[@]}" --parallel 2 --durations 20 --verbosity 2 2>&1 | tee django-test-results.log
 
       - name: Upload Django test log
         if: always()
