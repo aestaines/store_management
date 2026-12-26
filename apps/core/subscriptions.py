@@ -8,7 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Count, Max, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -115,7 +115,8 @@ def _plan_snapshot(plan):
 @require_GET
 def plans(request):
     q = request.GET.get("q", "").strip()[:50]
-    rows = SubscriptionPlan.objects.prefetch_related("modules").order_by("code", "-version")
+    rows = SubscriptionPlan.objects.prefetch_related("modules").annotate(
+        subscribers=Count("businesssubscription")).order_by("code", "-version")
     if q:
         rows = rows.filter(Q(code__icontains=q) | Q(display_name__icontains=q))
     pagination = listing_pagination(request, rows)
@@ -124,6 +125,41 @@ def plans(request):
         **pagination, "protected": protected, "initialized": RegisteredModule.objects.exists(),
         "title": "Plans", "q": q,
     })
+
+
+@platform_only
+@require_GET
+def plan_detail(request, pk):
+    plan = get_object_or_404(SubscriptionPlan, pk=pk)
+    rows = BusinessSubscription.objects.filter(plan=plan).select_related("business").order_by(
+        "business__business_name", "business__code")
+    return render(request, "core/subscriptions/plan_detail.html", {
+        **listing_pagination(request, rows), "plan": plan, "now": timezone.now(),
+        "protected": pk in _protected([pk]), "assigned": rows.exists(),
+    })
+
+
+@platform_only
+@require_POST
+@transaction.atomic
+def availability(request, pk):
+    plan = get_object_or_404(SubscriptionPlan.objects.select_for_update(), pk=pk)
+    operation = request.POST.get("operation")
+    if operation not in ("archive", "restore"):
+        raise PermissionDenied
+    active = operation == "restore"
+    if plan.is_active == active:
+        messages.info(request, "This revision is already in the requested state.")
+    elif plan.is_public or BusinessSubscription.objects.filter(plan=plan).exists():
+        messages.error(request, "Hide this revision and move all assigned businesses before changing availability.")
+    else:
+        plan.is_active = active
+        plan.save(update_fields=["is_active"])
+        message = "Restored private revision." if active else "Archived plan revision."
+        record(Action.CONFIG, "core", request=request, instance=plan,
+               old={"active": not active}, new={"active": active}, message=message)
+        messages.success(request, message)
+    return redirect("core:subscription_plan_detail", pk)
 
 
 def _catalog():
@@ -160,7 +196,7 @@ class PlanForm(forms.Form):
 @platform_only
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
-def publish(request, pk=None):
+def publish(request, pk=None, source_id=None, mode=None):
     if request.method == "POST":
         # Serialize plan publication with module availability changes.
         list(RegisteredModule.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
@@ -173,9 +209,31 @@ def publish(request, pk=None):
             return redirect("core:subscription_plans")
         before = _plan_snapshot(current)
     catalog = _catalog()
-    form = PlanForm(request.POST if request.method == "POST" else None, initial=before)
+    source = None
+    initial = before
+    title = "Edit plan" if current else "New plan"
+    if source_id is not None:
+        source = get_object_or_404(SubscriptionPlan.objects.select_for_update(), pk=source_id)
+        baseline = _plan_snapshot(source)
+        baseline.update(marketing_label=source.marketing_label, display_order=source.display_order,
+                        is_featured=source.is_featured)
+        if set(baseline["modules"]) - set(catalog):
+            messages.error(request, "Some source modules are unavailable. Check the registry before copying.")
+            return redirect("core:subscription_plan_detail", source.pk)
+        latest = SubscriptionPlan.objects.filter(code=source.code).aggregate(n=Max("version"))["n"]
+        if mode == "revision":
+            title = "Create revision"
+            initial = dict(baseline, version=latest + 1)
+        else:
+            title = "Duplicate plan"
+            initial = dict(baseline, code="", version=1)
+    form = PlanForm(request.POST if request.method == "POST" else None, initial=initial)
+    if mode == "revision":
+        form.fields["code"].disabled = True
+    if mode == "duplicate":
+        form.fields["version"].disabled = True
     form.fields["modules"].choices = sorted(((k, v["label"]) for k, v in catalog.items()), key=lambda x: x[1])
-    context = {"form": form, "editing": current, "title": "Edit plan" if current else "New plan"}
+    context = {"form": form, "editing": current, "source": source, "mode": mode, "title": title}
     if form.is_valid():
         data = form.cleaned_data
         chosen = set(data["modules"])
@@ -186,12 +244,25 @@ def publish(request, pk=None):
                     "display_name": data["display_name"], "description": data["description"]}
         if current:
             proposal["before"] = before
-        if SubscriptionPlan.objects.filter(**spec).exclude(pk=pk).exists():
+        if source:
+            proposal["source"] = baseline
+            original = set(baseline["modules"])
+            context.update(gained=_labels(keys - original, catalog), lost=_labels(original - keys, catalog))
+        if mode == "revision" and spec["version"] != latest + 1:
+            form.add_error("version", f"Use the next available revision, v{latest + 1}.")
+        elif mode == "duplicate" and SubscriptionPlan.objects.filter(code=spec["code"]).exists():
+            form.add_error("code", "Choose a new plan code. Use Create revision for an existing code.")
+        elif SubscriptionPlan.objects.filter(**spec).exclude(pk=pk).exists():
             form.add_error("version", "That revision already exists. Publish a new revision to change modules.")
         else:
             token = _review(request, form, proposal)
             if token is None:
                 plan = current or SubscriptionPlan()
+                if source:
+                    plan.marketing_label = source.marketing_label
+                    plan.display_order = source.display_order
+                    plan.is_featured = source.is_featured
+                    plan.is_public = False
                 plan.code, plan.version = spec["code"], spec["version"]
                 plan.price, plan.cycle = data["price"], data["cycle"]
                 plan.display_name, plan.description = data["display_name"], data["description"]
@@ -205,6 +276,8 @@ def publish(request, pk=None):
                 else:
                     plan.modules.set(sorted(keys))
                     message = "Updated unused plan revision." if current else "Published subscription plan revision."
+                    if source:
+                        message = f"Published private {mode} from {source.code} v{source.version} (#{source.pk})."
                     record(Action.CONFIG, "core", request=request, instance=plan, old=before,
                            new=_plan_snapshot(plan), message=message)
                     messages.success(request, message)

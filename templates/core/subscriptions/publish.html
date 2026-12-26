@@ -5,6 +5,19 @@
 <section class="card org-panel">
   <form method="post">
     {% csrf_token %}
+    {% if source %}
+    <div class="border-bottom p-4">
+      <div class="small text-body-secondary">Copying from</div>
+      <strong>{{ source.public_name }} · {{ source.code }} v{{ source.version }}</strong> · {{ source.terms }}
+      <p class="mb-0 mt-1">{% if mode == "duplicate" %}Choose a new code for a separate plan starting at v1.{% else %}The plan code stays the same. The next revision number is prefilled.{% endif %} The copy starts private. Current subscribers stay on their existing revision.</p>
+      {% if token %}
+      <div class="row g-2 mt-2">
+        <div class="col-md-6"><div class="border rounded-3 p-3 h-100"><strong>Added modules</strong><div>{{ gained|join:", "|default:"None" }}</div></div></div>
+        <div class="col-md-6"><div class="border rounded-3 p-3 h-100"><strong>Removed modules</strong><div>{{ lost|join:", "|default:"None" }}</div></div></div>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
     {% if token %}
       {% for field in form %}{{ field.as_hidden }}{% endfor %}
       <input type="hidden" name="confirm" value="{{ token }}">
@@ -16,7 +29,7 @@
         {% if added %}<p class="mt-2">Required modules added automatically · {{ added|join:", " }}</p>{% endif %}
       </div>
     {% else %}
-      <div class="org-heading"><div><h2>Plan details</h2><p>{% if editing %}Editing unused revision {{ editing.code }} · v{{ editing.version }}{% else %}Use the same code and a higher revision when updating a package.{% endif %}</p></div></div>
+      <div class="org-heading"><div><h2>Plan details</h2><p>{% if source %}Review the copied details and select the modules to include.{% elif editing %}Editing unused revision {{ editing.code }} · v{{ editing.version }}{% else %}Use the same code and a higher revision when updating a package.{% endif %}</p></div></div>
       <div class="px-4 pb-3">
         {{ form.non_field_errors }}
         <div class="row g-3">
