@@ -194,3 +194,25 @@ class InventoryOverviewPilotTests(TestCase):
     def test_disabled_pilot_retains_legacy_personnel_boundary(self):
         self.client.force_login(self.staff)
         self.assertEqual(self.client.get(self.url).status_code, 403)
+
+    def test_legacy_stock_read_uses_canonical_overview_and_selected_workspace(self):
+        self.choose(branch=self.sibling)
+        alias = reverse("accounts:branch_records", args=["inventory"])
+        response = self.client.get(reverse("accounts:my_permissions"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["branch"].pk, self.sibling.pk)
+        links = [link["href"].partition("?")[0] for link in response.context["nav"]
+                 if link["type"] == "link"]
+        self.assertEqual(links.count(self.url), 1)
+        self.assertNotIn(alias, links)
+        self.assertRedirects(self.client.get(alias, {"branch": self.sibling.pk}),
+                             self.url, fetch_redirect_response=False)
+        self.assertEqual(self.client.get(alias, {"branch": self.branch.pk}).status_code, 403)
+
+        self.page_grant.delete()
+        response = self.client.get(reverse("accounts:my_permissions"))
+        links = [link["href"].partition("?")[0] for link in response.context["nav"]
+                 if link["type"] == "link"]
+        self.assertNotIn(self.url, links)
+        self.assertNotIn(alias, links)
+        self.assertEqual(self.client.get(alias, {"branch": self.sibling.pk}).status_code, 403)

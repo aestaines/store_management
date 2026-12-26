@@ -1,0 +1,11 @@
+<nav class="nav nav-tabs mb-2" aria-label="Individual access exceptions">
+  <a class="nav-link {% if access_tab == 'pages' %}active{% endif %}" {% if access_tab == 'pages' %}aria-current="page"{% endif %} href="{% url 'organization:personnel_pages' business_id editor.membership_id %}">Page access</a>
+  <a class="nav-link {% if access_tab == 'actions' %}active{% endif %}" {% if access_tab == 'actions' %}aria-current="page"{% endif %} href="{% url 'organization:personnel_actions' business_id editor.membership_id %}">Actions</a>
+</nav>
+<div class="d-flex flex-wrap justify-content-between gap-2 mb-3 small text-body-secondary">
+  <span>Change access for this employee only, without changing the job position.</span>
+  <a href="{% url 'accounts:personnel_permissions' editor.membership_id %}">Legacy access (older modules)</a>
+</div>
+{% if editor.legacy_override_count %}
+<div class="alert alert-warning" role="alert">This employee has {{ editor.legacy_override_count }} saved legacy override{{ editor.legacy_override_count|pluralize }}. The new action authorization denies access until legacy overrides are reviewed and resolved. They are not removed here.</div>
+{% endif %}

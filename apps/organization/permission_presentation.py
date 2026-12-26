@@ -1,0 +1,33 @@
+"""Presentation only; never use these labels to authorize requests."""
+from django.conf import settings
+
+from apps.core.action_registry import CATALOG, INVENTORY, action_for
+from apps.core.page_action_registry import page_for_action
+from apps.core.page_registry import BY_KEY
+
+
+def module_title(key):
+    return key.rsplit(".", 1)[-1].replace("_", " ").title()
+
+
+def describe_capability(capability):
+    resource = capability.resource
+    contract = action_for(resource.module_id, resource.code, capability.action.code)
+    page = BY_KEY.get(page_for_action(contract.key)) if contract else None
+    flag = None
+    if contract and resource.module_id == CATALOG and resource.code == "products":
+        if contract.action in {
+            "view", "create", "update", "view_cost", "update_cost", "activate", "deactivate",
+        }:
+            flag = "ERP_CATALOG_PRODUCTS_PILOT_ENABLED"
+    elif contract and resource.module_id == INVENTORY and resource.code == "stock":
+        if contract.action == "view":
+            flag = "ERP_INVENTORY_OVERVIEW_PILOT_ENABLED"
+    status = "Not connected to the new runtime"
+    if flag:
+        status = "Reviewed pilot enabled" if getattr(settings, flag, False) else "Reviewed pilot disabled"
+    return {
+        "label": contract.label if contract else capability.action.name,
+        "page_label": page.label if page else "",
+        "runtime_status": status,
+    }

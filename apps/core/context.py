@@ -56,6 +56,13 @@ def app_context(request):
                 ).first()
                 if current == "inventory:overview" or (catalog_enabled() and current.startswith("catalog:")):
                     ctx["workspace_branch"] = ctx["strict_workspace_branch"]
+        # The header must not present a setup/default branch as an explicitly
+        # selected operational workspace. Keep the legacy setup state separate.
+        ctx["workspace_indicator"] = (
+            ctx.get("strict_workspace_branch")
+            if ctx["operational_pilot_enabled"] and not user.is_superuser
+            else ctx["workspace_branch"]
+        )
         from .collaboration import communication_shortcuts
         mailbox = match.kwargs.get("business_id") if current == "core:messages" else None
         ctx["communication_shortcuts"] = cache(
@@ -79,7 +86,13 @@ def app_context(request):
                 member = validated_personnel_membership(user)
                 branch = next((b for b in branches_for(member) if str(b.pk) == selected), None)
                 navigation_state = resolve(member, branch) if branch else {"reads": {}}
+            from .reviewed_branch_reads import reviewed_branch_reads
+            reviewed = reviewed_branch_reads()
             for module, label in navigation_state["reads"].items():
+                # Never present an alternative legacy page when the canonical
+                # reviewed route is unavailable, denied, or lacks a workspace.
+                if module in reviewed:
+                    continue
                 href = reverse("accounts:branch_records", args=[module])
                 branch_links.append(dict(type="link", label=label, icon="fa-list", module_key=f"aes.retail.{module}",
                     href=f"{href}?branch={navigation_state['branch'].pk}", active=request.path == href))

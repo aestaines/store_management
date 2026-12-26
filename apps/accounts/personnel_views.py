@@ -10,7 +10,7 @@ from django.utils import timezone
 from .personnel_photos import update_photo
 from apps.core.decorators import access_required
 from apps.core.utils import listing_pagination
-from .business_access import business_entities_for_user
+from .business_access import business_administration_role, business_entities_for_user
 from .staff_permissions import editable_override_codes
 from .models import BusinessEntityStaffMembership
 from .personnel import personnel_for_user
@@ -58,6 +58,14 @@ def personnel_list(request):
             )
         membership.can_edit, membership.can_manage_branches = permissions[membership.business_entity_id]
         membership.can_manage_permissions = (membership.lifecycle_status in ("pending", "active") and bool(editable_override_codes(request.user, membership.business_entity)))
+        membership.can_manage_access_exceptions = (
+            not request.user.is_superuser and not request.user.is_staff
+            and request.user.pk == membership.business_entity.primary_owner_id
+            and business_administration_role(request.user, membership.business_entity) == "owner"
+            and membership.restricted_login and membership.is_active
+            and membership.lifecycle_status == "active" and membership.user.is_active
+            and not membership.user.is_staff and not membership.user.is_superuser
+        )
     page_obj.object_list = rows
     manageable = personnel_manageable_entities(request.user)
     if entity:

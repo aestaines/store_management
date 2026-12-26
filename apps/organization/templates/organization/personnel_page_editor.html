@@ -1,15 +1,16 @@
 {% extends "base.html" %}
-{% block title %}Individual page access · {{ editor.user_name }}{% endblock %}
+{% block title %}Access exceptions · {{ editor.user_name }}{% endblock %}
 {% block content %}
 <div class="org-workspace">
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div>
-      <h1 class="h4 mb-1">Individual page access · {{ editor.user_name }}</h1>
-      <p class="text-body-secondary mb-0">Job position: {{ editor.position_title|default:"No valid position assignment" }}</p>
+      <h1 class="h4 mb-1">Access exceptions · {{ editor.user_name }}</h1>
+      <p class="text-body-secondary mb-0">{{ editor.business_name }} · Job position: {{ editor.position_title|default:"No valid position assignment" }}</p>
     </div>
-    <a class="btn btn-outline-secondary" href="{% url 'organization:overview' business_id %}">Back to organization</a>
+    <a class="btn btn-outline-secondary" href="{% url 'organization:overview' business_id %}?tab=personnel">Back to personnel</a>
   </div>
-  <div class="alert alert-info">Configuration preview only. Live permissions are unchanged. Unavailable exceptions are preserved ({{ editor.hidden_grant_count }}).</div>
+  {% include "organization/_personnel_access_nav.html" with access_tab="pages" %}
+  <div class="alert alert-info">Grant or deny page access for this employee only. Use the Actions tab to configure what they can do on a page. Reviewed, enabled routes enforce the new grants. Unavailable exceptions are preserved ({{ editor.hidden_grant_count }}).</div>
   <form method="post" id="personnel-page-editor">
     {% csrf_token %}
     {{ form.snapshot }}

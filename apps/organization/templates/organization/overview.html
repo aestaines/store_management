@@ -16,6 +16,9 @@
   <h2>{% if tab == 'positions' %}Job Positions{% elif tab == 'personnel' %}Personnel Assignments{% elif tab == 'types' %}Unit Types{% else %}Organization Structure{% endif %} <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
   {% if tab != 'personnel' %}<a class="btn btn-primary" href="{% url 'organization:metadata_create' entity.pk tab %}"><i class="fa-solid fa-plus me-2"></i>{% if tab == 'positions' %}Add position{% elif tab == 'types' %}Add unit type{% else %}Add unit{% endif %}</a>{% endif %}
 </div>
+{% if tab == 'positions' and not can_edit_resource_capabilities %}
+<p class="small text-body-secondary px-3 mb-2">Granular position permissions are managed by the primary business owner.</p>
+{% endif %}
 <form method="get" class="org-toolbar" role="search">
   <input type="hidden" name="tab" value="{{ tab }}">
   <input type="hidden" name="per_page" value="{{ per_page }}">
@@ -42,14 +45,12 @@
 {% if tab == 'units' %}<td>{{ item.unit_type.name }}</td><td>{{ item.parent.name|default:"—" }}</td>{% endif %}
 {% if tab == 'positions' %}<td><a class="btn btn-sm btn-outline-primary" title="View personnel" href="{% url 'organization:position_personnel' entity.pk item.pk %}" aria-label="View personnel for {{ item.title }}"><i class="fa-solid fa-users me-2"></i>{{ item.personnel_count }}</a></td>{% endif %}
 <td>{% if item.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td><td class="text-nowrap">
-{% if tab == 'positions' and can_edit_resource_capabilities and item.is_active %}
-<a class="btn org-icon" href="{% url 'organization:position_pages' entity.pk item.pk %}" title="Page access (preview)" aria-label="Page access preview for {{ item.title }}"><i class="fa-solid fa-table-list"></i></a>
-{% endif %}
-{% if can_edit_resource_capabilities and item.is_active %}
-<a class="btn org-icon" href="{% url 'organization:position_capabilities' entity.pk item.pk %}" title="Resource capabilities (configuration)" aria-label="Resource capabilities for {{ item.title }}"><i class="fa-solid fa-list-check"></i></a>
-{% endif %}
-{% if can_plan_roles and item.is_active %}
-<a class="btn org-icon" href="{% url 'organization:position_roles' entity.pk item.pk %}" title="Position permissions" aria-label="Position permissions for {{ item.title }}"><i class="fa-solid fa-user-shield"></i></a>
+{% if tab == 'positions' and item.is_active %}
+  {% if can_edit_resource_capabilities %}
+  <a class="btn btn-sm btn-outline-primary" href="{% url 'organization:position_pages' entity.pk item.pk %}" aria-label="Position permissions for {{ item.title }}"><i class="fa-solid fa-user-shield me-1" aria-hidden="true"></i>Position permissions</a>
+  {% elif can_plan_roles %}
+  <a class="btn btn-sm btn-outline-secondary" href="{% url 'organization:position_roles' entity.pk item.pk %}" aria-label="Legacy access for {{ item.title }}"><i class="fa-solid fa-user-shield me-1" aria-hidden="true"></i>Legacy access</a>
+  {% endif %}
 {% endif %}
 <a class="btn org-icon" title="Edit record" aria-label="Edit record" href="{% url 'organization:metadata_edit' entity.pk tab item.pk %}"><i class="fa-solid fa-pen"></i></a>
 {% if item.is_active and item.usage_reason %}

@@ -111,12 +111,12 @@ def permission_rows(member, current, editable=(), state=None):
     return groups
 
 
-def summary(request, member, owner=False):
+def summary(request, member, owner=False, *, default_branch_id=None):
     appointment = appointment_for(member)
     branches = list(branches_for(member))
     key = request.GET.get("branch")
     if key is None:
-        branch = next((b for b in branches if b.pk == member.user.store_id), branches[0] if branches else None)
+        branch = next((b for b in branches if b.pk == (default_branch_id or member.user.store_id)), branches[0] if branches else None)
     else:
         branch = next((b for b in branches if str(b.pk) == key), None)
         if not branch:
@@ -136,11 +136,39 @@ def summary(request, member, owner=False):
 @never_cache
 @require_http_methods(["GET"])
 def my_permissions(request):
+    from apps.core.reviewed_branch_reads import reviewed_branch_reads
+    from apps.stores.business_workspace_session import current_workspace
+
     member = validated_personnel_membership(request.user)
-    context = summary(request, member)
+    reviewed = reviewed_branch_reads()
+    workspace = current_workspace(request.user, request.session) if reviewed else None
+    default_branch_id = (
+        workspace.branch_id
+        if workspace is not None and workspace.business_id == member.business_entity_id
+        else None
+    )
+    context = summary(request, member, default_branch_id=default_branch_id)
     context.pop("cards")
     if context["branch"] and context["branch"].pk == member.user.store_id:
         context["primary_tools"] = getattr(request, "operational_access", ())
+    context["reads"] = {
+        module: label for module, label in context["reads"].items()
+        if module not in reviewed
+    }
+    context["reviewed_tools"] = []
+    branch = context["branch"]
+    if reviewed and branch:
+        if (
+            workspace is None or workspace.branch_id != branch.pk
+            or workspace.business_id != member.business_entity_id
+        ):
+            context["select_operational_branch"] = True
+        else:
+            context["reviewed_tools"] = [
+                {"label": label, "href": reverse(route)}
+                for route, label, visible in reviewed.values()
+                if visible(request.user, workspace)
+            ]
     return render(request, "accounts/my_permissions.html", context)
 
 
@@ -148,11 +176,30 @@ def my_permissions(request):
 @never_cache
 @require_http_methods(["GET"])
 def branch_records(request, module):
+    member = validated_personnel_membership(request.user)
+
+    from apps.core.reviewed_branch_reads import reviewed_branch_reads
+    from apps.stores.business_workspace_session import current_workspace
+
+    reviewed = reviewed_branch_reads().get(module)
+    if reviewed is not None:
+        # Old bookmarks do not confer any access. Only redirect in the exact
+        # explicit workspace, using the new resolver, never legacy read grants.
+        route, _, visible = reviewed
+        workspace = current_workspace(request.user, request.session)
+        if (
+            workspace is None or workspace.branch_id is None
+            or workspace.business_id != member.business_entity_id
+            or request.GET.getlist("branch") != [str(workspace.branch_id)]
+            or not visible(request.user, workspace)
+        ):
+            raise PermissionDenied("Select the authorized operational branch and page.")
+        return redirect(route)
+
     from apps.catalog.models import ProductVariant
     from apps.inventory.models import StockLevel
     from apps.sales.models import Sale
 
-    member = validated_personnel_membership(request.user)
     context = summary(request, member)
     branch = context["branch"]
     if not request.GET.get("branch") or module not in context["reads"]:

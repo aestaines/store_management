@@ -72,9 +72,15 @@ def switch(request):
             branch_id=selected.pk, route_name="dashboard:index",
         ).granted:
             return redirect("dashboard:index")
-        return redirect("accounts:profile")
-    if request.user.has_perm("accounts.view_dashboard"):
+    elif request.user.has_perm("accounts.view_dashboard"):
         return redirect("dashboard:index")
+
+    # Personnel who use reviewed pages need a workspace launcher rather than
+    # being sent to a profile with no explanation after choosing a branch.
+    from apps.accounts.personnel_middleware import is_restricted_personnel
+    from apps.core.reviewed_branch_reads import reviewed_branch_reads
+    if is_restricted_personnel(request.user) and reviewed_branch_reads():
+        return redirect("accounts:my_permissions")
     return redirect("accounts:profile")
 
 

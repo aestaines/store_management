@@ -9,8 +9,8 @@
   <summary class="btn btn-light btn-sm d-flex align-items-center gap-2">
     <i class="fa-solid fa-store"></i>
     <span class="text-start text-truncate">
-      <small class="d-none d-md-block text-truncate">{{ workspace_branch.business_entity.registered_name|default:"AESBizNiz ERP" }}</small>
-      <strong>{% if workspace_branch %}{{ workspace_branch.name }} ({{ workspace_branch.code }}){% elif user.is_superuser %}Platform setup{% elif branch_choices %}Choose branch{% else %}My workspace{% endif %}</strong>
+      <small class="d-none d-md-block text-truncate">{{ workspace_indicator.business_entity.registered_name|default:"AESBizNiz ERP" }}</small>
+      <strong>{% if workspace_indicator %}{{ workspace_indicator.name }} ({{ workspace_indicator.code }}){% elif user.is_superuser %}Platform setup{% elif branch_choices and operational_pilot_enabled %}Choose operational branch{% elif branch_choices %}Choose branch{% else %}My workspace{% endif %}</strong>
     </span><i class="fa-solid fa-chevron-down"></i>
   </summary>
   <div class="workspace-panel shadow p-3">
@@ -23,13 +23,14 @@
         {{ strict_workspace_branch.business_entity.registered_name }} · {{ strict_workspace_branch.name }}
       {% else %}
         Select an assigned branch to enter the operational workspace.
+        {% if workspace_branch %}<span class="d-block text-muted">Setup/default branch: {{ workspace_branch.name }} (not selected for operations).</span>{% endif %}
       {% endif %}
     </p>
     {% endif %}
     {% if branch_choices %}
     <input type="search" class="form-control mb-2" placeholder="Search business, branch or code" aria-label="Search business, branch or code">
     <form action="{% url 'stores:workspace_switch' %}" method="post" data-no-loading>{% csrf_token %}
-      <div id="branch-results" data-url="{% url 'stores:workspace_search' %}" data-current="{{ workspace_branch.pk }}"></div>
+      <div id="branch-results" data-url="{% url 'stores:workspace_search' %}" data-current="{{ workspace_indicator.pk }}"></div>
       <p role="status" class="small text-muted">Loading branches…</p>
       <button class="btn btn-link btn-sm" name="branch" value="">Reset selection</button>
     </form>

@@ -10,6 +10,15 @@
     <a href="?branch={{ option.pk }}" class="btn btn-sm {% if option.pk == branch.pk %}btn-primary{% else %}btn-outline-secondary{% endif %}" {% if option.pk == branch.pk %}aria-current="page"{% endif %}>{{ option.name }} · {{ option.code }}</a>
     {% endfor %}
   </nav>
+  {% if select_operational_branch %}
+  <div class="alert alert-info mt-3 mb-0">
+    <p class="mb-2">Select {{ branch.name }} as your operational workspace to open the reviewed pages available to you.</p>
+    <form method="post" action="{% url 'stores:workspace_switch' %}">
+      {% csrf_token %}
+      <button class="btn btn-primary btn-sm" name="branch" value="{{ branch.pk }}">Enter {{ branch.name }}</button>
+    </form>
+  </div>
+  {% endif %}
   <h3 class="h6 mt-4 mb-3">Available tools</h3>
   <div class="list-group list-group-flush">
     {% if "view_dashboard" in primary_tools %}
@@ -18,12 +27,17 @@
     {% if "use_pos" in primary_tools %}
     <a class="list-group-item list-group-item-action py-3" href="{% url 'sales:pos' %}">POS Terminal →</a>
     {% endif %}
+    {% for tool in reviewed_tools %}
+    <a class="list-group-item list-group-item-action d-flex align-items-center justify-content-between py-3 px-0" href="{{ tool.href }}">
+      <span>{{ tool.label }}</span><span class="text-primary">Open →</span>
+    </a>
+    {% endfor %}
     {% for module, label in reads.items %}
     <a class="list-group-item list-group-item-action d-flex align-items-center justify-content-between py-3 px-0" href="{% url 'accounts:branch_records' module %}?branch={{ branch.pk }}">
       <span>{{ label }}</span><span class="text-primary">Open →</span>
     </a>
     {% endfor %}
-    {% if not reads and not primary_tools %}
+    {% if not reads and not primary_tools and not reviewed_tools and not select_operational_branch %}
     <div class="bg-body-tertiary rounded p-3">
       <strong>No tools available here</strong>
       <p class="text-muted mb-0">{% if branches|length > 1 %}Try another assigned branch or contact your business administrator.{% else %}Contact your business administrator if you need access.{% endif %}</p>

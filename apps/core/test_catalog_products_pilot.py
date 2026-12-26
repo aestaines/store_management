@@ -11,7 +11,9 @@ from django.urls import reverse
 from apps.accounts.models import UserStoreAssignment
 from apps.catalog.models import Category, Product, ProductVariant, UnitOfMeasurement
 from apps.inventory.models import StockLevel
-from apps.organization.models import JobPositionCapability, JobPositionPageAccess
+from apps.organization.models import (
+    JobPositionCapability, JobPositionPageAccess, PersonnelCapabilityOverride,
+)
 from apps.stores.business_workspace_session import KEY
 
 from . import test_combined_authorization_integration as fixtures
@@ -274,3 +276,91 @@ class CatalogProductsPilotTests(TestCase):
     def test_disabled_flag_keeps_legacy_restricted_boundary(self):
         self.client.force_login(self.staff)
         self.assertEqual(self.client.get(self.url()).status_code, 403)
+
+    def catalog_alias(self):
+        return reverse("accounts:branch_records", args=["catalog"])
+
+    def assert_catalog_navigation(self, response, *, allowed):
+        self.assertEqual(response.status_code, 200)
+        hrefs = [link["href"].partition("?")[0] for link in response.context["nav"]
+                 if link["type"] == "link"]
+        self.assertEqual(hrefs.count(self.url()), int(allowed))
+        self.assertNotIn(self.catalog_alias(), hrefs)
+
+    def test_personnel_navigation_uses_shared_products_page_and_action_buttons(self):
+        self.grant_action("create")
+        self.grant_action("update")
+        self.choose()
+        response = self.client.get(reverse("accounts:my_permissions"))
+        self.assert_catalog_navigation(response, allowed=True)
+        self.assertIn({"label": "Products", "href": self.url()},
+                      response.context["reviewed_tools"])
+        self.assertNotIn("catalog", response.context["reads"])
+
+        response = self.client.get(self.catalog_alias(), {"branch": self.branch.pk})
+        self.assertRedirects(response, self.url(), fetch_redirect_response=False)
+        response = self.client.get(self.url())
+        self.assert_catalog_navigation(response, allowed=True)
+        self.assertEqual(response.context["create_url"], self.url("product_create"))
+        self.assertContains(response, self.url("product_edit", self.product))
+        self.assertNotIn("Cost", [column.label for column in response.context["columns"]])
+
+    def test_workspace_must_be_selected_and_is_not_disguised_as_default_branch(self):
+        self.client.force_login(self.staff)
+        response = self.client.get(reverse("accounts:my_permissions"))
+        self.assert_catalog_navigation(response, allowed=False)
+        self.assertContains(response, "Choose operational branch")
+        self.assertTrue(response.context["select_operational_branch"])
+        self.assertNotIn(KEY, self.client.session)
+        self.assertEqual(self.client.get(self.catalog_alias(), {
+            "branch": self.branch.pk,
+        }).status_code, 403)
+        self.choose()
+        response = self.client.get(reverse("accounts:my_permissions"))
+        self.assert_catalog_navigation(response, allowed=True)
+        self.assertFalse(response.context.get("select_operational_branch", False))
+        self.assertEqual(response.context["workspace_indicator"].pk, self.branch.pk)
+
+    def test_revoked_page_removes_both_navigation_and_legacy_read_fallback(self):
+        self.choose()
+        self.catalog_grant.delete()
+        response = self.client.get(reverse("accounts:my_permissions"))
+        self.assert_catalog_navigation(response, allowed=False)
+        self.assertNotIn("catalog", response.context["reads"])
+        self.assertEqual(self.client.get(self.catalog_alias(), {
+            "branch": self.branch.pk,
+        }).status_code, 403)
+        self.assertEqual(self.client.get(self.url()).status_code, 403)
+
+    def test_individual_action_allow_and_deny_control_canonical_navigation(self):
+        JobPositionCapability.objects.filter(
+            position=self.position, capability=self.capabilities["view"],
+        ).delete()
+        override = PersonnelCapabilityOverride.objects.create(
+            membership=self.member, capability=self.capabilities["view"], decision="allow",
+        )
+        self.choose()
+        response = self.client.get(reverse("accounts:my_permissions"))
+        self.assert_catalog_navigation(response, allowed=True)
+        self.assertIn({"label": "Products", "href": self.url()},
+                      response.context["reviewed_tools"])
+        override.decision = "deny"
+        override.save(update_fields=["decision"])
+        response = self.client.get(reverse("accounts:my_permissions"))
+        self.assert_catalog_navigation(response, allowed=False)
+        self.assertEqual(self.client.get(self.catalog_alias(), {
+            "branch": self.branch.pk,
+        }).status_code, 403)
+
+    def test_legacy_alias_does_not_accept_other_or_ambiguous_branch(self):
+        self.choose()
+        for query in ("", f"?branch={self.other_branch.pk}",
+                      f"?branch={self.branch.pk}&branch={self.branch.pk}"):
+            self.assertEqual(self.client.get(self.catalog_alias() + query).status_code, 403)
+
+    @override_settings(ERP_CATALOG_PRODUCTS_PILOT_ENABLED=False)
+    def test_disabled_catalog_flag_preserves_legacy_branch_read(self):
+        self.client.force_login(self.staff)
+        response = self.client.get(self.catalog_alias(), {"branch": self.branch.pk})
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "accounts/branch_records.html")
