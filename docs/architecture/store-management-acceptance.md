@@ -67,9 +67,9 @@ To return to the previous route behavior, set `ERP_STORE_INVENTORY_ENABLED` to `
 
 These are integration targets. Existing legacy pages can have different permissions. Test the menu, direct requests, data scope, writes, exports and revocation for each workflow before enabling it in the new launcher.
 
-## Sales read pilot
+## Sales workspace
 
-Use a local development database with the business workspace enabled and a subscription covering Sales and its dependencies. Set `ERP_STORE_SALES_READ_ENABLED=true` and restart Django. Preview `python manage.py sync_operational_capabilities`, review the additions and repeat with `--apply`. Run `python manage.py prepare_store_sales` and review the database and proposed changes before repeating with `--apply`. Expect five pages and nine actions. Neither command assigns permissions. Resolve missing registry entries or retained grants before activation.
+Use a local development database with the business workspace enabled and a subscription covering Sales and its dependencies. Set `ERP_STORE_SALES_READ_ENABLED=true` and restart Django. Preview `python manage.py sync_operational_capabilities`, review the additions and repeat with `--apply`. Run `python manage.py prepare_store_sales` and review the database and proposed changes before repeating with `--apply`. Expect five pages and fourteen actions. Neither command assigns permissions. Resolve missing registry entries or retained grants before activation.
 
 In Position permissions grant the page and its basic view action together. Use a test position. Check both the sidebar and cards after selecting the branch.
 
@@ -77,13 +77,13 @@ In Position permissions grant the page and its basic view action together. Use a
 | --- | --- | --- |
 | Transactions | Own sales and line items | Include other cashiers at this branch |
 | Held sales | Own labels and locations | Include other cashiers at this branch |
-| Sales returns | Returns processed by this user | Include other processors at this branch |
+| Sales returns | Own requests and posted returns | Request returns, review branch requests or view other processed returns |
 | Payment verification | Status of own uploads linked to sales | Include other uploaders at this branch |
 | Invoice series | Owner only, business and selected branch ranges | None |
 
 Verify a second cashier's transaction is hidden and its detail URL returns 404 until the branch permission is added. Switch branches and verify the old receipt is inaccessible. Revoke basic access and confirm direct requests are denied even with branch access.
 
-While enabled, these five pages replace legacy views for all users. Proof images and decisions, and invoice series maintenance are unavailable on those routes. POS checkout and receipt printing retain their separate legacy rules. Keep the pilot off in live stores. Set the flag to false and restart to restore the legacy routes. Definitions and grants remain stored.
+While enabled, these five pages replace legacy views for all users. Payment proof decisions, proof images and invoice series maintenance are unavailable on those routes. POS checkout and receipt printing follow the POS feature flag. Keep the pilot off in live stores. Set the flag to false and restart to restore the legacy routes. Definitions and grants remain stored.
 
 ## Selected-business communications
 
@@ -105,7 +105,7 @@ Expect one page and five actions. No grants are assigned. Confirm the subscripti
 1. In Position permissions open Store Management, POS, POS Terminal. Grant only Open and reserve a POS terminal. Confirm the cashier can acquire a terminal and preview a walk-in sale but cannot charge. Opening the terminal reserves it for that session.
 2. Grant Charge sales and print own receipts separately. Reload POS, acquire a terminal and make a test cash sale. Verify the receipt, stock and transaction. Retrying the same checkout key should produce only one sale.
 3. Remove the checkout permission and verify an open tab cannot charge. Switching away and back requires reloading POS. Release the terminal before switching branches.
-4. Customer selection, manual discounts and wholesale pricing each require separate grants. Held carts require separate permissions. The read-only Sales restrictions still apply. To restore previous POS routing set ERP_STORE_POS_ENABLED=false and restart. Saved grants and completed transactions remain.
+4. Customer selection, manual discounts and wholesale pricing each require separate grants. Held carts require separate permissions. Sales permissions remain separate. To restore previous POS routing set ERP_STORE_POS_ENABLED=false and restart. Saved grants and completed transactions remain.
 
 ## Held sales in the POS pilot
 
