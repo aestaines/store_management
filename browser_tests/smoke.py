@@ -306,3 +306,68 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             expect(business).to_have_value("")
             finally:
                 browser.close()
+
+    def test_unified_product_permissions(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.accounts.business_access import create_business_entity
+        from apps.core.action_registry import CATALOG
+        from apps.core.entitlements import deployment_catalog, required_modules
+        from apps.core.models import (BusinessSubscription, CapabilityAction, ModuleResource,
+                                      RegisteredPage, ResourceCapability, SubscriptionPlan)
+        from apps.core.registry import synchronize
+        from apps.organization.models import JobPosition
+
+        owner = get_user_model().objects.create_user(username="catalog-owner", email="owner@example.test")
+        business = create_business_entity(owner=owner, code="SHOP", registered_name="Shop")
+        position = JobPosition.objects.create(business_entity=business, title="Sales Clerk", code="clerk")
+        synchronize(dry_run=False)
+        plan = SubscriptionPlan.objects.create(code="shop", version=1, display_name="Shop", is_active=True)
+        plan.modules.set(required_modules(CATALOG, deployment_catalog()))
+        BusinessSubscription.objects.create(business=business, plan=plan, is_active=True,
+                                            starts_at=timezone.now() - timedelta(days=1))
+        RegisteredPage.objects.update_or_create(key="catalog.products", defaults={
+            "module_id": CATALOG, "label": "Products", "is_active": True,
+        })
+        resource, _ = ModuleResource.objects.get_or_create(
+            module_id=CATALOG, code="products", defaults={"name": "Products"})
+        for code in ("view", "update"):
+            action, _ = CapabilityAction.objects.get_or_create(code=code, defaults={"name": code})
+            ResourceCapability.objects.update_or_create(
+                resource=resource, action=action, defaults={"is_active": True})
+        self.client.force_login(owner)
+        url = self.live_server_url + reverse("organization:position_pages", args=[business.pk, position.pk])
+        cookie = {"name": settings.SESSION_COOKIE_NAME, "url": self.live_server_url,
+                  "value": self.client.cookies[settings.SESSION_COOKIE_NAME].value}
+        with self.settings(ERP_UNIFIED_PERMISSIONS_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=False,
+                           OTP_LOGIN_INTEGRATION_ENABLED=False, ERP_CATALOG_PRODUCTS_PILOT_ENABLED=True):
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(headless=True)
+                try:
+                    with self.traced_page(browser, "unified-editor", 1280, 840) as page:
+                        page.context.add_cookies([cookie])
+                        page.goto(url)
+                        switch = page.get_by_role("switch", name="Products page", exact=True)
+                        view = page.locator('[id="pm-field-aes.retail.catalog.products.view"]')
+                        edit = page.locator('[id="pm-field-aes.retail.catalog.products.update"]')
+                        switch.click()
+                        expect(view).to_be_checked()
+                        edit.click()
+                        page.locator("#pm-review").click()
+                        with page.expect_navigation():
+                            page.get_by_role("button", name="Confirm and save").click()
+                        expect(switch).to_be_checked()
+                        page.set_viewport_size({"width": 390, "height": 844})
+                        page.locator('[id="pm-open-catalog.products"]').click()
+                        expect(edit).to_be_checked()
+                        switch.click()
+                        page.locator("#pm-review").click()
+                        expect(page.locator("#pm-body")).to_contain_text("allow → deny")
+                        with page.expect_navigation():
+                            page.get_by_role("button", name="Confirm and save").click()
+                        expect(switch).not_to_be_checked()
+                        switch.click()
+                        expect(view).to_be_checked()
+                        expect(edit).not_to_be_checked()
+                finally:
+                    browser.close()

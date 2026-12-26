@@ -83,6 +83,8 @@
     const info = row.reason || (effective(row) ? "Granted" : on(row) ? "Missing required action" : "Not granted");
     label.append(el("small", "", info + (live(row).length && !row.reason ?
       " · " + count + " of " + live(row).length + " actions" : "") + (changed(row) ? " · Changed" : "")));
+    if (!row.reason && !base(row) && live(row).length === 1)
+      label.append(el("small","","Includes permission to " + live(row)[0].label.toLowerCase()));
     const toggle = button("", "pm-toggle", () => {
       if (open) expanded.delete(row.key); else expanded.add(row.key);
       draw();
@@ -118,24 +120,39 @@
     option(personal ? "Deny page" : "Clear page", () => setPage(row,"deny"));
     box.append(tools);
     if (!row.actions.length) return box;
-    const grid = el("div","pm-actions");
-    for (const a of row.actions) {
-      const tile = el("label","pm-action"), name = el("span","",a.label);
-      const dep = row.actions.find(d => a.requires === d.key);
-      if (a.available) {
-        const control = field(row,a);
-        if (dep && !on(dep)) control.disabled = true;
-        if (a.base) name.append(el("small","","Required for page access"));
-        if (a.sensitive || !base(row)) name.append(el("small","", "Sensitive · review individually"));
-        if (dep) name.append(el("small","", "Requires " + dep.label));
-        if (personal) tile.append(name,control); else tile.append(control,name);
-      } else {
-        name.append(el("small","",on(a) ? "Unavailable · saved grant" : "Unavailable"));
-        tile.append(el("i","fa-solid fa-lock text-body-secondary"),name);
+    const sections = [
+      ["Standard actions", live(row).filter(a => !a.sensitive)],
+      ["Sensitive actions", live(row).filter(a => a.sensitive)],
+      ["Unavailable actions", row.actions.filter(a => !a.available)]
+    ];
+    for (const [title, actions] of sections) {
+      if (!actions.length) continue;
+      const panel = el(title === "Unavailable actions" ? "details" : "div", "pm-section");
+      const heading = el(panel.tagName === "DETAILS" ? "summary" : "h4", "pm-category", title + " (" + actions.length + ")");
+      panel.append(heading);
+      if (panel.tagName === "DETAILS") panel.open = actions.some(a=>on(a)) ||
+        Boolean($("search").value.trim() && actions.some(a=>a.label.toLowerCase().includes($("search").value.trim().toLowerCase())));
+      const grid = el("div","pm-actions");
+      actions.sort((a,b)=>Number(b.base)-Number(a.base) || Number(!!a.requires)-Number(!!b.requires));
+      for (const a of actions) {
+        const tile = el("label","pm-action"), name = el("span","",a.label);
+        const dep = row.actions.find(d => a.requires === d.key);
+        if (a.available) {
+          const control = field(row,a);
+          if (dep && !on(dep)) control.disabled = true;
+          if (a.base) name.append(el("small","","Required for page access"));
+          if (a.sensitive || !base(row)) name.append(el("small","", "Sensitive · review individually"));
+          if (dep) name.append(el("small","", "Requires " + dep.label));
+          if (personal) tile.append(name,control); else tile.append(control,name);
+        } else {
+          name.append(el("small","",on(a) ? "Unavailable · saved grant" : "Unavailable"));
+          tile.append(el("i","fa-solid fa-lock text-body-secondary"),name);
+        }
+        grid.append(tile);
       }
-      grid.append(tile);
+      panel.append(grid);
+      box.append(panel);
     }
-    box.append(grid);
     return box;
   }
   function draw() {
@@ -165,12 +182,32 @@
     $("count").textContent = visible.filter(effective).length + " granted · " + visible.length + " pages";
     const list = $("list");
     list.replaceChildren();
+    if (section && !personal && !query && filter === "all" && visible.some(r=>!r.reason)) {
+      const bar = el("div", "d-flex flex-wrap gap-2 mb-3");
+      const editable = visible.filter(r=>!r.reason);
+      bar.append(button("Add standard views", "btn btn-sm btn-outline-primary", () => {
+        for (const r of editable) if (!r.sensitive && (!live(r).length || base(r) && !base(r).sensitive)) setPage(r,"allow");
+        draw();
+      }));
+      bar.append(button("Clear module", "btn btn-sm btn-outline-secondary", () => {
+        const body = dialog("Clear " + editable[0].module + "?");
+        body.append(el("p","","This clears editable pages and their actions in this module. You can review the changes before saving."));
+        body.append(button("Clear module in draft", "btn btn-danger", () => {
+          for (const r of editable) setPage(r,"deny");
+          $("dialog").close(); draw();
+        }));
+      }));
+      list.append(bar);
+    }
     if (!visible.length) list.append(el("p","text-body-secondary","No matching pages. Try All modules or another filter."));
     let prev = "";
     for (const r of [...visible.filter(r=>!r.reason), ...visible.filter(r=>r.reason)]) {
       const key = r.reason ? "Unavailable pages" : group(r);
       if (key !== prev && (!section || r.reason)) list.append(el("h3","pm-category",key));
       prev = key;
+      if (query && !r.reason && r.actions.some(a => a.label.toLowerCase().includes(query)) &&
+          !r.label.toLowerCase().includes(query) && !expanded.has(r.key) && document.activeElement === $("search"))
+        expanded.add(r.key);
       list.append(card(r));
     }
     $("status").textContent = dirty.length ? dirty.length + " pages with unsaved changes" : "No unsaved changes";

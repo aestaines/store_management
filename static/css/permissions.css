@@ -34,3 +34,11 @@
 #pm-dialog::backdrop{background:#070d1c99}
 #pm-body{overflow-wrap:anywhere}
 @media(max-width:820px){.pm-grid{grid-template-columns:1fr;gap:1rem}.pm-index{position:static;max-height:12rem}.pm-page>.pm-line{padding:.75rem}.pm-tools>*{flex-grow:1!important}.pm-actions{padding:.7rem}.pm-footer{font-size:.85rem}}
+.pm-section{border-top:1px solid var(--pm-line)}
+.pm-section .pm-category{margin:0;padding:1rem}
+.pm-section .pm-actions{padding-top:0}
+.pm-section summary{cursor:pointer}
+#permissions [hidden]{display:none!important}
+.pm-page button.pm-toggle{min-width:min(12rem,100%)}
+.pm-grid>div,.pm-grid>aside{min-width:0}
+.pm-page,.pm-index,.pm-footer{overflow-wrap:anywhere}
