@@ -232,7 +232,10 @@ class StorePosTests(TestCase):
                 self.assertEqual(self.post(endpoint, dict(self.data, **extra)).status_code, 403)
         self.assertFalse(Sale.objects.exists())
         self.assertFalse(SuspendedSale.objects.exists())
+        lookup = reverse("sales:api_lookup")
+        self.assertEqual(self.client.get(lookup, {"code": self.variant.sku}).json()["wholesale"], "0")
         grant = self.allow("wholesale")
+        self.assertEqual(self.client.get(lookup, {"code": self.variant.sku}).json()["wholesale"], "8.00")
         self.assertEqual(self.post("preview", cart).status_code, 403)
         self.allow("discount")
         for bad in ("NaN", "-1", "101", "1.001"):

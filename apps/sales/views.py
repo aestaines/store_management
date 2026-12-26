@@ -76,7 +76,11 @@ def show_wholesale(request):
     return not hasattr(request, "pos_options") or "wholesale" in request.pos_options
 
 
-def variant_json(variant, store, warehouse, *, exclude_hold=None, show_price=True):
+def price_options(request):
+    return {} if show_wholesale(request) else {"show_wholesale_price": False}
+
+
+def variant_json(variant, store, warehouse, *, exclude_hold=None, show_wholesale_price=True):
     product = variant.product
     unit = product.unit_for_sale
 
@@ -100,7 +104,7 @@ def variant_json(variant, store, warehouse, *, exclude_hold=None, show_price=Tru
         "brand": product.brand.name if product.brand_id else "",
         "category": product.category.name,
         "price": str(variant.selling_price),
-        "wholesale": str(variant.wholesale_price) if show_price else "0",
+        "wholesale": str(variant.wholesale_price) if show_wholesale_price else "0",
         "unit": unit.abbreviation,
         "allow_decimal": unit.allow_decimal,
         "tax": product.tax_type,
@@ -218,7 +222,7 @@ def pos(request):
         for c in hold.cart:
             v = variants.get(c["variant_id"])
             if v and v.is_active and v.product.is_active:
-                initial["items"].append({**variant_json(v, store, warehouse, exclude_hold=hold.pk, show_price=show_wholesale(request)),
+                initial["items"].append({**variant_json(v, store, warehouse, exclude_hold=hold.pk, **price_options(request)),
                                          "quantity": c["quantity"]})
         if hasattr(request, "pos_revision") and len(initial["items"]) != len(hold.cart):
             messages.error(request, "Some held products are unavailable. The original cart is still reserved.")
@@ -272,7 +276,7 @@ def api_lookup(request):
     if variant is None or (hasattr(request, "operational_access") and
                            not variant.stock_levels.filter(warehouse=warehouse).exists()):
         return JsonResponse({"error": f"No product found for '{code}'."}, status=404)
-    return JsonResponse(variant_json(variant, store, warehouse, show_price=show_wholesale(request)))
+    return JsonResponse(variant_json(variant, store, warehouse, **price_options(request)))
 
 
 @personnel_or_legacy(access_required(USE_POS))
@@ -285,7 +289,7 @@ def api_search(request):
     scope["business_entity"] = store.business_entity
     return JsonResponse({
         "results": [
-            variant_json(v, store, warehouse, show_price=show_wholesale(request))
+            variant_json(v, store, warehouse, **price_options(request))
             for v in search_variants(request.GET.get("q", ""), field=field, limit=10, **scope)
             if v.product.business_entity_id == store.business_entity_id
         ]

@@ -794,7 +794,7 @@
     checkoutPanel.querySelectorAll('input, select, textarea, button').forEach(control => {
       control.disabled = !hasItems || (control.id === 'discType' || control.id === 'discValue') && !cfg.canDiscount;
     });
-    $('chargeBtn').disabled = cfg.canCheckout === false || !hasItems || busy || !f.valid || pays.some(p => p.proof_uploading);
+    $('chargeBtn').disabled = cfg.canCheckout === false || needsPricing() || !hasItems || busy || !f.valid || pays.some(p => p.proof_uploading);
   }
 
 
@@ -1040,12 +1040,20 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     }
   }
 
+  const needsPricing = () => cfg.workspaceRevision && !serverPreview?.ok;
+  function pricingStatus(message, retry = false) {
+    if (!cfg.workspaceRevision) return;
+    $('pricingStatus').textContent = message;
+    $('retryPricing').hidden = !retry;
+  }
+  $('retryPricing')?.addEventListener('click', () => render());
+
   function schedulePreview() {
       clearTimeout(previewTimer);
 
       const requestId = ++previewRequestId;
       serverPreview = null;
-      // No need to preview an empty cart.
+      pricingStatus(cart.length ? 'Checking prices and discounts…' : '');
       if (!cart.length) {
           // serverPreview = null;
           return;
@@ -1069,22 +1077,23 @@ $('scanBtn').addEventListener('click', lookupBarcode);
               // Ignore outdated responses.
               if (requestId !== previewRequestId) return;
 
-              if (!response.ok) {
+              if (!response.ok || !response.data.ok || !response.data.totals ||
+                  !cart.every(line => response.data.items?.some(item => Number(item.variant_id) === Number(line.id)))) {
                 serverPreview = null;
-                console.error('POS preview failed:', response.data);
+                pricingStatus(response.data.error || 'Could not confirm prices.', true);
                 flash(response.data.error || 'Preview failed.', false);
                 return;
             }
 
               serverPreview = response.data;
-              console.log('Server preview received:', serverPreview);
+              pricingStatus('');
               render(true);
 
           } catch (err) {
               if (requestId !== previewRequestId) return;
 
               serverPreview = null;
-              console.warn('Could not retrieve POS preview:', err);
+              pricingStatus('Could not confirm prices.', true);
           }
       }, 200);
     }
@@ -1092,7 +1101,9 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   function showError(msg) { const el = $('posError'); el.textContent = msg; el.classList.toggle('d-none', !msg); }
 
   $('chargeBtn').addEventListener('click', async function () {
-    if (busy || cfg.canCheckout === false) return; busy = true; showError(''); $('chargeBtn').disabled = true;
+    if (busy || cfg.canCheckout === false || needsPricing()) return;
+    const pricedCart = previewRequestId;
+    busy = true; showError(''); $('chargeBtn').disabled = true;
     $('chargeBtn').innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Processing...';
     try {
 
@@ -1118,6 +1129,9 @@ $('scanBtn').addEventListener('click', lookupBarcode);
         }
       }
       
+      if (cfg.workspaceRevision && pricedCart !== previewRequestId) {
+        throw Error('Cart changed. Review the new total before charging.');
+      }
       const r = await post(cfg.urls.checkout, payload());
 
       if (r.ok) {

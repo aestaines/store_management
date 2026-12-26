@@ -128,6 +128,12 @@
             <div class="d-flex justify-content-between"><span>Discount</span><span id="sumDisc">0.00</span></div>
             <div class="d-flex justify-content-between text-muted small"><span id="taxLabel">Tax</span><span id="sumTax">0.00</span></div>
             <div class="d-flex justify-content-between fs-4 fw-bold border-top pt-2 mt-2 mb-2"><span>TOTAL</span><span id="sumTotal">0.00</span></div>
+            {% if restricted_workspace %}
+              <div role="status" class="small text-body-secondary">
+                <span id="pricingStatus"></span>
+                <button id="retryPricing" type="button" class="btn btn-link btn-sm" hidden>Retry pricing</button>
+              </div>
+            {% endif %}
           </div>
           <hr class="my-2">
           <div id="payments"></div>
@@ -177,5 +183,5 @@
 {{ config|json_script:"pos-config" }}
 {% endblock %}
 {% block extra_js %}
-<script src="{% static 'js/pos.js' %}?v=25"></script>
+<script src="{% static 'js/pos.js' %}?v=26"></script>
 {% endblock %}
