@@ -26,6 +26,14 @@ if not SECRET_KEY:
     )
 
 DEBUG = env_bool("DJANGO_DEBUG", False)
+
+# OTP bypass is explicitly limited to nonproduction debug environments.
+from apps.accounts.authentication_policy import validate_test_bypass
+
+APP_ENV = os.environ.get("APP_ENV", "production").strip().lower()
+OTP_TEST_BYPASS = validate_test_bypass(
+    app_env=APP_ENV, raw_value=os.environ.get("OTP_TEST_BYPASS", "false"), debug=DEBUG,
+)
 # ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS","localhost,127.0.0.1").split(",") if h.strip(), ".trycloudflare.com"]
 ALLOWED_HOSTS = ['localhost', '127.0.0.1', '.trycloudflare.com',"tlm3r2bk-8000.asse.devtunnels.ms",]
 CSRF_TRUSTED_ORIGINS = [
@@ -74,6 +82,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.accounts.otp_assurance_middleware.OTPAssuranceMiddleware",
     "apps.core.module_navigation.ModuleAvailabilityMiddleware",
     "apps.accounts.personnel_middleware.RestrictedPersonnelMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
@@ -204,5 +213,24 @@ LOGGING = {
     "root": {"handlers": ["console"], "level": "WARNING"},
 }
 
+# Business selection after authentication; existing operational routes keep their own guards.
+ERP_BUSINESS_WORKSPACE_ENABLED = os.environ.get(
+    "ERP_BUSINESS_WORKSPACE_ENABLED", "false",
+).strip().lower() == "true"
+
 # Opt-in tenant Dashboard PBAC pilot; keep disabled until registry and grants are reviewed.
 PAGE_DASHBOARD_PILOT_ENABLED = os.environ.get("PAGE_DASHBOARD_PILOT_ENABLED", "false").strip().lower() == "true"
+
+# Opt-in, read-only operational pilot. Legacy routes remain unchanged.
+ERP_UNIFIED_PERMISSIONS_ENABLED = env_bool("ERP_UNIFIED_PERMISSIONS_ENABLED", False)
+ERP_STORE_POS_ENABLED = env_bool("ERP_STORE_POS_ENABLED", False)
+ERP_STORE_SALES_READ_ENABLED = env_bool("ERP_STORE_SALES_READ_ENABLED", False)
+ERP_STORE_INVENTORY_ENABLED = os.environ.get("ERP_STORE_INVENTORY_ENABLED", "false").strip().lower() == "true"
+ERP_INVENTORY_OVERVIEW_PILOT_ENABLED = os.environ.get(
+    "ERP_INVENTORY_OVERVIEW_PILOT_ENABLED", "false",
+).strip().lower() == "true"
+
+# Opt-in live product catalog. Unreviewed catalog routes are denied in this mode.
+ERP_CATALOG_PRODUCTS_PILOT_ENABLED = os.environ.get(
+    "ERP_CATALOG_PRODUCTS_PILOT_ENABLED", "false",
+).strip().lower() == "true"

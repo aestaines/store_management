@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Choose your business{% endblock %}
+{% block heading %}Choose your business{% endblock %}
+{% block content %}
+<p>Switching businesses clears your operational branch.</p>
+<div class="row row-cols-1 row-cols-md-2 row-cols-xxl-3 g-3">
+  {% for business in businesses %}
+    <div class="col">
+      <form method="post" action="{% url 'stores:business_workspace_select' %}" class="card h-100">
+        {% csrf_token %}
+        <div class="card-body d-flex flex-column align-items-start gap-3 p-4">
+          <div class="d-flex align-items-center gap-3">
+            <span class="bg-primary text-white rounded-3 p-3"><i class="fa-solid fa-building fa-fw" aria-hidden="true"></i></span>
+            <div class="text-break">
+              <h2 class="h5 mb-1">{{ business.code }}</h2>
+              <span>{{ business.registered_name }}</span>
+            </div>
+          </div>
+          {% if selected_workspace.business_id == business.pk %}
+            <span class="badge text-bg-success">Current business</span>
+            <a class="btn btn-outline-primary w-100 mt-auto" href="{% url 'stores:business_workspace_home' %}">Continue<span class="visually-hidden"> with {{ business.code }}</span></a>
+          {% else %}
+            <button type="submit" name="business" value="{{ business.pk }}" class="btn btn-primary w-100 mt-auto">Enter business<span class="visually-hidden"> {{ business.code }}</span></button>
+          {% endif %}
+        </div>
+      </form>
+    </div>
+  {% empty %}
+    <div class="col-12 w-100">
+      <p>You do not have an active business assignment. Contact your business or platform administrator.</p>
+      <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<button class="btn btn-outline-secondary" type="submit">Sign out</button></form>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

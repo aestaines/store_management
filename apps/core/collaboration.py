@@ -16,6 +16,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 from apps.accounts.models import BusinessEntityMembership, BusinessEntityStaffMembership, User
 from apps.stores.models import BusinessEntity
+from apps.stores.business_workspace_session import selected_business_id
 from . import chat_files, mail_content
 from .entitlements import module_status
 from .forms import BootstrapFormMixin
@@ -217,9 +218,13 @@ EMOJI = REACTIONS + tuple("😀😄😁😊😍🥰😘😎🤣😅🤔😬😭�
 def chat_file(request, pk):
     if request.user.is_superuser or pk >= 2**63:
         raise Http404
+    selected = selected_business_id(request)
+    allowed = businesses(request.user)
+    if selected is not None:
+        allowed = allowed.filter(pk=selected)
     attachment = get_object_or_404(ChatAttachment.objects.select_related("post__room"),
                                    pk=pk, post__room__members=request.user,
-                                   post__room__business__in=businesses(request.user))
+                                   post__room__business__in=allowed)
     if not module_status(business_id=attachment.post.room.business_id, key=KEY).ready:
         raise PermissionDenied
     return chat_files.serve(request, attachment)
@@ -318,6 +323,12 @@ def workspace(request, business_id=None, folder="inbox"):
     user = request.user
     if business_id is not None and business_id >= 2**63:
         raise Http404
+    selected = selected_business_id(request)
+    if selected is not None:
+        if business_id is None and request.method == "GET":
+            return redirect("core:messages", selected, "inbox")
+        if business_id != selected:
+            raise PermissionDenied("Switch businesses in the workspace first.")
     if business_id is None:
         if user.is_superuser:
             return redirect(location(None, "compose"))
@@ -328,7 +339,8 @@ def workspace(request, business_id=None, folder="inbox"):
     enabled = business and module_status(business_id=business.pk, key=KEY).ready
     if business and not enabled and folder not in ("inbox", "attachment"):
         raise PermissionDenied
-    ctx = dict(business=business, enabled=enabled, folder=folder, scope=business_id)
+    ctx = dict(business=business, enabled=enabled, folder=folder, scope=business_id,
+               fixed_mailbox=selected is not None)
     value = request.GET.get("item", "")
     if value and (not value.isascii() or not value.isdecimal() or len(value) > 18):
         raise Http404

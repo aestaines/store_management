@@ -21,6 +21,7 @@ from .models import BillingStatement, BusinessSubscription, PaymentAttachment, S
 from .notices import notify
 from .payment_files import admin_attachments, payment_image
 from .subscriptions import platform_only
+from .transaction_security import lock_business_for_operation
 from .utils import listing_pagination
 
 
@@ -28,12 +29,20 @@ def owned(user):
     return business_entities_for_user(user).filter(primary_owner=user)
 
 
-def _scope(user):
+def _workspace_owned(request):
+    from apps.stores.business_workspace_session import selected_business_id
+    businesses = owned(request.user)
+    selected = selected_business_id(request)
+    return businesses.filter(pk=selected) if selected is not None else businesses
+
+
+def _scope(request):
+    user = request.user
     if not user.is_active:
         raise PermissionDenied
     rows = BillingStatement.objects.all()
     if not user.is_superuser:
-        rows = rows.filter(subscription__business__in=owned(user))
+        rows = rows.filter(subscription__business__in=_workspace_owned(request))
     return rows
 
 
@@ -90,13 +99,13 @@ def dashboard(request):
     admin = request.user.is_superuser
     if admin != (request.resolver_match.url_name == "subscription_billing"):
         raise PermissionDenied
-    businesses = None if admin else owned(request.user).select_related("businesssubscription__plan").prefetch_related(
+    businesses = None if admin else _workspace_owned(request).select_related("businesssubscription__plan").prefetch_related(
         "businesssubscription__plan__modules", "businesssubscription__suspended_modules").order_by("registered_name")
     if not admin and not businesses.exists():
         raise PermissionDenied
     q = request.GET.get("q", "").strip()[:150]
     status = request.GET.get("status", "")
-    rows = _scope(request.user).select_related("subscription__business", "plan")
+    rows = _scope(request).select_related("subscription__business", "plan")
     if q:
         rows = rows.filter(Q(subscription__business__registered_name__icontains=q) |
                            Q(subscription__business__code__icontains=q) | Q(plan__code__icontains=q))
@@ -123,6 +132,7 @@ def dashboard(request):
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
 def issue(request, pk):
+    lock_business_for_operation(pk)
     sub = get_object_or_404(BusinessSubscription.objects.select_for_update(), business_id=pk, business__is_active=True)
     existing = sub.billingstatement_set.filter(status__in=["open", "review"]).first()
     if existing:
@@ -165,8 +175,19 @@ def _settle(bill, sub, payment, user):
 
 @transaction.atomic
 def _process(request, pk, sub_id, payment_data, attachments):
-    sub = BusinessSubscription.objects.select_for_update().get(pk=sub_id)
-    bill = get_object_or_404(_scope(request.user).select_for_update(), pk=pk, subscription=sub)
+    business_id = get_object_or_404(
+        BusinessSubscription.objects.only("business_id"),
+        pk=sub_id,
+    ).business_id
+
+    lock_business_for_operation(business_id)
+
+    sub = get_object_or_404(
+        BusinessSubscription.objects.select_for_update(),
+        pk=sub_id,
+        business_id=business_id,
+    )
+    bill = get_object_or_404(_scope(request).select_for_update(), pk=pk, subscription=sub)
     admin = request.user.is_superuser
     operation = request.POST.get("operation")
     payment = None
@@ -216,7 +237,7 @@ def _process(request, pk, sub_id, payment_data, attachments):
 @never_cache
 @require_http_methods(["GET", "POST"])
 def statement(request, pk):
-    bill = get_object_or_404(_scope(request.user).select_related("subscription__business", "plan"), pk=pk)
+    bill = get_object_or_404(_scope(request).select_related("subscription__business", "plan"), pk=pk)
     posting = request.method == "POST"
     submitting = posting and request.POST.get("operation") == "submit"
     form = PaymentForm(request.POST if submitting else None, request.FILES if submitting else None,
@@ -256,7 +277,7 @@ def payment_attachment(request, pk):
 @never_cache
 @require_GET
 def proof(request, pk):
-    payment = get_object_or_404(SubscriptionPayment, pk=pk, statement__in=_scope(request.user), proof__isnull=False)
+    payment = get_object_or_404(SubscriptionPayment, pk=pk, statement__in=_scope(request), proof__isnull=False)
     response = HttpResponse(payment.proof, content_type="image/jpeg")
     response["X-Content-Type-Options"] = "nosniff"
     response["Content-Disposition"] = 'inline; filename="payment.jpg"'

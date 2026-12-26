@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import views
+from .secure_products import protect_catalog_route
 
 app_name = "catalog"
 
@@ -52,3 +53,7 @@ urlpatterns = [
     path("api/variants/search/", views.api_variant_search, name="api_variant_search"),
     path("api/categories/<int:category_id>/subcategories/",views.api_category_subcategories,name="api_category_subcategories",),
 ]
+
+# Every Catalog route participates in the opt-in fail-closed boundary.
+for pattern in urlpatterns:
+    pattern.callback = protect_catalog_route(pattern.callback, pattern.name)

@@ -2,6 +2,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
+from django.views.generic import RedirectView
 
 from django.views.generic import TemplateView
 from apps.core import acquisition, directory, views as core_views
@@ -16,6 +17,24 @@ urlpatterns = [
     path("pricing/", acquisition.pricing, name="pricing"),
     path("register/", acquisition.register, name="register"),
     path("register/received/", TemplateView.as_view(template_name="public/received.html"), name="registration_received"),
+    # Administrative sign-in uses the centralized ERP authentication policy.
+    path(
+        "admin/login/",
+        RedirectView.as_view(
+            pattern_name="accounts:login",
+            permanent=False,
+            query_string=False,
+        ),
+    ),
+    # Use the centralized ERP password change workflow.
+    path(
+        "admin/password_change/",
+        RedirectView.as_view(
+            pattern_name="accounts:password_change",
+            permanent=False,
+            query_string=False,
+        ),
+    ),
     path("admin/", admin.site.urls),
     path("core/", include("apps.core.urls")),
     path("organization/", include("apps.organization.urls")),

@@ -278,3 +278,40 @@ class CommunicationTests(TestCase):
             self.assertEqual(self.client.post(url, self.data).status_code, 403)
             self.sub.suspended_modules.remove(KEY)
         self.assertEqual(InternalMail.objects.count(), 2)
+
+    def test_selected_workspace_controls_mail_chat_and_files_without_branch(self):
+        from apps.core.models import ChatAttachment
+
+        other = create_business_entity(owner=self.owner, code="SECOND", registered_name="Other shop")
+        BusinessSubscription.objects.create(business=other, plan=self.sub.plan, starts_at=timezone.now())
+        root = reverse("core:communications")
+        select = reverse("stores:business_workspace_select")
+        with self.settings(ERP_BUSINESS_WORKSPACE_ENABLED=True, OTP_LOGIN_INTEGRATION_ENABLED=False):
+            self.assertEqual(self.client.get(root).status_code, 403)
+            self.client.post(select, {"business": self.a.pk})
+            self.assertRedirects(self.client.get(root), location(self.a, "inbox"))
+            response = self.client.get(location(self.a, "chat"))
+            self.assertContains(response, "Alpha (A)")
+            self.assertNotContains(response, "Switch business")
+            self.assertNotContains(response, "Other shop")
+            self.client.post(location(self.a, "new-chat"), {"recipients": [self.admin.pk]})
+            room = Conversation.objects.get()
+            post = ChatPost.objects.create(room=room, author=self.admin, body="First shop only")
+            file = ChatAttachment.objects.create(post=post, storage_key="first", filename="draft.txt",
+                                                 media_type="text/plain", size=2)
+            self.assertContains(self.client.get(location(self.a, "inbox")), "Chat (1 unread conversation)")
+            self.client.post(select, {"business": other.pk})
+            self.assertRedirects(self.client.get(root), location(other, "inbox"))
+            response = self.client.get(location(other, "chat"))
+            self.assertNotContains(response, "Chat (1 unread conversation)")
+            self.assertNotContains(response, "First shop only")
+            for folder in ("people", "attachment", "chat", "compose", "inbox", "sent"):
+                self.assertEqual(self.client.get(location(self.a, folder)).status_code, 403)
+            self.assertEqual(self.client.get(reverse("core:chat_file", args=[file.pk])).status_code, 404)
+            self.assertEqual(self.client.post(location(self.a, "compose"), self.data).status_code, 403)
+            url = location(self.a, "chat", room.pk)
+            for action in ("seen", "post", "react"):
+                self.assertEqual(self.client.post(url, {"action": action, "body": "Blocked"}).status_code, 403)
+            self.assertEqual(room.participants.get(user=self.owner).last_seen, 0)
+            self.assertEqual(ChatPost.objects.count(), 1)
+            self.assertFalse(InternalMail.objects.exists())

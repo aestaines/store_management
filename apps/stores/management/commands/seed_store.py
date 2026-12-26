@@ -17,11 +17,11 @@ class Command(BaseCommand):
         code = options["code"].upper()
         store = Store.objects.create(name=options["name"], code=code, is_default=True)
         Warehouse.objects.get_or_create(
-            code=f"{code}-FLOOR",
-            defaults={"store": store, "name": "Sales Floor", "kind": Warehouse.Kind.FLOOR, "is_default": True},
+            store=store, code=f"{code}-FLOOR",
+            defaults={"name": "Sales Floor", "kind": Warehouse.Kind.FLOOR, "is_default": True},
         )
         Warehouse.objects.get_or_create(
-            code=f"{code}-BACK",
-            defaults={"store": store, "name": "Back Room", "kind": Warehouse.Kind.BACKROOM},
+            store=store, code=f"{code}-BACK",
+            defaults={"name": "Back Room", "kind": Warehouse.Kind.BACKROOM},
         )
         self.stdout.write(self.style.SUCCESS(f"Created store '{store.name}' with 2 locations."))

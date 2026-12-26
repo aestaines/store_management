@@ -20,7 +20,7 @@
   <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap org-banner pos-page-heading">
     <h1 class="page-title mb-0"><i class="fa-solid fa-cash-register text-primary me-2"></i>POS Terminal
       <small class="text-muted fs-6 ms-2">{{ store.name }} &middot; {{ warehouse.name }}</small></h1>
-    {% if not restricted_workspace or config.canResume %}<a href="{% url 'sales:hold_list' %}" class="btn btn-light btn-sm"><i class="fa-solid fa-pause me-1"></i>Held sales <span class="badge text-bg-secondary">{{ held_count }}</span></a>{% endif %}
+    {% if not restricted_workspace or config.canResume or config.canViewHolds %}<a href="{% url 'sales:hold_list' %}" class="btn btn-light btn-sm"><i class="fa-solid fa-pause me-1"></i>Held sales <span class="badge text-bg-secondary">{{ held_count }}</span></a>{% endif %}
   </div>
 
   <section id="terminalGate" class="container-fluid py-3">
@@ -108,8 +108,8 @@
           <span class="small text-muted">{{ store.name }}</span>
         </div>
         <div class="card-body p-3">
-          {% if restricted_workspace %}<div class="small text-muted mb-2">Walk-in sale · {{ store.name }}</div>{% endif %}
-          <div class="mb-2 position-relative{% if restricted_workspace %} d-none{% endif %}">
+          {% if restricted_workspace and not config.canCustomer %}<div class="small text-muted mb-2">Walk-in sale · {{ store.name }}</div>{% endif %}
+          <div class="mb-2 position-relative{% if restricted_workspace and not config.canCustomer %} d-none{% endif %}">
             <label class="form-label small mb-1" for="custSearch">Customer</label>
             <div id="custSelected" class="alert alert-info py-2 d-none d-flex justify-content-between align-items-center mb-1"><span></span>
               <button type="button" class="btn-close" id="custClear" aria-label="Remove customer"></button></div>
@@ -118,16 +118,22 @@
           </div>
           <div class="row g-2 mb-2">
             <div class="col-5"><label class="form-label small mb-1" for="priceType">Prices</label>
-              <select id="priceType" class="form-select form-select-sm"><option value="retail">Retail</option><option value="wholesale">Wholesale</option></select></div>
-            <div class="col-7"><label class="form-label small mb-1" for="discValue">Discount</label>
+              <select id="priceType" class="form-select form-select-sm"><option value="retail">Retail</option>{% if not restricted_workspace or config.canWholesale %}<option value="wholesale">Wholesale</option>{% endif %}</select></div>
+            <div class="col-7{% if restricted_workspace and not config.canDiscount %} d-none{% endif %}"><label class="form-label small mb-1" for="discValue">Manual discount</label>
               <div class="input-group input-group-sm"><select id="discType" class="form-select" style="max-width:70px"><option value="percent">%</option><option value="amount">{{ store.currency_symbol }}</option></select>
-                <input id="discValue" type="number" min="0" step="1" class="form-control" placeholder="0"></div></div>
+                <input id="discValue" type="number" min="0" step="0.01" class="form-control" placeholder="0"></div></div>
           </div>
           <div class="pos-totals">
             <div class="d-flex justify-content-between"><span>Subtotal</span><span id="sumSub">0.00</span></div>
             <div class="d-flex justify-content-between"><span>Discount</span><span id="sumDisc">0.00</span></div>
             <div class="d-flex justify-content-between text-muted small"><span id="taxLabel">Tax</span><span id="sumTax">0.00</span></div>
             <div class="d-flex justify-content-between fs-4 fw-bold border-top pt-2 mt-2 mb-2"><span>TOTAL</span><span id="sumTotal">0.00</span></div>
+            {% if restricted_workspace %}
+              <div role="status" class="small text-body-secondary">
+                <span id="pricingStatus"></span>
+                <button id="retryPricing" type="button" class="btn btn-link btn-sm" hidden>Retry pricing</button>
+              </div>
+            {% endif %}
           </div>
           <hr class="my-2">
           <div id="payments"></div>
@@ -137,9 +143,10 @@
           <div id="posError" class="alert alert-danger py-2 mt-2 d-none"></div>
           <div class="pos-checkout-actions">
             <div class="d-grid gap-2">
-              <button id="chargeBtn" type="button" class="btn btn-success" disabled><i class="fa-solid fa-print me-2"></i>Charge &amp; print receipt</button>
+              {% if config.workspaceRevision and not config.canCheckout %}<div class="alert alert-info py-2 mb-0">Preview only. Your position can open the terminal but cannot charge sales.</div>{% endif %}
+              <button {% if config.workspaceRevision and not config.canCheckout %}hidden{% endif %} id="chargeBtn" type="button" class="btn btn-success" disabled><i class="fa-solid fa-print me-2"></i>Charge &amp; print receipt</button>
               <div class="input-group input-group-sm{% if restricted_workspace and not config.canHold %} d-none{% endif %}"><input id="holdLabel" class="form-control" placeholder="Hold label (optional)" maxlength="80">
-                <button id="holdBtn" type="button" class="btn btn-outline-primary"><i class="fa-solid fa-pause me-1"></i>Hold</button></div>
+                <button id="holdBtn" type="button" class="btn btn-outline-primary"><i class="fa-solid fa-pause me-1"></i>{% if config.initial.hold_id %}Update hold{% else %}Hold{% endif %}</button></div>
               <button id="clearBtn" type="button" class="btn btn-outline-danger btn-sm"><i class="fa-solid fa-trash me-1"></i>Clear cart</button>
             </div>
           </div>
@@ -176,5 +183,5 @@
 {{ config|json_script:"pos-config" }}
 {% endblock %}
 {% block extra_js %}
-<script src="{% static 'js/pos.js' %}?v=21"></script>
+<script src="{% static 'js/pos.js' %}?v=26"></script>
 {% endblock %}

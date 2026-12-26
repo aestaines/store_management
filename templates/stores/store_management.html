@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Store Management · {{ strict_workspace_branch.name }}{% endblock %}
+{% block heading %}Store Management{% endblock %}
+{% block heading_detail %}
+  <p class="mb-0">{{ workspace_business.code }} · {{ strict_workspace_branch.name }} ({{ strict_workspace_branch.code }})</p>
+{% endblock %}
+{% block heading_actions %}
+  <a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_home' %}"><i class="fa-solid fa-grip me-2" aria-hidden="true"></i>All Applications</a>
+{% endblock %}
+{% block content %}
+{% url "dashboard:index" as dashboard_url %}
+{% url "catalog:product_list" as products_url %}
+<section aria-labelledby="store-tools">
+  <h2 id="store-tools" class="h5 mb-3">Branch tools</h2>
+  {% for group in store_groups %}
+  <h3 class="h6 mt-4 mb-3">{{ group.label }}</h3>
+  <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+    {% for tool in group.links %}
+      <div class="col">
+        <a class="card h-100 text-decoration-none text-body" href="{{ tool.href }}">
+          <div class="card-body p-4">
+            <div class="d-flex align-items-center justify-content-between mb-3">
+              <span class="bg-primary text-white rounded-3 p-3"><i class="fa-solid {{ tool.icon }} fa-fw" aria-hidden="true"></i></span>
+              <i class="fa-solid fa-arrow-right text-primary" aria-hidden="true"></i>
+            </div>
+            <h4 class="h5 mb-2">{{ tool.label }}</h4>
+            <p class="mb-0">{% if tool.description %}{{ tool.description }}{% elif tool.href == dashboard_url %}Review activity for this branch.{% elif tool.href == products_url %}Browse products in the business catalog.{% else %}Check stock levels at this branch.{% endif %}</p>
+          </div>
+        </a>
+      </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</section>
+{% endblock %}

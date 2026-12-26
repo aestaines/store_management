@@ -1,13 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Resource capabilities · {{ position.title }}{% endblock %}
+{% block title %}Position permissions · {{ position.title }}{% endblock %}
 {% block content %}
 <div class="org-workspace">
   <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-    <div><h1 class="h4 mb-1">Resource capabilities · {{ position.title }}</h1>
+    <div><h1 class="h4 mb-1">Position permissions · {{ position.title }}</h1>
       <p class="text-body-secondary mb-0">{{ entity.registered_name }}</p></div>
     <a class="btn btn-outline-secondary" href="{% url 'organization:overview' entity.pk %}?tab=positions">Back to positions</a>
   </div>
-  <div class="alert alert-info">Configuration only. Existing operational permissions are unchanged until the new resolver is integrated. Unavailable grants are preserved.</div>
+  {% include "organization/_position_access_nav.html" with business_id=entity.pk position_id=position.pk access_tab="actions" %}
+  <div class="alert alert-info">Choose the actions available by default to everyone in this position. Page access, required view actions and business eligibility still apply. Only reviewed, enabled routes enforce the new grants; other configurations do not activate a feature. Unavailable grants are preserved.</div>
   {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
   <form method="post" id="capability-editor">
     {% csrf_token %}
@@ -21,7 +22,7 @@
     </div>
     {% for module in matrix %}
     <section class="card card-body mb-3" data-capability-module>
-      <h2 class="h5 text-break" data-module-name>{{ module.key }}</h2>
+      <h2 class="h5 text-break" data-module-name>{{ module.label }}</h2>
 <div class="d-flex flex-wrap gap-2 mb-2"><button type="button" class="btn btn-sm btn-outline-primary" data-bulk="module" data-check="yes">Select all module</button><button type="button" class="btn btn-sm btn-outline-secondary" data-bulk="module" data-check="no">Clear module</button></div>
       {% for resource in module.resources %}
       <fieldset class="border rounded p-3 mb-2" data-capability-resource>
@@ -31,7 +32,7 @@
           {% for action in resource.actions %}
           <div class="col-12 col-sm-6 col-lg-4">
             <label class="form-check"><input class="form-check-input" type="checkbox" name="capabilities" value="{{ action.id }}" {% if action.selected %}checked{% endif %}>
-              <span class="form-check-label">{{ action.name }}</span></label>
+              <span class="form-check-label">{{ action.label }}</span><small class="d-block text-body-secondary">{% if action.page_label %}Page: {{ action.page_label }} · {% endif %}{{ action.runtime_status }}</small></label>
           </div>
           {% endfor %}
         </div>
@@ -44,7 +45,7 @@
     {% if matrix %}
     <div class="card card-body">
       <label class="form-check mb-3"><input class="form-check-input" type="checkbox" name="confirm" value="yes" required><span class="form-check-label">I have reviewed the capability configuration, including any unchecked actions.</span></label>
-      <div><button class="btn btn-primary" type="submit">Save capability configuration</button></div>
+      <div><button class="btn btn-primary" type="submit">Save action permissions</button></div>
     </div>
     {% endif %}
   </form>

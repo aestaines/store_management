@@ -132,14 +132,29 @@ def _link(item, current):
     }
 
 
-def build_navigation(user, current, *, capabilities=(), branch_links=(), workspace_branch=None):
+def build_navigation(user, current, *, capabilities=(), branch_links=(), workspace_branch=None,
+                     operational_workspace=None):
     from apps.accounts.personnel_middleware import is_restricted_personnel
     from apps.accounts.operational_access import ROUTES
     from apps.accounts.personnel_middleware import ALLOWED_VIEWS
 
     restricted = is_restricted_personnel(user)
 
+    from .inventory_overview_pilot import enabled as inventory_pilot_enabled, overview_visible
+
+    from apps.catalog.secure_products import enabled as catalog_enabled, products_visible
+
+    from . import store_inventory, store_sales, store_pos
+
     def visible(item):
+        if item["url"] in store_sales.TOOLS and store_sales.enabled():
+            return store_sales.visible(user, operational_workspace, item["url"])
+        if item["url"] in store_inventory.TOOLS and store_inventory.enabled():
+            return store_inventory.visible(user, operational_workspace, item["url"])
+        if catalog_enabled() and item["url"].startswith("catalog:"):
+            return item["url"] == "catalog:product_list" and products_visible(user, operational_workspace)
+        if item["url"] == "inventory:overview" and inventory_pilot_enabled():
+            return overview_visible(user, operational_workspace)
         if not restricted:
             return _allowed(user, item)
         route = item["url"]
@@ -151,6 +166,10 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
     pilot = pilot_enabled_for(user, "dashboard:index")
     nav = []
     for entry in NAVIGATION:
+        if entry.get("url") == "sales:pos" and store_pos.enabled():
+            if store_pos.visible(user, operational_workspace):
+                nav.append(_link(entry, current))
+            continue
         if pilot and entry.get("url") == "dashboard:index":
             from .page_navigation import build_page_navigation
             nav.extend(build_page_navigation(actor=user, branch=workspace_branch,

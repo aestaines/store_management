@@ -1,0 +1,149 @@
+"""Reviewed branch operations beyond Stock overview."""
+from functools import wraps
+
+from django.conf import settings
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.utils.cache import add_never_cache_headers
+
+from apps.stores.business_workspace_session import current_workspace
+from .action_registry import INVENTORY, action_for
+from .combined_authorization import resolve_combined_actions
+from .inventory_overview_pilot import enabled as overview_enabled
+from .operational_workspace import require_operational_workspace
+from .page_registry import page_for_route
+from .route_action_registry import action_for_route
+from .runtime_authorization import authorized_runtime_transaction
+
+
+TOOLS = {
+    "inventory:movement_list": "Review changes to stock and balances by location.",
+    "inventory:adjust": "Record a correction, damaged goods or expired stock.",
+    "inventory:transfer_list": "Review transfers involving this branch.",
+    "inventory:count_list": "Review stock counts and their status.",
+    "inventory:expiry": "Find expired batches and upcoming expiration dates.",
+}
+EXPORT = "inventory:expiry_export"
+PARENTS = {
+    EXPORT: "inventory:expiry",
+    "inventory:count_detail": "inventory:count_list",
+    "inventory:count_create": "inventory:count_list",
+    "inventory:transfer_detail": "inventory:transfer_list",
+    "inventory:transfer_create": "inventory:transfer_list",
+}
+ROUTES = frozenset(TOOLS) | PARENTS.keys()
+COUNT_ACTIONS = {"save": ("update",), "apply": ("update", "apply"), "cancel": ("cancel",)}
+
+
+def count_contracts(action):
+    if action not in COUNT_ACTIONS:
+        raise PermissionDenied
+    return tuple(action_for(INVENTORY, "counts", code) for code in COUNT_ACTIONS[action])
+
+
+def reviewed_keys():
+    keys = {c.key for route in ROUTES for c in operation(route, "GET")[1]}
+    return keys | {c.key for action in COUNT_ACTIONS for c in count_contracts(action)}
+
+
+def enabled():
+    return (getattr(settings, "ERP_STORE_INVENTORY_ENABLED", False)
+            and settings.ERP_BUSINESS_WORKSPACE_ENABLED and overview_enabled())
+
+
+def operation(route, method):
+    if route not in ROUTES:
+        raise PermissionDenied
+    page = page_for_route(route)
+    contract = action_for_route(route, method)
+    if not page or not contract:
+        raise PermissionDenied
+    contracts = (contract,)
+    if route in PARENTS:
+        parent = action_for_route(PARENTS[route], "GET")
+        if contract != parent:
+            contracts = (parent, contract)
+    return page, contracts
+
+
+def synchronized(route, page):
+    from .models import PageRoute
+    names = {route, PARENTS.get(route, route)}
+    if route in {"inventory:count_create", "inventory:transfer_create"}:
+        names.add(route.replace("_create", "_detail"))
+    for name in names:
+        if not PageRoute.objects.filter(
+            route_name=name, slug="", page_id=page.key, page__is_active=True,
+            page__module_id=page.module,
+        ).exists():
+            return False
+    return True
+
+
+def visible(actor, workspace, route, *, count_action=None):
+    if not enabled() or not workspace or not workspace.branch_id:
+        return False
+    page, contracts = operation(route, "GET")
+    if count_action:
+        contracts += count_contracts(count_action)
+    return synchronized(route, page) and resolve_combined_actions(
+        actor=actor, business_id=workspace.business_id, branch_id=workspace.branch_id,
+        page_key=page.key, contracts=contracts,
+    ).granted
+
+
+def inventory_access(route, permission):
+    from .decorators import access_required
+
+    def decorate(view):
+        legacy = access_required(permission)(view)
+
+        @wraps(view)
+        @login_required
+        def dispatch(request, *args, **kwargs):
+            if not enabled():
+                return legacy(request, *args, **kwargs)
+            detail = route in {"inventory:count_detail", "inventory:transfer_detail"}
+            if (not request.resolver_match or request.resolver_match.view_name != route
+                    or args or set(kwargs) != ({"pk"} if detail else set())):
+                raise PermissionDenied
+            if route == "inventory:count_detail" and request.method == "POST":
+                actions = request.POST.getlist("action")
+                if len(actions) != 1:
+                    raise PermissionDenied
+                page, contracts = operation(route, "GET")
+                contracts += count_contracts(actions[0])
+            else:
+                page, contracts = operation(route, request.method)
+            workspace = current_workspace(request.user, request.session)
+            if not workspace or not workspace.branch_id:
+                raise PermissionDenied
+            if request.method == "POST":
+                if request.POST.getlist("workspace_revision") != [workspace.revision]:
+                    raise PermissionDenied("Workspace changed. Reopen the form.")
+                if route in {"inventory:adjust", "inventory:count_create"}:
+                    if request.POST.getlist("store") != [str(workspace.branch_id)]:
+                        raise PermissionDenied
+                if route == "inventory:transfer_create":
+                    if request.POST.getlist("from_store") != [str(workspace.branch_id)]:
+                        raise PermissionDenied
+                for key in request.POST:
+                    if route == "inventory:transfer_create" and key in {"variant", "quantity"}:
+                        continue
+                    if len(request.POST.getlist(key)) > 1:
+                        raise PermissionDenied
+            with authorized_runtime_transaction(
+                actor=request.user, business_id=workspace.business_id,
+                branch_id=workspace.branch_id, page_key=page.key, contracts=contracts,
+            ):
+                if not synchronized(route, page) or require_operational_workspace(
+                    request, revision=workspace.revision,
+                ) != workspace:
+                    raise PermissionDenied
+                request.inventory_overview_workspace = workspace
+                response = view(request, **kwargs)
+                add_never_cache_headers(response)
+                return response
+
+        return dispatch
+    return decorate

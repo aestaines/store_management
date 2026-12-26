@@ -10,6 +10,7 @@
 
 <form method="post" novalidate>
     {% csrf_token %}
+    {% if inventory_revision %}<input type="hidden" name="workspace_revision" value="{{ inventory_revision }}">{% endif %}
 
     <div class="row g-3">
 
@@ -88,7 +89,39 @@
         </div>
 
         <div class="card-body">
+            {% if inventory_revision %}
+            <div id="transfer-lines" class="vstack gap-2"></div>
+            <template id="transfer-line">
+              <div class="d-flex flex-wrap gap-2">
+                <select class="form-select flex-fill w-auto" name="variant" aria-label="Product" required>
+                  <option value="">Choose a product</option>
+                  {% for v in transfer_variants %}<option value="{{ v.pk }}">{{ v.sku }} · {{ v.display_name }} ({{ v.product.base_unit.abbreviation }})</option>{% endfor %}
+                </select>
+                <input class="form-control w-auto" type="number" step="0.001" min="0.001" name="quantity" aria-label="Quantity" required>
+                <button type="button" class="btn btn-outline-secondary">Remove</button>
+              </div>
+            </template>
+            <button type="button" id="add-transfer-line" class="btn btn-outline-primary mt-2">Add product</button>
+            {{ initial_lines|json_script:"transfer-initial" }}
+            <script>
+            (() => {
+              const lines = document.getElementById('transfer-lines');
+              function addLine(id = '', quantity = '1') {
+                const row = document.getElementById('transfer-line').content.firstElementChild.cloneNode(true);
+                row.querySelector('select').value = id;
+                row.querySelector('input').value = quantity;
+                row.querySelector('button').onclick = () => row.remove();
+                lines.append(row);
+              }
+              document.getElementById('add-transfer-line').onclick = () => addLine();
+              const saved = JSON.parse(document.getElementById('transfer-initial').textContent);
+              for (const line of saved) addLine(line.id, line.values.quantity);
+              if (!saved.length) addLine();
+            })();
+            </script>
+            {% else %}
             {% include "partials/_line_editor.html" with unit_kind="base" fields="quantity|Quantity|0.001|1" total_expr="" %}
+            {% endif %}
         </div>
     </div>
 

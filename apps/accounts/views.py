@@ -29,7 +29,18 @@ class LoginView(auth_views.LoginView):
     authentication_form = LoginForm
     redirect_authenticated_user = True
 
+    def form_valid(self, form):
+        from django.conf import settings
+        if getattr(settings, "OTP_LOGIN_INTEGRATION_ENABLED", False):
+            from .otp_login_integration import complete_login_form
+            return complete_login_form(self, form)
+        return super().form_valid(form)
+
     def get_success_url(self):
+        from apps.stores.business_workspace_entry import login_destination
+        destination = login_destination(self.request.user)
+        if destination:
+            return destination
         from .personnel_middleware import is_restricted_personnel
         if is_restricted_personnel(self.request.user):
             from .operational_access import landing
@@ -38,6 +49,10 @@ class LoginView(auth_views.LoginView):
 
     def get_default_redirect_url(self):
         user = self.request.user
+        from apps.stores.business_workspace_entry import login_destination
+        destination = login_destination(user)
+        if destination:
+            return destination
         if user.is_authenticated:
             from .personnel_middleware import is_restricted_personnel
             if is_restricted_personnel(user):
@@ -70,15 +85,47 @@ class PasswordChangeView(auth_views.PasswordChangeView):
     form_class = StyledPasswordChangeForm
     success_url = reverse_lazy("accounts:profile")
 
+    def get_context_data(self, **kwargs):
+        from django.conf import settings
+
+        context = super().get_context_data(**kwargs)
+        context["password_change_requires_reauthentication"] = getattr(
+            settings, "OTP_LOGIN_INTEGRATION_ENABLED", False
+        )
+        return context
+
     def form_valid(self, form):
         old_key = self.request.session.session_key
         response = super().form_valid(form)  # saves and rotates the session key
         new_key = self.request.session.session_key
         if old_key and new_key:
             UserSession.objects.filter(session_key=old_key).update(session_key=new_key)
-        terminate_sessions(self.request.user, keep_key=new_key)
+        from django.conf import settings
+        from django.contrib.auth import logout
+
+        actor = self.request.user
+        enforcement_ready = getattr(
+            settings, "OTP_LOGIN_INTEGRATION_ENABLED", False
+        )
+
+        if enforcement_ready:
+            terminate_sessions(actor)
+        else:
+            terminate_sessions(actor, keep_key=new_key)
+
         audit.record(Action.PASSWORD_CHANGE, "accounts", request=self.request,
-                     instance=self.request.user, message="Password changed by the user")
+                     instance=actor, message="Password changed by the user")
+
+        if enforcement_ready:
+            logout(self.request)
+            messages.success(
+                self.request,
+                "Your password was changed successfully. "
+                "All devices were signed out. "
+                "Please sign in again using your new password.",
+            )
+            return redirect("accounts:login")
+
         messages.success(self.request, "Your password was changed. Other devices were signed out.")
         return response
 
@@ -97,6 +144,9 @@ class PasswordResetDoneView(auth_views.PasswordResetDoneView):
 
 
 class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
+    # Recovery must never bypass centralized login and OTP enforcement.
+    post_reset_login = False
+
     template_name = "accounts/password_reset_confirm.html"
     form_class = StyledSetPasswordForm
     success_url = reverse_lazy("accounts:password_reset_complete")
@@ -147,8 +197,31 @@ def profile(request):
                          message="Profile updated")
         messages.success(request, "Your profile was updated.")
         return redirect("accounts:profile")
+    from django.conf import settings
+    from .account_otp import resolve_account_otp
+    from .authentication_policy import OTPPolicy
+
+    from .otp_assurance import session_assurance
+    from .otp_stepup_state import eligible_user
+
+    policy, required = resolve_account_otp(request.user)
+    enforcement_ready = getattr(settings, "OTP_LOGIN_INTEGRATION_ENABLED", False)
+    can_change_otp = False
+
+    if enforcement_ready and policy is OTPPolicy.OPTIONAL:
+        if required:
+            can_change_otp = eligible_user(request) is not None
+        else:
+            can_change_otp = session_assurance(request) is not None
+    otp_security = {
+        "mandatory": policy is OTPPolicy.REQUIRED,
+        "enabled": required,
+        "bypass": settings.OTP_TEST_BYPASS,
+        "enforcement_ready": enforcement_ready,
+        "can_change": can_change_otp,
+    }
     history = LoginHistory.objects.filter(user=request.user, event=LoginHistory.Event.LOGIN)[:8]
-    return render(request, "accounts/profile.html", {"form": form, "history": history, "has_profile_photo": _profile_photo_queryset(request.user).exists(), "can_edit_profile_photo": _can_edit_profile_photo(request.user)})
+    return render(request, "accounts/profile.html", {"otp_security": otp_security, "form": form, "history": history, "has_profile_photo": _profile_photo_queryset(request.user).exists(), "can_edit_profile_photo": _can_edit_profile_photo(request.user)})
 
 
 @access_required()

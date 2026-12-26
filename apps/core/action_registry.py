@@ -1,0 +1,141 @@
+"""Trusted action contracts.
+
+Registration describes a supported operation.
+It does not grant access or activate runtime enforcement.
+"""
+
+from dataclasses import dataclass
+from types import MappingProxyType
+
+
+@dataclass(frozen=True)
+class ActionContract:
+    module: str
+    resource: str
+    action: str
+    label: str
+
+    @property
+    def key(self):
+        return f"{self.module}.{self.resource}.{self.action}"
+
+
+INVENTORY = "aes.retail.inventory"
+
+INVENTORY_ACTIONS = (
+    ActionContract(INVENTORY, "stock", "view", "View stock"),
+    ActionContract(INVENTORY, "stock", "adjust", "Adjust stock"),
+    ActionContract(INVENTORY, "movements", "view", "View stock movements"),
+    ActionContract(INVENTORY, "transfers", "view", "View stock transfers"),
+    ActionContract(INVENTORY, "transfers", "create", "Create stock transfer"),
+    ActionContract(INVENTORY, "counts", "view", "View stock counts"),
+    ActionContract(INVENTORY, "counts", "create", "Create stock count"),
+    ActionContract(INVENTORY, "counts", "update", "Save counted quantities"),
+    ActionContract(INVENTORY, "counts", "apply", "Apply stock count"),
+    ActionContract(INVENTORY, "counts", "cancel", "Cancel stock count"),
+    ActionContract(INVENTORY, "expiry", "view", "View expiration tracking"),
+    ActionContract(INVENTORY, "expiry", "export", "Export expiration records"),
+)
+
+
+def build_action_index(contracts):
+    index = {}
+
+    for contract in contracts:
+        if not all((
+            contract.module,
+            contract.resource,
+            contract.action,
+            contract.label,
+        )):
+            raise ValueError("Incomplete action contract.")
+
+        if contract.key in index:
+            raise ValueError(
+                f"Duplicate action contract: {contract.key}"
+            )
+
+        index[contract.key] = contract
+
+    return MappingProxyType(index)
+
+
+CATALOG = "aes.retail.catalog"
+
+CATALOG_ACTIONS = (
+    ActionContract(CATALOG, "products", "view", "View products"),
+    ActionContract(CATALOG, "products", "create", "Create products"),
+    ActionContract(CATALOG, "products", "update", "Update products"),
+    ActionContract(CATALOG, "products", "activate", "Activate products"),
+    ActionContract(CATALOG, "products", "deactivate", "Deactivate products"),
+    ActionContract(CATALOG, "products", "bulk_activate", "Bulk activate products"),
+    ActionContract(CATALOG, "products", "bulk_deactivate", "Bulk deactivate products"),
+    ActionContract(CATALOG, "products", "import", "Import products"),
+    ActionContract(CATALOG, "products", "export", "Export products"),
+    ActionContract(CATALOG, "products", "print", "Print product listing"),
+    ActionContract(CATALOG, "products", "download_template", "Download import template"),
+    ActionContract(CATALOG, "products", "view_cost", "View cost price"),
+    ActionContract(CATALOG, "products", "update_cost", "Update cost price"),
+    ActionContract(CATALOG, "variants", "create", "Create product variants"),
+    ActionContract(CATALOG, "variants", "update", "Update product variants"),
+    ActionContract(CATALOG, "variants", "activate", "Activate product variants"),
+    ActionContract(CATALOG, "variants", "deactivate", "Deactivate product variants"),
+    ActionContract(CATALOG, "barcodes", "create", "Create barcodes"),
+    ActionContract(CATALOG, "barcodes", "delete", "Delete barcodes"),
+    ActionContract(CATALOG, "product_conversions", "create", "Create product conversions"),
+    ActionContract(CATALOG, "product_conversions", "delete", "Delete product conversions"),
+    ActionContract(CATALOG, "cleanup", "view", "View product cleanup"),
+    ActionContract(CATALOG, "cleanup", "execute", "Execute product cleanup"),
+    ActionContract(CATALOG, "labels", "print", "Print barcode labels"),
+)
+
+SALES = "aes.retail.sales"
+HELD_ACTIONS = (
+    ActionContract(SALES, "held", "hold", "Hold own POS cart and reserve stock"),
+    ActionContract(SALES, "held", "resume", "Resume own held sales at POS"),
+    ActionContract(SALES, "held", "discard", "Discard own held sales and release stock"),
+)
+SALES_ACTIONS = HELD_ACTIONS + (
+    ActionContract(SALES, "transactions", "view", "View own transactions"),
+    ActionContract(SALES, "transactions", "view_branch", "Include other cashiers’ transactions"),
+    ActionContract(SALES, "held", "view", "View own held sales"),
+    ActionContract(SALES, "held", "view_branch", "Include other cashiers’ held sales"),
+    ActionContract(SALES, "returns", "view", "View your returns and requests"),
+    ActionContract(SALES, "returns", "request", "Request returns on accessible transactions"),
+    ActionContract(SALES, "returns", "approve", "Approve or reject another user's branch return requests"),
+    ActionContract(SALES, "returns", "view_branch", "Include returns processed by others"),
+    ActionContract(SALES, "payment_proofs", "view", "View your payment proof statuses"),
+    ActionContract(SALES, "payment_proofs", "view_branch", "Include other uploaders’ payment statuses"),
+    ActionContract(SALES, "invoice_series", "view", "View invoice series (owner only)"),
+)
+
+POS = "aes.retail.pos"
+POS_ACTIONS = (
+    ActionContract(POS, "terminal", "view", "Open and reserve a POS terminal"),
+    ActionContract(POS, "terminal", "checkout", "Charge sales and print own receipts"),
+    ActionContract(POS, "terminal", "select_customer", "Search and attach business customers"),
+    ActionContract(POS, "terminal", "discount", "Apply manual discounts"),
+    ActionContract(POS, "terminal", "wholesale", "Use wholesale prices"),
+)
+
+ACTION_CONTRACTS = INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS
+
+BY_KEY = build_action_index(ACTION_CONTRACTS)
+
+
+def action_for(module, resource, action):
+    """Return an exact contract, or None for unknown actions."""
+    if not all(isinstance(value, str) for value in (module, resource, action)):
+        return None
+
+    contract = BY_KEY.get(f"{module}.{resource}.{action}")
+
+    if contract is None:
+        return None
+
+    if (contract.module, contract.resource, contract.action) != (
+        module, resource, action
+    ):
+        return None
+
+    return contract

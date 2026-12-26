@@ -1,7 +1,12 @@
 {% extends "base.html" %}
-{% block title %}Personnel permissions{% endblock %}
-{% block heading %}Personnel permissions{% endblock %}
+{% block title %}Legacy personnel access{% endblock %}
+{% block heading %}Legacy personnel access{% endblock %}
 {% block content %}
+<div class="alert alert-info">This screen manages older module permissions only. Historical overrides can block the new granular action authorization and must be reviewed separately.
+  {% if owner and member.restricted_login and member.is_active and member.lifecycle_status == "active" and member.user.is_active and not member.user.is_superuser and not member.user.is_staff %}
+    <a class="alert-link" href="{% url 'organization:personnel_pages' member.business_entity_id member.pk %}">Go to Access exceptions</a> for the new page and action permissions.
+  {% endif %}
+</div>
 
 {% if read_only %}<div class="alert alert-warning" role="alert"><strong>Read-only permissions.</strong> No individual permissions are currently editable. Review subscription status, module suspensions and account setup.</div>{% endif %}
 {% include "accounts/_branch_permissions.html" %}

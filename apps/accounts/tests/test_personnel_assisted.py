@@ -115,3 +115,116 @@ class AssistedCredentialTests(TestCase):
         self.assertIn("no-store", response["Cache-Control"])
         secret = response.context["secret"]
         self.assertNotContains(client.get(url), secret)
+
+    def test_assisted_activation_then_centralized_password_login(self):
+        from django.test import override_settings
+        from django.urls import reverse
+
+        with override_settings(
+            APP_ENV="test",
+            OTP_LOGIN_INTEGRATION_ENABLED=True,
+            OTP_TEST_BYPASS=False,
+            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        ):
+            assign_staff_branch(
+                actor=self.owner,
+                business_entity=self.entity,
+                user=self.member.user,
+                store=self.branch,
+            )
+
+            secret = issue_temporary_credential(
+                actor=self.owner,
+                membership=self.member,
+            )
+
+            password = "Permanent-example!42"
+
+            response = self.client.post(
+                reverse("accounts:accept_assisted"),
+                {
+                    "username": self.member.user.username,
+                    "code": secret,
+                    "password": password,
+                    "confirmation": password,
+                },
+                REMOTE_ADDR="192.0.2.33",
+            )
+
+            self.assertRedirects(
+                response,
+                reverse("accounts:login"),
+                fetch_redirect_response=False,
+            )
+
+            self.assertNotIn("_auth_user_id", self.client.session)
+
+            self.member.user.refresh_from_db()
+            self.assertTrue(self.member.user.is_active)
+            self.assertFalse(self.member.user.otp_enabled)
+
+            response = self.client.post(
+                reverse("accounts:login"),
+                {
+                    "username": self.member.user.username,
+                    "password": password,
+                },
+                REMOTE_ADDR="192.0.2.33",
+            )
+
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(
+                self.client.session.get("_auth_user_id"),
+                str(self.member.user.pk),
+            )
+
+            self.assertEqual(
+                self.client.get(reverse("accounts:profile")).status_code,
+                200,
+            )
+
+    def test_temporary_credential_cannot_authenticate_via_erp_login(self):
+        from django.test import override_settings
+        from django.urls import reverse
+
+        with override_settings(
+            APP_ENV="test",
+            OTP_LOGIN_INTEGRATION_ENABLED=True,
+            OTP_TEST_BYPASS=False,
+            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        ):
+            assign_staff_branch(
+                actor=self.owner,
+                business_entity=self.entity,
+                user=self.member.user,
+                store=self.branch,
+            )
+
+            secret = issue_temporary_credential(
+                actor=self.owner,
+                membership=self.member,
+            )
+
+            response = self.client.post(
+                reverse("accounts:login"),
+                {
+                    "username": self.member.user.username,
+                    "password": secret,
+                },
+                REMOTE_ADDR="192.0.2.34",
+            )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("_auth_user_id", self.client.session)
+
+            self.member.user.refresh_from_db()
+            self.assertFalse(self.member.user.is_active)
+            self.assertFalse(
+                self.member.user.has_usable_password()
+            )
+
+            self.assertTrue(
+                PersonnelTemporaryCredential.objects.filter(
+                    membership=self.member,
+                ).exists()
+            )

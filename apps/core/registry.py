@@ -6,6 +6,8 @@ from django.urls import NoReverseMatch, reverse
 
 from apps.accounts.business_permissions import DELEGABLE_PERMISSIONS
 from apps.accounts.roles import MODULE_PERMISSIONS
+from . import application_registry
+from .application_groups import catalog_groups
 from .models import RegisteredModule
 from .module_manifests import PLUGINS, SETUP
 
@@ -82,9 +84,25 @@ def validate(plugins):
     return definitions
 
 
+def grouped_deployment_manifest():
+    """Validate the built-in module and application contracts together."""
+    modules = validate(PLUGINS)
+    applications = application_registry.validate_applications(application_registry.APPLICATIONS, modules)
+    return modules, applications, catalog_groups(applications)
+
+
+def deployment_manifest():
+    modules, applications, _ = grouped_deployment_manifest()
+    return modules, applications
+
+
 @transaction.atomic
 def synchronize(plugins=PLUGINS, *, dry_run=True):
-    definitions = validate(plugins)
+    # Custom plugin inventories can be independent of the built-in applications.
+    if plugins is PLUGINS:
+        definitions, _ = deployment_manifest()
+    else:
+        definitions = validate(plugins)
     query = RegisteredModule.objects.order_by("key")
     if not dry_run:
         query = query.select_for_update()

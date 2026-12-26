@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Permissions · {{ model.user_name|default:model.position_title }}{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/permissions.css' %}">{% endblock %}
+{% block content %}
+<section id="permissions">
+  <header class="pm-head">
+    <div>
+      <div class="pm-kicker">{{ business }} ({{ business.code }})</div>
+      <h1 class="h4 my-2">{% if personal %}Individual permissions{% else %}Position permissions{% endif %} · {{ model.user_name|default:model.position_title }}</h1>
+      <div class="text-body-secondary">{% if personal %}{{ model.position_title|default:"No active position" }} · Changes apply only to this employee.{% else %}{{ count }} assigned · Personal exceptions stay in place.{% endif %}</div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      {% if personal %}
+      <a class="btn btn-outline-secondary" href="{% url 'accounts:personnel_permissions' target.pk %}">Legacy access</a>
+      <a class="btn btn-outline-primary" href="{% url 'accounts:personnel_list' %}">Back to personnel</a>
+      {% else %}
+      <a class="btn btn-outline-secondary" href="{% url 'organization:position_roles' business.pk target.pk %}">Legacy access</a>
+      <a class="btn btn-outline-primary" href="{% url 'organization:overview' business.pk %}?tab=positions">Back to positions</a>
+      {% endif %}
+    </div>
+  </header>
+  {% if error %}<div role="alert" class="alert alert-danger">{{ error }} Nothing was saved.</div>{% endif %}
+  {% if model.legacy_override_count %}<div class="alert alert-warning">Resolve this employee’s legacy exceptions before relying on the access preview.</div>{% endif %}
+  <noscript>Enable JavaScript to review or change permissions.</noscript>
+  <div class="pm-tools">
+    <input class="form-control" type="search" id="pm-search" placeholder="Search pages or actions" aria-label="Search all pages and actions">
+    <select id="pm-filter" class="form-select" aria-label="Filter access">
+      <option value="all">All permissions</option><option value="on">Granted</option>
+      <option value="off">Not granted</option><option value="locked">Unavailable</option><option value="changed">Changed</option>
+    </select>
+    {% if not personal %}<button class="btn btn-outline-primary" id="pm-presets" type="button"><i class="fa-solid fa-layer-group me-1"></i>Templates &amp; copy</button>{% endif %}
+    <button id="pm-preview" class="btn btn-outline-secondary" type="button">Preview access</button>
+  </div>
+  <div class="pm-grid">
+    <aside><nav class="pm-index card" id="pm-index" aria-label="Application modules"></nav></aside>
+    <div>
+      <div class="pm-head"><h2 class="h5 mb-0" id="pm-title">Permissions</h2><span class="small text-body-secondary" id="pm-count" aria-live="polite"></span></div>
+      <div id="pm-list"></div>
+      <details class="pm-history mt-4"><summary>Recent permission changes</summary>
+        {% for log in history %}<div class="border-bottom py-2">{{ log.created_at|date:"M j, Y H:i" }} · {{ log.username }} · {{ log.message }}</div>{% empty %}<p class="my-2">No changes recorded yet.</p>{% endfor %}
+      </details>
+    </div>
+  </div>
+  <div class="pm-footer card">
+    <span id="pm-status" role="status">Loading permissions…</span>
+    <div class="d-flex gap-2"><button class="btn btn-outline-secondary" id="pm-reset" disabled>Discard</button>
+    <button class="btn btn-primary" id="pm-review" disabled>Review changes</button></div>
+  </div>
+  <dialog id="pm-dialog" aria-labelledby="pm-heading">
+    <div class="pm-head"><h2 class="h5 mb-0" id="pm-heading"></h2><button aria-label="Close" class="btn-close" id="pm-close"></button></div>
+    <div id="pm-body"></div>
+    <form method="post" hidden id="pm-form">
+      {% csrf_token %}<input name="snapshot" type="hidden" value="{{ snapshot }}">
+      <input name="changes" type="hidden" id="pm-changes"><input name="confirm" type="hidden" value="yes">
+      <p class="small mt-3">{% if personal %}This updates one employee’s exceptions.{% else %}This updates the defaults for {{ count }} assigned personnel. Individual exceptions are preserved.{% endif %}</p>
+      <button class="btn btn-primary w-100" type="submit">Confirm and save</button>
+    </form>
+  </dialog>
+  {{ payload|json_script:"pm-data" }}
+</section>
+{% endblock %}
+{% block extra_js %}<script src="{% static 'js/permissions.js' %}" defer></script>{% endblock %}

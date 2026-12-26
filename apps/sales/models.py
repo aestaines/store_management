@@ -560,3 +560,18 @@ class BNPCWeeklyUsage(models.Model):
 
     def __str__(self):
         return f"{self.customer.name} - BNPC week {self.week_start}"
+
+
+class ReturnRequest(models.Model):
+    """Immutable proposed lines. A decision can create at most one posted return."""
+    sale = models.ForeignKey(Sale, on_delete=models.PROTECT, related_name="return_requests")
+    requester = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="+")
+    submitted = models.DateTimeField(auto_now_add=True)
+    reason = models.CharField(max_length=255)
+    method = models.CharField(max_length=15)
+    lines = models.JSONField()
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    reviewer = models.ForeignKey(USER, null=True, on_delete=models.PROTECT, related_name="+")
+    decided = models.DateTimeField(null=True)
+    rejection = models.CharField(max_length=255, blank=True)
+    result = models.OneToOneField(SaleReturn, null=True, on_delete=models.PROTECT, related_name="proposal")

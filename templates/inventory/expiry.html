@@ -7,6 +7,7 @@
 
     <p class="text-muted mb-0">{{ subtitle }}</p>
   </div>
+  {% if can_export_expiry %}
   <div class="dropdown">
     <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
       <i class="fa-solid fa-download me-2"></i>Export report
@@ -17,6 +18,7 @@
       <li><a class="dropdown-item" href="{% url 'inventory:expiry_export' %}?{% if export_query %}{{ export_query }}&{% endif %}format=pdf"><i class="fa-solid fa-file-pdf text-danger me-2"></i>Export PDF</a></li>
     </ul>
   </div>
+  {% endif %}
 </div>
 
 <div class="row g-3 mb-4">

@@ -1,0 +1,145 @@
+from django.test import SimpleTestCase
+
+from .action_registry import (
+    ActionContract,
+    CATALOG,
+    CATALOG_ACTIONS,
+    BY_KEY,
+    INVENTORY,
+    INVENTORY_ACTIONS,
+    SALES_ACTIONS,
+    POS_ACTIONS,
+    action_for,
+    build_action_index,
+)
+
+
+class ActionRegistryTests(SimpleTestCase):
+
+    def test_inventory_contract_count(self):
+        self.assertEqual(len(INVENTORY_ACTIONS), 12)
+
+    def test_all_contracts_are_unique(self):
+        self.assertEqual(len(BY_KEY), len(INVENTORY_ACTIONS) + len(CATALOG_ACTIONS) + len(SALES_ACTIONS) + len(POS_ACTIONS))
+
+    def test_exact_action_lookup(self):
+        contract = action_for(INVENTORY, "stock", "adjust")
+
+        self.assertIsNotNone(contract)
+        self.assertEqual(
+            contract.key,
+            "aes.retail.inventory.stock.adjust",
+        )
+
+    def test_unknown_module_returns_none(self):
+        self.assertIsNone(
+            action_for("unknown.module", "stock", "view")
+        )
+
+    def test_unknown_resource_returns_none(self):
+        self.assertIsNone(
+            action_for(INVENTORY, "unknown", "view")
+        )
+
+    def test_unknown_action_returns_none(self):
+        self.assertIsNone(
+            action_for(INVENTORY, "stock", "delete")
+        )
+
+    def test_view_and_adjust_are_independent(self):
+        view = action_for(INVENTORY, "stock", "view")
+        adjust = action_for(INVENTORY, "stock", "adjust")
+
+        self.assertNotEqual(view.key, adjust.key)
+
+    def test_export_is_independent_of_view(self):
+        view = action_for(INVENTORY, "expiry", "view")
+        export = action_for(INVENTORY, "expiry", "export")
+
+        self.assertNotEqual(view.key, export.key)
+
+    def test_duplicate_contract_rejected(self):
+        contract = INVENTORY_ACTIONS[0]
+
+        with self.assertRaises(ValueError):
+            build_action_index((contract, contract))
+
+    def test_incomplete_contract_rejected(self):
+        contract = ActionContract(
+            INVENTORY, "", "view", "Invalid resource"
+        )
+
+        with self.assertRaises(ValueError):
+            build_action_index((contract,))
+
+    def test_registry_is_read_only(self):
+        with self.assertRaises(TypeError):
+            BY_KEY["invalid"] = INVENTORY_ACTIONS[0]
+
+
+class CatalogActionRegistryTests(SimpleTestCase):
+
+    def test_catalog_contract_count(self):
+        self.assertEqual(len(CATALOG_ACTIONS), 24)
+
+    def test_total_registry_count(self):
+        self.assertEqual(len(SALES_ACTIONS), 14)
+        self.assertEqual(len(BY_KEY), 55)
+
+    def test_catalog_contracts_are_unique(self):
+        keys = {contract.key for contract in CATALOG_ACTIONS}
+        self.assertEqual(len(keys), len(CATALOG_ACTIONS))
+
+    def test_product_view_and_update_are_independent(self):
+        self.assertNotEqual(
+            action_for(CATALOG, "products", "view").key,
+            action_for(CATALOG, "products", "update").key,
+        )
+
+    def test_cost_view_and_update_are_independent(self):
+        self.assertNotEqual(
+            action_for(CATALOG, "products", "view_cost").key,
+            action_for(CATALOG, "products", "update_cost").key,
+        )
+
+    def test_import_and_export_are_independent(self):
+        self.assertNotEqual(
+            action_for(CATALOG, "products", "import").key,
+            action_for(CATALOG, "products", "export").key,
+        )
+
+    def test_cleanup_preview_and_execution_are_independent(self):
+        self.assertNotEqual(
+            action_for(CATALOG, "cleanup", "view").key,
+            action_for(CATALOG, "cleanup", "execute").key,
+        )
+
+    def test_bulk_actions_are_independent(self):
+        self.assertNotEqual(
+            action_for(CATALOG, "products", "activate").key,
+            action_for(CATALOG, "products", "bulk_activate").key,
+        )
+
+    def test_unknown_catalog_action_is_not_registered(self):
+        self.assertIsNone(
+            action_for(CATALOG, "products", "manage")
+        )
+
+    def test_product_delete_requires_cleanup_contract(self):
+        self.assertIsNone(
+            action_for(CATALOG, "products", "delete")
+        )
+        self.assertIsNotNone(
+            action_for(CATALOG, "cleanup", "execute")
+        )
+
+    def test_shared_master_data_not_registered(self):
+        for resource in ("categories", "subcategories", "brands", "units"):
+            self.assertIsNone(
+                action_for(CATALOG, resource, "create")
+            )
+
+    def test_inventory_contracts_are_preserved(self):
+        self.assertEqual(len(INVENTORY_ACTIONS), 12)
+        for contract in INVENTORY_ACTIONS:
+            self.assertEqual(BY_KEY[contract.key], contract)

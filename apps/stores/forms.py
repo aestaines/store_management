@@ -256,6 +256,26 @@ class WarehouseForm(BranchSetupForm):
             pk=self.instance.store_id
         )
 
+        self.fields["code"].help_text = "Unique within this branch. Other branches can reuse the code."
+
+    duplicate_code = "This location code is already used in this branch."
+
+    def code_conflicts(self):
+        store, code = self.cleaned_data.get("store"), self.cleaned_data.get("code")
+        return bool(store and code and Warehouse.objects.filter(
+            store=store, code=code,
+        ).exclude(pk=self.instance.pk).exists())
+
+    def clean(self):
+        data = super().clean()
+        if self.code_conflicts():
+            self.add_error("code", self.duplicate_code)
+        if self.instance.is_default and self.instance.is_active and not data.get("is_default"):
+            self.add_error("is_default", "Choose another POS default location in this branch first.")
+        elif data.get("is_default") and not data.get("is_active"):
+            self.add_error("is_default", "The POS default location must be active.")
+        return data
+
     def clean_code(self):
         return self.cleaned_data["code"].strip().upper()
 

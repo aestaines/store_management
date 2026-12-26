@@ -1,0 +1,105 @@
+﻿"""Trusted route-to-action mappings.
+
+Metadata only. Registration does not grant permissions
+or replace existing runtime authorization.
+"""
+
+from types import MappingProxyType
+
+from .action_registry import CATALOG, INVENTORY, SALES, action_for
+
+
+def build_route_index(entries):
+    index = {}
+
+    for route, methods, module, resource, action in entries:
+        contract = action_for(module, resource, action)
+
+        if contract is None:
+            raise ValueError(
+                f"Unknown action contract: {module}.{resource}.{action}"
+            )
+
+        for method in methods:
+            if method not in {"GET", "HEAD", "POST"}:
+                raise ValueError(f"Unsupported HTTP method: {method}")
+
+            key = (route, method)
+
+            if key in index:
+                raise ValueError(f"Duplicate route mapping: {key}")
+
+            index[key] = contract
+
+    return MappingProxyType(index)
+
+
+READ = ("GET", "HEAD")
+FORM = ("GET", "HEAD", "POST")
+POST = ("POST",)
+
+
+INVENTORY_ROUTES = (
+    ("inventory:overview", READ, INVENTORY, "stock", "view"),
+    ("inventory:adjust", FORM, INVENTORY, "stock", "adjust"),
+    ("inventory:movement_list", READ, INVENTORY, "movements", "view"),
+    ("inventory:transfer_list", READ, INVENTORY, "transfers", "view"),
+    ("inventory:transfer_detail", READ, INVENTORY, "transfers", "view"),
+    ("inventory:transfer_create", FORM, INVENTORY, "transfers", "create"),
+    ("inventory:count_list", READ, INVENTORY, "counts", "view"),
+    ("inventory:count_detail", READ, INVENTORY, "counts", "view"),
+    ("inventory:count_create", FORM, INVENTORY, "counts", "create"),
+    ("inventory:expiry", READ, INVENTORY, "expiry", "view"),
+    ("inventory:expiry_export", READ, INVENTORY, "expiry", "export"),
+)
+
+
+CATALOG_ROUTES = (
+    ("catalog:product_list", READ, CATALOG, "products", "view"),
+    ("catalog:product_detail", READ, CATALOG, "products", "view"),
+    ("catalog:product_create", FORM, CATALOG, "products", "create"),
+    ("catalog:product_edit", FORM, CATALOG, "products", "update"),
+    ("catalog:product_import", FORM, CATALOG, "products", "import"),
+    ("catalog:product_import_template", READ, CATALOG, "products", "download_template"),
+    ("catalog:product_export", READ, CATALOG, "products", "export"),
+    ("catalog:product_export_pdf", READ, CATALOG, "products", "print"),
+    ("catalog:product_cleanup", READ, CATALOG, "cleanup", "view"),
+    ("catalog:product_cleanup_confirm", POST, CATALOG, "cleanup", "view"),
+    ("catalog:product_cleanup_execute", POST, CATALOG, "cleanup", "execute"),
+    ("catalog:variant_create", FORM, CATALOG, "variants", "create"),
+    ("catalog:variant_edit", FORM, CATALOG, "variants", "update"),
+    ("catalog:barcode_create", FORM, CATALOG, "barcodes", "create"),
+    ("catalog:barcode_delete", POST, CATALOG, "barcodes", "delete"),
+    ("catalog:product_conversion_create", FORM, CATALOG, "product_conversions", "create"),
+    ("catalog:variant_label", READ, CATALOG, "labels", "print"),
+)
+
+
+SALES_ROUTES = (
+    ("sales:sale_list", READ, SALES, "transactions", "view"),
+    ("sales:sale_detail", READ, SALES, "transactions", "view"),
+    ("sales:hold_list", READ, SALES, "held", "view"),
+    ("sales:return_list", READ, SALES, "returns", "view"),
+    ("sales:return_start", READ, SALES, "returns", "view"),
+    ("sales:return_start", POST, SALES, "returns", "approve"),
+    ("sales:return_create", FORM, SALES, "returns", "request"),
+    ("sales:return_detail", READ, SALES, "returns", "view"),
+    ("sales:payment_proof_list", READ, SALES, "payment_proofs", "view"),
+    ("sales:invoice_series_list", READ, SALES, "invoice_series", "view"),
+)
+
+ROUTE_ACTIONS = build_route_index(
+    INVENTORY_ROUTES + CATALOG_ROUTES + SALES_ROUTES
+)
+
+
+def action_for_route(route_name, method):
+    """Return an exact static mapping or None.
+
+    None is not an authorization decision.
+    Dynamic and unregistered routes require separate handling.
+    """
+    if not isinstance(route_name, str) or not isinstance(method, str):
+        return None
+
+    return ROUTE_ACTIONS.get((route_name, method))

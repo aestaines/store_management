@@ -1,0 +1,287 @@
+from io import StringIO
+from uuid import uuid4
+
+from django.core.management import call_command
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from apps.organization.models import JobPositionCapability, JobPositionPageAccess
+from apps.inventory.models import StockReservation
+from apps.sales.models import Sale, SuspendedSale
+from .action_registry import SALES, SALES_ACTIONS
+from apps.stores.models import POSTerminal
+from . import test_inventory_overview_pilot as fixtures
+from .entitlements import deployment_catalog, required_modules
+from .models import CapabilityAction, ModuleResource, PageRoute, RegisteredPage, ResourceCapability
+from .store_pos import BY_KEY, PAGE, POS, POS_ACTIONS
+
+
+@override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=True, ERP_STORE_SALES_READ_ENABLED=True,
+                   ERP_STORE_POS_ENABLED=True, OTP_LOGIN_INTEGRATION_ENABLED=False)
+class StorePosTests(TestCase):
+    MODULE = "aes.retail.inventory"
+
+    def setUp(self):
+        fixtures.InventoryOverviewPilotTests.setUp(self)
+        self.plan.modules.add(*required_modules(POS, deployment_catalog()))
+        self.terminal = POSTerminal.objects.create(store=self.branch, code="01", name="Main till")
+        self.other_till = POSTerminal.objects.create(store=self.sibling, code="02", name="Second till")
+        self.pos_page, _ = RegisteredPage.objects.update_or_create(
+            key=PAGE, defaults={"module_id": POS, "label": "POS Terminal", "is_active": True})
+        for name in BY_KEY[PAGE].routes:
+            PageRoute.objects.update_or_create(route_name=name, slug="", defaults={"page": self.pos_page})
+        self.caps = {}
+        for contract in POS_ACTIONS:
+            resource, _ = ModuleResource.objects.get_or_create(
+                module_id=POS, code=contract.resource, defaults={"name": "Terminal"})
+            action, _ = CapabilityAction.objects.get_or_create(
+                code=contract.action, defaults={"name": contract.action})
+            self.caps[contract.action], _ = ResourceCapability.objects.update_or_create(
+                resource=resource, action=action, defaults={"is_active": True})
+        self.client.force_login(self.staff)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(self.switch, {"branch": self.branch.pk})
+        self.pos = reverse("sales:pos")
+        self.headers = {}
+        self.data = {"key": str(uuid4()), "items": [{"variant_id": self.variant.pk, "quantity": 1}],
+                     "payments": [{"method": "cash", "amount": "100.00"}]}
+
+    def allow(self, code):
+        return JobPositionCapability.objects.create(position=self.position, capability=self.caps[code])
+
+    def post(self, name, data):
+        return self.client.post(reverse("sales:api_" + name), data, content_type="application/json", **self.headers)
+
+    def open_pos(self):
+        self.page_access = JobPositionPageAccess.objects.create(
+            position=self.position, page=self.pos_page, is_allowed=True)
+        self.allow("view")
+        response = self.client.get(self.pos)
+        self.assertEqual(response.status_code, 200)
+        self.headers["HTTP_X_POS_WORKSPACE"] = response.context["config"]["workspaceRevision"]
+        return response
+
+    def acquire(self):
+        response = self.post("terminal_acquire", {"terminal_id": self.terminal.pk})
+        self.assertEqual(response.status_code, 200)
+        self.headers.update(HTTP_X_POS_TERMINAL=str(self.terminal.pk), HTTP_X_POS_LEASE=response.json()["token"])
+
+    def test_open_requires_page_and_action_and_does_not_allow_charging(self):
+        self.assertEqual(self.client.get(self.pos).status_code, 403)
+        response = self.open_pos()
+        self.assertContains(response, "Preview only")
+        self.assertContains(self.client.get(reverse("stores:store_management")), self.pos)
+        self.assertNotContains(self.client.get(reverse("sales:api_terminal_options")), "Second till")
+        self.assertEqual(self.post("terminal_acquire", {"terminal_id": self.other_till.pk}).status_code, 400)
+        self.acquire()
+        self.assertEqual(self.post("checkout", self.data).status_code, 403)
+        self.assertEqual(self.post("payment_proof_upload", {}).status_code, 403)
+        self.assertEqual(self.post("hold", self.data).status_code, 403)
+        self.page_access.delete()
+        self.assertEqual(self.client.get(self.pos).status_code, 403)
+        self.assertFalse(Sale.objects.exists())
+
+    def test_lease_cash_checkout_retry_and_revoke(self):
+        grant = self.allow("checkout")
+        self.assertEqual(self.client.get(self.pos).status_code, 403)
+        self.assertTrue(self.open_pos().context["config"]["canCheckout"])
+        self.assertEqual(self.post("checkout", self.data).status_code, 403)
+        self.acquire()
+        for duplicate in (False, True):
+            response = self.post("checkout", self.data)
+            self.assertEqual(response.status_code, 200, response.content[:300])
+            self.assertEqual(response.json()["duplicate"], duplicate)
+        sale = Sale.objects.get()
+        self.assertEqual((sale.cashier, sale.store, sale.terminal), (self.staff, self.branch, self.terminal))
+        receipt = self.client.get(response.json()["receipt_url"])
+        self.assertContains(receipt, 'id="new-sale"')
+        self.assertContains(receipt, f'href="{self.pos}"')
+        fresh = self.client.get(self.pos)
+        self.assertEqual(fresh.context["config"]["initial"]["items"], [])
+        options = self.client.get(reverse("sales:api_terminal_options")).json()["terminals"]
+        self.assertTrue(next(t for t in options if t["id"] == self.terminal.pk)["owned_by_me"])
+        grant.delete()
+        self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 403)
+        self.assertEqual(Sale.objects.count(), 1)
+
+    def test_switch_and_stale_tab_are_denied(self):
+        self.allow("checkout")
+        self.open_pos()
+        self.acquire()
+        self.client.post(self.switch, {"branch": self.sibling.pk})
+        self.assertEqual(self.client.get(self.pos).status_code, 403)
+        self.client.post(self.switch, {"branch": self.branch.pk})
+        self.assertEqual(self.post("checkout", self.data).status_code, 403)
+        self.plan.modules.remove(POS)
+        self.assertEqual(self.client.get(self.pos).status_code, 403)
+        self.assertFalse(Sale.objects.exists())
+
+    def test_preparation_does_not_grant(self):
+        output = StringIO()
+        call_command("prepare_store_pos", stdout=output)
+        self.assertIn("1 pages, 5 actions, 0 changes. No grants assigned.", output.getvalue())
+        self.assertEqual(self.client.get(self.pos).status_code, 403)
+
+    def held_access(self, *codes):
+        page, _ = RegisteredPage.objects.update_or_create(
+            key="sales.held", defaults={"module_id": SALES, "label": "Held sales", "is_active": True})
+        for name in BY_KEY["sales.held"].routes:
+            PageRoute.objects.update_or_create(route_name=name, slug="", defaults={"page": page})
+        self.held_page = JobPositionPageAccess.objects.create(position=self.position, page=page, is_allowed=True)
+        resource, _ = ModuleResource.objects.get_or_create(module_id=SALES, code="held", defaults={"name": "Held"})
+        self.held_grants = {}
+        for contract in SALES_ACTIONS:
+            if contract.resource != "held":
+                continue
+            action, _ = CapabilityAction.objects.get_or_create(
+                code=contract.action, defaults={"name": contract.action})
+            cap, _ = ResourceCapability.objects.update_or_create(resource=resource, action=action,
+                                                                  defaults={"is_active": True})
+            if action.code in codes or action.code == "view":
+                self.held_grants[action.code] = JobPositionCapability.objects.create(
+                    position=self.position, capability=cap)
+        self.open_pos()
+        self.acquire()
+
+    def park(self):
+        response = self.post("hold", dict(self.data, label="Counter 1"))
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.assertEqual(response.json()["url"], self.pos)
+        return SuspendedSale.objects.get(pk=response.json()["hold_id"])
+
+    def test_hold_resume_update_and_checkout(self):
+        self.allow("checkout")
+        self.held_access("hold", "resume")
+        hold = self.park()
+        reserved = StockReservation.objects.filter(reference_type="hold", reference_id=str(hold.pk))
+        self.assertEqual(reserved.get().quantity, 1)
+        self.assertFalse(Sale.objects.exists())
+        url = reverse("sales:hold_resume", args=[hold.pk])
+        response = self.client.get(reverse("sales:hold_list"))
+        self.assertContains(response, url)
+        self.assertNotContains(response, reverse("sales:hold_discard", args=[hold.pk]))
+        resumed = self.client.get(url, follow=True)
+        self.assertEqual(resumed.status_code, 200)
+        initial = resumed.context["config"]["initial"]
+        self.assertEqual(initial["hold_id"], hold.pk)
+        self.assertEqual(initial["items"][0]["id"], self.variant.pk)
+        cart = dict(self.data, hold_id=hold.pk, hold_version=initial["hold_version"],
+                    items=[{"variant_id": self.variant.pk, "quantity": 2}])
+        self.assertEqual(self.post("hold", cart).status_code, 200)
+        self.assertEqual(SuspendedSale.objects.count(), 1)
+        self.assertEqual(reserved.get().quantity, 2)
+        self.assertEqual(self.post("checkout", cart).status_code, 400)
+        self.assertEqual(self.post("hold", cart).status_code, 400)
+        hold.refresh_from_db()
+        cart["hold_version"] = hold.updated_at.isoformat()
+        self.assertEqual(self.post("checkout", cart).status_code, 200)
+        self.assertFalse(reserved.exists())
+        self.assertFalse(SuspendedSale.objects.exists())
+        self.assertTrue(self.post("checkout", cart).json()["duplicate"])
+        self.assertEqual(Sale.objects.count(), 1)
+
+    def test_discard_requires_current_version_and_own_cart(self):
+        self.held_access("hold", "discard", "view_branch")
+        hold = self.park()
+        peer = SuspendedSale.objects.create(store=self.branch, warehouse=self.warehouse,
+                                             cashier=self.owner, label="Another till")
+        url = reverse("sales:hold_discard", args=[hold.pk])
+        other = reverse("sales:hold_discard", args=[peer.pk])
+        response = self.client.get(reverse("sales:hold_list"))
+        self.assertContains(response, "Another till")
+        self.assertNotContains(response, other)
+        self.assertContains(response, url)
+        self.assertContains(response, hold.updated_at.isoformat())
+        data = dict(workspace_revision=self.headers["HTTP_X_POS_WORKSPACE"],
+                    hold_version=hold.updated_at.isoformat())
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.post(other, data).status_code, 404)
+        self.assertEqual(self.client.post(url, dict(data, workspace_revision="old")).status_code, 403)
+        self.assertEqual(self.client.post(url, dict(data, hold_version="old")).status_code, 302)
+        self.assertEqual(self.client.get(self.pos, {"hold": hold.pk}).status_code, 403)
+        self.assertTrue(StockReservation.objects.filter(reference_id=str(hold.pk)).exists())
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertFalse(StockReservation.objects.filter(reference_id=str(hold.pk)).exists())
+        self.assertEqual(SuspendedSale.objects.get(), peer)
+        self.assertFalse(Sale.objects.exists())
+
+    def test_resume_grant_and_held_page_rechecked(self):
+        self.allow("checkout")
+        self.held_access("hold", "resume", "view_branch")
+        hold = self.park()
+        peer = SuspendedSale.objects.create(store=self.branch, warehouse=self.warehouse, cashier=self.owner)
+        self.assertEqual(self.client.get(self.pos, {"hold": peer.pk}).status_code, 404)
+        self.held_grants["resume"].delete()
+        self.assertEqual(self.client.get(reverse("sales:hold_resume", args=[hold.pk])).status_code, 403)
+        cart = dict(self.data, hold_id=hold.pk, hold_version=hold.updated_at.isoformat())
+        self.assertEqual(self.post("checkout", cart).status_code, 400)
+        self.assertEqual(self.post("hold", cart).status_code, 400)
+        self.held_page.delete()
+        self.assertEqual(self.post("hold", self.data).status_code, 403)
+        self.assertFalse(Sale.objects.exists())
+
+    def test_pricing_options_and_revocation(self):
+        self.allow("checkout")
+        self.held_access("hold", "resume")
+        self.variant.wholesale_price = 8
+        self.variant.save(update_fields=["wholesale_price"])
+        cart = dict(self.data, price_type="wholesale", discount_type="percent", discount_value="10")
+        for endpoint in ("preview", "hold", "checkout"):
+            for extra in ({"price_type": "wholesale"}, {"customer_id": 1},
+                          {"discount_type": "percent", "discount_value": "10"}):
+                self.assertEqual(self.post(endpoint, dict(self.data, **extra)).status_code, 403)
+        self.assertFalse(Sale.objects.exists())
+        self.assertFalse(SuspendedSale.objects.exists())
+        lookup = reverse("sales:api_lookup")
+        self.assertEqual(self.client.get(lookup, {"code": self.variant.sku}).json()["wholesale"], "0")
+        grant = self.allow("wholesale")
+        self.assertEqual(self.client.get(lookup, {"code": self.variant.sku}).json()["wholesale"], "8.00")
+        self.assertEqual(self.post("preview", cart).status_code, 403)
+        self.allow("discount")
+        for bad in ("NaN", "-1", "101", "1.001"):
+            self.assertEqual(self.post("preview", dict(cart, discount_value=bad)).status_code, 400)
+        preview = self.post("preview", cart).json()["items"][0]
+        self.assertEqual((preview["unit_price"], preview["discount"]), ("8.00", "0.80"))
+        self.assertEqual(self.post("hold", cart).status_code, 200)
+        held = SuspendedSale.objects.get()
+        url = self.pos + "?hold=" + str(held.pk)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        grant.delete()
+        self.assertEqual(self.client.get(url).status_code, 404)
+        changed = dict(self.data, hold_id=held.pk, hold_version=held.updated_at.isoformat())
+        self.assertEqual(self.post("checkout", changed).status_code, 400)
+        self.assertFalse(Sale.objects.exists())
+
+    def test_customer_search_and_standing_discount(self):
+        from apps.customers.models import Customer
+        self.plan.modules.add(*required_modules("aes.retail.customers", deployment_catalog()))
+        customer = Customer.objects.create(business_entity=self.business, name="Taylor", phone="09123456789",
+                                           discount_percent=10)
+        foreign = Customer.objects.create(business_entity=self.other, name="Taylor elsewhere")
+        Customer.objects.create(business_entity=self.business, name="Taylor inactive", is_active=False)
+        self.allow("checkout")
+        self.assertFalse(self.open_pos().context["config"]["canCustomer"])
+        url = reverse("customers:api_search") + "?q=Taylor"
+        self.assertEqual(self.client.get(url, **self.headers).status_code, 403)
+        grant = self.allow("select_customer")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        rows = self.client.get(url, **self.headers).json()["results"]
+        self.assertEqual([row["id"] for row in rows], [customer.pk])
+        self.assertNotIn(customer.phone, rows[0]["phone"])
+        self.acquire()
+        self.assertEqual(self.post("checkout", dict(self.data, customer_id=foreign.pk)).status_code, 400)
+        cart = dict(self.data, customer_id=customer.pk)
+        self.assertEqual(self.post("preview", cart).json()["items"][0]["discount_type"], "customer")
+        manual = dict(cart, discount_type="amount", discount_value="0.50")
+        self.assertEqual(self.post("preview", manual).status_code, 403)
+        self.allow("discount")
+        self.assertEqual(self.post("preview", manual).json()["totals"]["discount_total"], "1.00")
+        response = self.post("checkout", cart)
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        sale = Sale.objects.get()
+        self.assertEqual((sale.customer, sale.customer_discount_total, sale.manual_discount_total), (customer, 1, 0))
+        receipt = response.json()["receipt_url"]
+        self.assertEqual(self.client.get(receipt).status_code, 200)
+        grant.delete()
+        self.assertEqual(self.client.get(receipt).status_code, 404)
+        self.assertEqual(self.post("preview", cart).status_code, 403)

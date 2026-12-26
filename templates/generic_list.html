@@ -124,6 +124,10 @@
                             class="d-inline"
                             {% if a.confirm %}data-confirm="{{ a.confirm }}"{% endif %}>
                         {% csrf_token %}
+                        {% if a.hold_revision %}
+                          <input type="hidden" name="workspace_revision" value="{{ a.hold_revision }}">
+                          <input type="hidden" name="hold_version" value="{{ obj.updated_at.isoformat }}">
+                        {% endif %}
                         <button class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}"
                                 type="submit"
                                 aria-label="{{ a.label }}" title="{{ a.label }}">

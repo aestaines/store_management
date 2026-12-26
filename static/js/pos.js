@@ -10,6 +10,13 @@
     'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
 
   let activeTerminal = null;
+  function workspaceHeaders() {
+    if (!cfg.workspaceRevision) return {};
+    return {
+      'X-POS-Workspace': cfg.workspaceRevision,
+      ...(activeTerminal ? {'X-POS-Terminal': String(activeTerminal.id), 'X-POS-Lease': activeTerminal.token} : {})
+    };
+  }
   let terminalHeartbeat = null;
   let terminalResumeAttempted = false;
 
@@ -94,6 +101,7 @@
     showTerminalMessage('', false);
     setWorkspaceEnabled(true);
     render();
+    if (window.matchMedia("(pointer: fine)").matches) $('scan').focus();
     stopTerminalHeartbeat();
     terminalHeartbeat = window.setInterval(async function () {
       if (!activeTerminal) return;
@@ -786,7 +794,7 @@
     checkoutPanel.querySelectorAll('input, select, textarea, button').forEach(control => {
       control.disabled = !hasItems || (control.id === 'discType' || control.id === 'discValue') && !cfg.canDiscount;
     });
-    $('chargeBtn').disabled = !hasItems || busy || !f.valid || pays.some(p => p.proof_uploading);
+    $('chargeBtn').disabled = cfg.canCheckout === false || needsPricing() || !hasItems || busy || !f.valid || pays.some(p => p.proof_uploading);
   }
 
 
@@ -919,19 +927,30 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   function showCustomer() {
     const box = $('custSelected');
     box.classList.toggle('d-none', !customer); $('custSearch').classList.toggle('d-none', !!customer);
-    if (customer) box.querySelector('span').textContent = customer.name + (parseFloat(customer.discount) > 0 ? ' (' + customer.discount + '% discount)' : '');
+    if (customer) box.querySelector('span').textContent = customer.name + (parseFloat(customer.discount) > 0 ? ' (' + customer.discount + (cfg.workspaceRevision ? '% retail discount)' : '% discount)') : '');
   }
   let ct; $('custSearch').addEventListener('input', function (e) {
+    $('custResults').replaceChildren();
     clearTimeout(ct); ct = setTimeout(async function () {
       const q = e.target.value.trim(), box = $('custResults'); box.innerHTML = '';
       if (q.length < 2) return;
-      const data = await (await fetch(cfg.urls.customers + '?q=' + encodeURIComponent(q))).json();
+      let data;
+      try {
+        const response = await fetch(cfg.urls.customers + '?q=' + encodeURIComponent(q), {headers: workspaceHeaders()});
+        if (!response.ok) throw Error();
+        data = await response.json();
+      } catch {
+        if (q === e.target.value.trim()) flash('Customer search unavailable. Reopen POS to refresh access.', false);
+        return;
+      }
+      if (customer || q !== e.target.value.trim()) return;
+      box.replaceChildren();
       data.results.forEach(function (c) {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'list-group-item list-group-item-action';
         b.innerHTML = esc(c.name) + ' <small class="text-muted">' + esc(c.phone) + '</small>';
         b.onclick = function () {
           customer = c; box.innerHTML = ''; e.target.value = '';
-          if (cfg.canDiscount && parseFloat(c.discount) > 0) { $('discType').value = 'percent'; $('discValue').value = c.discount; }
+          if (!cfg.workspaceRevision && cfg.canDiscount && parseFloat(c.discount) > 0) { $('discType').value = 'percent'; $('discValue').value = c.discount; }
           showCustomer(); render();
         };
         box.appendChild(b);
@@ -947,7 +966,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
 
   // --------------------------------------------------------------- actions
   function payload() {
-    return { key: key, hold_id: holdId, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
+    return { key: key, hold_id: holdId, hold_version: cfg.initial.hold_version, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
              discount_type: $('discType').value, discount_value: $('discValue').value || 0, label: $('holdLabel').value,
              items: cart.map(l => ({ variant_id: l.id, quantity: l.quantity })),
              payments: pays
@@ -962,7 +981,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
               })) };
   }
   async function post(url, body) {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': cfg.csrf }, body: JSON.stringify(body) });
+    const res = await fetch(url, { method: 'POST', headers: { ...workspaceHeaders(), 'Content-Type': 'application/json', 'X-CSRFToken': cfg.csrf }, body: JSON.stringify(body) });
     let data = {}; try { data = await res.json(); } catch (e) { data = { error: 'Unexpected response from the server.' }; }
     return { ok: res.ok, data: data };
   }
@@ -988,7 +1007,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     try {
       const response = await fetch(cfg.paymentProofUpload, {
         method: 'POST',
-        headers: { 'X-CSRFToken': cfg.csrf },
+        headers: { ...workspaceHeaders(), 'X-CSRFToken': cfg.csrf },
         body: formData
       });
 
@@ -1021,12 +1040,20 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     }
   }
 
+  const needsPricing = () => cfg.workspaceRevision && !serverPreview?.ok;
+  function pricingStatus(message, retry = false) {
+    if (!cfg.workspaceRevision) return;
+    $('pricingStatus').textContent = message;
+    $('retryPricing').hidden = !retry;
+  }
+  $('retryPricing')?.addEventListener('click', () => render());
+
   function schedulePreview() {
       clearTimeout(previewTimer);
 
       const requestId = ++previewRequestId;
       serverPreview = null;
-      // No need to preview an empty cart.
+      pricingStatus(cart.length ? 'Checking prices and discounts…' : '');
       if (!cart.length) {
           // serverPreview = null;
           return;
@@ -1050,22 +1077,23 @@ $('scanBtn').addEventListener('click', lookupBarcode);
               // Ignore outdated responses.
               if (requestId !== previewRequestId) return;
 
-              if (!response.ok) {
+              if (!response.ok || !response.data.ok || !response.data.totals ||
+                  !cart.every(line => response.data.items?.some(item => Number(item.variant_id) === Number(line.id)))) {
                 serverPreview = null;
-                console.error('POS preview failed:', response.data);
+                pricingStatus(response.data.error || 'Could not confirm prices.', true);
                 flash(response.data.error || 'Preview failed.', false);
                 return;
             }
 
               serverPreview = response.data;
-              console.log('Server preview received:', serverPreview);
+              pricingStatus('');
               render(true);
 
           } catch (err) {
               if (requestId !== previewRequestId) return;
 
               serverPreview = null;
-              console.warn('Could not retrieve POS preview:', err);
+              pricingStatus('Could not confirm prices.', true);
           }
       }, 200);
     }
@@ -1073,7 +1101,9 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   function showError(msg) { const el = $('posError'); el.textContent = msg; el.classList.toggle('d-none', !msg); }
 
   $('chargeBtn').addEventListener('click', async function () {
-    if (busy) return; busy = true; showError(''); $('chargeBtn').disabled = true;
+    if (busy || cfg.canCheckout === false || needsPricing()) return;
+    const pricedCart = previewRequestId;
+    busy = true; showError(''); $('chargeBtn').disabled = true;
     $('chargeBtn').innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Processing...';
     try {
 
@@ -1099,9 +1129,16 @@ $('scanBtn').addEventListener('click', lookupBarcode);
         }
       }
       
+      if (cfg.workspaceRevision && pricedCart !== previewRequestId) {
+        throw Error('Cart changed. Review the new total before charging.');
+      }
       const r = await post(cfg.urls.checkout, payload());
 
-      if (r.ok) { window.location = r.data.receipt_url; return; }
+      if (r.ok) {
+        // Do not leave a completed cart in the browser's Back history.
+        window.location.replace(r.data.receipt_url + '#pos-checkout');
+        return;
+      }
       showError(r.data.error || 'The sale could not be completed.');
     } catch (err) {
       showError(err.message || 'Could not complete checkout.');
@@ -1109,12 +1146,29 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     busy = false; $('chargeBtn').innerHTML = '<i class="fa-solid fa-print me-1"></i>Charge &amp; print receipt'; render();
   });
   $('holdBtn').addEventListener('click', async function () {
+    if (busy || cfg.canHold === false) return;
     if (!cart.length) return showError('The cart is empty.');
+    busy = true;
+    $('holdBtn').disabled = $('chargeBtn').disabled = true;
     showError('');
-    const r = await post(cfg.urls.hold, payload());
-    if (r.ok) window.location = r.data.url; else showError(r.data.error || 'Could not hold the sale.');
+    try {
+      const r = await post(cfg.urls.hold, payload());
+      if (r.ok) { window.location.replace(r.data.url); return; }
+      showError(r.data.error || 'Could not hold the sale. Check your permissions and terminal.');
+    } catch (error) {
+      showError('Could not confirm the hold. Check Held sales before trying again.');
+    }
+    busy = false;
+    render();
   });
   $('clearBtn').addEventListener('click', function () {
+    if (busy) return;
+    if (holdId && cfg.workspaceRevision) {
+      if (confirm('Leave this cart on hold and start a new sale? Stock will stay reserved.')) {
+        window.location.replace(window.location.pathname);
+      }
+      return;
+    }
     if (cart.length && !confirm('Clear the whole cart?')) return;
     cart = []; customer = null;
     pays.forEach(resetPaymentProof);

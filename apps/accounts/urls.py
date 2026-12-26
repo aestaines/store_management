@@ -1,6 +1,8 @@
 from django.contrib.auth.views import LogoutView
 from django.urls import path
 
+from . import otp_views, otp_preference_views, otp_stepup_views
+
 from . import administrator_invitations, views, personnel_views, personnel_branch_views, business_user_views
 
 from . import personnel_acceptance, personnel_invitation_views, personnel_lifecycle_views
@@ -32,10 +34,14 @@ urlpatterns = [
          administrator_invitations.cancel, name="cancel_administrator_invitation"),
     path("accept-administrator/", administrator_invitations.accept, name="accept_administrator"),
     path("login/", views.LoginView.as_view(), name="login"),
+    path("login/verify/", otp_views.verify_login, name="otp_verify"),
     path("logout/", LogoutView.as_view(), name="logout"),
 
     path("profile/photo/update/", views.profile_photo_update, name="profile_photo_update"),
     path("profile/photo/", views.profile_photo, name="profile_photo"),
+    path("profile/security/otp/", otp_preference_views.change_preference, name="otp_preference"),
+    path("profile/security/otp/disable/", otp_stepup_views.start_disable, name="otp_disable_start"),
+    path("profile/security/otp/disable/verify/", otp_stepup_views.verify_disable, name="otp_disable_verify"),
     path("profile/", views.profile, name="profile"),
     path("password/change/", views.PasswordChangeView.as_view(), name="password_change"),
     path("password/reset/", views.PasswordResetView.as_view(), name="password_reset"),

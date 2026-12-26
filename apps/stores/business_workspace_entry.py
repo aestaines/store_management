@@ -1,0 +1,124 @@
+"""Opt-in business entry; context selection is not an authorization grant."""
+from django.conf import settings
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.http import require_GET, require_POST
+
+ENTRY_ROUTES = frozenset({
+    "stores:store_management",
+    "stores:business_workspace_home",
+    "stores:business_workspace_choose",
+    "stores:business_workspace_select",
+})
+
+
+def enabled():
+    return getattr(settings, "ERP_BUSINESS_WORKSPACE_ENABLED", False)
+
+
+def applies_to(user):
+    return (
+        enabled() and user.is_authenticated and user.is_active
+        and not user.is_superuser and not user.is_staff
+    )
+
+
+def login_destination(user):
+    # Both verified OTP and password-only login use the role-aware destination.
+    return reverse("stores:business_workspace_home") if applies_to(user) else None
+
+
+def _require_entry(request):
+    if not applies_to(request.user):
+        raise PermissionDenied("Business workspace is unavailable.")
+
+
+def _select(request, business_id):
+    from .business_workspace_session import select_workspace
+    from .workspace import KEY as BRANCH_KEY
+    # Validate first; an invalid switch must not destroy a good workspace.
+    workspace = select_workspace(request.user, request.session, business_id=business_id)
+    request.session.pop(BRANCH_KEY, None)
+    return workspace
+
+
+@login_required
+@never_cache
+@require_GET
+def home(request):
+    from .business_workspace import business_context_businesses
+    from .business_workspace_session import KEY, current_workspace
+    from .workspace import selection_choices
+
+    _require_entry(request)
+    had_workspace = KEY in request.session
+    workspace = current_workspace(request.user, request.session)
+    rows = business_context_businesses(request.user)
+    if workspace is None:
+        if had_workspace:
+            return redirect("stores:business_workspace_choose")
+        eligible = list(rows[:2])
+        if len(eligible) != 1:
+            return redirect("stores:business_workspace_choose")
+        workspace = _select(request, eligible[0].pk)
+    business = rows.filter(pk=workspace.business_id).first()
+    if business is None:
+        raise PermissionDenied("Business workspace is unavailable.")
+    return render(request, "stores/business_workspace_home.html", {
+        "business": business,
+        "selected_workspace": workspace,
+        "available_branches": selection_choices(request).exists(),
+        "title": "Business workspace",
+    })
+
+
+@login_required
+@never_cache
+@require_GET
+def choose(request):
+    from .business_workspace import business_context_businesses
+    from .business_workspace_session import current_workspace
+
+    _require_entry(request)
+    return render(request, "stores/business_workspace_choose.html", {
+        "businesses": business_context_businesses(request.user),
+        "selected_workspace": current_workspace(request.user, request.session),
+        "title": "Choose your business",
+    })
+
+
+@login_required
+@never_cache
+@csrf_protect
+@require_POST
+def select(request):
+    _require_entry(request)
+    values = request.POST.getlist("business")
+    if len(values) != 1:
+        raise PermissionDenied("Invalid business selection.")
+    value = values[0]
+    if (not value.isascii() or not value.isdecimal()
+            or len(value) > 19 or not 0 < int(value) < 2**63
+            or str(int(value)) != value):
+        raise PermissionDenied("Invalid business selection.")
+    _select(request, int(value))
+    return redirect("stores:business_workspace_home")
+
+
+@login_required
+@never_cache
+@require_GET
+def store_management(request):
+    from apps.core.context import app_context
+
+    _require_entry(request)
+    # Use one permission-filtered snapshot for entry, tiles and sidebar.
+    context = app_context(request)
+    if not context.get("strict_workspace_branch") or not context.get("store_links"):
+        return redirect("stores:business_workspace_home")
+    request._store_entry_context = context
+    return render(request, "stores/store_management.html", {"title": "Store Management"})

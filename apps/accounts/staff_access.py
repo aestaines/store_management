@@ -111,6 +111,8 @@ def deactivate_staff_membership(*, actor, business_entity, user):
     revoke_departing_roles(user_id=target.pk, member_id=membership.pk, actor=actor)
     from apps.organization.services import close_personnel_organization_links
     close_personnel_organization_links(actor=actor, membership=membership)
+    from .personnel_grant_revocation import revoke_personnel_granular_overrides
+    revoke_personnel_granular_overrides(actor=actor, membership=membership)
     membership.is_active = False
     membership.lifecycle_status = "inactive"
     membership.save(update_fields=["is_active", "lifecycle_status", "updated_at"])
