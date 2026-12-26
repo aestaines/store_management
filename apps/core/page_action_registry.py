@@ -11,12 +11,14 @@ from .action_registry import (
     CATALOG,
     INVENTORY,
     SALES,
+    POS,
 )
 
 from .page_registry import BY_KEY as PAGES
 
 
 PAGE_ACTION_BINDINGS = (
+    ("pos.checkout", POS, "terminal", ("view", "checkout")),
     ("sales.transactions", SALES, "transactions", ("view", "view_branch")),
     ("sales.held", SALES, "held", ("view", "view_branch")),
     ("sales.returns", SALES, "returns", ("view", "view_branch")),

@@ -144,7 +144,7 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
 
     from apps.catalog.secure_products import enabled as catalog_enabled, products_visible
 
-    from . import store_inventory, store_sales
+    from . import store_inventory, store_sales, store_pos
 
     def visible(item):
         if item["url"] in store_sales.TOOLS and store_sales.enabled():
@@ -166,6 +166,10 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
     pilot = pilot_enabled_for(user, "dashboard:index")
     nav = []
     for entry in NAVIGATION:
+        if entry.get("url") == "sales:pos" and store_pos.enabled():
+            if store_pos.visible(user, operational_workspace):
+                nav.append(_link(entry, current))
+            continue
         if pilot and entry.get("url") == "dashboard:index":
             from .page_navigation import build_page_navigation
             nav.extend(build_page_navigation(actor=user, branch=workspace_branch,

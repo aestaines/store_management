@@ -71,6 +71,9 @@ def reviewed_actions():
         keys.update(store_inventory.reviewed_keys())
     if store_sales.enabled():
         keys.update(contract.key for contract in SALES_ACTIONS)
+    from apps.core import store_pos
+    if store_pos.ready():
+        keys.update(contract.key for contract in store_pos.POS_ACTIONS)
     return keys
 
 

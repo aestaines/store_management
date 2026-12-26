@@ -11,6 +11,9 @@ app_name = "sales"
 
 def sales_path(pattern, view, *, name):
     route = "sales:" + name
+    from apps.core import store_pos
+    if route in store_pos.ROUTES:
+        view = store_pos.guard(route, view)
     definition = page_for_route(route)
     if definition and definition.key in PAGES:
         view = sales_view(route, view)

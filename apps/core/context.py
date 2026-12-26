@@ -131,6 +131,9 @@ def app_context(request):
                             from . import store_inventory
                             if store_inventory.enabled():
                                 allowed.update(reverse(name) for name in store_inventory.TOOLS)
+                        from . import store_pos
+                        if store_pos.ready():
+                            allowed.add(reverse("sales:pos"))
                         from . import store_sales
                         if store_sales.enabled():
                             allowed.update(reverse(name) for name in store_sales.TOOLS)

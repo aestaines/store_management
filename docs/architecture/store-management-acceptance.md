@@ -84,3 +84,25 @@ In Position permissions grant the page and its basic view action together. Use a
 Verify a second cashier's transaction is hidden and its detail URL returns 404 until the branch permission is added. Switch branches and verify the old receipt is inaccessible. Revoke basic access and confirm direct requests are denied even with branch access.
 
 While enabled, these five pages replace legacy views for all users. Held cart resume and discard, return creation, proof images and decisions, and invoice series maintenance are unavailable on those routes. POS checkout and receipt printing retain their separate legacy rules. Keep the pilot off in live stores. Set the flag to false and restart to restore the legacy routes. Definitions and grants remain stored.
+
+## Selected-business communications
+
+Open Mail and chat from All Applications. With the business workspace enabled it opens that business's inbox directly. Change business only from the workspace. No branch is required for the owner's inbox. Verify that links, posts, unread counts, recipient searches and attachments from a previous business are unavailable after switching, even when the same person owns both businesses. Platform announcements keep their separate permissions.
+
+## Primary-branch POS pilot
+
+Use a development database with test stock only. This pilot uses the actual sale, payment and inventory services. Enable ERP_BUSINESS_WORKSPACE_ENABLED, ERP_UNIFIED_PERMISSIONS_ENABLED, ERP_STORE_SALES_READ_ENABLED and ERP_STORE_POS_ENABLED in the local environment and restart Django. Keep the Sales read pilot setup in place. Run the following commands, reviewing each preview before applying.
+
+```powershell
+python manage.py sync_operational_capabilities
+python manage.py sync_operational_capabilities --apply
+python manage.py prepare_store_pos
+python manage.py prepare_store_pos --apply
+```
+
+Expect one page and two actions. No grants are assigned. Confirm the subscription covers POS, Sales, Inventory and Catalog. The operator must select their assigned active primary branch, with one active default warehouse and an active POS terminal.
+
+1. In Position permissions open Store Management, POS, POS Terminal. Grant only Open and reserve a POS terminal. Confirm the cashier can acquire a terminal and preview a walk-in sale but cannot charge. Opening the terminal reserves it for that session.
+2. Grant Charge walk-in sales and print own receipts separately. Reload POS, acquire a terminal and make a test cash sale. Verify the receipt, stock and transaction. Retrying the same checkout key should produce only one sale.
+3. Remove the checkout permission and verify an open tab cannot charge. Switching away and back requires reloading POS. Release the terminal before switching branches.
+4. This pilot does not grant manual discounts, named customers or hold/resume. The read-only Sales restrictions still apply. To restore previous POS routing set ERP_STORE_POS_ENABLED=false and restart. Saved grants and completed transactions remain.

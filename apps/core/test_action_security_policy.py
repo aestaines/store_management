@@ -173,5 +173,5 @@ class ActionSecurityPolicyTests(SimpleTestCase):
 
     def test_classification_counts(self):
         self.assertEqual(len(_OPERATIONAL), 18)
-        self.assertEqual(len(_SENSITIVE), 24)
+        self.assertEqual(len(_SENSITIVE), 26)
         self.assertEqual(len(_OWNER_CONTROLLED), 3)

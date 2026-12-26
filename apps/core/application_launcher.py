@@ -69,7 +69,10 @@ STORE_HOME = "stores:store_management"
 
 def application_navigation(ctx, current):
     """Split the already filtered business menu without creating module grants."""
-    from .store_sales import TOOLS as SALES_TOOLS
+    from .store_sales import TOOLS as sales
+    from . import store_pos
+    SALES_TOOLS = ({"sales:pos": "Open the terminal for walk-in sales.", **sales}
+                   if store_pos.ready() else sales)
     from .store_inventory import TOOLS
     routes = ("dashboard:index", "catalog:product_list", "inventory:overview", *TOOLS, *SALES_TOOLS)
     urls = [reverse(route) for route in routes]

@@ -10,6 +10,13 @@
     'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
 
   let activeTerminal = null;
+  function workspaceHeaders() {
+    if (!cfg.workspaceRevision) return {};
+    return {
+      'X-POS-Workspace': cfg.workspaceRevision,
+      ...(activeTerminal ? {'X-POS-Terminal': String(activeTerminal.id), 'X-POS-Lease': activeTerminal.token} : {})
+    };
+  }
   let terminalHeartbeat = null;
   let terminalResumeAttempted = false;
 
@@ -786,7 +793,7 @@
     checkoutPanel.querySelectorAll('input, select, textarea, button').forEach(control => {
       control.disabled = !hasItems || (control.id === 'discType' || control.id === 'discValue') && !cfg.canDiscount;
     });
-    $('chargeBtn').disabled = !hasItems || busy || !f.valid || pays.some(p => p.proof_uploading);
+    $('chargeBtn').disabled = cfg.canCheckout === false || !hasItems || busy || !f.valid || pays.some(p => p.proof_uploading);
   }
 
 
@@ -962,7 +969,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
               })) };
   }
   async function post(url, body) {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': cfg.csrf }, body: JSON.stringify(body) });
+    const res = await fetch(url, { method: 'POST', headers: { ...workspaceHeaders(), 'Content-Type': 'application/json', 'X-CSRFToken': cfg.csrf }, body: JSON.stringify(body) });
     let data = {}; try { data = await res.json(); } catch (e) { data = { error: 'Unexpected response from the server.' }; }
     return { ok: res.ok, data: data };
   }
@@ -988,7 +995,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     try {
       const response = await fetch(cfg.paymentProofUpload, {
         method: 'POST',
-        headers: { 'X-CSRFToken': cfg.csrf },
+        headers: { ...workspaceHeaders(), 'X-CSRFToken': cfg.csrf },
         body: formData
       });
 
@@ -1073,7 +1080,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   function showError(msg) { const el = $('posError'); el.textContent = msg; el.classList.toggle('d-none', !msg); }
 
   $('chargeBtn').addEventListener('click', async function () {
-    if (busy) return; busy = true; showError(''); $('chargeBtn').disabled = true;
+    if (busy || cfg.canCheckout === false) return; busy = true; showError(''); $('chargeBtn').disabled = true;
     $('chargeBtn').innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Processing...';
     try {
 

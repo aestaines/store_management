@@ -227,11 +227,15 @@ def pos(request):
         "paymentProofUpload": reverse("sales:api_payment_proof_upload"),
         
     }
+    if hasattr(request, "pos_revision"):
+        config["workspaceRevision"] = request.pos_revision
+        config["canCheckout"] = request.pos_checkout
     if hasattr(request, "operational_access"):
         config["canHold"] = "hold_sale" in request.operational_access
         config["canResume"] = "resume_sale" in request.operational_access
     return render(request, "sales/pos.html", {"store": store, "warehouse": warehouse, "config": config,
-                                              "held_count": SuspendedSale.objects.filter(store=store, cashier=request.user).count()})
+                                              "held_count": SuspendedSale.objects.filter(store=store, cashier=request.user).count(),
+                                              **({"restricted_workspace": True} if hasattr(request, "pos_revision") else {})})
 
 
 @personnel_or_legacy(access_required(USE_POS))

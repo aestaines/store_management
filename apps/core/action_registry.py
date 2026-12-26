@@ -102,7 +102,13 @@ SALES_ACTIONS = (
     ActionContract(SALES, "invoice_series", "view", "View invoice series (owner only)"),
 )
 
-ACTION_CONTRACTS = INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS
+POS = "aes.retail.pos"
+POS_ACTIONS = (
+    ActionContract(POS, "terminal", "view", "Open and reserve a POS terminal"),
+    ActionContract(POS, "terminal", "checkout", "Charge walk-in sales and print own receipts"),
+)
+
+ACTION_CONTRACTS = INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS
 
 BY_KEY = build_action_index(ACTION_CONTRACTS)
 
