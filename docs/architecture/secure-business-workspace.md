@@ -53,3 +53,107 @@ Email verification is not phishing-resistant; plan TOTP and passkeys later.
 
 No production policy activation, automatic grant conversion or database reset
 is authorized by this design document.
+
+## Approved architecture extension — multi-application ERP (2026-12-26)
+
+This extension supersedes the earlier universal branch-first landing sequence and
+the earlier delivery sequence where inconsistent. Authentication, tenant isolation,
+OTP, recovery, revocation and stale-form protections above remain mandatory.
+Approval is for design and incremental development, not production activation.
+
+### Platform and application boundaries
+
+Use a modular monolith: one Django deployment and shared tenant-aware foundation,
+with independently registered business applications. An application is a navigable
+workspace with its own dashboard, sidebar, submodules, routes, capabilities,
+operational context and release lifecycle. A suite is a commercial/navigation
+grouping of applications, not a duplicated implementation. A submodule is a
+functional area within an application; capabilities authorize individual actions.
+Do not require separate databases, logins or deployments per application.
+
+Shared platform services: accounts, OTP, business membership, organization,
+subscriptions, capability resolution, registry, workspace, audit, notifications,
+theme and profile. Platform administration remains separate from tenant operations.
+
+### Login and workspace flow
+
+Authenticate -> authorized business selection (automatic for one, explicit for
+multiple) -> business home/application launcher -> application workspace ->
+application-specific operational context when required. Business selection precedes
+tenant data rendering. A branch is not universally required at login: HRIS and
+payroll may operate at authorized business scope, inventory may require warehouse
+scope, and POS requires authorized branch and terminal. Business-wide access must
+be explicitly authorized, never inferred from a missing branch. Switching apps
+preserves only valid context; switching businesses clears tenant-dependent context,
+cached grants and destinations. Protect active transactions and unsaved forms;
+validate stale tabs and submitted context server-side. Platform administrators
+land in platform administration, not tenant operational workspaces.
+
+### Registry and navigation contract
+
+Extend the existing registry after inventorying its schema; avoid parallel sources
+of truth. Each application declares stable key, display name, icon, suite membership,
+dashboard route, navigation groups/order, actual capabilities, dependencies,
+subscription entitlement, supported/required scope and release status. Navigation
+is registry-driven and filtered by effective authorization. New capabilities default
+deny. Unimplemented applications/actions are not grantable or launchable.
+Business home shows authorized released applications, favorites/recent apps as
+future optional enhancements, and appropriate business administration links.
+Provide a persistent application switcher and business identity; show branch,
+warehouse or terminal selectors only when relevant. Preserve consistent navbar,
+themes, notifications, profile, accessibility and responsive behavior. Each app
+has its own sidebar and dashboard; do not accumulate all ERP menus in one sidebar.
+
+### Application and suite map (target, not implementation status)
+
+- Retail: POS/sales, catalog, inventory, procurement, customers, promotions.
+- Human capital: HRIS (employee records, recruitment/job postings, applicants,
+  onboarding, performance, training, offboarding); timekeeping/attendance
+  (schedules, shifts, logs, overtime, leave, timesheets); payroll (salary,
+  periods, processing, deductions, contributions, payslips).
+- Finance: accounting, expenses, budgeting, financial reports.
+- Supply chain: inventory/warehousing, procurement, delivery/logistics.
+- Commerce: online store, orders, customer portal.
+- Collaboration: internal mail, chat, announcements, calendar.
+- Business administration: organization, personnel access, permissions, settings.
+- Business intelligence: executive dashboard and authorized consolidated analytics.
+
+Suite membership can overlap; use the same application identity and underlying
+data. Final submodule boundaries and dependencies are reviewed per release.
+
+### Authorization and integration
+
+Access requires released/registered application, active business entitlement,
+active membership, effective action capability and valid operational scope.
+Subscription grants availability, not personal authorization. Position templates
+and authorized personnel overrides remain distinct from job titles. Enforce
+authorization at views, APIs, queries, mutations, exports and file downloads;
+hidden navigation is not a security boundary. Recheck after revocation or plan
+changes. No tenant operational access for platform administrators by default.
+Integrate through explicit service contracts and tenant-scoped identifiers:
+HRIS owns employee records, attendance owns time records, payroll consumes approved
+time and compensation, accounting consumes approved postings; POS and procurement
+use inventory services. Avoid duplicate master records and uncontrolled cross-app
+writes. Define transactional consistency, idempotency and audit for integration.
+
+### Delivery and acceptance roadmap
+
+1. Preserve and review the existing business workspace batch (reported 53 targeted
+   tests passed and 24 manual UI checks passed; local changes not independently
+   reviewed or committed at approval).
+2. Inventory existing registry, routes, subscriptions and capabilities; design
+   application metadata, launcher, switcher and application context contract.
+3. Implement dynamic app-specific navigation and dashboards incrementally behind
+   reviewed rollout controls. Test zero/one/multiple authorized apps, direct URLs,
+   plan downgrade, revoked grants, cross-tenant IDs, stale tabs and scope changes.
+4. Integrate existing retail modules without rebuilding working features or
+   resetting databases. Verify POS terminal locks, inventory scope, existing
+   routes, migration compatibility, desktop/mobile and all themes.
+5. Complete commercial POS release and independent regulatory validation.
+6. Expand HRIS, recruitment, attendance, payroll, accounting and other apps
+   incrementally with explicit dependency and acceptance gates.
+
+Each batch requires source review, scoped automated tests, CI, UI acceptance,
+documentation and explicit rollout/merge readiness. Preserve existing data and
+compatibility; schema changes must be incremental and reviewed. No automatic
+grant expansion or production compliance claim is authorized.
