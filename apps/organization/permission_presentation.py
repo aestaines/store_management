@@ -26,6 +26,10 @@ def describe_capability(capability):
     status = "Not connected to the new runtime"
     if flag:
         status = "Reviewed pilot enabled" if getattr(settings, flag, False) else "Reviewed pilot disabled"
+    if contract and resource.module_id == INVENTORY:
+        from apps.core.store_inventory import ROUTES, enabled, operation
+        if any(contract in operation(route, "GET")[1] for route in ROUTES):
+            status = "Reviewed pilot enabled" if enabled() else "Reviewed pilot disabled"
     return {
         "label": contract.label if contract else capability.action.name,
         "page_label": page.label if page else "",

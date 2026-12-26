@@ -13,6 +13,7 @@ from django.views.decorators.http import require_POST
 from apps.accounts.tenant_access import tenant_stores, tenant_warehouses
 from apps.catalog.models import Category, ProductBarcode, ProductVariant
 from apps.core.authorization_scope import valid_scope_id
+from apps.core import store_inventory
 from apps.core.crud import render_list
 from apps.core.decorators import access_required
 from apps.core.inventory_overview_pilot import inventory_overview_access
@@ -183,7 +184,7 @@ def overview(request):
 
 
 # ================================================================== movements
-@access_required(VIEW)
+@store_inventory.inventory_access("inventory:movement_list", VIEW)
 def movement_list(request):
     stores, store_id, warehouses, warehouse_id = _inventory_filters(request)
 
@@ -216,7 +217,10 @@ def movement_list(request):
     # if request.GET.get("warehouse"):
     #     qs = qs.filter(warehouse_id=request.GET["warehouse"])
     if request.GET.get("variant"):
-        qs = qs.filter(variant_id=request.GET["variant"])
+        value = request.GET["variant"]
+        if not (value.isascii() and value.isdecimal() and len(value) <= 19 and valid_scope_id(int(value))):
+            raise PermissionDenied
+        qs = qs.filter(variant_id=value)
     start, end = parse_date(request.GET.get("from", "")), parse_date(request.GET.get("to", ""))
     if start:
         qs = qs.filter(created_at__gte=day_start(start))
@@ -270,12 +274,27 @@ def movement_list(request):
 
 
 # ================================================================== adjustments
-@access_required(MANAGE)
+@store_inventory.inventory_access("inventory:adjust", MANAGE)
 def adjust(request):
-    initial = {}
-    if request.GET.get("variant"):
+    workspace = getattr(request, "inventory_overview_workspace", None)
+    initial = {"store": workspace.branch_id} if workspace else {}
+    if not workspace and request.GET.get("variant"):
         initial["variant"] = request.GET["variant"]
     form = AdjustForm(request.POST or None, user=request.user, initial=initial)
+    if workspace:
+        from django import forms
+        form.fields["store"].queryset = form.fields["store"].queryset.filter(
+            pk=workspace.branch_id, business_entity_id=workspace.business_id,
+        )
+        form.fields["warehouse"].queryset = form.fields["warehouse"].queryset.filter(
+            store_id=workspace.branch_id, is_active=True,
+        )
+        field = form.fields["variant"]
+        field.widget = forms.Select(attrs={"class": "form-select"})
+        field.queryset = field.queryset.filter(
+            product__business_entity_id=workspace.business_id, product__is_active=True, is_active=True,
+        ).order_by("product__name", "sku")
+
     if request.method == "POST" and form.is_valid():
         cd = form.cleaned_data
         reason, qty = form.movement_type_and_sign()
@@ -287,10 +306,13 @@ def adjust(request):
             form.add_error(None, str(exc))
         else:
             messages.success(request, f"Stock updated for {cd['variant'].display_name}.")
+            if workspace and not store_inventory.visible(request.user, workspace, "inventory:movement_list"):
+                return redirect("stores:store_management")
             return redirect("inventory:movement_list")
     return render(request, "form_page.html", {
         "form": form, "title": "Stock adjustment", "submit_label": "Record adjustment",
-        "back_url": reverse("inventory:overview"),
+        "inventory_revision": workspace.revision if workspace else None,
+        "back_url": reverse("stores:store_management" if workspace else "inventory:overview"),
         "subtitle": "Use this for corrections, damaged or expired goods. Every change is saved in the stock ledger.",
     })
 
@@ -306,12 +328,18 @@ def _visible_transfers(user):
     ).select_related("from_warehouse__store", "to_warehouse__store", "created_by")
 
 
-@access_required(MANAGE)
+@store_inventory.inventory_access("inventory:transfer_list", MANAGE)
 def transfer_list(request):
+    workspace = getattr(request, "inventory_overview_workspace", None)
     stores = tenant_stores(request.user)
+    if workspace:
+        stores = stores.filter(business_entity_id=workspace.business_id)
     from_store_id = _selected(request, "from_store", stores)
     to_store_id = _selected(request, "to_store", stores)
     qs = _visible_transfers(request.user).annotate(line_count=Count("items"))
+    if workspace:
+        qs = qs.filter(Q(from_warehouse__store_id=workspace.branch_id)
+                       | Q(to_warehouse__store_id=workspace.branch_id))
     if from_store_id:
         qs = qs.filter(from_warehouse__store_id=from_store_id)
     if to_store_id:
@@ -332,7 +360,7 @@ def transfer_list(request):
         icon="fa-truck-ramp-box",
         search_placeholder="Search transfer number",
 
-        create_url=reverse("inventory:transfer_create"),
+        create_url=None if workspace else reverse("inventory:transfer_create"),
         create_label="New transfer",
 
         filters=[
@@ -351,7 +379,7 @@ def transfer_list(request):
         ],
 
         columns=[
-            Column("Number", "number", "link",
+            Column("Number", "number") if workspace else Column("Number", "number",
                    link="inventory:transfer_detail"),
             Column("Date", "created_at", "datetime"),
             Column("From Store", "from_warehouse.store.name"),
@@ -363,7 +391,7 @@ def transfer_list(request):
             Column("Status", "status", "status")
         ],
 
-        actions=[
+        actions=[] if workspace else [
             {
                 "label": "View",
                 "url": "inventory:transfer_detail",
@@ -425,8 +453,9 @@ def _visible_counts(warehouses):
     return StockCount.objects.filter(warehouse__in=warehouses).exclude(pk__in=invalid.values("count_id"))
 
 
-@access_required(MANAGE)
+@store_inventory.inventory_access("inventory:count_list", MANAGE)
 def count_list(request):
+    workspace = getattr(request, "inventory_overview_workspace", None)
     stores, store_id, warehouses, warehouse_id = _inventory_filters(request)
     qs = _visible_counts(warehouses).select_related(
         "warehouse",
@@ -446,7 +475,7 @@ def count_list(request):
         icon="fa-clipboard-check",
         searchable=False,
 
-        create_url=reverse("inventory:count_create"),
+        create_url=None if workspace else reverse("inventory:count_create"),
         create_label="Start a count",
 
         filters=[
@@ -467,7 +496,7 @@ def count_list(request):
         ],
 
         columns=[
-            Column("Number", "number", "link",
+            Column("Number", "number") if workspace else Column("Number", "number",
                    link="inventory:count_detail"),
             Column("Store", "warehouse.store.name"),
             Column("Warehouse", "warehouse.name"),
@@ -477,7 +506,7 @@ def count_list(request):
             Column("Status", "status", "status")
         ],
 
-        actions=[
+        actions=[] if workspace else [
             {
                 "label": "Open",
                 "url": "inventory:count_detail",
@@ -630,8 +659,9 @@ def _expiry_report_data(request):
     }
 
 
-@access_required(VIEW)
+@store_inventory.inventory_access("inventory:expiry", VIEW)
 def expiry(request):
+    workspace = getattr(request, "inventory_overview_workspace", None)
     data = _expiry_report_data(request)
     page_obj, querystring = paginate(request, data["rows"], per_page=24)
     export_query = request.GET.urlencode()
@@ -645,11 +675,12 @@ def expiry(request):
         "title": "Expiry tracking",
         "icon": "fa-hourglass-half",
         "subtitle": "Monitor product batches approaching their expiry date across your authorized stores and warehouses.",
+        "can_export_expiry": not workspace or store_inventory.visible(request.user, workspace, store_inventory.EXPORT),
         "export_query": export_query,
     })
 
 
-@access_required(VIEW)
+@store_inventory.inventory_access("inventory:expiry_export", VIEW)
 def expiry_export(request):
     data = _expiry_report_data(request)
     rows = data["rows"]

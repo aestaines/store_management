@@ -65,6 +65,8 @@ class RestrictedPersonnelMiddleware:
         reviewed_catalog_route = catalog_enabled() and (
             name in CATALOG_ROUTES or name in {"stores:workspace_switch", "stores:workspace_search"}
         )
+        from apps.core import store_inventory
+        reviewed_inventory_route |= store_inventory.enabled() and name in store_inventory.ROUTES
         reviewed_route = reviewed_inventory_route or reviewed_catalog_route or (
             enabled() and name in {"stores:workspace_switch", "stores:workspace_search"}
         )
