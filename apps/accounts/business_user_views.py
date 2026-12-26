@@ -35,10 +35,14 @@ def business_user_list(request):
     q = request.GET.get("q", "").strip()[:200]
     for term in q.split()[:8]:
         condition = Q(user__first_name__icontains=term) | Q(user__last_name__icontains=term) | Q(user__username__icontains=term) | Q(user__email__icontains=term) | Q(employee_id__icontains=term)
+        condition |= (Q(business_entity__business_name__icontains=term)
+                      | Q(business_entity__registered_name__icontains=term)
+                      | Q(business_entity__code__icontains=term))
         staff = staff.filter(condition)
         admins = admins.filter(condition)
     fields = ("business_entity_id", "user_id", "user__first_name", "user__last_name", "user__username",
-        "user__is_active", "business_entity__registered_name", "admin_role", "admin_active",
+        "user__is_active", "business_entity__registered_name", "business_entity__business_name",
+        "business_entity__code", "admin_role", "admin_active",
         "staff_role", "staff_active", "staff_status", "employee_id")
     qs = staff.order_by().values(*fields).union(admins.order_by().values(*fields), all=True).order_by(
         "user__first_name", "user__last_name", "user__username", "business_entity_id", "user_id")

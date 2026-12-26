@@ -125,7 +125,7 @@
     <h2>POS terminals <span class="org-count">{{ listing.page_obj.paginator.count }}</span></h2>
     <a class="btn btn-sm btn-primary {% if not listings.branches.total %}disabled{% endif %}" href="{% url 'stores:pos_terminal_create' %}?return_tab=terminals"><i class="fa-solid fa-plus me-1"></i>Add POS terminal</a>
   </div>
-  {% include "partials/_listing_filters.html" with tab=listing.tab per_page=listing.per_page q=listing.q status=listing.status hint="Search terminal, store, serial or MIN" %}
+  {% include "partials/_listing_filters.html" with tab=listing.tab per_page=listing.per_page q=listing.q status=listing.status hint="Search terminal, store, business name or code, serial or MIN" %}
   <div class="table-responsive"><table class="table org-table table-hover mb-0 align-middle">
     <thead><tr><th>Terminal</th><th>Store / branch</th><th>Business entity</th><th>Machine identification</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
     <tbody>
@@ -134,7 +134,7 @@
         <td class="fw-semibold">{{ terminal.name }} {% if terminal.is_default %}<span class="badge text-bg-primary">Default</span>{% endif %}
           <div class="small text-muted">{{ terminal.code }}</div></td>
         <td>{{ terminal.store.name }} ({{ terminal.store.code }})</td>
-        <td>{% if terminal.store.business_entity %}<span class="badge text-bg-primary">{{ terminal.store.business_entity.code }}</span><div class="small">{{ terminal.store.business_entity.registered_name }}</div>{% else %}<span class="text-muted">Not assigned</span>{% endif %}</td>
+        <td>{% if terminal.store.business_entity %}<span class="fw-semibold">{{ terminal.store.business_entity }} ({{ terminal.store.business_entity.code }})</span>{% else %}<span class="text-muted">Not assigned</span>{% endif %}</td>
         <td class="small">
           {% if terminal.machine_identification_number %}<div>MIN: {{ terminal.machine_identification_number }}</div>{% endif %}
           {% if terminal.machine_serial_number %}<div>Serial: {{ terminal.machine_serial_number }}</div>{% endif %}

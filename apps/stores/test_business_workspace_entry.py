@@ -12,7 +12,7 @@ from apps.accounts.views import LoginView
 from .business_workspace import businesses, branches, business_context_businesses
 from .business_workspace_entry import login_destination
 from .business_workspace_session import KEY, require_workspace
-from .models import Store
+from .models import BusinessEntity, POSTerminal, Store
 from .workspace import KEY as BRANCH_KEY
 
 
@@ -254,6 +254,20 @@ class BusinessWorkspaceEntryTests(TestCase):
         self.assertEqual(self.client.get(admins).status_code, 404)
         self.assertEqual(self.client.get(directory, {"business": self.a.pk}).status_code, 403)
 
+    def test_business_labels_and_search_in_directory_and_terminals(self):
+        BusinessEntity.objects.filter(pk=self.a.pk).update(business_name="Sunrise Market")
+        POSTerminal.objects.create(store=self.branch, name="Counter One", code="T01")
+        self.make_personnel()
+        self.choose_a()
+        label = "Sunrise Market (ENTRYA)"
+        for term in ("Sunrise", "ENTRYA"):
+            directory = self.client.get(reverse("accounts:business_user_list"), {"q": term})
+            self.assertContains(directory, f'value="{label}"')
+            self.assertContains(directory, f"<td>{label}</td>", count=2)
+            settings = self.client.get(reverse("stores:settings"), {"tab": "terminals", "q": term})
+            self.assertContains(settings, "Counter One")
+            self.assertContains(settings, f'<span class="fw-semibold">{label}</span>')
+
     def test_business_user_tabs_require_selection(self):
         self.client.force_login(self.owner)
         for name in ("accounts:business_user_list", "accounts:personnel_list",
@@ -265,6 +279,10 @@ class BusinessWorkspaceEntryTests(TestCase):
         self.client.force_login(self.owner)
         response = self.client.get(reverse("accounts:business_user_list"))
         self.assertContains(response, "All authorized businesses")
+        for entity in (self.a, self.b):
+            label = f"{entity.registered_name} ({entity.code})"
+            self.assertContains(response, f"<td>{label}</td>")
+            self.assertContains(response, f">{label}</option>")
         self.assertEqual({row["business_entity_id"] for row in response.context["page_obj"]},
                          {self.a.pk, self.b.pk})
 

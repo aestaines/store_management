@@ -72,7 +72,8 @@ def settings_view(request):
         "warehouses": (annotate_usage(scope.warehouses).select_related("store__business_entity").order_by("name", "pk"),
                        ("name", "code", "store__name", "store__code", "store__business_entity__registered_name")),
         "terminals": (scope.terminals.select_related("store", "store__business_entity").order_by("name", "pk"),
-                      ("name", "code", "store__name", "store__code", "store__business_entity__registered_name", "machine_serial_number", "machine_identification_number")),
+                      ("name", "code", "store__name", "store__code", "store__business_entity__registered_name",
+                       "store__business_entity__business_name", "store__business_entity__code", "machine_serial_number", "machine_identification_number")),
     }
     listings = {key: _listing(request, rows, fields, tab=key, selected=selected_tab)
                 for key, (rows, fields) in panels.items()}
