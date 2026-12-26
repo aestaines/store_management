@@ -10,7 +10,7 @@
     <div class="me-auto"><span class="small text-body d-block">Operational branch</span>
       <strong>{{ strict_workspace_branch.name }} · {{ strict_workspace_branch.code }}</strong></div>
     <form method="post" action="{% url 'stores:workspace_switch' %}">{% csrf_token %}
-      <button class="btn btn-outline-secondary btn-sm" name="branch" value="">Clear branch</button>
+      <button class="btn btn-outline-primary btn-sm" name="branch" value="">Clear branch</button>
     </form>
   {% elif available_branches %}
     <span>Select <strong>Choose branch</strong> in the top bar to see branch applications.</span>
@@ -21,7 +21,26 @@
 <section aria-labelledby="my-apps">
   <h2 class="h5 mb-3" id="my-apps">My applications</h2>
   <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 g-3">
-    {% regroup launcher.available by workspace_key as workspaces %}
+    {% if store_links or launcher.store_needs_branch and available_branches %}
+      <div class="col">
+        <article class="card h-100" data-workspace="store">
+          <div class="card-body d-flex flex-column gap-3">
+            <h3 class="h6 d-flex align-items-center gap-3 mb-0">
+              <span class="bg-primary text-white rounded-3 p-2"><i class="fa-solid fa-store fa-fw" aria-hidden="true"></i></span>
+              Store Management
+            </h3>
+            {% if store_links %}
+              <p class="mb-0">{% for link in store_links %}{{ link.label }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+              <a class="btn btn-primary mt-auto" href="{% url 'stores:store_management' %}">Open Store Management <i class="fa-solid fa-arrow-right ms-2" aria-hidden="true"></i></a>
+            {% else %}
+              <p class="mb-0">Select a branch to check which store tools you can use.</p>
+              <button class="btn btn-outline-primary mt-auto" type="button" data-choose-branch>Choose branch</button>
+            {% endif %}
+          </div>
+        </article>
+      </div>
+    {% endif %}
+    {% regroup launcher.business_links by workspace_key as workspaces %}
     {% for group in workspaces %}
       <div class="col">
         <article class="card h-100" data-workspace="{{ group.grouper }}">
@@ -41,7 +60,9 @@
         </article>
       </div>
     {% empty %}
-      <p class="col-12 w-100 text-body">No application shortcuts are available in this workspace.</p>
+      {% if not store_links and not launcher.store_needs_branch or not store_links and not available_branches %}
+        <p class="col-12 w-100 text-body">No application shortcuts are available in this workspace.</p>
+      {% endif %}
     {% endfor %}
   </div>
 </section>

@@ -115,8 +115,21 @@ class InventoryOverviewPilotTests(TestCase):
         response = self.client.get(home)
         self.assertIn(self.url, [card["href"] for card in response.context["launcher"]["available"]])
         self.assertNotContains(response, "Coming soon")
+        store = reverse("stores:store_management")
+        self.assertContains(response, "Open Store Management")
+        self.assertContains(response, f'href="{store}"')
+        self.assertNotIn(self.url, [item.get("href") for item in response.context["nav"]])
+        response = self.client.get(store)
+        self.assertContains(response, "All Applications")
+        self.assertContains(response, f'href="{self.url}"')
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertNotIn(reverse("accounts:business_user_list"),
+                         [item.get("href") for item in response.context["nav"]])
+        response = self.client.get(self.url)
+        self.assertIn(store, [item.get("href") for item in response.context["nav"]])
         self.assertEqual(self.client.post(self.switch, {"branch": ""}).status_code, 302)
         self.assertEqual(self.client.session[KEY]["business_id"], self.business.pk)
+        self.assertRedirects(self.client.get(store), home, fetch_redirect_response=False)
         self.assertEqual(self.client.get(self.url).status_code, 403)
 
     def test_personnel_view_selected_branch_only(self):

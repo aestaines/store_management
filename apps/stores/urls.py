@@ -7,6 +7,7 @@ app_name = "stores"
 
 urlpatterns = [
     path("business-entities/<int:business_id>/administrators/<int:membership_id>/pages/", administrator_page_views.editor, name="administrator_pages"),
+    path("workspace/store/", business_workspace_entry.store_management, name="store_management"),
     path("workspace/business/", business_workspace_entry.home, name="business_workspace_home"),
     path("workspace/business/choose/", business_workspace_entry.choose, name="business_workspace_choose"),
     path("workspace/business/select/", business_workspace_entry.select, name="business_workspace_select"),

@@ -316,3 +316,15 @@ class BusinessWorkspaceEntryTests(TestCase):
         self.client.force_login(self.owner)
         for name in ("organization:index", "stores:settings", "core:my_subscription"):
             self.assertEqual(self.client.get(reverse(name)).status_code, 403)
+
+    def test_store_link_cannot_supply_branch_or_unlock_missing_modules(self):
+        self.choose_a()
+        url = reverse("stores:store_management")
+        self.assertRedirects(self.client.get(url, {"branch": self.branch.pk}), self.home,
+                             fetch_redirect_response=False)
+        self.client.post(self.switch, {"branch": self.branch.pk})
+        self.assertNotContains(self.client.get(self.home), "Open Store Management")
+        self.assertRedirects(self.client.get(url), self.home, fetch_redirect_response=False)
+        self.assertEqual(self.client.post(url).status_code, 405)
+        with self.settings(ERP_BUSINESS_WORKSPACE_ENABLED=False):
+            self.assertEqual(self.client.get(url).status_code, 403)

@@ -12,6 +12,11 @@
   const search = document.querySelector('.workspace-switch input[type=search]');
   if (!search) return;
   const root = search.closest('details');
+  document.querySelector('[data-choose-branch]')?.addEventListener('click', event => {
+    event.stopPropagation();
+    root.open = true;
+    search.focus();
+  });
   const list = root.querySelector('#branch-results');
   const status = root.querySelector('[role=status]');
   let revision = 0, timer;

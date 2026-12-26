@@ -9,6 +9,7 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_GET, require_POST
 
 ENTRY_ROUTES = frozenset({
+    "stores:store_management",
     "stores:business_workspace_home",
     "stores:business_workspace_choose",
     "stores:business_workspace_select",
@@ -106,3 +107,18 @@ def select(request):
         raise PermissionDenied("Invalid business selection.")
     _select(request, int(value))
     return redirect("stores:business_workspace_home")
+
+
+@login_required
+@never_cache
+@require_GET
+def store_management(request):
+    from apps.core.context import app_context
+
+    _require_entry(request)
+    # Use one permission-filtered snapshot for entry, tiles and sidebar.
+    context = app_context(request)
+    if not context.get("strict_workspace_branch") or not context.get("store_links"):
+        return redirect("stores:business_workspace_home")
+    request._store_entry_context = context
+    return render(request, "stores/store_management.html", {"title": "Store Management"})

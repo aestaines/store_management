@@ -25,8 +25,12 @@ def launcher_cards(*, applications, visible, reviewed, browse, status_for):
             card = {"workspace_key": app.key, "label": module["label"], "icon": app.icon, "workspace": app.label}
             if status.ready and href in visible:
                 cards["available"].append(dict(card, href=href))
+            elif (browse and status.reason == "setup" and getattr(status, "missing", ()) == ("branch",)
+                  and key in {"aes.retail.inventory", "aes.retail.catalog"}):
+                cards["store_needs_branch"] = True
             elif browse and status.reason == "outside_plan" and key in {"aes.retail.inventory", "aes.retail.catalog"}:
                 cards["locked"].append(card)
+    cards["business_links"] = [card for card in cards["available"] if card["workspace_key"] != "inventory"]
     return cards
 
 
@@ -58,3 +62,45 @@ def business_launcher(user, ctx):
     if cards["locked"] and business.primary_owner_id == user.pk and reverse("core:my_subscription") in visible:
         cards["subscription_url"] = reverse("core:my_subscription")
     return cards
+
+
+STORE_HOME = "stores:store_management"
+
+
+def application_navigation(ctx, current):
+    """Split the already filtered business menu without creating module grants."""
+    routes = ("dashboard:index", "catalog:product_list", "inventory:overview")
+    urls = [reverse(route) for route in routes]
+    menu = ctx["nav"]
+    visible = {item["href"]: item for item in menu if item["type"] == "link"}
+    launcher = ctx.get("launcher", {})
+    ready = {card["href"] for card in launcher.get("available", ())}
+    # Dashboard has its own reviewed page policy in build_navigation.
+    ready.add(urls[0])
+    links = [visible[url] for url in urls if url in visible and url in ready]
+    ctx["store_links"] = links
+    store_page = current == STORE_HOME or current in routes or current.startswith("catalog:")
+    home = dict(menu[0], label="All Applications", icon="fa-grip")
+    if store_page:
+        ctx["nav"] = [home]
+        if links:
+            ctx["nav"].extend([
+                {"type": "section", "label": "Branch tools"},
+                {"type": "link", "label": "Store Management", "icon": "fa-store",
+                 "href": reverse(STORE_HOME), "active": current == STORE_HOME},
+                *links,
+            ])
+        return
+
+    # On business pages keep administration, collaboration and help together.
+    filtered = [home]
+    section = None
+    for item in menu[1:]:
+        if item["type"] == "section":
+            section = item
+        elif item["href"] not in urls:
+            if section:
+                filtered.append(section)
+                section = None
+            filtered.append(item)
+    ctx["nav"] = filtered
