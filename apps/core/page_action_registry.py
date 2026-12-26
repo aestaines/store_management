@@ -19,8 +19,10 @@ from .page_registry import BY_KEY as PAGES
 
 
 PAGE_ACTION_BINDINGS = (
-    ("purchasing.suppliers", SUPPLIERS, "directory", ("view", "create", "update", "status",)),
-    ("purchases.orders", PURCHASES, "orders", ("view", "create", "update", "submit", "cancel",)),
+    ("purchasing.suppliers", SUPPLIERS, "directory", ("view", "create", "update", "status", "catalogue", "link", "unlink",)),
+    ("purchases.orders", PURCHASES, "orders", ("view", "create", "update", "submit", "cancel", "print", "revise",)),
+    ("purchases.payments", PURCHASES, "payments", ("view", "record")),
+    ("purchases.returns", PURCHASES, "returns", ("view", "create")),
     ("purchases.approvals", PURCHASES, "approvals", ("approve",)),
     ("purchases.receiving", PURCHASES, "receipts", ("view", "receive",)),
     ("pos.checkout", POS, "terminal", ("view", "checkout", "select_customer", "discount", "wholesale")),

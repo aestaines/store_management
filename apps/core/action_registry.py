@@ -124,6 +124,15 @@ POS_ACTIONS = (
 SUPPLIERS = "aes.retail.suppliers"
 PURCHASES = "aes.retail.purchases"
 PURCHASING_ACTIONS = (
+    ActionContract(SUPPLIERS, "directory", "catalogue", "View supplier products and costs"),
+    ActionContract(SUPPLIERS, "directory", "link", "Assign supplier products"),
+    ActionContract(SUPPLIERS, "directory", "unlink", "Remove supplier product links"),
+    ActionContract(PURCHASES, "orders", "print", "Print purchase orders"),
+    ActionContract(PURCHASES, "orders", "revise", "Reopen unreceived orders for revision"),
+    ActionContract(PURCHASES, "payments", "view", "View branch order balances and payment history"),
+    ActionContract(PURCHASES, "payments", "record", "Record supplier payments"),
+    ActionContract(PURCHASES, "returns", "view", "View purchase returns and credits"),
+    ActionContract(PURCHASES, "returns", "create", "Return received goods and credit the order (requires Purchase orders view)"),
     ActionContract(SUPPLIERS, "directory", "view", "View business suppliers"),
     ActionContract(SUPPLIERS, "directory", "create", "Add suppliers"),
     ActionContract(SUPPLIERS, "directory", "update", "Edit supplier details"),

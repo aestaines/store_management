@@ -93,6 +93,16 @@ SALES_ROUTES = (
 )
 
 PURCHASING_ROUTES = (
+    ("suppliers:supplier_product_add", READ, SUPPLIERS, "directory", "catalogue"),
+    ("suppliers:supplier_product_add", POST, SUPPLIERS, "directory", "link"),
+    ("suppliers:supplier_product_delete", POST, SUPPLIERS, "directory", "unlink"),
+    ("purchases:order_print", READ, PURCHASES, "orders", "print"),
+    ("purchases:order_draft", POST, PURCHASES, "orders", "revise"),
+    ("purchases:payment_create", READ, PURCHASES, "payments", "view"),
+    ("purchases:payment_create", POST, PURCHASES, "payments", "record"),
+    ("purchases:return_list", READ, PURCHASES, "returns", "view"),
+    ("purchases:return_detail", READ, PURCHASES, "returns", "view"),
+    ("purchases:return_create", FORM, PURCHASES, "returns", "create"),
     ("suppliers:supplier_list", READ, SUPPLIERS, "directory", "view"),
     ("suppliers:supplier_detail", READ, SUPPLIERS, "directory", "view"),
     ("suppliers:supplier_create", FORM, SUPPLIERS, "directory", "create"),

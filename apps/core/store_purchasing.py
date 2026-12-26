@@ -20,11 +20,13 @@ from .runtime_authorization import authorized_runtime_transaction
 TOOLS = {
     "suppliers:supplier_list": "Manage supplier records shared by this business.",
     "purchases:order_list": "Prepare and review orders for this branch.",
+    "purchases:payment_create": "Check order balances and payments at this branch.",
+    "purchases:return_list": "Review supplier returns and stock credits.",
     "purchases:receipt_list": "Check deliveries posted to branch stock.",
 }
 ROUTES = frozenset(row[0] for row in PURCHASING_ROUTES)
 PAGES = frozenset(page_for_route(route).key for route in ROUTES)
-NO_PK = {*TOOLS, "suppliers:supplier_create", "purchases:order_create"}
+NO_PK = {*TOOLS, "purchases:return_create", "suppliers:supplier_create", "purchases:order_create"}
 
 
 def enabled():
@@ -37,6 +39,8 @@ def operation(route, method):
         raise PermissionDenied
     page = page_for_route(route)
     base = action_for(contract.module, contract.resource, "view")
+    if contract.resource == "directory" and contract.action in ("link", "unlink"):
+        return page, (base, action_for(contract.module, "directory", "catalogue"), contract)
     return page, (base, contract) if base and base != contract else (contract,)
 
 
@@ -80,7 +84,7 @@ def guard(route, legacy):
             if (not synchronized(page)
                     or require_operational_workspace(request, revision=scope.revision) != scope):
                 raise PermissionDenied
-            if route in {"purchases:order_approve", "purchases:order_receive"} and not visible(
+            if route in {"purchases:order_approve", "purchases:order_receive", "purchases:return_create"} and not visible(
                     request.user, scope, "purchases:order_detail"):
                 raise PermissionDenied
             from apps.purchases.workspace import purchasing_page

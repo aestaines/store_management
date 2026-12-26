@@ -171,7 +171,104 @@ class PurchasingTests(TestCase):
         self.assertEqual(self.client.get(receive).status_code, 403)
 
     def test_prepare_only_previews(self):
-        for name, expected in (("suppliers", "1 pages, 4 actions"), ("purchases", "3 pages, 8 actions")):
+        for name, expected in (("suppliers", "1 pages, 7 actions"), ("purchases", "5 pages, 14 actions")):
             output = StringIO()
             call_command("prepare_store_" + name, stdout=output)
             self.assertIn(expected + ", 0 changes. No grants assigned.", output.getvalue())
+
+    def received(self):
+        from apps.purchases import services
+        url, data = self.draft()
+        self.assertEqual(self.client.post(url, dict(data, discount_amount="4.00", tax_rate="10")).status_code, 302)
+        po = PurchaseOrder.objects.get()
+        services.submit(po, self.staff)
+        services.approve(po, self.owner)
+        services.receive(po, self.staff, [{"item": po.items.get(), "quantity": 4}])
+        po.refresh_from_db()
+        return po
+
+    def test_order_credit_payment_and_replay(self):
+        from decimal import Decimal
+        from apps.purchases.models import PurchaseReturn, PurchasePayment
+        po = self.received()
+        self.allow("payments")
+        self.allow("returns")
+        queue = reverse("purchases:payment_create")
+        pay = queue + f"?order={po.pk}"
+        send = reverse("purchases:return_create") + f"?order={po.pk}"
+        self.assertContains(self.client.get(reverse("stores:store_management")), queue)
+        self.assertContains(self.client.get(queue), po.number)
+        self.assertEqual(self.client.get(send).status_code, 403)
+        data = dict(self.tokens(pay), amount="5", paid_on="2026-12-27", method="cash", reference="PAY01")
+        self.assertEqual(self.client.post(pay, data).status_code, 403)
+        self.allow("payments", "record")
+        self.allow("returns", "create")
+        body = dict(self.tokens(send), line=f"{po.items.get().pk}-0", quantity="1", reason="Damaged")
+        self.assertEqual(self.client.post(send, dict(body, quantity="5")).status_code, 200)
+        self.assertFalse(PurchaseReturn.objects.exists())
+        response = self.client.post(send, body)
+        self.assertEqual(response.status_code, 302, response.content[:300])
+        ret = PurchaseReturn.objects.get()
+        self.assertRedirects(response, reverse("purchases:return_detail", args=[ret.pk]))
+        self.assertEqual(ret.credit_amount, Decimal("4.40"))
+        self.assertEqual(self.client.post(send, body).status_code, 403)
+        self.assertEqual(self.client.post(pay, data).status_code, 403)
+        self.assertEqual(StockLevel.objects.get(variant=self.variant, warehouse=self.warehouse).quantity, 6)
+        data.update(self.tokens(pay))
+        self.assertEqual(self.client.post(pay, dict(data, amount="14")).status_code, 200)
+        self.assertFalse(PurchasePayment.objects.exists())
+        self.assertRedirects(self.client.post(pay, data), pay)
+        self.assertEqual(self.client.post(pay, data).status_code, 403)
+        self.assertEqual(po.balance_due, Decimal("8.20"))
+        self.assertContains(self.client.get(queue), "8.20")
+        self.client.post(self.switch, {"branch": self.sibling.pk})
+        self.assertNotContains(self.client.get(queue), po.number)
+        for url in (pay, send, reverse("purchases:return_detail", args=[ret.pk])):
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_supplier_catalogue_is_private_and_unlink_preserves_product(self):
+        self.allow("directory")
+        url = reverse("suppliers:supplier_product_add", args=[self.vendor.pk])
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.allow("directory", "catalogue")
+        data = dict(self.tokens(url), sku=self.variant.sku, supplier_sku="V-100", last_cost="5")
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.allow("directory", "link")
+        self.assertEqual(self.client.post(url, dict(data, sku="PIL-FOREIGN")).status_code, 200)
+        self.assertFalse(self.vendor.catalog_items.exists())
+        self.assertRedirects(self.client.post(url, data), url)
+        response = self.client.get(url)
+        self.assertContains(response, "V-100")
+        link = response.context["page"][0]
+        unlink = reverse("suppliers:supplier_product_delete", args=[link.pk])
+        token = dict(workspace_revision=data["workspace_revision"], version=link.token)
+        self.assertEqual(self.client.post(unlink, token).status_code, 403)
+        self.allow("directory", "unlink")
+        self.assertRedirects(self.client.post(unlink, token), url)
+        self.assertFalse(self.vendor.catalog_items.exists())
+        self.variant.refresh_from_db()
+
+    def test_revision_clears_approval_and_print_requires_grant(self):
+        from apps.purchases import services
+        url, data = self.draft()
+        self.client.post(url, data)
+        po = PurchaseOrder.objects.get()
+        services.submit(po, self.staff)
+        services.approve(po, self.owner)
+        detail, revise, printed = [reverse("purchases:order_" + name, args=[po.pk])
+                                   for name in ("detail", "draft", "print")]
+        self.assertEqual(self.client.get(printed).status_code, 403)
+        self.allow("orders", "print")
+        self.assertContains(self.client.get(printed), "Back to order")
+        token = self.tokens(detail)
+        self.assertEqual(self.client.post(revise, token).status_code, 403)
+        self.allow("orders", "revise")
+        self.assertRedirects(self.client.post(revise, token), detail)
+        po.refresh_from_db()
+        self.assertTrue(po.is_draft)
+        self.assertIsNone(po.approved_by_id)
+        self.assertIsNone(po.approved_at)
+        self.assertEqual(self.client.post(revise, token).status_code, 403)
+        services.submit(po, self.staff)
+        self.enter(self.owner)
+        self.assertContains(self.client.get(detail), "Approve order")

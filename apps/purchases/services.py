@@ -146,9 +146,9 @@ def approve(po, user, request=None, *, branch=None):
                           approved_by=user, approved_at=timezone.now())
 
 
-def return_to_draft(po, user, request=None):
+def return_to_draft(po, user, request=None, *, branch=None):
     return _change_status(po, (Status.PENDING, Status.APPROVED), Status.DRAFT, user, f"{po.number} returned to draft", request,
-                          approved_by=None, approved_at=None)
+                          branch=branch, approved_by=None, approved_at=None)
 
 
 def cancel(po, user, request=None, *, branch=None):
@@ -222,14 +222,15 @@ def order_balance(po):
     return po.balance_due
 
 
-def record_payment(*, supplier, user, amount, method, reference="", paid_on=None, note="", purchase_order=None, request=None):
+def record_payment(*, supplier, user, amount, method, reference="", paid_on=None, note="", purchase_order=None, request=None,
+                   branch=None):
     from .selectors import supplier_balance
 
     amount = money(amount)
     if amount <= 0:
         raise PurchaseError("The payment must be more than zero.")
     with transaction.atomic():
-        access = PurchaseScope(user)
+        access = PurchaseScope(user, branch=branch)
         supplier = _locked(access.suppliers, supplier)
         if purchase_order is not None:
             purchase_order = _locked(access.orders(), purchase_order)
@@ -240,6 +241,8 @@ def record_payment(*, supplier, user, amount, method, reference="", paid_on=None
         else:
             due = supplier_balance(supplier, scope=access)
             scope = supplier.name
+        if branch is not None and amount > due:
+            raise PurchaseError("Payment exceeds the available balance. Review outstanding credits and payments.")
         if amount > due:
             raise PurchaseError(f"The payment of {amount:,.2f} is more than the {due:,.2f} currently owed on {scope}.")
         payment = PurchasePayment.objects.create(

@@ -23,7 +23,8 @@
 <dt class="col-md-3">Payment terms</dt><dd class="col-md-9">{{ supplier.get_payment_terms_display }}</dd>
 <dt class="col-md-3">Notes</dt><dd class="col-md-9">{{ supplier.notes|default:"—" }}</dd>
 </dl>
-<div class="d-flex flex-wrap gap-2">{% if edit %}<a class="btn btn-primary" href="{% url 'suppliers:supplier_edit' supplier.pk %}">Edit supplier</a>{% endif %}
+<div class="d-flex flex-wrap gap-2">{% if catalogue %}<a class="btn btn-outline-primary" href="{% url 'suppliers:supplier_product_add' supplier.pk %}">Supplier products</a>{% endif %}
+{% if edit %}<a class="btn btn-primary" href="{% url 'suppliers:supplier_edit' supplier.pk %}">Edit supplier</a>{% endif %}
 {% if toggle %}<form method="post" action="{% url 'suppliers:supplier_toggle' supplier.pk %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
 <button class="btn btn-outline-secondary" {% if blocked %}disabled{% endif %}>{{ supplier.is_active|yesno:"Deactivate,Activate" }}</button>
 {% if blocked %}<small>{{ blocked }}</small>{% endif %}</form>{% endif %}</div>

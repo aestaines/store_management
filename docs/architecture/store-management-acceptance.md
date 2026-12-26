@@ -61,7 +61,7 @@ To return to the previous route behavior, set `ERP_STORE_INVENTORY_ENABLED` to `
 |---|---|
 | Sales and POS | Run connected acceptance across checkout, held sales, proof review and partial returns |
 | Payment and invoicing | Invoice series administration, readings and closing |
-| Purchasing | Supplier payments, supplier product links, purchase returns and order printing |
+| Purchasing | Reconcile branch receipts, supplier payments, returns and credits across the full store cycle |
 | Customers and promotions | Customer records, promotions, activation and eligibility |
 | Expenses and reporting | Expense recording, branch reports, financial visibility and exports |
 
@@ -195,7 +195,7 @@ python manage.py prepare_store_purchases
 python manage.py prepare_store_purchases --apply
 ```
 
-Check the target database and each preview before applying. Expect one supplier page with four actions and three purchasing pages with eight actions. These commands assign no staff permissions.
+Check the target database and each preview before applying. Expect one supplier page with seven actions and five purchasing pages with fourteen actions. These commands assign no staff permissions.
 
 | Position | Suggested access under Store Management → Purchasing |
 |---|---|
@@ -213,4 +213,24 @@ Suppliers belong to the business. Purchase orders and goods receipts belong to t
 4. As a receiver, open the approved purchase order and choose Receive goods. Record part of the delivery, check the receipt and stock movement, then receive the remaining units. A stale submission must not post stock again.
 5. Revoke the receive grant. Check an already open form cannot post. Switch branch and check the old order and receipt are inaccessible.
 
-This pilot blocks unreviewed supplier and purchasing URLs while active, including linked product maintenance, printing, reverting orders to draft, supplier payments and purchase returns. Keep it off in live stores until those workflows are ready.
+
+## Purchasing settlement and revision
+
+Keep the existing purchasing flag enabled in development. Repeat both preparation commands after syncing capabilities. Review the proposed changes before applying them. Check the following grants in the unified editor.
+
+| Page | Grants and checks |
+|---|---|
+| Suppliers | Add catalogue viewing to see product costs. Assign link and unlink separately. Removing a link leaves the product and historical orders intact. |
+| Purchase orders | Grant print or revise separately. Return a pending or approved order to draft before any goods arrive. Confirm approval is cleared and a fresh independent approval is required. |
+| Purchase payments | View branch order balances and history. Grant record separately. A payment records funds already paid outside the ERP. |
+| Purchase returns | View returns and credits. Add create and Purchase orders view to return received goods. Select one order line and batch per submission. |
+
+### Reconciliation exercise
+
+1. Order four units at 5.00 each. Apply a 4.00 discount and 10% tax. Receive all four and confirm the balance is 17.60.
+2. Return one unit from the receiving warehouse. Confirm one stock deduction, a 4.40 supplier credit and 13.20 due. Replaying the old form must fail.
+3. Record 5.00 against the order. Check the payment history and remaining order balance of 8.20. Revoke record access and confirm the same user can still view the balance.
+4. Switch branches. The order, payment details and return must disappear. Confirm another business's SKU cannot be linked to a supplier.
+5. Reject overpayments and returns above received or available stock. For a settled order, a subsequent return creates a credit balance, without issuing cash.
+
+The payment page shows branch orders only. Unallocated legacy payments are excluded from those figures. The server also checks the overall supplier balance before posting, so the amount available to pay may be lower than the order balance. Return credits use remaining receipt value, including discounts and tax, allocated in proportion to original line costs.

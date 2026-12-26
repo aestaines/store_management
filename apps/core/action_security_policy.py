@@ -40,6 +40,15 @@ _OPERATIONAL = frozenset({
 
 
 _SENSITIVE = frozenset({
+    f"{SUPPLIERS}.directory.catalogue",
+    f"{SUPPLIERS}.directory.link",
+    f"{SUPPLIERS}.directory.unlink",
+    f"{PURCHASES}.orders.print",
+    f"{PURCHASES}.orders.revise",
+    f"{PURCHASES}.payments.view",
+    f"{PURCHASES}.payments.record",
+    f"{PURCHASES}.returns.view",
+    f"{PURCHASES}.returns.create",
     f"{SUPPLIERS}.directory.view",
     f"{SUPPLIERS}.directory.create",
     f"{SUPPLIERS}.directory.update",

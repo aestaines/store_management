@@ -40,6 +40,8 @@ from .personnel_page_editor import personnel_page_editor
 
 SALT = "organization.permissions.v1"
 DEPENDENCIES = {
+    "aes.retail.suppliers.directory.link": "aes.retail.suppliers.directory.catalogue",
+    "aes.retail.suppliers.directory.unlink": "aes.retail.suppliers.directory.catalogue",
     "aes.retail.sales.payment_proofs.approve": "aes.retail.sales.payment_proofs.view_image",
     "aes.retail.sales.payment_proofs.reject": "aes.retail.sales.payment_proofs.view_image",
     "aes.retail.catalog.products.update_cost": "aes.retail.catalog.products.view_cost",

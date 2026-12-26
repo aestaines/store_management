@@ -52,6 +52,30 @@ def purchasing_page(request, scope, branch, route, pk):
                            create_url=reverse(new) if new and can(new) else None, create_label=label,
                            actions=[{"label": "View", "url": detail, "icon": "fa-eye"}], per_page=25)
 
+    if route.startswith("suppliers:supplier_product_"):
+        from .workspace_settlement import catalogue
+        return catalogue(request, access, ctx, can, route, pk)
+    if route == "purchases:payment_create":
+        from .workspace_settlement import payments
+        return payments(request, access, ctx, can)
+    if route == "purchases:return_create":
+        from .workspace_settlement import return_goods
+        return return_goods(request, access, ctx)
+    if route.startswith("purchases:return_"):
+        rows = access.returns().select_related("supplier", "warehouse")
+        if route == "purchases:return_detail":
+            ret = get_object_or_404(rows, pk=pk)
+            return render(request, "purchases/return_detail.html", {
+                "ret": ret, "items": ret.items.select_related("variant__product", "unit")})
+        if query:
+            rows = rows.filter(Q(number__icontains=query) | Q(supplier__name__icontains=query))
+        return listing(rows, "Purchase returns", [
+            Column("Return", "number", "link", link="purchases:return_detail"),
+            Column("Supplier", "supplier.name"), Column("Location", "warehouse.name"),
+            Column("Date", "created_at", "datetime"), Column("Credit", "credit_amount", "money"),
+        ], "purchases:return_detail",
+            "purchases:return_create" if can("purchases:order_detail") else None, "Return goods")
+
     if route.startswith("suppliers:"):
         rows = access.suppliers
         if route == "suppliers:supplier_list":
@@ -68,7 +92,8 @@ def purchasing_page(request, scope, branch, route, pk):
         obj = get_object_or_404(rows, pk=pk) if pk else Supplier(business_entity_id=scope.business_id)
         ctx.update(supplier=obj, version=check_version(request, obj))
         if route == "suppliers:supplier_detail":
-            ctx.update(edit=can("suppliers:supplier_edit"), toggle=can("suppliers:supplier_toggle", "POST"),
+            ctx.update(catalogue=can("suppliers:supplier_product_add"),
+                       edit=can("suppliers:supplier_edit"), toggle=can("suppliers:supplier_toggle", "POST"),
                        blocked=reason(obj))
             return render(request, "purchases/workspace_supplier.html", ctx)
         if route == "suppliers:supplier_toggle":
@@ -131,14 +156,25 @@ def purchasing_page(request, scope, branch, route, pk):
         return draft(request, ctx, access)
     items = list(po.items.select_related("variant__product", "unit"))
     ctx["items"] = items
+    if route == "purchases:order_print":
+        return render(request, "purchases/order_print.html", ctx)
     if route == "purchases:order_receive":
         return receive(request, ctx)
     pending = po.status == PurchaseOrder.Status.PENDING
     independent = pending and po.created_by_id and po.created_by_id != request.user.pk and not AuditLog.objects.filter(
         module="purchases", record_type=po._meta.label, record_id=str(po.pk),
-        action=audit.Action.PURCHASE, user=request.user).exists()
+        action=audit.Action.PURCHASE, user=request.user,
+        new_values__status__in=[PurchaseOrder.Status.DRAFT, PurchaseOrder.Status.PENDING]).exists()
+    revisable = (po.status in (PurchaseOrder.Status.PENDING, PurchaseOrder.Status.APPROVED)
+                 and not po.receipts.exists())
+    if route == "purchases:order_draft" and not revisable:
+        raise PermissionDenied
     if route == "purchases:order_detail":
-        ctx.update(edit=po.is_draft and can("purchases:order_edit"),
+        ctx.update(print_order=can("purchases:order_print"),
+                   revise=revisable and can("purchases:order_draft", "POST"),
+                   payments=po.receipts.exists() and can("purchases:payment_create"),
+                   return_goods=po.receipts.exists() and can("purchases:return_create"),
+                   edit=po.is_draft and can("purchases:order_edit"),
                    submit=po.is_draft and can("purchases:order_submit", "POST"),
                    approve=independent and can("purchases:order_approve", "POST"),
                    cancel=po.can_cancel and can("purchases:order_cancel", "POST"),
@@ -147,9 +183,9 @@ def purchasing_page(request, scope, branch, route, pk):
     if route == "purchases:order_approve" and not independent:
         raise PermissionDenied
     transition = {"purchases:order_submit": services.submit, "purchases:order_approve": services.approve,
-                  "purchases:order_cancel": services.cancel}[route]
+                  "purchases:order_draft": services.return_to_draft, "purchases:order_cancel": services.cancel}[route]
     try:
-        if transition != services.cancel and (not po.supplier.is_active or not po.warehouse.is_active):
+        if transition in (services.submit, services.approve) and (not po.supplier.is_active or not po.warehouse.is_active):
             raise services.PurchaseError("Choose an active supplier and location before proceeding.")
         updated = transition(po, request.user, request, branch=branch)
         messages.success(request, f"{po.number} · {updated.get_status_display()}")

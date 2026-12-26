@@ -178,7 +178,13 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
                                              current=current, reviewed_routes=("dashboard:index",)))
             continue
         if "section" in entry:
-            links = [_link(i, current) for i in entry["items"] if visible(i)]
+            items = entry["items"]
+            if entry.get("menu_code") == "group-purchasing" and store_purchasing.enabled():
+                items = [dict(i, match=["purchases:order"]) if i["url"] == "purchases:order_list" else i
+                         for i in items]
+                items.append({"label": "Supplier payments", "url": "purchases:payment_create",
+                              "match": ["purchases:payment"], "icon": "fa-wallet"})
+            links = [_link(i, current) for i in items if visible(i)]
             if links:
                 nav.append({"type": "section", "label": entry["section"]})
                 nav.extend(links)

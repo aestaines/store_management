@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{% if paying %}Supplier payments{% else %}Return goods{% endif %}{% endblock %}
+{% block heading %}{% if paying %}Supplier payments{% else %}Return goods{% endif %}{% endblock %}
+{% block content %}
+<section class="card card-body"><h5>{{ branch.name }} · Received orders</h5>
+<p class="text-body-secondary">{% if paying %}Balances cover individual purchase orders at this branch. Unallocated payments are excluded.{% else %}Choose the original order to return goods from its receiving location.{% endif %}</p>
+<form method="get" class="input-group mb-3"><input type="search" name="q" class="form-control" value="{{ q }}" placeholder="Find order or supplier" aria-label="Order or supplier"><button class="btn btn-primary">Search</button></form>
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Order</th><th>Supplier</th><th>Warehouse</th>
+{% if paying %}<th>Received</th><th>Credits</th><th>Paid</th><th>Balance</th>{% endif %}<th>Action</th></tr></thead>
+<tbody>{% for order in page %}<tr><td>{{ order.number }}</td><td>{{ order.supplier.name }}</td><td>{{ order.warehouse.name }}</td>
+{% if paying %}<td>{% money order.received_sum %}</td><td>{% money order.credit_sum %}</td><td>{% money order.paid_sum %}</td><td class="fw-bold">{% money order.order_due %}</td>{% endif %}
+<td><a href="?order={{ order.pk }}" class="btn btn-outline-primary btn-sm">{% if paying %}View balance{% else %}Select order{% endif %}</a></td></tr>
+{% empty %}<tr><td colspan="8">No matching received orders at this branch.</td></tr>{% endfor %}</tbody></table></div>{% if page.has_other_pages %}<nav aria-label="Pages" class="d-flex justify-content-between my-3">
+{% if page.has_previous %}<a href="?q={{ q|urlencode }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+<span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+{% if page.has_next %}<a href="?q={{ q|urlencode }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}</section>
+{% endblock %}

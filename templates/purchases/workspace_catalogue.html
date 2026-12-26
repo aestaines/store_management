@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Supplier products{% endblock %}
+{% block heading %}Supplier products{% endblock %}
+{% block content %}
+<a href="{% url 'suppliers:supplier_detail' supplier.pk %}">← {{ supplier.name }}</a>
+{% if link %}<section class="card card-body my-3"><h5>Assign a product</h5>
+<form method="post">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">{{ form.non_field_errors }}<div class="row g-3">{% for field in form %}<div class="col-md-6 col-xl-4">
+<label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+<button class="btn btn-primary mt-3">Link product</button></form></section>{% endif %}
+<section class="card card-body my-3"><h5>{{ supplier.name }} · {{ page.paginator.count }} products</h5>
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Product</th><th>Supplier SKU</th><th>Usual cost</th><th>Lead time (days)</th>{% if unlink %}<th>Action</th>{% endif %}</tr></thead>
+<tbody>{% for item in page %}<tr><td>{{ item.variant.display_name }}<br><small>{{ item.variant.sku }}</small></td>
+<td>{{ item.supplier_sku|default:"—" }}</td><td>{{ item.last_cost }}</td><td>{{ item.lead_time_days|default_if_none:"—" }}</td>
+{% if unlink %}<td><details><summary>Unlink</summary>
+<form method="post" action="{% url 'suppliers:supplier_product_delete' item.pk %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ item.token }}">
+<button class="btn btn-outline-danger btn-sm">Remove link only</button></form></details></td>{% endif %}</tr>
+{% empty %}<tr><td colspan="5">No products linked to this supplier.</td></tr>{% endfor %}</tbody></table></div>{% if page.has_other_pages %}<nav aria-label="Pages" class="d-flex justify-content-between my-3">
+{% if page.has_previous %}<a href="?q={{ q|urlencode }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+<span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+{% if page.has_next %}<a href="?q={{ q|urlencode }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}</section>
+{% endblock %}
