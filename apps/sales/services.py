@@ -588,6 +588,9 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
                 or hold.warehouse_id != warehouse.pk or hold.customer_id):
             raise SaleError("This held sale is unavailable.")
 
+        if hasattr(request, "pos_revision") and request.hold_version != hold.updated_at.isoformat():
+            raise SaleError("This cart changed. Resume the latest version before checkout.")
+
     # Validate stock before payment validation or creating the sale.
     for p in prepared:
         variant = p["variant"]
@@ -758,6 +761,8 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
                     "resume_sale" not in request.operational_access or hold.cashier_id != user.pk
                     or hold.store_id != store.pk or hold.warehouse_id != warehouse.pk or hold.customer_id)):
                 raise SaleError("This held sale is unavailable.")
+            if hasattr(request, "pos_revision") and request.hold_version != hold.updated_at.isoformat():
+                raise SaleError("This cart changed. Resume the latest version before updating.")
             StockReservation.objects.filter(reference_type="hold", reference_id=str(hold.pk)).delete()
         merged = {}
         for line in lines:

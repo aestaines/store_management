@@ -8,7 +8,7 @@ from django.utils.cache import add_never_cache_headers
 
 from apps.stores.business_workspace_session import current_workspace
 from apps.stores.selectors import get_active_store
-from .action_registry import POS, POS_ACTIONS
+from .action_registry import HELD_ACTIONS, POS, POS_ACTIONS, SALES, action_for
 from .combined_authorization import resolve_combined_actions
 from .models import PageRoute
 from .operational_workspace import require_operational_workspace
@@ -17,10 +17,11 @@ from .runtime_authorization import authorized_runtime_transaction
 
 PAGE = "pos.checkout"
 OPEN, CHECKOUT = POS_ACTIONS
-ROUTES = frozenset(BY_KEY[PAGE].routes) | {"sales:receipt"}
-READ = {"sales:pos", "sales:api_terminal_options", "sales:api_lookup", "sales:api_search", "sales:receipt"}
+HOLD_ROUTES = {"sales:hold_resume": "resume", "sales:hold_discard": "discard"}
+ROUTES = frozenset(BY_KEY[PAGE].routes) | {"sales:receipt", *HOLD_ROUTES}
+READ = {"sales:hold_resume", "sales:pos", "sales:api_terminal_options", "sales:api_lookup", "sales:api_search", "sales:receipt"}
 PAY = {"sales:api_payment_proof_upload", "sales:api_checkout"}
-WRITE = PAY | {"sales:api_preview", "sales:api_terminal_acquire",
+WRITE = PAY | {"sales:hold_discard", "sales:api_hold", "sales:api_preview", "sales:api_terminal_acquire",
                "sales:api_terminal_heartbeat", "sales:api_terminal_release"}
 
 
@@ -49,6 +50,21 @@ def visible(actor, workspace):
                 and synchronized() and permitted(actor, workspace, (OPEN,)))
 
 
+def held_permissions(actor, scope):
+    """The POS module depends on Sales. Both pages must authorize the operator."""
+    from .store_sales import synchronized as sales_synced
+    if not ready() or not all(sales_synced(name) for name in BY_KEY["sales.held"].routes):
+        return set()
+    base = action_for(SALES, "held", "view")
+    result = set()
+    for action in HELD_ACTIONS:
+        if resolve_combined_actions(actor=actor, business_id=scope.business_id,
+                                    branch_id=scope.branch_id, page_key="sales.held",
+                                    contracts=(base, action)).granted:
+            result.add(action.action)
+    return result
+
+
 def guard(route, legacy):
     """Run the original checkout/lease services only after a fresh scoped decision."""
     @wraps(legacy)
@@ -61,14 +77,16 @@ def guard(route, legacy):
                         or (route in WRITE and request.method == "POST"))):
             raise PermissionDenied
         if set(request.GET) & {"business", "business_id", "branch", "branch_id", "store", "store_id",
-                              "warehouse", "warehouse_id", "hold"}:
+                              "warehouse", "warehouse_id"} or ("hold" in request.GET and route != "sales:pos"):
             raise PermissionDenied
         scope = current_workspace(request.user, request.session)
         if not scope or not scope.branch_id or request.user.store_id != scope.branch_id:
             raise PermissionDenied
-        if route in WRITE and request.headers.get("X-POS-Workspace") != scope.revision:
+        revision = (request.POST.get("workspace_revision") if route == "sales:hold_discard"
+                    else request.headers.get("X-POS-Workspace"))
+        if route in WRITE and revision != scope.revision:
             raise PermissionDenied("Reopen the POS terminal in the current workspace.")
-        if route in PAY and (
+        if route in PAY | {"sales:api_hold"} and (
                 not request.session.get("pos_terminal_token")
                 or request.headers.get("X-POS-Terminal") != str(request.session.get("pos_terminal_id"))
                 or request.headers.get("X-POS-Lease") != request.session.get("pos_terminal_token")):
@@ -86,7 +104,27 @@ def guard(route, legacy):
             # The original handlers also enforce the lease, stock, proof and payment
             # rules. Force their walk-in-only path even for a business owner.
             request.operational_access = {"use_pos"}
-            response = legacy(request, *args, **kwargs)
+            if route in HOLD_ROUTES or route in {"sales:pos", "sales:api_hold", "sales:api_checkout"}:
+                rights = held_permissions(request.user, scope)
+                request.pos_view_holds = bool(rights)
+                if not rights and route == "sales:pos":
+                    from .store_sales import visible as sales_visible
+                    request.pos_view_holds = sales_visible(request.user, scope, "sales:hold_list")
+                if "resume" in rights:
+                    request.operational_access.add("resume_sale")
+                if "hold" in rights:
+                    request.operational_access.add("hold_sale")
+                if route == "sales:api_hold" and "hold" not in rights:
+                    raise PermissionDenied
+                if route == "sales:pos" and "hold" in request.GET and "resume" not in rights:
+                    raise PermissionDenied
+            if route in HOLD_ROUTES:
+                if HOLD_ROUTES[route] not in rights:
+                    raise PermissionDenied
+                from apps.sales.views import workspace_held_action
+                response = workspace_held_action(request, store, kwargs["pk"], HOLD_ROUTES[route])
+            else:
+                response = legacy(request, *args, **kwargs)
             add_never_cache_headers(response)
             return response
     return dispatch

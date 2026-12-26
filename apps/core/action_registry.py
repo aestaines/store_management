@@ -90,7 +90,12 @@ CATALOG_ACTIONS = (
 )
 
 SALES = "aes.retail.sales"
-SALES_ACTIONS = (
+HELD_ACTIONS = (
+    ActionContract(SALES, "held", "hold", "Hold own POS cart and reserve stock"),
+    ActionContract(SALES, "held", "resume", "Resume own held sales at POS"),
+    ActionContract(SALES, "held", "discard", "Discard own held sales and release stock"),
+)
+SALES_ACTIONS = HELD_ACTIONS + (
     ActionContract(SALES, "transactions", "view", "View own transactions"),
     ActionContract(SALES, "transactions", "view_branch", "Include other cashiers’ transactions"),
     ActionContract(SALES, "held", "view", "View own held sales"),

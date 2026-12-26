@@ -1,5 +1,5 @@
 """Read-only projections. Never expose proof files, private carts or item costs."""
-from django.db.models import Q
+from django.db.models import Q, BooleanField, Case, Value, When
 from django.shortcuts import get_object_or_404
 
 from apps.core.crud import render_list
@@ -18,8 +18,8 @@ def sales_page(request, workspace, route, wide, pk=None):
         store_id=branch, store__business_entity_id=business, warehouse__store_id=branch,
     ).filter(Q(terminal__isnull=True) | Q(terminal__store_id=branch))
 
-    def listing(rows, title, columns, *, detail=None, filters=(), search="Search receipt number"):
-        actions = []
+    def listing(rows, title, columns, *, detail=None, filters=(), search="Search receipt number", actions=None):
+        actions = actions or []
         if detail and synchronized(detail):
             actions.append({"label": "View", "url": detail, "icon": "fa-eye"})
         return render_list(request, rows, title=title, subtitle=subtitle, columns=columns,
@@ -55,10 +55,30 @@ def sales_page(request, workspace, route, wide, pk=None):
             rows = rows.filter(cashier=request.user)
         if q:
             rows = rows.filter(label__icontains=q)
+        from apps.core import store_pos
+        actions = []
+        if store_pos.visible(request.user, workspace):
+            rights = store_pos.held_permissions(request.user, workspace)
+            own = Q(cashier=request.user, customer__isnull=True, warehouse__is_default=True,
+                    warehouse__is_active=True)
+            rows = rows.annotate(
+                own_cart=Case(When(own, then=Value(True)), default=Value(False), output_field=BooleanField()),
+                resumable=Case(When(own & Q(discount_value=0), then=Value(True)),
+                               default=Value(False), output_field=BooleanField()))
+            if "resume" in rights:
+                actions.append(dict(label="Resume", url="sales:hold_resume", icon="fa-play",
+                                    when="resumable", **{"class": "btn-outline-success"}))
+            if "discard" in rights:
+                actions.append(dict(label="Discard", url="sales:hold_discard", icon="fa-trash",
+                                    when="own_cart", post=True, hold_revision=workspace.revision,
+                                    confirm="Discard this cart and release its reserved stock?",
+                                    **{"class": "btn-outline-danger"}))
+            if actions:
+                subtitle += " · Only your own walk-in carts can be changed. Stock stays reserved until checkout or discard."
         return listing(rows.select_related("cashier", "warehouse"), "Held sales", [
             Column("Label", "label"), when, Column("Cashier", "cashier.username"),
             Column("Location", "warehouse.name"),
-        ], search="Search held sale label")
+        ], search="Search held sale label", actions=actions)
 
     if route in {"sales:return_list", "sales:return_detail"}:
         rows = SaleReturn.objects.filter(sale__in=sales).select_related("sale", "created_by")

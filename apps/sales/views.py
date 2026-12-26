@@ -72,13 +72,13 @@ def visible_sales(user):
     return qs if sees_all_sales(user) else qs.filter(cashier=user)
 
 
-def variant_json(variant, store, warehouse):
+def variant_json(variant, store, warehouse, *, exclude_hold=None):
     product = variant.product
     unit = product.unit_for_sale
 
     try:
         factor = conversion_factor(unit, product.base_unit, product)
-        available = stock.available_for_sale(variant, warehouse) / factor
+        available = stock.available_for_sale(variant, warehouse, exclude_hold=exclude_hold) / factor
     except ConversionError:
         available = Decimal("0")
 
@@ -158,6 +158,8 @@ def staff_cart(request, data, warehouse):
     if data.get("hold_id") and ("resume_sale" not in request.operational_access
                                 or not valid_hold_id(data["hold_id"])):
         raise SaleError("This held sale is unavailable.")
+    if hasattr(request, "pos_revision"):
+        request.hold_version = data.get("hold_version")
     return parse_cart(data, warehouse=warehouse, store=warehouse.store)
 
 
@@ -199,11 +201,21 @@ def pos(request):
             holds = own_holds(request, warehouse)
             variants = variants.filter(stock_levels__warehouse=warehouse)
         hold = get_object_or_404(holds, pk=hold_id, store=store)
+        if hasattr(request, "pos_revision"):
+            if hold.discount_value or not hold.cart or any(
+                    not isinstance(c, dict) or type(c.get("variant_id")) is not int or "quantity" not in c
+                    for c in hold.cart):
+                raise Http404
+            initial["hold_version"] = hold.updated_at.isoformat()
         variants = {v.pk: v for v in variants.filter(pk__in=[c["variant_id"] for c in hold.cart])}
         for c in hold.cart:
             v = variants.get(c["variant_id"])
             if v and v.is_active and v.product.is_active:
-                initial["items"].append({**variant_json(v, store, warehouse), "quantity": c["quantity"]})
+                initial["items"].append({**variant_json(v, store, warehouse, exclude_hold=hold.pk),
+                                         "quantity": c["quantity"]})
+        if hasattr(request, "pos_revision") and len(initial["items"]) != len(hold.cart):
+            messages.error(request, "Some held products are unavailable. The original cart is still reserved.")
+            return redirect("sales:hold_list")
         initial.update(
             customer={"id": hold.customer_id, "name": hold.customer.name, "discount": str(hold.customer.discount_percent)}
             if hold.customer_id else None,
@@ -230,6 +242,7 @@ def pos(request):
     if hasattr(request, "pos_revision"):
         config["workspaceRevision"] = request.pos_revision
         config["canCheckout"] = request.pos_checkout
+        config["canViewHolds"] = request.pos_view_holds
     if hasattr(request, "operational_access"):
         config["canHold"] = "hold_sale" in request.operational_access
         config["canResume"] = "resume_sale" in request.operational_access
@@ -554,10 +567,37 @@ def api_hold(request):
                                   request=request)
     except (SaleError, StockError, InvalidOperation) as exc:
         return JsonResponse({"error": str(exc) or "Invalid discount."}, status=400)
+    if hasattr(request, "pos_revision"):
+        audit.record(Action.UPDATE if data.get("hold_id") else Action.CREATE, "sales", request=request,
+                     user=request.user, instance=hold, new={"store_id": store.pk, "warehouse_id": warehouse.pk},
+                     message="Walk-in cart held at POS.")
+        messages.success(request, "Cart held. Stock is reserved until checkout or discard.")
+        return JsonResponse({"ok": True, "hold_id": hold.pk, "url": reverse("sales:pos")})
     destination = "sales:hold_list"
     if hasattr(request, "operational_access") and "resume_sale" not in request.operational_access:
         destination = "sales:pos"
     return JsonResponse({"ok": True, "hold_id": hold.pk, "url": reverse(destination)})
+
+
+def workspace_held_action(request, store, pk, action):
+    """Called inside the verified POS transaction for an own, walk-in cart."""
+    if not 0 < pk < 2**63:
+        raise Http404
+    warehouse = store.warehouses.get(is_active=True, is_default=True)
+    hold = get_object_or_404(own_holds(request, warehouse).select_for_update(), pk=pk, store=store)
+    if action == "resume" and request.method == "GET":
+        return redirect(f"{reverse('sales:pos')}?hold={hold.pk}")
+    if action != "discard" or request.method != "POST":
+        raise Http404
+    if request.POST.get("hold_version") != hold.updated_at.isoformat():
+        messages.warning(request, "This cart changed. Review the latest version before discarding.")
+        return redirect("sales:hold_list")
+    audit.record(Action.DELETE, "sales", request=request, user=request.user, instance=hold,
+                 old={"store_id": store.pk, "warehouse_id": warehouse.pk},
+                 message="Held walk-in cart discarded at POS.")
+    services.discard_hold(hold)
+    messages.success(request, "Held sale discarded and its stock released.")
+    return redirect("sales:hold_list")
 
 
 # ================================================================== held sales

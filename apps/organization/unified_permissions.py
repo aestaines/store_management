@@ -21,7 +21,7 @@ from apps.accounts.personnel_middleware import validated_personnel_membership
 from apps.audit_logs.models import AuditLog
 from apps.audit_logs.services import Action, record
 from apps.core import action_security_policy as ac, page_security_policy as pc
-from apps.core.action_registry import BY_KEY as ACTIONS, CATALOG, INVENTORY, SALES_ACTIONS, action_for
+from apps.core.action_registry import BY_KEY as ACTIONS, CATALOG, HELD_ACTIONS, INVENTORY, SALES_ACTIONS, action_for
 from apps.core.application_registry import APPLICATIONS
 from apps.core.entitlements import module_status, subscription_snapshot
 from apps.core.models import ResourceCapability
@@ -70,10 +70,10 @@ def reviewed_actions():
     if store_inventory.enabled():
         keys.update(store_inventory.reviewed_keys())
     if store_sales.enabled():
-        keys.update(contract.key for contract in SALES_ACTIONS)
+        keys.update(contract.key for contract in SALES_ACTIONS if contract not in HELD_ACTIONS)
     from apps.core import store_pos
     if store_pos.ready():
-        keys.update(contract.key for contract in store_pos.POS_ACTIONS)
+        keys.update(contract.key for contract in store_pos.POS_ACTIONS + HELD_ACTIONS)
     return keys
 
 

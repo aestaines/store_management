@@ -105,4 +105,15 @@ Expect one page and two actions. No grants are assigned. Confirm the subscriptio
 1. In Position permissions open Store Management, POS, POS Terminal. Grant only Open and reserve a POS terminal. Confirm the cashier can acquire a terminal and preview a walk-in sale but cannot charge. Opening the terminal reserves it for that session.
 2. Grant Charge walk-in sales and print own receipts separately. Reload POS, acquire a terminal and make a test cash sale. Verify the receipt, stock and transaction. Retrying the same checkout key should produce only one sale.
 3. Remove the checkout permission and verify an open tab cannot charge. Switching away and back requires reloading POS. Release the terminal before switching branches.
-4. This pilot does not grant manual discounts, named customers or hold/resume. The read-only Sales restrictions still apply. To restore previous POS routing set ERP_STORE_POS_ENABLED=false and restart. Saved grants and completed transactions remain.
+4. Manual discounts and named customers remain unavailable. Held carts require separate permissions. The read-only Sales restrictions still apply. To restore previous POS routing set ERP_STORE_POS_ENABLED=false and restart. Saved grants and completed transactions remain.
+
+## Held sales in the POS pilot
+
+With both Sales and POS enabled, preview and apply sync_operational_capabilities, then preview and apply prepare_store_sales. The Sales registry now contains five pages and twelve actions. The commands do not assign grants.
+
+Under Sales → Held sales, grant View own held sales and select Hold, Resume and Discard individually. These actions also require POS Terminal access on the assigned primary branch. Branch-wide visibility is read-only for another cashier’s carts.
+
+- Hold a walk-in cart at an acquired terminal. POS opens a fresh cart while stock remains reserved.
+- In Held sales, resume the cart. Confirm that updating it replaces its reservation. Clearing the working cart leaves the original on hold.
+- Charge with checkout permission and verify that the reservation is consumed once. Verify that reusing the same checkout key does not create a second transaction.
+- Discard a separate cart after confirmation. Verify stock is released without a sale. Check that a stale tab cannot discard or overwrite a newer edit.

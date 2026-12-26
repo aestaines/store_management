@@ -134,4 +134,4 @@ class StoreSalesTests(TestCase):
     def test_prepare_preview(self):
         out = StringIO()
         call_command("prepare_store_sales", stdout=out)
-        self.assertIn("5 pages, 9 actions, 0 changes. No grants assigned.", out.getvalue())
+        self.assertIn("5 pages, 12 actions, 0 changes. No grants assigned.", out.getvalue())

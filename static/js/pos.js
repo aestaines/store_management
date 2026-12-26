@@ -955,7 +955,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
 
   // --------------------------------------------------------------- actions
   function payload() {
-    return { key: key, hold_id: holdId, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
+    return { key: key, hold_id: holdId, hold_version: cfg.initial.hold_version, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
              discount_type: $('discType').value, discount_value: $('discValue').value || 0, label: $('holdLabel').value,
              items: cart.map(l => ({ variant_id: l.id, quantity: l.quantity })),
              payments: pays
@@ -1121,12 +1121,29 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     busy = false; $('chargeBtn').innerHTML = '<i class="fa-solid fa-print me-1"></i>Charge &amp; print receipt'; render();
   });
   $('holdBtn').addEventListener('click', async function () {
+    if (busy || cfg.canHold === false) return;
     if (!cart.length) return showError('The cart is empty.');
+    busy = true;
+    $('holdBtn').disabled = $('chargeBtn').disabled = true;
     showError('');
-    const r = await post(cfg.urls.hold, payload());
-    if (r.ok) window.location = r.data.url; else showError(r.data.error || 'Could not hold the sale.');
+    try {
+      const r = await post(cfg.urls.hold, payload());
+      if (r.ok) { window.location.replace(r.data.url); return; }
+      showError(r.data.error || 'Could not hold the sale. Check your permissions and terminal.');
+    } catch (error) {
+      showError('Could not confirm the hold. Check Held sales before trying again.');
+    }
+    busy = false;
+    render();
   });
   $('clearBtn').addEventListener('click', function () {
+    if (busy) return;
+    if (holdId && cfg.workspaceRevision) {
+      if (confirm('Leave this cart on hold and start a new sale? Stock will stay reserved.')) {
+        window.location.replace(window.location.pathname);
+      }
+      return;
+    }
     if (cart.length && !confirm('Clear the whole cart?')) return;
     cart = []; customer = null;
     pays.forEach(resetPaymentProof);
