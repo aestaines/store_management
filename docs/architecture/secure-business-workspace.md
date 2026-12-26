@@ -157,3 +157,49 @@ Each batch requires source review, scoped automated tests, CI, UI acceptance,
 documentation and explicit rollout/merge readiness. Preserve existing data and
 compatibility; schema changes must be incremental and reviewed. No automatic
 grant expansion or production compliance claim is authorized.
+
+
+## Approved industry expansion and application catalog policy (2026-12-26)
+
+Extend the multi-application architecture with industry solutions as commercial
+groupings of reusable suites and applications. Industry classification must not
+duplicate application identities, data, or authorization logic.
+
+Future industry roadmap: Education (admissions, enrollment, SIS, academics,
+grading, school finance, LMS, library and portals); Transportation (fleet,
+routes, dispatch, booking, drivers, fuel and maintenance); Automotive Services
+(vehicle records, appointments, estimates, job orders, workshop, spare parts,
+car wash/detailing, billing and warranty). Reuse shared HRIS, payroll, inventory,
+procurement, accounting and collaboration where appropriate. Keep student,
+employee, customer and vehicle domain records distinct; support explicitly
+authorized campus, department, class, fleet and workshop scopes as needed.
+
+This section supersedes the earlier launcher rule that only authorized released
+applications are displayed: owners and authorized business administrators may
+browse a catalog of released but unsubscribed applications, shown locked with
+features and upgrade requirements. Operational users see only authorized
+applications by default. Catalog visibility is not operational authorization.
+
+Application states: released and entitled with effective permission (open);
+released but not entitled (locked, upgrade details); missing personal permission
+(hidden by default); planned/unreleased (optional coming-soon preview, never
+launchable or purchasable as a working application); maintenance (temporarily
+unavailable). Backend checks remain mandatory for every protected operation.
+Do not reveal tenant data through previews. Upgrade requests require authorized
+billing actors, transparent pricing and verified effective subscription changes;
+refresh entitlements after activation without automatically expanding personnel
+grants. Downgrades preserve records subject to retention policy and restrict
+access according to effective entitlements. Define safe handling of in-flight
+operations and revocation before rollout.
+
+Platform administration may configure registered application branding, catalog
+visibility, suite/industry grouping, display order, plan availability and release
+status subject to implementation readiness and dependency checks. Metadata
+configuration cannot create working functionality or bypass authorization.
+
+Delivery priority: complete the shared application workspace architecture and
+commercial retail/POS first; expand inventory/procurement, HRIS, attendance,
+payroll, accounting and industry-specific applications incrementally. Education,
+transportation and automotive are roadmap commitments in direction only, not
+release dates or implemented functionality. Plan tiers and pricing shown in
+design prototypes are illustrative and not approved commercial prices.
