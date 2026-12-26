@@ -173,5 +173,7 @@ class ActionSecurityPolicyTests(SimpleTestCase):
 
     def test_classification_counts(self):
         self.assertEqual(len(_OPERATIONAL), 18)
-        self.assertEqual(len(_SENSITIVE), 34)
+        self.assertTrue({f"aes.retail.sales.payment_proofs.{code}" for code in (
+            "view", "view_branch", "view_image", "approve", "reject")} <= _SENSITIVE)
+        self.assertEqual(len(_SENSITIVE), len(BY_KEY) - len(_OPERATIONAL) - len(_OWNER_CONTROLLED))
         self.assertEqual(len(_OWNER_CONTROLLED), 3)

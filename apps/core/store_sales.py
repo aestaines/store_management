@@ -25,6 +25,8 @@ TOOLS = {
 }
 PARENTS = {"sales:sale_detail": "sales:sale_list", "sales:return_detail": "sales:return_list"}
 RETURN_ROUTES = {"sales:return_start", "sales:return_create"}
+PROOF_ROUTES = {"sales:payment_proof_" + name for name in ("detail", "image", "approve", "reject")}
+PARENTS.update(dict.fromkeys(PROOF_ROUTES, "sales:payment_proof_list"))
 ROUTES = frozenset((*TOOLS, *PARENTS, *RETURN_ROUTES))
 PAGES = frozenset(page_for_route(name).key for name in TOOLS)
 
@@ -67,6 +69,9 @@ def sales_view(route, legacy):
     def dispatch(request, *args, **kwargs):
         if not enabled():
             return legacy(request, *args, **kwargs)
+        if route in PROOF_ROUTES:
+            from apps.sales.workspace_proofs import dispatch_proof
+            return dispatch_proof(request, route, args, kwargs)
         if route in RETURN_ROUTES:
             from apps.sales.workspace_returns import dispatch_return
             return dispatch_return(request, route, args, kwargs)

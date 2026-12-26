@@ -31,8 +31,10 @@ class PageActionRegistryTests(SimpleTestCase):
             set(ACTIONS),
         )
 
-    def test_expected_action_count(self):
-        self.assertEqual(len(PAGE_BY_ACTION), 55)
+    def test_proof_actions_are_bound_only_to_verification(self):
+        for code in ("view", "view_branch", "view_image", "approve", "reject"):
+            self.assertEqual(PAGE_BY_ACTION[f"aes.retail.sales.payment_proofs.{code}"],
+                             "sales.payment_verification")
 
     def test_expected_page_count(self):
         self.assertEqual(len(ACTIONS_BY_PAGE), 14)

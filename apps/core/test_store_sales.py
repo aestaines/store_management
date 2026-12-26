@@ -97,7 +97,7 @@ class StoreSalesTests(TestCase):
         self.plan.modules.remove(SALES)
         self.assertEqual(self.client.get(url).status_code, 403)
 
-    def test_holds_returns_and_proof_are_separate_read_only_pages(self):
+    def test_view_only_grants_do_not_authorize_sales_mutations_or_proof_images(self):
         hold = SuspendedSale.objects.create(store=self.branch, warehouse=self.warehouse, cashier=self.staff,
                                              label="LOCAL-HOLD", cart=["PRIVATE-CART"])
         self.allow("held")
@@ -134,7 +134,7 @@ class StoreSalesTests(TestCase):
     def test_prepare_preview(self):
         out = StringIO()
         call_command("prepare_store_sales", stdout=out)
-        self.assertIn("5 pages, 14 actions, 0 changes. No grants assigned.", out.getvalue())
+        self.assertIn("5 pages, 17 actions, 0 changes. No grants assigned.", out.getvalue())
 
     def return_cart(self):
         from apps.sales.models import SaleItem, SaleItemAllocation
@@ -221,3 +221,90 @@ class StoreSalesTests(TestCase):
         self.assertFalse(SaleReturn.objects.exists())
         self.item.refresh_from_db()
         self.assertEqual(self.item.returned_quantity, 0)
+
+    def proof_fixture(self):
+        from io import BytesIO
+        from unittest.mock import patch
+        from django.core.files.base import ContentFile
+        from django.core.files.storage import InMemoryStorage
+        from PIL import Image
+
+        storage = patch.object(PaymentProof._meta.get_field("image"), "storage", InMemoryStorage())
+        storage.start()
+        self.addCleanup(storage.stop)
+        data = BytesIO()
+        Image.new("RGB", (2, 2), "white").save(data, "PNG")
+        self.png = data.getvalue()
+        self.sale.cashier = self.owner
+        self.sale.save(update_fields=["cashier"])
+        payment = Payment.objects.create(sale=self.sale, amount=25, method="gcash", reference="TEST-REF")
+        self.proof = PaymentProof.objects.create(
+            store=self.branch, payment=payment, uploaded_by=self.owner, amount=25, method="gcash",
+            checkout_key=uuid4(), payment_key=uuid4(), image=ContentFile(self.png, name="test.png"),
+            reference=payment.reference)
+        self.detail, self.image, self.approve, self.reject = (
+            reverse("sales:payment_proof_" + suffix, args=[self.proof.pk])
+            for suffix in ("detail", "image", "approve", "reject"))
+        self.allow("payment_proofs")
+        self.image_grant = self.allow("payment_proofs", "view_image")
+
+    def decision_data(self):
+        response = self.client.get(self.detail)
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        return {"workspace_revision": response.context["revision"], "snapshot": response.context["snapshot"]}
+
+    def test_proof_private_image_and_independent_approval(self):
+        from apps.audit_logs.models import AuditLog
+        self.proof_fixture()
+        self.assertEqual(self.client.get(self.image).status_code, 404)
+        self.allow("payment_proofs", "view_branch")
+        self.assertContains(self.client.get(reverse("sales:payment_proof_list")), self.detail)
+        response = self.client.get(self.image)
+        self.assertEqual(response.content, self.png)
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(response["Content-Type"], "image/png")
+        self.assertNotContains(self.client.get(self.detail), "Verify payment proof")
+        data = self.decision_data()
+        self.assertEqual(self.client.post(self.approve, data).status_code, 403)
+        self.allow("payment_proofs", "approve")
+        self.assertContains(self.client.get(self.detail), "Verify payment proof")
+        self.assertEqual(self.client.post(self.reject, dict(data, reason="Wrong")).status_code, 403)
+        self.assertEqual(self.client.post(self.approve, dict(data, workspace_revision="old")).status_code, 403)
+        self.image_grant.delete()
+        self.assertEqual(self.client.post(self.approve, data).status_code, 403)
+        self.assertEqual(self.client.get(self.image).status_code, 403)
+        self.allow("payment_proofs", "view_image")
+        self.assertRedirects(self.client.post(self.approve, data), self.detail)
+        self.proof.refresh_from_db()
+        self.assertEqual(self.proof.status, "verified")
+        self.assertEqual(self.client.post(self.approve, data).status_code, 403)
+        self.assertEqual(AuditLog.objects.filter(record_type=self.proof._meta.label, record_id=str(self.proof.pk),
+                                                 user=self.staff, new_values__status="verified").count(), 1)
+
+    def test_proof_rejection_and_scope_checks(self):
+        self.proof_fixture()
+        self.allow("payment_proofs", "view_branch")
+        self.allow("payment_proofs", "reject")
+        self.allow("payment_proofs", "approve")
+        data = self.decision_data()
+        self.proof.uploaded_by = self.staff
+        self.proof.save(update_fields=["uploaded_by"])
+        self.assertEqual(self.client.post(self.reject, dict(data, reason="No")).status_code, 403)
+        self.proof.uploaded_by = self.owner
+        self.proof.save(update_fields=["uploaded_by"])
+        self.proof.payment.amount = 24
+        self.proof.payment.save(update_fields=["amount"])
+        self.assertEqual(self.client.post(self.approve, data).status_code, 403)
+        data = self.decision_data()
+        self.assertNotContains(self.client.get(self.detail), "Verify payment proof")
+        self.assertEqual(self.client.post(self.approve, data).status_code, 403)
+        self.client.post(self.reject, dict(data, reason="  "))
+        self.proof.refresh_from_db()
+        self.assertEqual(self.proof.status, "pending")
+        self.assertRedirects(self.client.post(self.reject, dict(data, reason="Amount differs")), self.detail)
+        self.assertContains(self.client.get(self.detail), "Amount differs")
+        self.proof.refresh_from_db()
+        self.assertEqual(self.proof.status, "rejected")
+        self.client.post(self.switch, {"branch": self.sibling.pk})
+        self.assertEqual(self.client.get(self.image).status_code, 404)
+        self.assertEqual(self.client.get(self.detail).status_code, 404)

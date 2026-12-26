@@ -59,9 +59,9 @@ To return to the previous route behavior, set `ERP_STORE_INVENTORY_ENABLED` to `
 
 | Area | Next workflows to connect and test |
 |---|---|
-| Sales and POS | Terminal acquisition, checkout, transactions, held sales, sales returns and approvals |
-| Payment and invoicing | Payment proof review and files, invoice series administration, readings and closing |
-| Purchasing | Suppliers, purchase orders, approval, receiving and purchase returns |
+| Sales and POS | Run connected acceptance across checkout, held sales, proof review and partial returns |
+| Payment and invoicing | Invoice series administration, readings and closing |
+| Purchasing | Suppliers, purchase orders, approval, receiving, supplier payments and purchase returns |
 | Customers and promotions | Customer records, promotions, activation and eligibility |
 | Expenses and reporting | Expense recording, branch reports, financial visibility and exports |
 
@@ -69,7 +69,7 @@ These are integration targets. Existing legacy pages can have different permissi
 
 ## Sales workspace
 
-Use a local development database with the business workspace enabled and a subscription covering Sales and its dependencies. Set `ERP_STORE_SALES_READ_ENABLED=true` and restart Django. Preview `python manage.py sync_operational_capabilities`, review the additions and repeat with `--apply`. Run `python manage.py prepare_store_sales` and review the database and proposed changes before repeating with `--apply`. Expect five pages and fourteen actions. Neither command assigns permissions. Resolve missing registry entries or retained grants before activation.
+Use a local development database with the business workspace enabled and a subscription covering Sales and its dependencies. Set `ERP_STORE_SALES_READ_ENABLED=true` and restart Django. Preview `python manage.py sync_operational_capabilities`, review the additions and repeat with `--apply`. Run `python manage.py prepare_store_sales` and review the database and proposed changes before repeating with `--apply`. Expect five pages and seventeen actions. Neither command assigns permissions. Resolve missing registry entries or retained grants before activation.
 
 In Position permissions grant the page and its basic view action together. Use a test position. Check both the sidebar and cards after selecting the branch.
 
@@ -78,12 +78,12 @@ In Position permissions grant the page and its basic view action together. Use a
 | Transactions | Own sales and line items | Include other cashiers at this branch |
 | Held sales | Own labels and locations | Include other cashiers at this branch |
 | Sales returns | Own requests and posted returns | Request returns, review branch requests or view other processed returns |
-| Payment verification | Status of own uploads linked to sales | Include other uploaders at this branch |
+| Payment verification | Status of own uploads linked to sales | Include other uploaders, view images and references, verify or reject |
 | Invoice series | Owner only, business and selected branch ranges | None |
 
 Verify a second cashier's transaction is hidden and its detail URL returns 404 until the branch permission is added. Switch branches and verify the old receipt is inaccessible. Revoke basic access and confirm direct requests are denied even with branch access.
 
-While enabled, these five pages replace legacy views for all users. Payment proof decisions, proof images and invoice series maintenance are unavailable on those routes. POS checkout and receipt printing follow the POS feature flag. Keep the pilot off in live stores. Set the flag to false and restart to restore the legacy routes. Definitions and grants remain stored.
+While enabled, these five pages replace legacy views for all users. Payment proof images and decisions need separate grants. Invoice series maintenance is still unavailable on these routes. POS checkout and receipt printing follow the POS feature flag. Keep the pilot off in live stores. Set the flag to false and restart to restore the legacy routes. Definitions and grants remain stored.
 
 ## Selected-business communications
 
@@ -109,7 +109,7 @@ Expect one page and five actions. No grants are assigned. Confirm the subscripti
 
 ## Held sales in the POS pilot
 
-With both Sales and POS enabled, preview and apply sync_operational_capabilities, then preview and apply prepare_store_sales. The Sales registry now contains five pages and fourteen actions. The commands do not assign grants.
+With both Sales and POS enabled, preview and apply sync_operational_capabilities, then preview and apply prepare_store_sales. The Sales registry now contains five pages and seventeen actions. The commands do not assign grants.
 
 Under Sales → Held sales, grant View own held sales and select Hold, Resume and Discard individually. These actions also require POS Terminal access on the assigned primary branch. Branch-wide visibility is read-only for another cashier’s carts.
 
@@ -130,7 +130,7 @@ Use the same preparation commands above after pulling this update. Keep the exis
 
 ### Sales returns and independent review
 
-Apply sales migration 0010 before opening the updated workspace. With the business workspace and Sales read flags enabled, preview and apply sync_operational_capabilities and prepare_store_sales. Expect five pages and fourteen actions. No new position grants are assigned.
+Apply sales migration 0010 before opening the updated workspace. With the business workspace and Sales read flags enabled, preview and apply sync_operational_capabilities and prepare_store_sales. Expect five pages and seventeen actions. No new position grants are assigned.
 
 1. Give a clerk Transactions view, Sales returns view and Request returns. Use Transactions branch access only if the clerk should initiate returns for other cashiers.
 2. Open Sales returns → Return requests. Find an eligible receipt, enter quantities and conditions, specify the reason and refund method, then submit. Verify no stock movement or posted refund yet.
@@ -138,3 +138,43 @@ Apply sales migration 0010 before opening the updated workspace. With the busine
 4. Compare the receipt, items, reason and refund total. Reject with a reason and verify no inventory or refund changes. Submit a fresh request, approve and verify exactly one posted return. Damaged items must stay out of stock.
 5. Verify revoked access, stale tabs, repeat submission, repeat approval and sibling branch receipts are blocked. Test partial returns and the final remaining quantity.
 6. Approval records the refund and applies selected restocking. The operator must issue payment separately. No external payment is sent.
+
+### Payment proof review
+
+The reviewed Sales workspace requires both business workspace and Sales read flags. Re-run the Sales preparation steps after synchronizing the action registry. The list contains only proofs linked to payments in the selected branch. Unattached uploads stay private.
+
+| Test position | Payment verification grants | Expected result |
+|---|---|---|
+| Cashier | View your payment proof statuses | Own status only, no file or reference |
+| Branch auditor | View, include other uploaders, view private proof images | Read the proof and reference without changing status |
+| Verifier | Auditor grants and Verify | Verify a matching proof uploaded by a different cashier |
+| Exception reviewer | Auditor grants and Reject | Reject with a required reason |
+| Supervisor | All five grants | Both decisions, excluding own sales and uploads |
+
+1. Complete a GCash, Maya or bank transfer sale with a screenshot. Check the status from the cashier's account.
+2. Open Payment verification from a separate reviewer account. Check the branch, receipt, amount, reference and private image. Verify only after checking the actual payment independently. This records a review, not a funds transfer or provider confirmation.
+3. Reject a second proof with a reason. Verify that the reviewer, time and reason appear after reload. Decisions do not reverse a sale, restore inventory or send money.
+4. Revoke image permission, change branch or reopen a decided record in a stale tab. Verify that a second decision cannot be recorded. Check missing images and mismatched amounts cannot be verified.
+
+## First product acceptance cycle
+
+Use one test business, two branches, two staff accounts and a second business as the isolation control. Record receipt, stock movement, return and approval identifiers at each checkpoint. The following is a release checklist, including workflows still awaiting integration.
+
+- [ ] Set up subscription, positions, branches, warehouse codes, POS terminals and invoice series. Verify code uniqueness in the intended scope.
+- [ ] Create a supplier, approve a purchase order for 12 units, receive 10, return 1 to the supplier and reconcile the outstanding order and supplier balance.
+- [ ] Transfer 2 units to the second branch. Count stock and reconcile movements. With zero opening stock, expect 7 and 2 units before sales.
+- [ ] Hold a two-unit sale, resume and charge once. Test cash and digital tender on separate receipts. Verify the proof for a digital sale and reconcile the till.
+- [ ] Return one resellable unit with independent approval. For the two-unit sale alone, expect 6 units in the selling branch after the return. Reconcile extra test receipts separately.
+- [ ] Verify discounts, customer balances, expiration restrictions, expenses, sales reports, X/Z readings and close. Reconcile cash, digital payments, refunds, tax, inventory valuation and exports.
+- [ ] Repeat denied operations as a restricted clerk and after switching business. Confirm the other business's records and totals never change.
+
+## Test maintenance
+
+Run focused tests during development. Keep the full MySQL and browser checks for the integrated branch, including migrations and access control. For example, from the project root in PowerShell run:
+
+```powershell
+python manage.py test apps.core.test_store_sales apps.core.test_store_pos --keepdb
+python manage.py test apps.sales.tests --tag legacy_sales --keepdb
+```
+
+The four role-based payment proof suites cover the fallback routes when Sales workspace is off. They are tagged separately because their cross-store expectations must never be used as acceptance criteria for the workspace. Retire them only when the corresponding fallback is removed. A full run includes both modes. A passing smoke run does not certify the complete purchasing-to-close cycle.

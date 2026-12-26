@@ -85,6 +85,10 @@ SALES_ROUTES = (
     ("sales:return_create", FORM, SALES, "returns", "request"),
     ("sales:return_detail", READ, SALES, "returns", "view"),
     ("sales:payment_proof_list", READ, SALES, "payment_proofs", "view"),
+    ("sales:payment_proof_detail", READ, SALES, "payment_proofs", "view_image"),
+    ("sales:payment_proof_image", READ, SALES, "payment_proofs", "view_image"),
+    ("sales:payment_proof_approve", POST, SALES, "payment_proofs", "approve"),
+    ("sales:payment_proof_reject", POST, SALES, "payment_proofs", "reject"),
     ("sales:invoice_series_list", READ, SALES, "invoice_series", "view"),
 )
 

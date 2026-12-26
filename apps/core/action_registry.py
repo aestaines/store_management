@@ -105,7 +105,10 @@ SALES_ACTIONS = HELD_ACTIONS + (
     ActionContract(SALES, "returns", "approve", "Approve or reject another user's branch return requests"),
     ActionContract(SALES, "returns", "view_branch", "Include returns processed by others"),
     ActionContract(SALES, "payment_proofs", "view", "View your payment proof statuses"),
-    ActionContract(SALES, "payment_proofs", "view_branch", "Include other uploaders’ payment statuses"),
+    ActionContract(SALES, "payment_proofs", "view_branch", "Include other uploaders at this branch"),
+    ActionContract(SALES, "payment_proofs", "view_image", "View private proof images and payment references"),
+    ActionContract(SALES, "payment_proofs", "approve", "Verify another cashier’s payment proof"),
+    ActionContract(SALES, "payment_proofs", "reject", "Reject another cashier’s proof with a reason"),
     ActionContract(SALES, "invoice_series", "view", "View invoice series (owner only)"),
 )
 

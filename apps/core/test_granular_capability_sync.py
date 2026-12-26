@@ -52,7 +52,10 @@ class GranularCapabilitySyncTests(TestCase):
     def test_unique_contract_count(self):
         contracts = capability_contracts()
 
-        self.assertEqual(len(contracts), 61)
+        expected = set(RESOURCE_READ_CONTRACTS.values()) | {
+            (c.module, c.resource, c.action) for c in ACTION_CONTRACTS
+        }
+        self.assertEqual(set(contracts), expected)
         self.assertEqual(len(contracts), len(set(contracts)))
 
     def test_all_granular_contracts_preserved(self):

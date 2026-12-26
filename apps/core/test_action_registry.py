@@ -82,9 +82,16 @@ class CatalogActionRegistryTests(SimpleTestCase):
     def test_catalog_contract_count(self):
         self.assertEqual(len(CATALOG_ACTIONS), 24)
 
-    def test_total_registry_count(self):
-        self.assertEqual(len(SALES_ACTIONS), 14)
-        self.assertEqual(len(BY_KEY), 55)
+    def test_sales_permissions_by_resource(self):
+        expected = {
+            "transactions": {"view", "view_branch"},
+            "returns": {"view", "view_branch", "request", "approve"},
+            "held": {"view", "view_branch", "hold", "resume", "discard"},
+            "invoice_series": {"view"},
+            "payment_proofs": {"view", "view_branch", "view_image", "approve", "reject"},
+        }
+        self.assertEqual({(c.resource, c.action) for c in SALES_ACTIONS},
+                         {(resource, action) for resource, actions in expected.items() for action in actions})
 
     def test_catalog_contracts_are_unique(self):
         keys = {contract.key for contract in CATALOG_ACTIONS}

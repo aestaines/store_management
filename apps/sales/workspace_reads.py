@@ -107,6 +107,8 @@ def sales_page(request, workspace, route, wide, pk=None):
            create_url=queue, create_label="Return requests")
 
     if route == "sales:payment_proof_list":
+        from apps.core.store_sales import visible
+        detail = "sales:payment_proof_detail"
         rows = PaymentProof.objects.filter(store_id=branch, payment__sale__in=sales).select_related(
             "payment__sale").defer("image", "reference")
         if not wide:
@@ -119,7 +121,8 @@ def sales_page(request, workspace, route, wide, pk=None):
         return listing(rows, "Payment proofs", [
             Column("Receipt", "payment.sale.number"), when, Column("Method", "get_method_display"),
             Column("Amount", "amount", "money"), Column("Status", "get_status_display"),
-        ], filters=[choice_filter(request, "status", "All statuses", PaymentProof.Status.choices)])
+        ], detail=detail if visible(request.user, workspace, detail) else None,
+           filters=[choice_filter(request, "status", "All statuses", PaymentProof.Status.choices)])
 
     if route == "sales:invoice_series_list":
         subtitle = "Business-wide series and series assigned to this branch or its terminals"
