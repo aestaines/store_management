@@ -20,6 +20,7 @@ from .models import PageRoute
 @override_settings(
     ERP_INVENTORY_OVERVIEW_PILOT_ENABLED=True,
     OTP_LOGIN_INTEGRATION_ENABLED=False,
+    ERP_BUSINESS_WORKSPACE_ENABLED=False,
 )
 @skipUnlessDBFeature("has_select_for_update")
 class InventoryOverviewPilotTests(TestCase):
@@ -100,6 +101,19 @@ class InventoryOverviewPilotTests(TestCase):
         self.assertNotContains(response, "Pilot foreign product")
         self.assertNotContains(response, "Value (cost)")
         self.assertIn("no-store", response["Cache-Control"])
+
+    @override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=True)
+    def test_business_only_context_does_not_authorize_inventory_until_branch_selected(self):
+        self.client.force_login(self.staff)
+        response = self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.assertEqual(response.status_code, 302)
+        self.assertIsNone(self.client.session[KEY]["branch_id"])
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self.client.post(self.switch, {"branch": self.branch.pk}).status_code, 302)
+        self.assert_quantity("3")
+        self.assertEqual(self.client.post(self.switch, {"branch": ""}).status_code, 302)
+        self.assertEqual(self.client.session[KEY]["business_id"], self.business.pk)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
 
     def test_personnel_view_selected_branch_only(self):
         self.choose()

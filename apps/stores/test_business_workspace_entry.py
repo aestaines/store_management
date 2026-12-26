@@ -1,0 +1,191 @@
+from django.contrib.auth.models import Group
+from django.core.exceptions import PermissionDenied
+from django.test import Client, TestCase, override_settings
+from django.urls import reverse
+
+from apps.accounts.business_access import create_business_entity
+from apps.accounts.models import (
+    BusinessEntityMembership, BusinessEntityStaffMembership, User, UserStoreAssignment,
+)
+from apps.accounts.views import LoginView
+
+from .business_workspace import businesses, branches, business_context_businesses
+from .business_workspace_entry import login_destination
+from .business_workspace_session import KEY, require_workspace
+from .models import Store
+from .workspace import KEY as BRANCH_KEY
+
+
+@override_settings(
+    ERP_BUSINESS_WORKSPACE_ENABLED=True,
+    OTP_LOGIN_INTEGRATION_ENABLED=False,
+    ERP_CATALOG_PRODUCTS_PILOT_ENABLED=False,
+    ERP_INVENTORY_OVERVIEW_PILOT_ENABLED=False,
+    PAGE_DASHBOARD_PILOT_ENABLED=False,
+)
+class BusinessWorkspaceEntryTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username="entry-owner", email="entry-owner@example.test", password="test-password",
+        )
+        self.other = User.objects.create_user(username="entry-other", email="entry-other@example.test")
+        self.worker = User.objects.create_user(username="entry-worker", email="entry-worker@example.test")
+        self.a = create_business_entity(owner=self.owner, code="ENTRYA", registered_name="Entry Business A")
+        self.b = create_business_entity(owner=self.owner, code="ENTRYB", registered_name="Entry Business B")
+        self.foreign = create_business_entity(owner=self.other, code="ENTRYF", registered_name="Entry Foreign")
+        self.branch = Store.objects.create(name="Entry Main", code="ENTRYA1", business_entity=self.a)
+        self.other_branch = Store.objects.create(name="Entry Other", code="ENTRYB1", business_entity=self.b)
+        self.foreign_branch = Store.objects.create(name="Entry Foreign Main", code="ENTRYF1", business_entity=self.foreign)
+        UserStoreAssignment.objects.update_or_create(user=self.owner, store=self.branch, defaults={"is_active": True})
+        self.owner.store = self.branch
+        self.owner.save(update_fields=["store"])
+        self.home = reverse("stores:business_workspace_home")
+        self.choose = reverse("stores:business_workspace_choose")
+        self.select = reverse("stores:business_workspace_select")
+        self.switch = reverse("stores:workspace_switch")
+        self.search = reverse("stores:workspace_search")
+
+    def choose_a(self):
+        self.client.force_login(self.owner)
+        self.assertRedirects(self.client.post(self.select, {"business": self.a.pk}), self.home,
+                             fetch_redirect_response=False)
+
+    def test_password_login_goes_to_business_choice_even_with_next(self):
+        response = self.client.post(reverse("accounts:login"), {
+            "username": self.owner.username, "password": "test-password",
+            "next": reverse("dashboard:index"),
+        })
+        self.assertRedirects(response, self.home, fetch_redirect_response=False)
+        self.assertRedirects(self.client.get(self.home), self.choose, fetch_redirect_response=False)
+        response = self.client.get(self.choose)
+        self.assertContains(response, self.a.registered_name)
+        self.assertContains(response, self.b.registered_name)
+        self.assertNotContains(response, self.foreign.registered_name)
+        self.assertNotIn(KEY, self.client.session)
+
+    def test_single_business_is_entered_without_branch(self):
+        self.client.force_login(self.other)
+        response = self.client.get(self.home)
+        self.assertContains(response, self.foreign.registered_name)
+        self.assertEqual(self.client.session[KEY]["business_id"], self.foreign.pk)
+        self.assertIsNone(self.client.session[KEY]["branch_id"])
+        self.assertNotIn(BRANCH_KEY, self.client.session)
+
+    def test_business_owner_without_stores_can_enter(self):
+        self.client.force_login(self.owner)
+        Store.objects.filter(pk=self.other_branch.pk).update(is_active=False)
+        self.assertEqual(self.client.post(self.select, {"business": self.b.pk}).status_code, 302)
+        response = self.client.get(self.home)
+        self.assertContains(response, self.b.registered_name)
+        self.assertContains(response, "No branches are available")
+        self.assertIsNone(self.client.session[KEY]["branch_id"])
+
+    def test_no_business_does_not_infer_from_primary_store(self):
+        self.worker.store = self.branch
+        self.worker.save(update_fields=["store"])
+        self.client.force_login(self.worker)
+        self.assertRedirects(self.client.get(self.home), self.choose, fetch_redirect_response=False)
+        self.assertContains(self.client.get(self.choose), "You do not have an active business assignment")
+        self.assertEqual(self.client.get(self.search).json()["results"], [])
+        self.assertEqual(self.client.post(self.select, {"business": self.a.pk}).status_code, 403)
+        self.assertNotIn(KEY, self.client.session)
+
+    def test_invalid_business_switch_preserves_valid_context(self):
+        self.choose_a()
+        original = self.client.session[KEY]
+        for payload in (
+            {"business": self.foreign.pk}, {"business": "01"},
+            {"business": "0"}, {"business": "9223372036854775808"},
+            {"business": [self.a.pk, self.b.pk]}, {},
+        ):
+            self.assertEqual(self.client.post(self.select, payload).status_code, 403)
+            self.assertEqual(self.client.session[KEY], original)
+        self.assertEqual(self.client.get(self.select).status_code, 405)
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.owner)
+        self.assertEqual(client.post(self.select, {"business": self.a.pk}).status_code, 403)
+
+    def test_branch_switch_requires_selected_business_and_clears_on_business_switch(self):
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.post(self.switch, {"branch": self.branch.pk}).status_code, 403)
+        self.assertEqual(self.client.get(self.search).json()["results"], [])
+        self.choose_a()
+        self.assertEqual([r["id"] for r in self.client.get(self.search).json()["results"]], [self.branch.pk])
+        self.assertEqual(self.client.post(self.switch, {"branch": self.other_branch.pk}).status_code, 404)
+        self.assertEqual(self.client.post(self.switch, {"branch": self.branch.pk}).status_code, 302)
+        self.assertEqual(self.client.session[KEY]["branch_id"], self.branch.pk)
+        revision = self.client.session[KEY]["revision"]
+        self.assertEqual(self.client.post(self.select, {"business": self.b.pk}).status_code, 302)
+        self.assertIsNone(self.client.session[KEY]["branch_id"])
+        self.assertNotIn(BRANCH_KEY, self.client.session)
+        with self.assertRaises(PermissionDenied):
+            require_workspace(self.owner, self.client.session, revision=revision, require_branch=False)
+        self.owner.refresh_from_db()
+        self.assertEqual(self.owner.store_id, self.branch.pk)
+
+    def test_clear_branch_keeps_business_and_setup_branch_not_operational(self):
+        self.choose_a()
+        self.assertEqual(self.client.post(self.switch, {"branch": self.branch.pk}).status_code, 302)
+        revision = self.client.session[KEY]["revision"]
+        self.assertEqual(self.client.post(self.switch, {"branch": ""}).status_code, 302)
+        result = self.client.session[KEY]
+        self.assertEqual(result["business_id"], self.a.pk)
+        self.assertIsNone(result["branch_id"])
+        self.assertNotEqual(revision, result["revision"])
+        self.assertEqual(self.client.post(self.select, {"business": self.b.pk}).status_code, 302)
+        self.assertEqual(self.client.post(self.switch, {"branch": self.other_branch.pk}).status_code, 302)
+        self.assertIsNone(self.client.session[KEY]["branch_id"])
+        self.assertEqual(self.client.session[KEY]["business_id"], self.b.pk)
+
+    def test_revoked_business_context_returns_to_chooser(self):
+        self.choose_a()
+        BusinessEntityMembership.objects.filter(user=self.owner, business_entity=self.a).update(is_active=False)
+        self.assertRedirects(self.client.get(self.home), self.choose, fetch_redirect_response=False)
+        self.assertNotIn(KEY, self.client.session)
+
+    def make_personnel(self):
+        return BusinessEntityStaffMembership.objects.create(
+            user=self.worker, business_entity=self.a, created_by=self.owner,
+            employee_id="ENTRY001", restricted_login=True, lifecycle_status="active", is_active=True,
+        )
+
+    def test_business_only_personnel_does_not_gain_branch_operations(self):
+        self.make_personnel()
+        self.assertEqual(list(business_context_businesses(self.worker)), [self.a])
+        self.assertFalse(businesses(self.worker).exists())
+        self.assertFalse(branches(self.worker, self.a.pk).exists())
+        self.client.force_login(self.worker)
+        self.assertContains(self.client.get(self.home), self.a.registered_name)
+        self.assertIsNone(self.client.session[KEY]["branch_id"])
+        self.assertEqual(self.client.get(reverse("inventory:overview")).status_code, 403)
+        self.assertEqual(self.client.post(self.switch, {"branch": self.branch.pk}).status_code, 403)
+        self.assertEqual(self.client.post(self.select, {"business": self.foreign.pk}).status_code, 403)
+
+    def test_conflicting_personnel_identity_is_denied(self):
+        self.make_personnel()
+        self.worker.groups.add(Group.objects.create(name="entry-conflict"))
+        self.assertFalse(business_context_businesses(self.worker).exists())
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.get(self.home).status_code, 403)
+
+    def test_platform_is_separate_and_default_redirect_used_after_otp(self):
+        platform = User.objects.create_superuser(
+            username="entry-platform", email="entry-platform@example.test", password="test-password",
+        )
+        self.assertIsNone(login_destination(platform))
+        self.client.force_login(platform)
+        self.assertEqual(self.client.get(self.home).status_code, 403)
+        self.assertEqual(self.client.post(self.select, {"business": self.a.pk}).status_code, 403)
+        # verify_login calls get_default_redirect_url after establishing assurance.
+        from types import SimpleNamespace
+        view = LoginView()
+        view.request = SimpleNamespace(user=self.owner)
+        self.assertEqual(view.get_default_redirect_url(), self.home)
+
+    @override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=False)
+    def test_disabled_feature_preserves_existing_workspace_switch(self):
+        self.client.force_login(self.owner)
+        self.assertIsNone(login_destination(self.owner))
+        self.assertEqual(self.client.get(self.home).status_code, 403)
+        self.assertEqual(self.client.post(self.switch, {"branch": self.branch.pk}).status_code, 302)
+        self.assertEqual(self.client.session[KEY]["branch_id"], self.branch.pk)

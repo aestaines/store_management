@@ -7,6 +7,7 @@ from apps.accounts.business_access import business_entities_for_user
 from apps.accounts.models import User
 from apps.accounts.personnel_middleware import (
     is_restricted_personnel, validated_personnel_membership,
+    validated_business_personnel_membership,
 )
 from apps.accounts.tenant_access import tenant_stores
 from .models import BusinessEntity, Store
@@ -26,14 +27,23 @@ def _current_actor(actor):
 
 
 def businesses(actor):
-    """List eligible tenants without weakening existing personnel restrictions."""
+    """Existing branch-operational tenant selector."""
+    return _businesses(actor, validated_personnel_membership)
+
+
+def business_context_businesses(actor):
+    """Tenant identity for business-only context; never grants branch operations."""
+    return _businesses(actor, validated_business_personnel_membership)
+
+
+def _businesses(actor, validate_personnel):
     rows = BusinessEntity.objects.filter(is_active=True)
     user = _current_actor(actor)
     if user is None or getattr(actor, "is_superuser", False):
         return rows.none()
     if is_restricted_personnel(user):
         try:
-            member = validated_personnel_membership(user)
+            member = validate_personnel(user)
         except PermissionDenied:
             return rows.none()
         rows = rows.filter(pk=member.business_entity_id)

@@ -213,6 +213,11 @@ LOGGING = {
     "root": {"handlers": ["console"], "level": "WARNING"},
 }
 
+# Business selection after authentication; existing operational routes keep their own guards.
+ERP_BUSINESS_WORKSPACE_ENABLED = os.environ.get(
+    "ERP_BUSINESS_WORKSPACE_ENABLED", "false",
+).strip().lower() == "true"
+
 # Opt-in tenant Dashboard PBAC pilot; keep disabled until registry and grants are reviewed.
 PAGE_DASHBOARD_PILOT_ENABLED = os.environ.get("PAGE_DASHBOARD_PILOT_ENABLED", "false").strip().lower() == "true"
 

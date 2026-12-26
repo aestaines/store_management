@@ -15,7 +15,7 @@
 <div class="sidebar-overlay" id="sidebarOverlay"></div>
 
 <aside class="sidebar" id="sidebar">
-  <a class="brand" href="{% url 'dashboard:index' %}">
+  <a class="brand" href="{% if business_workspace_enabled %}{% url 'stores:business_workspace_home' %}{% else %}{% url 'dashboard:index' %}{% endif %}">
     <span class="brand-icon"><i class="fa-solid fa-store"></i></span>
     <span class="brand-text">AESBizNiz <small>ERP</small></span>
   </a>
@@ -50,13 +50,15 @@
       </div>
     </details>
     {% endif %}
+    {% if not request.business_only_personnel %}
     <form id="appearanceToggle" action="{% url 'accounts:appearance' %}" method="post" data-no-loading>{% csrf_token %}
       <button type="button" class="btn btn-light btn-sm" aria-label="Switch display mode" title="Switch display mode"><i class="fa-solid fa-moon" aria-hidden="true"></i></button>
       <span class="visually-hidden" role="status"></span>
     </form>
+    {% endif %}
     <div class="dropdown">
       <button class="btn btn-light d-flex align-items-center gap-2" aria-label="Account menu" data-bs-toggle="dropdown" type="button" aria-expanded="false">
-        {% load account_photos %}{% has_account_photo user as navbar_has_photo %}{% if navbar_has_photo %}<img src="{% url 'accounts:profile_photo' %}" width="32" height="32" class="rounded-circle object-fit-cover" alt="">{% else %}<i class="fa-solid fa-circle-user fa-lg text-secondary"></i>{% endif %}
+        {% load account_photos %}{% has_account_photo user as navbar_has_photo %}{% if navbar_has_photo and not request.business_only_personnel %}<img src="{% url 'accounts:profile_photo' %}" width="32" height="32" class="rounded-circle object-fit-cover" alt="">{% else %}<i class="fa-solid fa-circle-user fa-lg text-secondary"></i>{% endif %}
         <span class="text-start lh-sm d-none d-sm-block">
           <span class="d-block fw-semibold small">{{ user.display_name }}</span>
           <span class="d-block text-muted" style="font-size:.72rem">
@@ -75,6 +77,7 @@
         </span>
       </button>
       <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+        {% if not request.business_only_personnel %}
         <li><a class="dropdown-item" href="{% url 'accounts:profile' %}"><i class="fa-solid fa-user fa-fw me-2"></i>My profile</a></li>
         {% if restricted_workspace %}
         <li><a class="dropdown-item" href="{% url 'accounts:my_permissions' %}"><i class="fa-solid fa-user-shield fa-fw me-2"></i>My access</a></li>
@@ -83,6 +86,7 @@
         <li><a class="dropdown-item" href="{% url 'accounts:password_change' %}"><i class="fa-solid fa-key fa-fw me-2"></i>Change password</a></li>
         <li><a class="dropdown-item" href="{% url 'accounts:sessions' %}"><i class="fa-solid fa-laptop fa-fw me-2"></i>My sessions</a></li>
         <li><hr class="dropdown-divider"></li>
+        {% endif %}
         <li><form method="post" action="{% url 'accounts:logout' %}" data-no-loading>{% csrf_token %}
           <button class="dropdown-item text-danger"><i class="fa-solid fa-right-from-bracket fa-fw me-2"></i>Log out</button></form></li>
       </ul>

@@ -32,8 +32,25 @@ class RestrictedPersonnelMiddleware:
             return None
         from .operational_access import ROUTES, resolve
 
-        member = validated_personnel_membership(request.user)
         name = request.resolver_match.view_name
+        from apps.stores.business_workspace_entry import enabled, ENTRY_ROUTES
+        if enabled() and name in ENTRY_ROUTES:
+            # These routes select and display business context only.
+            validated_business_personnel_membership(request.user)
+            try:
+                member = validated_personnel_membership(request.user)
+            except PermissionDenied:
+                request.business_only_personnel = True
+                return None
+            try:
+                state = resolve(member)
+                request.operational_access = state["live"]
+                request.personnel_state = state
+            except (PermissionDenied, UserStoreAssignment.DoesNotExist):
+                request.operational_access = set()
+            return None
+
+        member = validated_personnel_membership(request.user)
         from apps.core.page_pilot_policy import pilot_enabled_for
         pilot = pilot_enabled_for(request.user, name)
         if pilot:
@@ -48,7 +65,9 @@ class RestrictedPersonnelMiddleware:
         reviewed_catalog_route = catalog_enabled() and (
             name in CATALOG_ROUTES or name in {"stores:workspace_switch", "stores:workspace_search"}
         )
-        reviewed_route = reviewed_inventory_route or reviewed_catalog_route
+        reviewed_route = reviewed_inventory_route or reviewed_catalog_route or (
+            enabled() and name in {"stores:workspace_switch", "stores:workspace_search"}
+        )
         if not pilot and not reviewed_route and name not in ALLOWED_VIEWS and name not in ROUTES:
             raise PermissionDenied
         try:
@@ -62,6 +81,34 @@ class RestrictedPersonnelMiddleware:
         if not pilot and not reviewed_route and name in ROUTES and ROUTES[name] not in request.operational_access:
             raise PermissionDenied
         return None
+
+
+def validated_business_personnel_membership(user):
+    """Validate restricted employment identity, not operational branch eligibility."""
+    from .models import User
+    if (not getattr(user, "is_authenticated", False) or not user.is_active
+            or user.is_staff or user.is_superuser):
+        raise PermissionDenied
+    fresh = User.objects.filter(
+        pk=user.pk, is_active=True, is_staff=False, is_superuser=False,
+    ).first()
+    if fresh is None or fresh.groups.exists() or fresh.user_permissions.exists():
+        raise PermissionDenied
+    if BusinessEntityMembership.objects.filter(user=fresh, is_active=True).exists():
+        raise PermissionDenied
+    memberships = list(BusinessEntityStaffMembership.objects.filter(user=fresh).select_related("business_entity")[:2])
+    if len(memberships) != 1:
+        raise PermissionDenied
+    member = memberships[0]
+    if (not member.restricted_login or not member.is_active
+            or member.lifecycle_status != "active" or not member.business_entity.is_active):
+        raise PermissionDenied
+    # A conflicting active branch assignment is still an invalid identity.
+    if UserStoreAssignment.objects.filter(user=fresh, is_active=True).exclude(
+        store__business_entity_id=member.business_entity_id,
+    ).exists():
+        raise PermissionDenied
+    return member
 
 
 def validated_personnel_membership(user):

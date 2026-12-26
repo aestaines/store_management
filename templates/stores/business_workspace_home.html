@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ business.registered_name }}{% endblock %}
+{% block heading %}{{ business.registered_name }}{% endblock %}
+{% block heading_detail %}<p class="mb-0">{{ business.code }} · Business workspace</p>{% endblock %}
+{% block heading_actions %}<a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_choose' %}"><i class="fa-solid fa-building me-1"></i>Change business</a>{% endblock %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card h-100"><div class="card-body p-4">
+      <h2 class="h5">Your workspace</h2>
+      <p class="mb-3 text-secondary">Use the sidebar to open reviewed pages available to your account.</p>
+      <dl class="row mb-0">
+        <dt class="col-sm-4">Business</dt><dd class="col-sm-8">{{ business.registered_name }}</dd>
+        <dt class="col-sm-4">Operational branch</dt>
+        <dd class="col-sm-8">{% if strict_workspace_branch %}{{ strict_workspace_branch.name }} ({{ strict_workspace_branch.code }}){% else %}Not selected{% endif %}</dd>
+      </dl>
+    </div></div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card h-100"><div class="card-body p-4">
+      <h2 class="h5">Branch operations</h2>
+      {% if strict_workspace_branch %}
+        <p class="mb-3">Your selected branch is ready for authorized branch-dependent pages.</p>
+        <form method="post" action="{% url 'stores:workspace_switch' %}">{% csrf_token %}<button class="btn btn-outline-secondary btn-sm" name="branch" value="">Clear branch</button></form>
+      {% elif available_branches %}
+        <p class="mb-0">To open the current Catalog or Inventory pages, select an authorized operational branch from the top bar.</p>
+      {% else %}
+        <p class="mb-0">No branches are available. You can remain in the business workspace without selecting a store.</p>
+      {% endif %}
+    </div></div>
+  </div>
+</div>
+{% endblock %}

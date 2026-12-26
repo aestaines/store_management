@@ -37,6 +37,10 @@ class LoginView(auth_views.LoginView):
         return super().form_valid(form)
 
     def get_success_url(self):
+        from apps.stores.business_workspace_entry import login_destination
+        destination = login_destination(self.request.user)
+        if destination:
+            return destination
         from .personnel_middleware import is_restricted_personnel
         if is_restricted_personnel(self.request.user):
             from .operational_access import landing
@@ -45,6 +49,10 @@ class LoginView(auth_views.LoginView):
 
     def get_default_redirect_url(self):
         user = self.request.user
+        from apps.stores.business_workspace_entry import login_destination
+        destination = login_destination(user)
+        if destination:
+            return destination
         if user.is_authenticated:
             from .personnel_middleware import is_restricted_personnel
             if is_restricted_personnel(user):

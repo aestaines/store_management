@@ -9,8 +9,11 @@ from .navigation import build_navigation
 def workspace_navigation(nav, path):
     """Derive page identity from the same permission-filtered links as the sidebar."""
     section = "Workspace"
-    home_url = reverse("dashboard:index")
+    home_url = reverse("stores:business_workspace_home")
     home = next((link for link in nav if link.get("href") == home_url), None)
+    if home is None:
+        home_url = reverse("dashboard:index")
+        home = next((link for link in nav if link.get("href") == home_url), None)
     for link in nav:
         if link["type"] == "section":
             section = link["label"]
@@ -35,8 +38,10 @@ def app_context(request):
         if match and match.url_name:
             current = f"{match.namespace}:{match.url_name}" if match.namespace else match.url_name
         from .notices import unread, preview
-        from apps.stores.workspace import choices, current as workspace_branch
-        ctx["branch_choices"] = cache(lambda: choices(user).exists())
+        from apps.stores.workspace import selection_choices, current as workspace_branch
+        from apps.stores.business_workspace_entry import applies_to
+        ctx["business_workspace_enabled"] = applies_to(user)
+        ctx["branch_choices"] = cache(lambda: selection_choices(request).exists())
         ctx["workspace_branch"] = workspace_branch(request)
         from .inventory_overview_pilot import enabled as inventory_pilot_enabled
         ctx["inventory_overview_pilot_enabled"] = inventory_pilot_enabled()
@@ -44,10 +49,14 @@ def app_context(request):
         ctx["catalog_products_pilot_enabled"] = catalog_enabled()
         ctx["operational_pilot_enabled"] = ctx["inventory_overview_pilot_enabled"] or ctx["catalog_products_pilot_enabled"]
         operational_workspace = None
-        if ctx["operational_pilot_enabled"] and not user.is_superuser:
+        if (ctx["operational_pilot_enabled"] or ctx["business_workspace_enabled"]) and not user.is_superuser:
             from apps.stores.business_workspace_session import current_workspace
             from apps.stores.models import Store
             operational_workspace = current_workspace(user, request.session)
+            if operational_workspace and ctx["business_workspace_enabled"]:
+                ctx["workspace_business"] = BusinessEntity.objects.filter(
+                    pk=operational_workspace.business_id, is_active=True,
+                ).first()
             if operational_workspace and operational_workspace.branch_id:
                 ctx["strict_workspace_branch"] = Store.objects.filter(
                     pk=operational_workspace.branch_id,
@@ -60,11 +69,13 @@ def app_context(request):
         # selected operational workspace. Keep the legacy setup state separate.
         ctx["workspace_indicator"] = (
             ctx.get("strict_workspace_branch")
-            if ctx["operational_pilot_enabled"] and not user.is_superuser
+            if (ctx["operational_pilot_enabled"] or ctx["business_workspace_enabled"]) and not user.is_superuser
             else ctx["workspace_branch"]
         )
         from .collaboration import communication_shortcuts
         mailbox = match.kwargs.get("business_id") if current == "core:messages" else None
+        if ctx["business_workspace_enabled"] and operational_workspace and mailbox is None:
+            mailbox = operational_workspace.business_id
         ctx["communication_shortcuts"] = cache(
             lambda: communication_shortcuts(user, ctx["workspace_branch"], mailbox)
         )
@@ -99,6 +110,45 @@ def app_context(request):
         ctx["nav"] = build_navigation(user, current, capabilities=getattr(request, "operational_access", ()),
                                       branch_links=branch_links, workspace_branch=ctx["workspace_branch"],
                                       operational_workspace=operational_workspace)
+        if ctx["business_workspace_enabled"]:
+            # Opt-in navigation advertises only reviewed operational pages.
+            # Existing administration routes retain their own tenant checks;
+            # this is not a blanket retrofit of legacy operational routes.
+            allowed = set()
+            if not getattr(request, "business_only_personnel", False):
+                allowed.add(reverse("core:help_center"))
+                if ctx.get("workspace_business"):
+                    allowed.update(reverse(name) for name in (
+                        "core:communications", "organization:index",
+                        "accounts:business_user_list", "core:my_subscription", "stores:settings",
+                    ))
+                    if ctx.get("strict_workspace_branch"):
+                        if inventory_pilot_enabled():
+                            allowed.add(reverse("inventory:overview"))
+                        if catalog_enabled():
+                            allowed.add(reverse("catalog:product_list"))
+                        from .page_pilot_policy import pilot_enabled_for
+                        if pilot_enabled_for(user, "dashboard:index"):
+                            allowed.add(reverse("dashboard:index"))
+            filtered = []
+            section = None
+            for link in ctx["nav"]:
+                if link["type"] == "section":
+                    section = link
+                elif link.get("href") in allowed:
+                    if section is not None:
+                        filtered.append(section)
+                        section = None
+                    filtered.append(link)
+            ctx["nav"] = filtered
+            home_url = reverse("stores:business_workspace_home")
+            ctx["nav"].insert(0, {
+                "type": "link", "label": "Business workspace", "icon": "fa-building",
+                "href": home_url, "active": current.startswith("stores:business_workspace_"),
+            })
+        if (getattr(request, "business_only_personnel", False)
+                or (ctx["business_workspace_enabled"] and not ctx.get("workspace_business"))):
+            ctx["communication_shortcuts"] = {}
         ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)
         ctx["workspace"]["page"] = current.split(":")[-1].replace("_", " ").capitalize()
 

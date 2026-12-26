@@ -20,7 +20,11 @@ class Workspace:
 def _validate(actor, business_id, branch_id):
     if not valid_scope_id(business_id):
         raise PermissionDenied("Invalid business.")
-    if not businesses(actor).filter(pk=business_id).exists():
+    from .business_workspace_entry import enabled
+    from .business_workspace import business_context_businesses
+
+    selector = business_context_businesses if enabled() and branch_id is None else businesses
+    if not selector(actor).filter(pk=business_id).exists():
         raise PermissionDenied("Business unavailable.")
     if branch_id is not None:
         if not valid_scope_id(branch_id):

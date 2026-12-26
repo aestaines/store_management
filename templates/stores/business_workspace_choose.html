@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Choose your business{% endblock %}
+{% block heading %}Choose your business{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="card-body">
+    <p class="text-secondary">Select the business you want to work in. Switching businesses clears your operational branch.</p>
+    <div class="list-group">
+      {% for business in businesses %}
+      <form method="post" action="{% url 'stores:business_workspace_select' %}" class="list-group-item d-flex flex-wrap gap-3 align-items-center justify-content-between">
+        {% csrf_token %}
+        <div>
+          <h2 class="h6 mb-1">{{ business.registered_name }}</h2>
+          <span class="small text-secondary">{{ business.code }}</span>
+          {% if selected_workspace.business_id == business.pk %}<span class="badge text-bg-success ms-2">Current business</span>{% endif %}
+        </div>
+        {% if selected_workspace.business_id == business.pk %}
+          <a class="btn btn-outline-primary btn-sm" href="{% url 'stores:business_workspace_home' %}">Continue</a>
+        {% else %}
+          <button type="submit" name="business" value="{{ business.pk }}" class="btn btn-primary btn-sm">Enter business</button>
+        {% endif %}
+      </form>
+      {% empty %}
+      <p class="mb-3">You do not have an active business assignment. Contact your business or platform administrator.</p>
+      <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<button class="btn btn-outline-secondary" type="submit">Sign out</button></form>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

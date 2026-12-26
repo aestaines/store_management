@@ -26,7 +26,11 @@ from .models import (
 )
 
 
-@override_settings(ERP_CATALOG_PRODUCTS_PILOT_ENABLED=True, OTP_LOGIN_INTEGRATION_ENABLED=False)
+@override_settings(
+    ERP_CATALOG_PRODUCTS_PILOT_ENABLED=True,
+    OTP_LOGIN_INTEGRATION_ENABLED=False,
+    ERP_BUSINESS_WORKSPACE_ENABLED=False,
+)
 @skipUnlessDBFeature("has_select_for_update")
 class CatalogProductsPilotTests(TestCase):
     MODULE = "aes.retail.inventory"
@@ -100,6 +104,21 @@ class CatalogProductsPilotTests(TestCase):
         }
         data.update(values)
         return data
+
+    @override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=True)
+    def test_business_only_context_does_not_authorize_catalog_until_branch_selected(self):
+        self.client.force_login(self.staff)
+        response = self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.assertEqual(response.status_code, 302)
+        self.assertIsNone(self.client.session[KEY]["branch_id"])
+        self.assertEqual(self.client.get(self.url()).status_code, 403)
+        self.assertEqual(self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk}).status_code, 302)
+        response = self.client.get(self.url())
+        self.assertContains(response, self.product.name)
+        self.assertNotContains(response, self.foreign.name)
+        self.assertEqual(self.client.post(reverse("stores:workspace_switch"), {"branch": ""}).status_code, 302)
+        self.assertEqual(self.client.session[KEY]["business_id"], self.business.pk)
+        self.assertEqual(self.client.get(self.url()).status_code, 403)
 
     def test_view_only_scope_and_buttons(self):
         self.choose()
