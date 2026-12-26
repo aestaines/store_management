@@ -44,7 +44,11 @@ def options(request):
             stores = Store.objects.filter(business_entity__in=entities.filter(pk=business), is_active=True)
             return JsonResponse({"results": [[s.pk, f"{s.name} ({s.code})"] for s in stores.order_by("name", "pk")]})
     elif mode == "store":
+        from .business_workspace_session import selected_business_id
         entities = BusinessEntity.objects.filter(is_active=True) if request.user.is_superuser else owned_businesses(request.user)
+        selected = selected_business_id(request)
+        if selected is not None:
+            entities = entities.filter(pk=selected)
     else:
         raise PermissionDenied
     q = request.GET.get("q", "").strip()[:150]

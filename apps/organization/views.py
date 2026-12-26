@@ -28,7 +28,11 @@ def authorized_businesses(user):
 @login_required
 @require_GET
 def index(request):
+    from apps.stores.business_workspace_session import selected_business_id
+    selected = selected_business_id(request)
     businesses = authorized_businesses(request.user)
+    if selected is not None:
+        businesses = [entity for entity in businesses if entity.pk == selected]
     if not businesses:
         raise PermissionDenied
     q = request.GET.get("q", "").strip()[:150]

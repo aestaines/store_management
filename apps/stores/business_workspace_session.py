@@ -72,3 +72,18 @@ def require_workspace(actor, session, *, revision, require_branch=True):
             or (require_branch and workspace.branch_id is None)):
         raise PermissionDenied("Workspace changed or unavailable.")
     return workspace
+
+
+def selected_business_id(request):
+    """Constrain existing permissions to the active workspace, with no branch required."""
+    from .business_workspace_entry import applies_to
+
+    if not applies_to(request.user):
+        return None
+    workspace = current_workspace(request.user, request.session)
+    if workspace is None:
+        raise PermissionDenied("Choose a business first.")
+    if any(value and value != str(workspace.business_id)
+           for value in request.GET.getlist("business")):
+        raise PermissionDenied("Switch businesses before opening this page.")
+    return workspace.business_id

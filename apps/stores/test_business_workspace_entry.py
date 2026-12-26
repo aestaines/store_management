@@ -267,3 +267,52 @@ class BusinessWorkspaceEntryTests(TestCase):
         self.assertContains(response, "All authorized businesses")
         self.assertEqual({row["business_entity_id"] for row in response.context["page_obj"]},
                          {self.a.pk, self.b.pk})
+
+    def test_organization_and_settings_follow_business_switch(self):
+        self.choose_a()
+        for selected, other, branch, excluded in (
+            (self.a, self.b, self.branch, self.other_branch),
+            (self.b, self.a, self.other_branch, self.branch),
+        ):
+            if selected == self.b:
+                self.client.post(self.select, {"business": selected.pk})
+            org = self.client.get(reverse("organization:index"))
+            self.assertEqual(list(org.context["page_obj"]), [selected])
+            self.assertEqual(self.client.get(reverse("organization:overview", args=[other.pk])).status_code, 403)
+            edit = reverse("organization:metadata_create", args=[other.pk, "units"])
+            self.assertEqual(self.client.post(edit, {"name": "Wrong workspace"}).status_code, 403)
+            settings = self.client.get(reverse("stores:settings"))
+            self.assertEqual(list(settings.context["business_entities"]), [selected])
+            self.assertEqual(list(settings.context["stores"]), [branch])
+            options = self.client.get(reverse("stores:business_options"), {"mode": "store"})
+            self.assertEqual([row[0] for row in options.json()["results"]], [selected.pk])
+            self.assertEqual(self.client.post(reverse("stores:store_edit", args=[excluded.pk])).status_code, 404)
+
+    def test_owner_billing_totals_and_statement_follow_selected_business(self):
+        from django.utils import timezone
+        from apps.core.models import BillingStatement, BusinessSubscription, SubscriptionPlan
+
+        plan = SubscriptionPlan.objects.create(code="entry-billing", version=1)
+        for business, amount in ((self.a, 100), (self.b, 200)):
+            sub = BusinessSubscription.objects.create(business=business, plan=plan, starts_at=timezone.now())
+            bill = BillingStatement.objects.create(
+                subscription=sub, plan=plan, amount=amount, cycle=plan.cycle,
+                due=timezone.localdate(), instructions="Test", previous_end=timezone.now(),
+            )
+        self.choose_a()
+        url = reverse("core:my_subscription")
+        response = self.client.get(url)
+        self.assertEqual(list(response.context["businesses"]), [self.a])
+        self.assertEqual(response.context["outstanding"], 100)
+        statement = reverse("core:statement", args=[bill.pk])
+        self.assertEqual(self.client.get(statement).status_code, 404)
+        self.assertEqual(self.client.post(statement, {}).status_code, 404)
+        self.client.post(self.select, {"business": self.b.pk})
+        response = self.client.get(url)
+        self.assertEqual(response.context["outstanding"], 200)
+        self.assertEqual(list(response.context["page_obj"]), [bill])
+
+    def test_administration_requires_workspace_before_listing(self):
+        self.client.force_login(self.owner)
+        for name in ("organization:index", "stores:settings", "core:my_subscription"):
+            self.assertEqual(self.client.get(reverse(name)).status_code, 403)

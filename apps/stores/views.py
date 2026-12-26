@@ -59,7 +59,7 @@ def _listing(request, rows, fields, *, tab=None, selected=None, active=Q(is_acti
 
 @access_required()
 def settings_view(request):
-    scope = SetupScope(request.user)
+    scope = SetupScope.for_request(request)
     selected_tab = request.GET.get("tab", "business")
     if selected_tab not in REGISTRATION_TABS:
         selected_tab = "business"
@@ -145,7 +145,7 @@ def _save_registration_document(request, owner, uploaded_file):
 def business_entity_create(request):
     if not request.user.is_superuser:
         raise PermissionDenied
-    form = SetupScope(request.user).restrict(BusinessEntityForm(request.POST or None, request.FILES or None))
+    form = SetupScope.for_request(request).restrict(BusinessEntityForm(request.POST or None, request.FILES or None))
     if request.method == "POST" and form.is_valid():
         obj = _save(request, form, BUSINESS_ENTITY_FIELDS, {}, "Business entity", created=True)
         _save_registration_document(request, obj, form.cleaned_data.get("registration_document_file"))
@@ -162,9 +162,10 @@ def business_entity_create(request):
 
 @access_required()
 def business_entity_edit(request, pk):
-    entity = get_object_or_404(SetupScope(request.user).entities, pk=pk)
+    scope = SetupScope.for_request(request)
+    entity = get_object_or_404(scope.entities, pk=pk)
     old = audit.snapshot(entity, BUSINESS_ENTITY_FIELDS)
-    form = SetupScope(request.user).restrict(BusinessEntityForm(request.POST or None, request.FILES or None, instance=entity))
+    form = scope.restrict(BusinessEntityForm(request.POST or None, request.FILES or None, instance=entity))
     if request.method == "POST" and form.is_valid():
         _save(request, form, BUSINESS_ENTITY_FIELDS, old, "Business entity", created=False)
         _save_registration_document(request, entity, form.cleaned_data.get("registration_document_file"))
@@ -178,7 +179,7 @@ def business_entity_edit(request, pk):
 
 @access_required()
 def store_create(request):
-    scope = SetupScope(request.user)
+    scope = SetupScope.for_request(request)
     form = setup_hierarchy(scope.restrict(StoreForm(request.POST or None, request.FILES or None)), scope, current(request))
     if request.method == "POST" and form.is_valid():
         obj = _save(request, form, STORE_FIELDS, {}, "Store", created=True)
@@ -194,9 +195,9 @@ def store_create(request):
 
 @access_required()
 def store_edit(request, pk):
-    store = get_object_or_404(SetupScope(request.user).stores, pk=pk)
+    scope = SetupScope.for_request(request)
+    store = get_object_or_404(scope.stores, pk=pk)
     old = audit.snapshot(store, STORE_FIELDS)
-    scope = SetupScope(request.user)
     form = setup_hierarchy(scope.restrict(StoreForm(request.POST or None, request.FILES or None, instance=store)), scope, current(request))
     if request.method == "POST" and form.is_valid():
         _save(request, form, STORE_FIELDS, old, "Store", created=False)
@@ -213,7 +214,7 @@ def store_edit(request, pk):
 
 @access_required()
 def warehouse_create(request):
-    scope = SetupScope(request.user)
+    scope = SetupScope.for_request(request)
     form = setup_hierarchy(scope.restrict(WarehouseForm(request.POST or None)), scope, current(request))
     if request.method == "POST" and form.is_valid():
         obj = _save(request, form, WAREHOUSE_FIELDS, {}, "Warehouse", created=True)
@@ -227,9 +228,9 @@ def warehouse_create(request):
 
 @access_required()
 def warehouse_edit(request, pk):
-    warehouse = get_object_or_404(SetupScope(request.user).warehouses, pk=pk)
+    scope = SetupScope.for_request(request)
+    warehouse = get_object_or_404(scope.warehouses, pk=pk)
     old = audit.snapshot(warehouse, WAREHOUSE_FIELDS)
-    scope = SetupScope(request.user)
     form = setup_hierarchy(scope.restrict(WarehouseForm(request.POST or None, instance=warehouse)), scope, current(request))
     if request.method == "POST" and form.is_valid():
         _save(request, form, WAREHOUSE_FIELDS, old, "Warehouse", created=False)
@@ -243,7 +244,7 @@ def warehouse_edit(request, pk):
 @access_required()
 @require_POST
 def warehouse_toggle(request, pk):
-    warehouse = get_object_or_404(SetupScope(request.user).warehouses, pk=pk)
+    warehouse = get_object_or_404(SetupScope.for_request(request).warehouses, pk=pk)
     if warehouse.is_active and warehouse.is_default:
         messages.error(request, "Choose another default warehouse for this store before deactivating this one.")
         return redirect(_settings_url(request.GET.get("tab", "warehouses")))
@@ -262,7 +263,7 @@ def warehouse_toggle(request, pk):
 
 @access_required()
 def pos_terminal_create(request):
-    scope = SetupScope(request.user)
+    scope = SetupScope.for_request(request)
     form = setup_hierarchy(scope.restrict(POSTerminalForm(request.POST or None)), scope, current(request))
     if request.method == "POST" and form.is_valid():
         obj = _save(
@@ -281,13 +282,13 @@ def pos_terminal_create(request):
 
 @access_required()
 def pos_terminal_edit(request, pk):
-    terminal = get_object_or_404(SetupScope(request.user).terminals.select_related("store"), pk=pk)
+    terminal = get_object_or_404(SetupScope.for_request(request).terminals.select_related("store"), pk=pk)
     fields = [
         "store", "code", "name", "machine_identification_number",
         "machine_serial_number", "software_license_number", "is_default", "is_active",
     ]
     old = audit.snapshot(terminal, fields)
-    scope = SetupScope(request.user)
+    scope = SetupScope.for_request(request)
     form = setup_hierarchy(scope.restrict(POSTerminalForm(request.POST or None, instance=terminal)), scope, current(request))
     if request.method == "POST" and form.is_valid():
         _save(request, form, fields, old, "POS terminal", created=False)
@@ -310,6 +311,10 @@ def registration_document_view(request, pk):
     user = request.user
     entity = document.business_entity if document.business_entity_id else document.store.business_entity
     if not user.is_superuser:
+        from .business_workspace_session import selected_business_id
+        selected = selected_business_id(request)
+        if selected is not None and (not entity or entity.pk != selected):
+            raise Http404
         if entity and entity.primary_owner_id:
             if not owned_businesses(user).filter(pk=entity.pk).exists():
                 raise Http404
@@ -398,7 +403,7 @@ def _verify_registration(request, obj, label, missing_fields):
 @access_required()
 @require_POST
 def business_entity_verify(request, pk):
-    entity = get_object_or_404(SetupScope(request.user).entities, pk=pk)
+    entity = get_object_or_404(SetupScope.for_request(request).entities, pk=pk)
     missing = []
     if not entity.registered_name.strip():
         missing.append("registered taxpayer name")
@@ -416,7 +421,7 @@ def business_entity_verify(request, pk):
 @access_required()
 @require_POST
 def store_verify(request, pk):
-    store = get_object_or_404(SetupScope(request.user).stores, pk=pk)
+    store = get_object_or_404(SetupScope.for_request(request).stores, pk=pk)
     missing = []
     if not store.business_entity_id:
         missing.append("assigned Business Entity")

@@ -10,7 +10,12 @@ def owned_businesses(user):
 
 
 class SetupScope:
-    def __init__(self, user):
+    @classmethod
+    def for_request(cls, request):
+        from .business_workspace_session import selected_business_id
+        return cls(request.user, business_id=selected_business_id(request))
+
+    def __init__(self, user, *, business_id=None):
         self.platform = user.is_superuser
         self.entities = BusinessEntity.objects.all()
         self.stores = Store.objects.all()
@@ -18,6 +23,10 @@ class SetupScope:
         self.terminals = POSTerminal.objects.all()
         if not self.platform:
             self.entities = owned_businesses(user)
+            if business_id is not None:
+                self.entities = self.entities.filter(pk=business_id)
+                if not self.entities.exists():
+                    raise PermissionDenied
             if not self.entities.exists() and not user.has_perm("accounts.manage_settings"):
                 raise PermissionDenied
             self.stores = self.stores.filter(business_entity__in=self.entities)
