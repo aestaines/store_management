@@ -154,6 +154,29 @@ class CatalogProductsPilotTests(TestCase):
         self.assertNotContains(response, detail)
         self.assertEqual(self.client.get(detail).status_code, 403)
 
+    def test_unavailable_detail_returns_editor_to_list(self):
+        self.grant_action("update")
+        self.choose()
+        PageRoute.objects.filter(route_name="catalog:product_detail").delete()
+        edit = self.url("product_edit", self.product)
+        self.assertEqual(self.client.get(edit).context["back_url"], self.url())
+        response = self.client.post(edit, self.form_data(name="Updated without detail"))
+        self.assertRedirects(response, self.url(), fetch_redirect_response=False)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.name, "Updated without detail")
+
+    def test_list_route_revocation_closes_open_product_forms(self):
+        self.grant_action("create")
+        self.grant_action("update")
+        self.choose()
+        edit = self.url("product_edit", self.product)
+        self.assertEqual(self.client.get(edit).status_code, 200)
+        PageRoute.objects.filter(route_name="catalog:product_list").delete()
+        self.assertEqual(self.client.get(self.url("product_detail", self.product)).status_code, 403)
+        for route in (edit, self.url("product_create")):
+            self.assertEqual(self.client.post(route, self.form_data()).status_code, 403)
+        self.assertFalse(Product.objects.filter(name="Catalog pilot created").exists())
+
     def test_view_only_scope_and_buttons(self):
         self.choose()
         response = self.client.get(self.url())

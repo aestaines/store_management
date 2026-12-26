@@ -158,6 +158,23 @@ class InventoryOverviewPilotTests(TestCase):
         session.save()
         self.assertEqual(self.client.get(self.url).status_code, 403)
 
+    def test_stock_filters_are_scoped_and_read_only(self):
+        self.choose()
+        foreign = Category.objects.create(name="Foreign only category", code="EXTCAT")
+        Product.objects.filter(business_entity=self.other).update(category=foreign)
+        local = self.variant.product.category_id
+        response = self.client.get(self.url, {"category": local})
+        self.assertContains(response, "Pilot category")
+        self.assertNotContains(response, foreign.name)
+        self.assertNotContains(response, "Adjust stock")
+        self.assertFalse(response.context["toolbar"])
+        row = response.context["page_obj"].object_list[0]
+        self.assertIn("cost_price", row.get_deferred_fields())
+        self.assertNotIn("value", vars(row))
+        for value in (foreign.pk, "unknown", "9999999999999999999", [foreign.pk, local]):
+            with self.subTest(category=value):
+                self.assertEqual(self.client.get(self.url, {"category": value}).status_code, 403)
+
     def test_other_branch_and_warehouse_query_rejected(self):
         self.choose()
         for params in (

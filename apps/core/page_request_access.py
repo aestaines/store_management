@@ -24,6 +24,13 @@ def resolve_branch_request_access(request):
     branch = current(request)
     if branch is None or not branch.business_entity_id:
         return GrantDecision(False, "missing_workspace")
+    from apps.stores.business_workspace_entry import applies_to
+    if applies_to(actor):
+        from apps.stores.business_workspace_session import current_workspace
+        workspace = current_workspace(actor, request.session)
+        if (workspace is None or workspace.branch_id != branch.pk
+                or workspace.business_id != branch.business_entity_id):
+            return GrantDecision(False, "missing_workspace")
     return resolve_page_route_access(
         actor=actor, business_id=branch.business_entity_id,
         branch_id=branch.pk, route_name=match.view_name,

@@ -12,6 +12,7 @@ from django.views.decorators.http import require_POST
 
 from apps.accounts.tenant_access import tenant_stores, tenant_warehouses
 from apps.catalog.models import Category, ProductBarcode, ProductVariant
+from apps.core.authorization_scope import valid_scope_id
 from apps.core.crud import render_list
 from apps.core.decorators import access_required
 from apps.core.inventory_overview_pilot import inventory_overview_access
@@ -35,7 +36,7 @@ VIEW, MANAGE = "accounts.view_inventory", "accounts.manage_inventory"
 def _selected(request, key, choices):
     value = request.GET.get(key) or None
     if value and (len(value) > 19 or not value.isascii() or not value.isdecimal()
-                  or not choices.filter(pk=value).exists()):
+                  or not valid_scope_id(int(value)) or not choices.filter(pk=value).exists()):
         raise PermissionDenied(f"Invalid or unauthorized {key}.")
     return value
 
@@ -46,7 +47,7 @@ def _inventory_filters(request):
     if workspace is not None:
         # Neither querystring identifiers nor primary/POS assignments can
         # widen the selected operational branch.
-        if any(len(request.GET.getlist(key)) > 1 for key in ("store", "warehouse")):
+        if any(len(request.GET.getlist(key)) > 1 for key in ("store", "warehouse", "category")):
             raise PermissionDenied("Ambiguous inventory scope.")
         stores = stores.filter(pk=workspace.branch_id, business_entity_id=workspace.business_id)
         _selected(request, "store", stores)
@@ -67,17 +68,19 @@ def overview(request):
     allowed_stores, store_id, allowed, wh_id = _inventory_filters(request)
     scope = allowed.filter(pk=wh_id) if wh_id else allowed
 
-    qs = (ProductVariant.objects.filter(
-            product__business_entity_id__in=scope.values("store__business_entity_id"),
-            is_active=True,
-            product__is_active=True
-        )
-          .select_related("product", "product__category", "product__base_unit")
+    variants = ProductVariant.objects.filter(
+        product__business_entity_id__in=scope.values("store__business_entity_id"),
+        is_active=True, product__is_active=True,
+    )
+    categories = Category.objects.all()
+    if pilot:
+        categories = categories.filter(pk__in=variants.order_by().values("product__category_id"))
+        _selected(request, "category", categories)
+    qs = (variants.select_related("product", "product__category", "product__base_unit")
           .annotate(qty=variant_stock_total(warehouses=scope))
           .annotate(state=Case(When(qty__lte=0, then=Value("Out of stock")),
                                When(qty__lte=F("product__reorder_level"), then=Value("Low")),
-                               default=Value("OK"), output_field=CharField()),
-                    value=ExpressionWrapper(F("qty") * F("cost_price"), output_field=DecimalField(max_digits=26, decimal_places=7))))
+                               default=Value("OK"), output_field=CharField())))
     if not scope.exists():
         qs = qs.none()
 
@@ -102,7 +105,12 @@ def overview(request):
         Column("Level", "state", "badge")
     ]
     summary = []
+    if pilot:
+        qs = qs.defer("cost_price")
     if not pilot and request.user.has_perm("accounts.view_cost_price"):
+        qs = qs.annotate(value=ExpressionWrapper(
+            F("qty") * F("cost_price"), output_field=DecimalField(max_digits=26, decimal_places=7),
+        ))
         columns.insert(5, Column("Value (cost)", "value", "money", "end"))
         store = allowed_stores.filter(pk=store_id).first() if store_id else None
         symbol = store.currency_symbol if store else "₱"
@@ -128,7 +136,7 @@ def overview(request):
                 request,
                 "category",
                 "All categories",
-                Category.objects.values_list("pk", "name")
+                categories.values_list("pk", "name")
             ),
             {
                 "name": "level",
@@ -722,4 +730,3 @@ def expiry_export(request):
         return response
 
     return HttpResponse("Unsupported export format.", status=400)
-

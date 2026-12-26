@@ -126,7 +126,7 @@ def protect_catalog_route(legacy, name):
             actor=request.user, business_id=workspace.business_id,
             branch_id=workspace.branch_id, page_key=PAGE, contracts=tuple(contracts),
         ):
-            if not _synchronized(route):
+            if not _synchronized(route) or (route != LIST and not _synchronized(LIST)):
                 raise PermissionDenied("Catalog route unavailable.")
             validated = require_operational_workspace(request, revision=workspace.revision)
             if validated != workspace:
@@ -269,6 +269,12 @@ def _default_variant(product):
     return variants[0]
 
 
+def _product_destination(pk):
+    if pk and _synchronized("catalog:product_detail"):
+        return reverse("catalog:product_detail", args=[pk])
+    return reverse(LIST)
+
+
 def _form(request, workspace, product=None):
     creating = product is None
     if creating:
@@ -330,11 +336,11 @@ def _form(request, workspace, product=None):
             form.add_error(None, "Unable to save this product. Check for a duplicate SKU and retry.")
         else:
             messages.success(request, f"Product '{saved.name}' was saved.")
-            return redirect("catalog:product_detail", pk=saved.pk)
+            return redirect(_product_destination(saved.pk))
 
     return render(request, "catalog/secure_product_form.html", {
         "form": form, "title": "Add product" if creating else f"Edit product: {product.name}",
-        "back_url": reverse(LIST) if creating else reverse("catalog:product_detail", args=[product.pk]),
+        "back_url": _product_destination(product.pk),
         "workspace_revision": workspace.revision,
     })
 
@@ -359,7 +365,7 @@ def product_toggle(request, workspace, pk):
         raise PermissionDenied("Product status changed. Reopen its details.")
     variant = _default_variant(product)
     if old and blocked(request, product):
-        return redirect("catalog:product_detail", pk=pk)
+        return redirect(_product_destination(pk))
     product.is_active = not old
     product.save(update_fields=["is_active", "updated_at"])
     variant.is_active = product.is_active
@@ -368,7 +374,7 @@ def product_toggle(request, workspace, pk):
                  old={"is_active": old}, new={"is_active": product.is_active},
                  message="Product archived" if old else "Product restored")
     messages.success(request, "Product archived." if old else "Product restored.")
-    return redirect("catalog:product_detail", pk=pk)
+    return redirect(_product_destination(pk))
 
 
 HANDLERS = {

@@ -61,6 +61,24 @@ class DashboardPilotIntegrationTests(TestCase):
                     index(self.request())
                 render.assert_not_called()
 
+    @override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=True, PAGE_DASHBOARD_PILOT_ENABLED=True)
+    def test_setup_branch_cannot_replace_operational_selection(self, status):
+        from apps.stores.business_workspace_session import select_workspace
+
+        self.login_workspace(self.worker)
+        session = self.client.session
+        business_id = self.branch.business_entity_id
+        select_workspace(self.worker, session, business_id=business_id)
+        session.save()
+        url = reverse("dashboard:index")
+        self.assertEqual(self.client.get(url, {"branch": self.branch.pk}).status_code, 403)
+        session = self.client.session
+        select_workspace(self.worker, session, business_id=business_id, branch_id=self.branch.pk)
+        session.save()
+        self.assertContains(self.client.get(url), self.branch.code)
+        self.grant.delete()
+        self.assertEqual(self.client.get(url).status_code, 403)
+
     def test_grant_override_revocation_and_suspension(self, status):
         self.assert_consistent(True)
         override = PersonnelPageOverride.objects.create(membership=self.member, page=self.page, decision="deny")
