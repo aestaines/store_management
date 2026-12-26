@@ -29,8 +29,9 @@ class OwnerPlanChanges(TestCase):
         self.new = SubscriptionPlan.objects.create(code="complete", version=2, price=500,
                                                     cycle="monthly", is_public=True)
         self.new.modules.add("aes.retail.catalog", "aes.retail.customers")
+        # Advancing to the term boundary must not also expire the admin login.
         self.sub = BusinessSubscription.objects.create(
-            business=self.business, plan=self.old, starts_at=timezone.now(), ends_at=timezone.now()+timedelta(days=20))
+            business=self.business, plan=self.old, starts_at=timezone.now(), ends_at=timezone.now() + timedelta(minutes=5))
         self.url = reverse("core:compare_plans", args=[self.business.pk])
         self.client.force_login(self.owner)
         self.select(self.business)
