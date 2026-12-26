@@ -134,4 +134,90 @@ class StoreSalesTests(TestCase):
     def test_prepare_preview(self):
         out = StringIO()
         call_command("prepare_store_sales", stdout=out)
-        self.assertIn("5 pages, 12 actions, 0 changes. No grants assigned.", out.getvalue())
+        self.assertIn("5 pages, 14 actions, 0 changes. No grants assigned.", out.getvalue())
+
+    def return_cart(self):
+        from apps.sales.models import SaleItem, SaleItemAllocation
+        self.allow("returns")
+        self.allow("returns", "request")
+        self.allow("transactions")
+        self.item = SaleItem.objects.create(
+            sale=self.sale, variant=self.variant, sku="PIL-LOCAL", product_name="Rice", unit="pu",
+            quantity=2, unit_price="12.50", gross_amount=25, net_amount=25, line_total=25)
+        SaleItemAllocation.objects.create(item=self.item, base_quantity=2)
+        self.queue = reverse("sales:return_start")
+        self.form = reverse("sales:return_create", args=[self.sale.pk])
+        self.assertContains(self.client.get(reverse("sales:return_list")), self.queue)
+        self.assertRedirects(self.client.get(self.queue, {"number": self.sale.number}), self.form,
+                             fetch_redirect_response=False)
+        response = self.client.get(self.form)
+        self.assertContains(response, "Submit for review")
+        return {"workspace_revision": response.context["revision"], "snapshot": response.context["snapshot"],
+                "reason": "Wrong size", "refund_method": "cash", f"qty_{self.item.pk}": "1",
+                f"condition_{self.item.pk}": "resellable", f"restock_{self.item.pk}": "on"}
+
+    def test_independent_return_and_single_posting(self):
+        from apps.inventory.models import StockLevel
+        from apps.sales.models import ReturnRequest
+        cart = self.return_cart()
+        stock = StockLevel.objects.get(variant=self.variant, warehouse=self.warehouse)
+        self.assertEqual(self.client.post(self.form, cart).status_code, 302)
+        row = ReturnRequest.objects.get()
+        self.assertEqual(str(row.amount), "12.50")
+        self.assertEqual(self.client.post(self.form, cart).status_code, 400)
+        decision = dict(proposal=row.pk, decision="approve", workspace_revision=cart["workspace_revision"])
+        self.assertEqual(self.client.post(self.queue, decision).status_code, 403)
+        self.allow("returns", "approve")
+        self.assertEqual(self.client.post(self.queue, decision).status_code, 403)
+        self.assertFalse(SaleReturn.objects.exists())
+        stock.refresh_from_db()
+        self.assertEqual(stock.quantity, 3)
+        self.enter(self.owner)
+        page = self.client.get(self.queue)
+        self.assertContains(page, "Approve refund")
+        decision["workspace_revision"] = page.context["revision"]
+        response = self.client.post(self.queue, decision)
+        self.assertEqual(response.status_code, 302)
+        row.refresh_from_db()
+        self.assertEqual(row.reviewer, self.owner)
+        self.assertEqual(row.result.refund_amount, row.amount)
+        self.sale.refresh_from_db()
+        self.assertEqual(self.sale.status, Sale.Status.PARTIAL)
+        self.assertEqual(self.client.post(self.queue, decision).status_code, 403)
+        self.assertEqual(SaleReturn.objects.count(), 1)
+        stock.refresh_from_db()
+        self.assertEqual(stock.quantity, 4)
+        self.enter(self.staff)
+        self.assertContains(self.client.get(reverse("sales:return_list")), row.result.number)
+
+    def test_return_scope_revoke_and_reject(self):
+        from apps.sales.models import ReturnRequest
+        cart = self.return_cart()
+        self.assertEqual(self.client.post(self.form, dict(cart, workspace_revision="old")).status_code, 403)
+        for qty in ("3", "0.5", "-1", "NaN"):
+            bad = {**cart, f"qty_{self.item.pk}": qty}
+            self.assertEqual(self.client.post(self.form, bad).status_code, 400)
+        self.assertFalse(ReturnRequest.objects.exists())
+        other = Sale.objects.create(store=self.sibling, warehouse=self.sibling_warehouse, cashier=self.staff,
+                                    subtotal=10, total=10, number="OTHER-002")
+        self.assertEqual(self.client.get(reverse("sales:return_create", args=[other.pk])).status_code, 404)
+        cart[f"condition_{self.item.pk}"] = "damaged"
+        self.assertEqual(self.client.post(self.form, cart).status_code, 302)
+        row = ReturnRequest.objects.get()
+        self.assertFalse(row.lines[0]["restock"])
+        row.requester = self.owner
+        row.save(update_fields=["requester"])
+        grant = self.allow("returns", "approve")
+        self.assertContains(self.client.get(self.queue), "Reject request")
+        decision = dict(proposal=row.pk, decision="reject", reason="Incorrect item",
+                        workspace_revision=cart["workspace_revision"])
+        grant.delete()
+        self.assertEqual(self.client.post(self.queue, decision).status_code, 403)
+        self.allow("returns", "approve")
+        self.assertEqual(self.client.post(self.queue, decision).status_code, 302)
+        row.refresh_from_db()
+        self.assertEqual(row.rejection, "Incorrect item")
+        self.assertEqual(row.reviewer, self.staff)
+        self.assertFalse(SaleReturn.objects.exists())
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.returned_quantity, 0)

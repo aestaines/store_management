@@ -51,6 +51,8 @@ _SENSITIVE = frozenset({
     f"{SALES}.held.resume",
     f"{SALES}.held.discard",
     f"{SALES}.returns.view",
+    f"{SALES}.returns.request",
+    f"{SALES}.returns.approve",
     f"{SALES}.returns.view_branch",
     f"{SALES}.payment_proofs.view",
     f"{SALES}.payment_proofs.view_branch",

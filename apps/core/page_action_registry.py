@@ -21,7 +21,7 @@ PAGE_ACTION_BINDINGS = (
     ("pos.checkout", POS, "terminal", ("view", "checkout", "select_customer", "discount", "wholesale")),
     ("sales.transactions", SALES, "transactions", ("view", "view_branch")),
     ("sales.held", SALES, "held", ("view", "view_branch", "hold", "resume", "discard")),
-    ("sales.returns", SALES, "returns", ("view", "view_branch")),
+    ("sales.returns", SALES, "returns", ("view", "view_branch", "request", "approve")),
     ("sales.payment_verification", SALES, "payment_proofs", ("view", "view_branch")),
     ("settings.invoice_series", SALES, "invoice_series", ("view",)),
     (

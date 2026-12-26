@@ -1,4 +1,4 @@
-"""Opt-in, read-only sales workspace. No checkout or approval grants."""
+"""Opt-in sales workspace with explicit permissions for return requests and decisions."""
 from functools import wraps
 
 from django.conf import settings
@@ -24,7 +24,8 @@ TOOLS = {
     "sales:invoice_series_list": "Review invoice ranges for this business and branch.",
 }
 PARENTS = {"sales:sale_detail": "sales:sale_list", "sales:return_detail": "sales:return_list"}
-ROUTES = frozenset((*TOOLS, *PARENTS))
+RETURN_ROUTES = {"sales:return_start", "sales:return_create"}
+ROUTES = frozenset((*TOOLS, *PARENTS, *RETURN_ROUTES))
 PAGES = frozenset(page_for_route(name).key for name in TOOLS)
 
 
@@ -66,6 +67,9 @@ def sales_view(route, legacy):
     def dispatch(request, *args, **kwargs):
         if not enabled():
             return legacy(request, *args, **kwargs)
+        if route in RETURN_ROUTES:
+            from apps.sales.workspace_returns import dispatch_return
+            return dispatch_return(request, route, args, kwargs)
         if (route not in ROUTES or request.method not in {"GET", "HEAD"} or args
                 or not request.resolver_match or request.resolver_match.view_name != route
                 or set(kwargs) != ({"pk"} if route in PARENTS else set())

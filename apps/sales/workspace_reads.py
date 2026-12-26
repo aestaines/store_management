@@ -1,6 +1,7 @@
 """Read-only projections. Never expose proof files, private carts or item costs."""
 from django.db.models import Q, BooleanField, Case, Value, When
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 
 from apps.core.crud import render_list
 from apps.core.store_sales import synchronized
@@ -18,13 +19,13 @@ def sales_page(request, workspace, route, wide, pk=None):
         store_id=branch, store__business_entity_id=business, warehouse__store_id=branch,
     ).filter(Q(terminal__isnull=True) | Q(terminal__store_id=branch))
 
-    def listing(rows, title, columns, *, detail=None, filters=(), search="Search receipt number", actions=None):
+    def listing(rows, title, columns, *, detail=None, filters=(), search="Search receipt number", actions=None, **options):
         actions = actions or []
         if detail and synchronized(detail):
             actions.append({"label": "View", "url": detail, "icon": "fa-eye"})
         return render_list(request, rows, title=title, subtitle=subtitle, columns=columns,
                            actions=actions, filters=filters, search_placeholder=search,
-                           searchable=bool(search), per_page=25)
+                           searchable=bool(search), per_page=25, **options)
 
     if route in {"sales:sale_list", "sales:sale_detail"}:
         if not wide:
@@ -83,7 +84,7 @@ def sales_page(request, workspace, route, wide, pk=None):
     if route in {"sales:return_list", "sales:return_detail"}:
         rows = SaleReturn.objects.filter(sale__in=sales).select_related("sale", "created_by")
         if not wide:
-            rows = rows.filter(created_by=request.user)
+            rows = rows.filter(Q(created_by=request.user) | Q(proposal__requester=request.user))
         if pk:
             record = get_object_or_404(rows, pk=pk)
             items = record.items.filter(sale_item__sale_id=record.sale_id,
@@ -96,11 +97,14 @@ def sales_page(request, workspace, route, wide, pk=None):
             ], search=None)
         if q:
             rows = rows.filter(Q(number__icontains=q) | Q(sale__number__icontains=q))
+        from .workspace_returns import ready
+        queue = reverse("sales:return_start") if ready() else None
         return listing(rows, "Sales returns", [
             Column("Return", "number"), Column("Receipt", "sale.number"), when,
             Column("Processed by", "created_by.username"), Column("Refund", "refund_amount", "money"),
             Column("Method", "get_refund_method_display"),
-        ], detail="sales:return_detail", search="Search return or receipt number")
+        ], detail="sales:return_detail", search="Search return or receipt number",
+           create_url=queue, create_label="Return requests")
 
     if route == "sales:payment_proof_list":
         rows = PaymentProof.objects.filter(store_id=branch, payment__sale__in=sales).select_related(

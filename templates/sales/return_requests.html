@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Return requests{% endblock %}
+{% block heading %}Return requests{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+  <div class="text-body-secondary">Pending requests appear first. A different user must approve each return.</div>
+  <a href="{% url 'sales:return_list' %}" class="btn btn-outline-secondary btn-sm">Posted returns</a>
+</div>
+{% if can_request %}
+<form method="get" class="card card-body mb-4">
+  <label class="form-label fw-semibold" for="number">Start a return</label>
+  <div class="input-group">
+    <input class="form-control" type="search" id="number" name="number" maxlength="80" value="{{ number }}" placeholder="Original receipt number" required>
+    <button class="btn btn-primary"><i class="fa-solid fa-magnifying-glass me-2"></i>Find receipt</button>
+  </div>
+</form>
+{% endif %}
+{% for row in requests %}
+<article class="card mb-3">
+  <div class="card-body">
+    <div class="d-flex justify-content-between gap-2 flex-wrap align-items-start">
+      <div>
+        <div class="small text-body-secondary">Request #{{ row.pk }} · {{ row.requester.username }} · {{ row.submitted|date:"M j, Y H:i" }}</div>
+        <h5 class="mt-1">Receipt {{ row.sale.number }}</h5>
+      </div>
+      <div class="text-end">
+        {% if row.result_id %}<span class="badge bg-success">Approved</span>
+        {% elif row.decided %}<span class="badge bg-secondary">Rejected</span>
+        {% else %}<span class="badge bg-warning text-dark">Pending</span>{% endif %}
+        <div class="fw-bold mt-1">{% money row.amount %} · {{ row.method|upper }}</div>
+      </div>
+    </div>
+    <p class="text-break mb-2">{{ row.reason }}</p>
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead><tr><th>Product</th><th>Quantity</th><th>Condition</th><th>Restock</th><th class="text-end">Refund</th></tr></thead>
+        <tbody>{% for line in row.lines %}
+          <tr><td>{{ line.name }} <small class="text-body-secondary">{{ line.sku }}</small></td>
+          <td>{{ line.quantity }} {{ line.unit }}</td><td>{{ line.condition|capfirst }}</td>
+          <td>{{ line.restock|yesno:"Yes,No" }}</td><td class="text-end">{% money line.amount %}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    </div>
+    {% if row.decided %}
+      <div class="small text-body-secondary">Reviewed by {{ row.reviewer.username }} · {{ row.decided|date:"M j, Y H:i" }}</div>
+      {% if row.result_id %}<a href="{% url 'sales:return_detail' row.result_id %}">{{ row.result.number }}</a>
+      {% else %}<div class="text-break">{{ row.rejection }}</div>{% endif %}
+    {% elif row.requester_id == request.user.pk %}
+      <div class="small text-body-secondary">Waiting for another reviewer.</div>
+    {% elif review %}
+      <details>
+        <summary class="fw-semibold text-primary">Review decision</summary>
+        <p class="small mt-2">Approval records this refund and restocks the marked items. Issue payment separately. This decision is final.</p>
+        <form method="post" class="d-flex flex-wrap gap-2 align-items-center mb-3">{% csrf_token %}
+          <input type="hidden" name="workspace_revision" value="{{ revision }}">
+          <input type="hidden" name="proposal" value="{{ row.pk }}">
+          <button class="btn btn-primary" name="decision" value="approve">Approve refund of {% money row.amount %}</button>
+        </form>
+        <form method="post" class="input-group">{% csrf_token %}
+          <input type="hidden" name="workspace_revision" value="{{ revision }}">
+          <input type="hidden" name="proposal" value="{{ row.pk }}">
+          <input class="form-control" name="reason" aria-label="Reason for rejecting request {{ row.pk }}" placeholder="Reason for rejection" maxlength="255" required>
+          <button class="btn btn-outline-danger" name="decision" value="reject">Reject request</button>
+        </form>
+      </details>
+    {% endif %}
+  </div>
+</article>
+{% empty %}
+<div class="card card-body text-center py-5"><h5>No return requests yet</h5>
+<span class="text-body-secondary">Submitted requests for this branch will appear here.</span></div>
+{% endfor %}
+{% if requests.has_other_pages %}
+<nav aria-label="Return requests" class="d-flex justify-content-between">
+  {% if requests.has_previous %}<a href="?page={{ requests.previous_page_number }}">Previous</a>{% endif %}
+  <span>Page {{ requests.number }} of {{ requests.paginator.num_pages }}</span>
+  {% if requests.has_next %}<a href="?page={{ requests.next_page_number }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

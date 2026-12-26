@@ -83,7 +83,7 @@ In Position permissions grant the page and its basic view action together. Use a
 
 Verify a second cashier's transaction is hidden and its detail URL returns 404 until the branch permission is added. Switch branches and verify the old receipt is inaccessible. Revoke basic access and confirm direct requests are denied even with branch access.
 
-While enabled, these five pages replace legacy views for all users. Held cart resume and discard, return creation, proof images and decisions, and invoice series maintenance are unavailable on those routes. POS checkout and receipt printing retain their separate legacy rules. Keep the pilot off in live stores. Set the flag to false and restart to restore the legacy routes. Definitions and grants remain stored.
+While enabled, these five pages replace legacy views for all users. Proof images and decisions, and invoice series maintenance are unavailable on those routes. POS checkout and receipt printing retain their separate legacy rules. Keep the pilot off in live stores. Set the flag to false and restart to restore the legacy routes. Definitions and grants remain stored.
 
 ## Selected-business communications
 
@@ -109,7 +109,7 @@ Expect one page and five actions. No grants are assigned. Confirm the subscripti
 
 ## Held sales in the POS pilot
 
-With both Sales and POS enabled, preview and apply sync_operational_capabilities, then preview and apply prepare_store_sales. The Sales registry now contains five pages and twelve actions. The commands do not assign grants.
+With both Sales and POS enabled, preview and apply sync_operational_capabilities, then preview and apply prepare_store_sales. The Sales registry now contains five pages and fourteen actions. The commands do not assign grants.
 
 Under Sales → Held sales, grant View own held sales and select Hold, Resume and Discard individually. These actions also require POS Terminal access on the assigned primary branch. Branch-wide visibility is read-only for another cashier’s carts.
 
@@ -127,3 +127,14 @@ Use the same preparation commands above after pulling this update. Keep the exis
 - Grant Apply manual discounts. Test percentage and fixed amounts. The largest eligible discount wins per line. A standing discount never stacks with a promotion, BNPC or manual discount.
 - Grant Use wholesale prices. Confirm wholesale pricing uses the configured wholesale price with retail fallback. Standing retail discounts should no longer apply.
 - Hold a discounted wholesale cart, revoke either pricing grant and verify the old tab cannot complete it. Restore access and resume the cart. Remove customer access and check lookup, receipt and checkout restrictions on a named sale.
+
+### Sales returns and independent review
+
+Apply sales migration 0010 before opening the updated workspace. With the business workspace and Sales read flags enabled, preview and apply sync_operational_capabilities and prepare_store_sales. Expect five pages and fourteen actions. No new position grants are assigned.
+
+1. Give a clerk Transactions view, Sales returns view and Request returns. Use Transactions branch access only if the clerk should initiate returns for other cashiers.
+2. Open Sales returns → Return requests. Find an eligible receipt, enter quantities and conditions, specify the reason and refund method, then submit. Verify no stock movement or posted refund yet.
+3. Give a different reviewer Sales returns view and Approve or reject. This grant includes pending requests across the selected branch. Viewing other completed decisions requires branch visibility. A requester cannot approve or reject their own request, including an owner.
+4. Compare the receipt, items, reason and refund total. Reject with a reason and verify no inventory or refund changes. Submit a fresh request, approve and verify exactly one posted return. Damaged items must stay out of stock.
+5. Verify revoked access, stale tabs, repeat submission, repeat approval and sibling branch receipts are blocked. Test partial returns and the final remaining quantity.
+6. Approval records the refund and applies selected restocking. The operator must issue payment separately. No external payment is sent.

@@ -32,7 +32,7 @@ class PageActionRegistryTests(SimpleTestCase):
         )
 
     def test_expected_action_count(self):
-        self.assertEqual(len(PAGE_BY_ACTION), 53)
+        self.assertEqual(len(PAGE_BY_ACTION), 55)
 
     def test_expected_page_count(self):
         self.assertEqual(len(ACTIONS_BY_PAGE), 14)
