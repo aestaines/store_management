@@ -1,6 +1,7 @@
 from functools import wraps
 
 from django.core.exceptions import PermissionDenied
+from django.conf import settings
 from django.urls import path
 from apps.stores.business_workspace_session import selected_business_id
 from . import capability_views, page_editor_views, personnel_action_views, personnel_page_views, role_planner, views
@@ -15,6 +16,11 @@ def business_path(route, view, *, name):
         selected = selected_business_id(request)
         if selected is not None and kwargs["business_id"] != selected:
             raise PermissionDenied
+        if settings.ERP_UNIFIED_PERMISSIONS_ENABLED and name in {
+            "position_pages", "position_capabilities", "personnel_pages", "personnel_actions",
+        }:
+            from .unified_permissions import editor
+            return editor(request, *args, **kwargs)
         return view(request, *args, **kwargs)
 
     return path(route, scoped, name=name)

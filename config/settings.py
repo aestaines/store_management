@@ -222,6 +222,7 @@ ERP_BUSINESS_WORKSPACE_ENABLED = os.environ.get(
 PAGE_DASHBOARD_PILOT_ENABLED = os.environ.get("PAGE_DASHBOARD_PILOT_ENABLED", "false").strip().lower() == "true"
 
 # Opt-in, read-only operational pilot. Legacy routes remain unchanged.
+ERP_UNIFIED_PERMISSIONS_ENABLED = env_bool("ERP_UNIFIED_PERMISSIONS_ENABLED", False)
 ERP_STORE_SALES_READ_ENABLED = env_bool("ERP_STORE_SALES_READ_ENABLED", False)
 ERP_STORE_INVENTORY_ENABLED = os.environ.get("ERP_STORE_INVENTORY_ENABLED", "false").strip().lower() == "true"
 ERP_INVENTORY_OVERVIEW_PILOT_ENABLED = os.environ.get(
