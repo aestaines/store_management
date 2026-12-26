@@ -371,3 +371,37 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         expect(edit).not_to_be_checked()
                 finally:
                     browser.close()
+
+    def test_checkout_print_returns_to_pos_only_for_new_sales(self):
+        from django.template.loader import render_to_string
+        from django.test import RequestFactory
+
+        pos = self.live_server_url + reverse("sales:pos")
+        receipt = self.live_server_url + reverse("sales:receipt", args=[1]) + "?print=1"
+        request = RequestFactory().get(receipt)
+        request.pos_revision = "test-workspace"
+        html = render_to_string("sales/receipt.html", {
+            "request": request, "sale": {"number": "TEST-001", "status": "completed"},
+            "total_quantity": 1,
+        })
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                with self.traced_page(browser, "receipt-return", 1280, 840) as page:
+                    page.route("https://**", lambda route: route.abort())
+                    page.route(lambda url: url.startswith(receipt), lambda route: route.fulfill(content_type="text/html", body=html))
+                    page.route(pos, lambda route: route.fulfill(content_type="text/html", body="Fresh POS"))
+                    page.add_init_script("window.print = () => { window.printRequested = true; }")
+                    page.goto(receipt + "#pos-checkout")
+                    self.assertTrue(page.evaluate("window.printRequested"))
+                    expect(page.get_by_role("link", name="New sale")).to_be_visible()
+                    with page.expect_navigation():
+                        page.evaluate("window.dispatchEvent(new Event('afterprint'))")
+                    expect(page).to_have_url(pos)
+                    page.goto(receipt)
+                    page.evaluate("window.dispatchEvent(new Event('afterprint'))")
+                    expect(page).to_have_url(receipt)
+                    page.get_by_role("link", name="New sale").click()
+                    expect(page).to_have_url(pos)
+            finally:
+                browser.close()

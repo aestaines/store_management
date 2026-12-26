@@ -101,6 +101,7 @@
     showTerminalMessage('', false);
     setWorkspaceEnabled(true);
     render();
+    if (window.matchMedia("(pointer: fine)").matches) $('scan').focus();
     stopTerminalHeartbeat();
     terminalHeartbeat = window.setInterval(async function () {
       if (!activeTerminal) return;
@@ -1108,7 +1109,11 @@ $('scanBtn').addEventListener('click', lookupBarcode);
       
       const r = await post(cfg.urls.checkout, payload());
 
-      if (r.ok) { window.location = r.data.receipt_url; return; }
+      if (r.ok) {
+        // Do not leave a completed cart in the browser's Back history.
+        window.location.replace(r.data.receipt_url + '#pos-checkout');
+        return;
+      }
       showError(r.data.error || 'The sale could not be completed.');
     } catch (err) {
       showError(err.message || 'Could not complete checkout.');

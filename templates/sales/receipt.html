@@ -11,7 +11,7 @@
 </style></head><body>
 <div class="no-print text-center mt-3">
   <button class="btn btn-primary" onclick="window.print()"><i class="fa-solid fa-print me-1"></i>Print</button>
-  {% if perms.accounts.use_pos or restricted_workspace %}<a class="btn btn-success" href="{% url 'sales:pos' %}"><i class="fa-solid fa-cash-register me-1"></i>New sale</a>{% endif %}
+  {% if request.pos_revision or perms.accounts.use_pos or restricted_workspace %}<a id="new-sale" class="btn btn-success" href="{% url 'sales:pos' %}"><i class="fa-solid fa-cash-register me-1"></i>New sale</a>{% endif %}
   {% if perms.accounts.view_sales %}<a class="btn btn-secondary" href="{% url 'sales:sale_detail' sale.pk %}">Details</a>{% endif %}
 </div>
 <div class="receipt">
@@ -66,5 +66,19 @@
   <hr>
   <div class="text-center">{% if sale.loyalty_points_earned %}Points earned: {{ sale.loyalty_points_earned }}<br>{% endif %}{{ store.receipt_footer }}</div>
 </div>
-{% if request.GET.print %}<script>window.addEventListener('load', function () { window.print(); });</script>{% endif %}
+{% if request.GET.print %}
+<script>
+  window.addEventListener('load', function () {
+    const nextSale = document.getElementById('new-sale');
+    if (nextSale && window.location.hash === '#pos-checkout') {
+      // Closing the print dialog (including Cancel) leaves the sale completed.
+      // Keep New sale available if the browser never emits afterprint.
+      window.addEventListener('afterprint', function () {
+        window.location.replace(nextSale.href);
+      }, {once: true});
+    }
+    window.print();
+  }, {once: true});
+</script>
+{% endif %}
 </body></html>
