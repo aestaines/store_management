@@ -33,6 +33,12 @@ The 12 definitions describe planned or development workspaces. Grouping modules 
 
 The metadata baseline at [7e39060](https://github.com/aestaines/store_management/actions/runs/51903655777) passed all four CI jobs. The integration passed five metadata and four command tests in isolated Django with SQLite and fixture routes. Verify the integration commit separately in project CI before acceptance.
 
+### APP-01B industry and suite grouping
+
+[APP-01A CI](https://github.com/aestaines/store_management/actions/runs/51904802999) passed on 542e3da. The read-only `--applications` JSON now adds `suites` and `industries`. Each suite references application keys. Each industry references suites and lists distinct application keys in registry order. Inventory belongs to both Retail Management and Supply Chain. Adding a suite to an industry never changes a plan, activates an application or grants access.
+
+Edit `apps/core/application_groups.py` to adjust the initial groupings. Built-in synchronization validates both levels before writing. Run `python manage.py test apps.core.test_application_registry apps.core.test_application_sync` to check the contract. Eleven tests passed in isolated SQLite with fixture routes. APP-01C will filter the catalog for the selected business and user before display.
+
 ## Product delivery sequence
 
 | Stage | Scope | Dependency / exit criterion |

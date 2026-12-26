@@ -65,3 +65,32 @@ class ApplicationSyncTests(TestCase):
         self.assertFalse(pos.enabled)
         self.assertEqual(pos.label_override, "Till")
         self.assertSetEqual(set(pos.plans.values_list("pk", flat=True)), plans)
+
+    def test_catalog_reuses_keys_and_deduplicates_in_application_order(self):
+        with self.assertNumQueries(0):
+            data = json.loads(self.run_sync("--applications"))
+        keys = [app["key"] for app in data["applications"]]
+        suites = {row["key"]: row["applications"] for row in data["suites"]}
+        self.assertIn("inventory", suites["retail"])
+        self.assertIn("inventory", suites["supply"])
+        self.assertEqual(set(keys), set().union(*suites.values()))
+        for industry in data["industries"]:
+            expected = set().union(*(suites[key] for key in industry["suites"]))
+            self.assertEqual(industry["applications"], [key for key in keys if key in expected])
+        self.assertTrue(all(app["status"] in {"planned", "development"} for app in data["applications"]))
+
+    def test_bad_groups_block_sync_before_writes(self):
+        from . import application_groups as groups
+
+        for name in ("SUITES", "INDUSTRIES"):
+            first = getattr(groups, name)[0]
+            for invalid in (
+                (first, first), (replace(first, label=" "),), (replace(first, key="Bad!"),),
+                (replace(first, members=()),), (replace(first, members=("missing",)),),
+                (replace(first, members=first.members * 2),),
+            ):
+                with self.subTest(name=name, invalid=invalid), patch.object(groups, name, invalid):
+                    for flags in ((), ("--apply",), ("--applications",)):
+                        with self.assertRaises(CommandError):
+                            self.run_sync(*flags)
+                    self.assertEqual(self.snapshot(), self.before)

@@ -7,6 +7,7 @@ from django.urls import NoReverseMatch, reverse
 from apps.accounts.business_permissions import DELEGABLE_PERMISSIONS
 from apps.accounts.roles import MODULE_PERMISSIONS
 from . import application_registry
+from .application_groups import catalog_groups
 from .models import RegisteredModule
 from .module_manifests import PLUGINS, SETUP
 
@@ -83,10 +84,15 @@ def validate(plugins):
     return definitions
 
 
-def deployment_manifest():
+def grouped_deployment_manifest():
     """Validate the built-in module and application contracts together."""
     modules = validate(PLUGINS)
     applications = application_registry.validate_applications(application_registry.APPLICATIONS, modules)
+    return modules, applications, catalog_groups(applications)
+
+
+def deployment_manifest():
+    modules, applications, _ = grouped_deployment_manifest()
     return modules, applications
 
 
