@@ -5,8 +5,8 @@
   <summary class="btn btn-light btn-sm d-flex align-items-center gap-2">
     <i class="fa-solid fa-building"></i>
     <span class="text-start text-truncate">
-      <small class="d-none d-md-block text-truncate">{{ workspace_business.registered_name|default:"AESBizNiz ERP" }}</small>
-      <strong>{% if strict_workspace_branch %}{{ strict_workspace_branch.name }} ({{ strict_workspace_branch.code }}){% elif workspace_business %}Business workspace{% else %}Choose business{% endif %}</strong>
+      <small class="d-none d-md-block text-truncate">{{ workspace_business.code|default:"AESBizNiz ERP" }}</small>
+      <strong>{% if strict_workspace_branch %}{{ strict_workspace_branch.name }} ({{ strict_workspace_branch.code }}){% elif workspace_business and branch_choices %}Choose branch{% elif workspace_business %}Business workspace{% else %}Choose business{% endif %}</strong>
     </span><i class="fa-solid fa-chevron-down"></i>
   </summary>
   <div class="workspace-panel shadow p-3">

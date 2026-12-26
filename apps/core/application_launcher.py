@@ -22,7 +22,7 @@ def launcher_cards(*, applications, visible, reviewed, browse, status_for):
             if href not in visible and not browse:
                 continue
             status = status_for(key)
-            card = {"label": module["label"], "icon": app.icon, "workspace": app.label}
+            card = {"workspace_key": app.key, "label": module["label"], "icon": app.icon, "workspace": app.label}
             if status.ready and href in visible:
                 cards["available"].append(dict(card, href=href))
             elif browse and status.reason == "outside_plan" and key in {"aes.retail.inventory", "aes.retail.catalog"}:

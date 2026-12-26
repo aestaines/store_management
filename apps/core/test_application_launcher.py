@@ -41,3 +41,22 @@ class LauncherTests(TestCase):
         for reason in ("ready", "outside_plan"):
             cards = self.cards(browse=True, reason=reason, state="maintenance")
             self.assertFalse(cards["available"] or cards["locked"])
+
+    def test_two_authorized_destinations_share_one_workspace_card(self):
+        from django.template import Context, Engine
+        from django.template.loader_tags import BlockNode
+
+        routes = {"personnel": "accounts:business_user_list", "settings": "stores:settings"}
+        cards = launcher_cards(
+            applications=APPLICATIONS, visible={reverse(route) for route in routes.values()},
+            reviewed={f"aes.platform.{key}": {"route": route, "label": key, "status": "released"}
+                      for key, route in routes.items()},
+            browse=True, status_for=lambda key: SimpleNamespace(ready=True, reason="ready"),
+        )
+        template = Engine.get_default().get_template("stores/business_workspace_home.html")
+        content = next(block for block in template.nodelist.get_nodes_by_type(BlockNode)
+                       if block.name == "content")
+        html = content.nodelist.render(Context({"launcher": cards}))
+        self.assertEqual(html.count('data-workspace="business_admin"'), 1)
+        for route in routes.values():
+            self.assertIn(f'href="{reverse(route)}"', html)

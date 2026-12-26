@@ -1,19 +1,19 @@
 {% extends "base.html" %}
-{% block title %}{{ business.registered_name }}{% endblock %}
-{% block heading %}{{ business.registered_name }}{% endblock %}
-{% block heading_detail %}<p class="mb-0">{{ business.code }} · Business workspace</p>{% endblock %}
+{% block title %}{{ business.code }} · {{ business.registered_name }}{% endblock %}
+{% block heading %}{{ business.code }}{% endblock %}
+{% block heading_detail %}<p class="mb-0">{{ business.registered_name }} · Business workspace</p>{% endblock %}
 {% block heading_actions %}<a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_choose' %}"><i class="fa-solid fa-building me-1"></i>Change business</a>{% endblock %}
 {% block content %}
 <div class="card mb-4"><div class="card-body d-flex flex-wrap align-items-center gap-3">
   <i class="fa-solid fa-location-dot text-primary fs-4" aria-hidden="true"></i>
   {% if strict_workspace_branch %}
-    <div class="me-auto"><span class="small text-secondary d-block">Operational branch</span>
+    <div class="me-auto"><span class="small text-body d-block">Operational branch</span>
       <strong>{{ strict_workspace_branch.name }} · {{ strict_workspace_branch.code }}</strong></div>
     <form method="post" action="{% url 'stores:workspace_switch' %}">{% csrf_token %}
       <button class="btn btn-outline-secondary btn-sm" name="branch" value="">Clear branch</button>
     </form>
   {% elif available_branches %}
-    <span>Choose a branch from the top bar to see your branch applications.</span>
+    <span>Select <strong>Choose branch</strong> in the top bar to see branch applications.</span>
   {% else %}
     <span>No branches are available. You can still use your business workspace.</span>
   {% endif %}
@@ -21,19 +21,27 @@
 <section aria-labelledby="my-apps">
   <h2 class="h5 mb-3" id="my-apps">My applications</h2>
   <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 g-3">
-    {% for card in launcher.available %}
+    {% regroup launcher.available by workspace_key as workspaces %}
+    {% for group in workspaces %}
       <div class="col">
-        <a class="card h-100 text-decoration-none text-body" href="{{ card.href }}">
-          <div class="card-body d-flex align-items-center gap-3">
-            <span class="bg-primary text-white rounded-3 p-3"><i class="fa-solid {{ card.icon }} fa-fw" aria-hidden="true"></i></span>
-            <div class="me-auto"><small class="text-secondary">{{ card.workspace }}</small>
-              <strong class="d-block">{{ card.label }}</strong></div>
-            <i class="fa-solid fa-arrow-right text-primary" aria-hidden="true"></i>
+        <article class="card h-100" data-workspace="{{ group.grouper }}">
+          <div class="card-body">
+            <h3 class="h6 d-flex align-items-center gap-3 mb-3">
+              <span class="bg-primary text-white rounded-3 p-2"><i class="fa-solid {{ group.list.0.icon }} fa-fw" aria-hidden="true"></i></span>
+              {{ group.list.0.workspace }}
+            </h3>
+            <div class="list-group list-group-flush">
+              {% for card in group.list %}
+                <a class="list-group-item list-group-item-action d-flex align-items-center justify-content-between gap-2 py-3" href="{{ card.href }}">
+                  {{ card.label }}<i class="fa-solid fa-arrow-right fa-sm" aria-hidden="true"></i>
+                </a>
+              {% endfor %}
+            </div>
           </div>
-        </a>
+        </article>
       </div>
     {% empty %}
-      <p class="col-12 w-100 text-secondary">No application shortcuts are available in this workspace.</p>
+      <p class="col-12 w-100 text-body">No application shortcuts are available in this workspace.</p>
     {% endfor %}
   </div>
 </section>
@@ -46,8 +54,8 @@
   <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 g-3">
     {% for card in launcher.locked %}
       <div class="col"><div class="card h-100"><div class="card-body">
-        <i class="fa-solid fa-lock text-secondary me-2" aria-hidden="true"></i><strong>{{ card.label }}</strong>
-        <small class="d-block mt-2 text-secondary">{{ card.workspace }} · Requires a plan that includes this module and its dependencies.</small>
+        <i class="fa-solid fa-lock text-body me-2" aria-hidden="true"></i><strong>{{ card.label }}</strong>
+        <small class="d-block mt-2 text-body">{{ card.workspace }} · Requires a plan that includes this module and its dependencies.</small>
       </div></div></div>
     {% endfor %}
   </div>
@@ -59,8 +67,8 @@
   <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 g-3 mt-1">
     {% for app in launcher.upcoming %}
       <div class="col"><div class="card h-100"><div class="card-body">
-        <i class="fa-solid {{ app.icon }} text-secondary me-2" aria-hidden="true"></i><strong>{{ app.label }}</strong>
-        <small class="d-block mt-2 text-secondary">{{ app.description }}</small>
+        <i class="fa-solid {{ app.icon }} text-body me-2" aria-hidden="true"></i><strong>{{ app.label }}</strong>
+        <small class="d-block mt-2 text-body">{{ app.description }}</small>
       </div></div></div>
     {% endfor %}
   </div>
