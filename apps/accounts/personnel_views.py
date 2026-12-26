@@ -20,10 +20,11 @@ from .personnel_forms import personnel_manageable_entities
 
 @access_required()
 def personnel_list(request):
-    entities = business_entities_for_user(request.user)
+    from .business_user_scope import business_user_scope
+    entities, selected = business_user_scope(request)
     if not request.user.is_active or (not request.user.is_superuser and not entities.exists()):
         raise PermissionDenied
-    entity = request.GET.get("business", "")
+    entity = str(selected.pk) if selected else request.GET.get("business", "")
     if entity and (not entity.isdecimal() or not entities.filter(pk=entity).exists()):
         raise PermissionDenied
     q = request.GET.get("q", "").strip()
@@ -73,7 +74,7 @@ def personnel_list(request):
     return render(request, "accounts/personnel_list.html", {
         "can_add_personnel": manageable.exists(),
         "can_bulk": any(has_business_permission(request.user, e, "staff_access.manage") for e in manageable),
-        **pagination, "entities": entities,
+        **pagination, "entities": entities, "selected_business": selected,
         "business": entity, "q": q, "position": position, "status": status,
         "positions": positions.select_related("business_entity").order_by("title", "pk"),
     })

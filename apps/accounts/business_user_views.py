@@ -5,17 +5,18 @@ from django.shortcuts import render
 from django.views.decorators.http import require_GET
 from apps.core.decorators import access_required
 from apps.core.utils import listing_pagination
-from .business_access import business_entities_for_user
 from .models import BusinessEntityStaffMembership, BusinessEntityMembership, PersonnelPhoto
 
 
 @access_required()
 @require_GET
 def business_user_list(request):
-    entities = business_entities_for_user(request.user)
+    from .business_user_scope import business_user_scope
+    entities, selected = business_user_scope(request)
     if not request.user.is_active or (not request.user.is_superuser and not entities.exists()):
         raise PermissionDenied
-    business = request.GET.get("business", "")
+    business = str(selected.pk) if selected else request.GET.get("business", "")
+    options = entities
     if business:
         if not business.isdecimal() or not entities.filter(pk=business).exists():
             raise PermissionDenied
@@ -52,5 +53,5 @@ def business_user_list(request):
     page_obj.object_list = rows
     return render(request, "accounts/business_user_list.html", {
         **pagination, "q": q, "business": business,
-        "entities": business_entities_for_user(request.user),
+        "entities": options, "selected_business": selected,
     })

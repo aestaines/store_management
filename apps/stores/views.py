@@ -636,9 +636,11 @@ def business_entity_assign_owner(request, pk):
 @access_required()
 @require_GET
 def business_administrators(request, pk):
-    from apps.accounts.business_access import business_entities_for_user, can_manage_business_administrators
+    from apps.accounts.business_access import can_manage_business_administrators
+    from apps.accounts.business_user_scope import business_user_scope
 
-    entity = get_object_or_404(business_entities_for_user(request.user).select_related("primary_owner"), pk=pk)
+    entities, selected = business_user_scope(request)
+    entity = get_object_or_404(entities.select_related("primary_owner"), pk=pk)
     from django.db.models import Count
     memberships = entity.memberships.select_related("user").annotate(permission_count=Count("permission_grants")).order_by("role", "user__username")
     from django.utils import timezone
@@ -649,7 +651,7 @@ def business_administrators(request, pk):
                           active=Q(is_active=True, user__is_active=True))
     return render(request, "stores/business_administrators.html", {
         **pagination,
-        "invitations": invitations,
+        "invitations": invitations, "selected_business": selected,
         "entity": entity, "memberships": pagination["page_obj"],
         "can_manage": can_manage,
     })
@@ -657,9 +659,12 @@ def business_administrators(request, pk):
 @access_required()
 @require_GET
 def business_administrator_index(request):
-    from apps.accounts.business_access import business_entities_for_user
+    from apps.accounts.business_user_scope import business_user_scope
 
-    entities = business_entities_for_user(request.user).select_related("primary_owner").order_by("registered_name", "pk")
+    entities, selected = business_user_scope(request)
+    if selected:
+        return redirect("stores:business_administrators", pk=selected.pk)
+    entities = entities.select_related("primary_owner").order_by("registered_name", "pk")
     if not request.user.is_active or (not request.user.is_superuser and not entities.exists()):
         raise PermissionDenied
     pagination = _listing(request, entities, ("registered_name", "code", "primary_owner__username",

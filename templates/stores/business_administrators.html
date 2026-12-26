@@ -3,7 +3,9 @@
 {% block heading %}Business Users{% endblock %}
 {% block content %}
 {% include "accounts/includes/business_user_tabs.html" with tab="administrators" business=entity.pk only %}
+{% if not selected_business %}
 <div class="mb-3"><a class="btn btn-sm btn-outline-secondary" href="{% url 'stores:business_administrator_index' %}"><i class="fa-solid fa-arrow-left me-1"></i>Back to businesses</a></div>
+{% endif %}
 {% if invitations %}
 <section class="card mb-3" aria-label="Pending invitations">
   <div class="card-header">Pending invitations</div>

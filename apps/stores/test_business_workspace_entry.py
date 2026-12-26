@@ -228,3 +228,42 @@ class BusinessWorkspaceEntryTests(TestCase):
         response = self.client.get(self.home)
         self.assertNotContains(response, "Outside your plan")
         self.assertNotContains(response, reverse("catalog:product_list"))
+
+    def test_business_user_tabs_follow_workspace_without_branch(self):
+        self.make_personnel()
+        self.choose_a()
+        directory = reverse("accounts:business_user_list")
+        personnel = reverse("accounts:personnel_list")
+        index = reverse("stores:business_administrator_index")
+        admins = reverse("stores:business_administrators", args=[self.a.pk])
+        response = self.client.get(directory)
+        self.assertNotContains(response, "All authorized businesses")
+        self.assertEqual({row["business_entity_id"] for row in response.context["page_obj"]}, {self.a.pk})
+        self.assertContains(response, admins)
+        self.assertRedirects(self.client.get(index), admins)
+        self.assertContains(self.client.get(personnel), self.worker.username)
+        for url in (directory, personnel, index):
+            self.assertEqual(self.client.get(url, {"business": self.b.pk}).status_code, 403)
+        self.assertEqual(self.client.get(reverse("stores:business_administrators", args=[self.b.pk])).status_code, 404)
+
+        self.assertRedirects(self.client.post(self.select, {"business": self.b.pk}), self.home,
+                             fetch_redirect_response=False)
+        response = self.client.get(directory, {"business": ""})
+        self.assertEqual({row["business_entity_id"] for row in response.context["page_obj"]}, {self.b.pk})
+        self.assertNotContains(self.client.get(personnel), self.worker.username)
+        self.assertEqual(self.client.get(admins).status_code, 404)
+        self.assertEqual(self.client.get(directory, {"business": self.a.pk}).status_code, 403)
+
+    def test_business_user_tabs_require_selection(self):
+        self.client.force_login(self.owner)
+        for name in ("accounts:business_user_list", "accounts:personnel_list",
+                     "stores:business_administrator_index"):
+            self.assertEqual(self.client.get(reverse(name)).status_code, 403)
+
+    @override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=False)
+    def test_legacy_directory_retains_business_filter(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("accounts:business_user_list"))
+        self.assertContains(response, "All authorized businesses")
+        self.assertEqual({row["business_entity_id"] for row in response.context["page_obj"]},
+                         {self.a.pk, self.b.pk})
