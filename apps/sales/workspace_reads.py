@@ -24,7 +24,7 @@ def sales_page(request, workspace, route, wide, pk=None):
             actions.append({"label": "View", "url": detail, "icon": "fa-eye"})
         return render_list(request, rows, title=title, subtitle=subtitle, columns=columns,
                            actions=actions, filters=filters, search_placeholder=search,
-                           searchable=bool(search), per_page=30)
+                           searchable=bool(search), per_page=25)
 
     if route in {"sales:sale_list", "sales:sale_detail"}:
         if not wide:
