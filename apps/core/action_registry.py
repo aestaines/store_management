@@ -121,7 +121,24 @@ POS_ACTIONS = (
     ActionContract(POS, "terminal", "wholesale", "Use wholesale prices"),
 )
 
-ACTION_CONTRACTS = INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS
+SUPPLIERS = "aes.retail.suppliers"
+PURCHASES = "aes.retail.purchases"
+PURCHASING_ACTIONS = (
+    ActionContract(SUPPLIERS, "directory", "view", "View business suppliers"),
+    ActionContract(SUPPLIERS, "directory", "create", "Add suppliers"),
+    ActionContract(SUPPLIERS, "directory", "update", "Edit supplier details"),
+    ActionContract(SUPPLIERS, "directory", "status", "Activate or deactivate suppliers"),
+    ActionContract(PURCHASES, "orders", "view", "View branch orders and purchase costs"),
+    ActionContract(PURCHASES, "orders", "create", "Create drafts"),
+    ActionContract(PURCHASES, "orders", "update", "Edit draft orders"),
+    ActionContract(PURCHASES, "orders", "submit", "Submit for approval"),
+    ActionContract(PURCHASES, "orders", "cancel", "Cancel open orders"),
+    ActionContract(PURCHASES, "approvals", "approve", "Approve another buyer’s order (requires Purchase orders view)"),
+    ActionContract(PURCHASES, "receipts", "view", "View branch goods receipts"),
+    ActionContract(PURCHASES, "receipts", "receive", "Receive approved orders into stock (requires Purchase orders view)"),
+)
+
+ACTION_CONTRACTS = INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
 
 BY_KEY = build_action_index(ACTION_CONTRACTS)
 

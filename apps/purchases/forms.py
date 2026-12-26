@@ -22,13 +22,13 @@ class OrderForm(BootstrapFormMixin, forms.Form):
                                   widget=forms.NumberInput(attrs={'step': 1}))
     notes = forms.CharField(max_length=255, required=False)
 
-    def __init__(self, *args, user, **kwargs):
+    def __init__(self, *args, user, branch=None, **kwargs):
         super().__init__(*args, **kwargs)
-        scope = PurchaseScope(user)
+        scope = PurchaseScope(user, branch=branch)
         self.fields["warehouse"].queryset = scope.warehouses.filter(is_active=True, store__is_active=True).select_related("store")
         self.fields["supplier"].queryset = scope.suppliers.filter(is_active=True)
         # editing: keep a supplier that was deactivated since the draft was made
-        if self.initial.get("supplier"):
+        if branch is None and self.initial.get("supplier"):
             self.fields["supplier"].queryset = scope.suppliers.filter(is_active=True) | scope.suppliers.filter(pk=self.initial["supplier"])
 
     def clean_discount_amount(self):

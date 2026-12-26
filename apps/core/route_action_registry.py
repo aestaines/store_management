@@ -6,7 +6,7 @@ or replace existing runtime authorization.
 
 from types import MappingProxyType
 
-from .action_registry import CATALOG, INVENTORY, SALES, action_for
+from .action_registry import CATALOG, INVENTORY, SALES, PURCHASES, SUPPLIERS, action_for
 
 
 def build_route_index(entries):
@@ -92,8 +92,26 @@ SALES_ROUTES = (
     ("sales:invoice_series_list", READ, SALES, "invoice_series", "view"),
 )
 
+PURCHASING_ROUTES = (
+    ("suppliers:supplier_list", READ, SUPPLIERS, "directory", "view"),
+    ("suppliers:supplier_detail", READ, SUPPLIERS, "directory", "view"),
+    ("suppliers:supplier_create", FORM, SUPPLIERS, "directory", "create"),
+    ("suppliers:supplier_edit", FORM, SUPPLIERS, "directory", "update"),
+    ("suppliers:supplier_toggle", POST, SUPPLIERS, "directory", "status"),
+    ("purchases:order_list", READ, PURCHASES, "orders", "view"),
+    ("purchases:order_detail", READ, PURCHASES, "orders", "view"),
+    ("purchases:order_create", FORM, PURCHASES, "orders", "create"),
+    ("purchases:order_edit", FORM, PURCHASES, "orders", "update"),
+    ("purchases:order_submit", POST, PURCHASES, "orders", "submit"),
+    ("purchases:order_approve", POST, PURCHASES, "approvals", "approve"),
+    ("purchases:order_cancel", POST, PURCHASES, "orders", "cancel"),
+    ("purchases:order_receive", FORM, PURCHASES, "receipts", "receive"),
+    ("purchases:receipt_list", READ, PURCHASES, "receipts", "view"),
+    ("purchases:receipt_detail", READ, PURCHASES, "receipts", "view"),
+)
+
 ROUTE_ACTIONS = build_route_index(
-    INVENTORY_ROUTES + CATALOG_ROUTES + SALES_ROUTES
+    INVENTORY_ROUTES + CATALOG_ROUTES + SALES_ROUTES + PURCHASING_ROUTES
 )
 
 

@@ -12,12 +12,17 @@ from .action_registry import (
     INVENTORY,
     SALES,
     POS,
+    PURCHASES, SUPPLIERS,
 )
 
 from .page_registry import BY_KEY as PAGES
 
 
 PAGE_ACTION_BINDINGS = (
+    ("purchasing.suppliers", SUPPLIERS, "directory", ("view", "create", "update", "status",)),
+    ("purchases.orders", PURCHASES, "orders", ("view", "create", "update", "submit", "cancel",)),
+    ("purchases.approvals", PURCHASES, "approvals", ("approve",)),
+    ("purchases.receiving", PURCHASES, "receipts", ("view", "receive",)),
     ("pos.checkout", POS, "terminal", ("view", "checkout", "select_customer", "discount", "wholesale")),
     ("sales.transactions", SALES, "transactions", ("view", "view_branch")),
     ("sales.held", SALES, "held", ("view", "view_branch", "hold", "resume", "discard")),

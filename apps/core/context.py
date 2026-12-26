@@ -134,7 +134,9 @@ def app_context(request):
                         from . import store_pos
                         if store_pos.ready():
                             allowed.add(reverse("sales:pos"))
-                        from . import store_sales
+                        from . import store_sales, store_purchasing
+                        if store_purchasing.enabled():
+                            allowed.update(reverse(name) for name in store_purchasing.TOOLS)
                         if store_sales.enabled():
                             allowed.update(reverse(name) for name in store_sales.TOOLS)
                         if catalog_enabled():
@@ -164,7 +166,7 @@ def app_context(request):
         if ctx["business_workspace_enabled"] and ctx.get("workspace_business"):
             from .application_launcher import STORE_HOME, application_navigation, business_launcher
             if (current in ("stores:business_workspace_home", STORE_HOME, "inventory:overview", "dashboard:index")
-                    or current.startswith(("catalog:", "inventory:", "sales:"))) and not getattr(request, "business_only_personnel", False):
+                    or current.startswith(("catalog:", "inventory:", "sales:", "suppliers:", "purchases:"))) and not getattr(request, "business_only_personnel", False):
                 ctx["launcher"] = business_launcher(user, ctx)
             application_navigation(ctx, current)
         ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)

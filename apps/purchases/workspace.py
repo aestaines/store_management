@@ -1,0 +1,240 @@
+"""Purchasing in the validated business and operational branch."""
+from decimal import Decimal
+
+from django import forms
+from django.contrib import messages
+from django.core import signing
+from django.core.exceptions import PermissionDenied
+from django.db import IntegrityError
+from django.http import JsonResponse
+from django.db.models import Q
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+
+from apps.audit_logs import services as audit
+from apps.audit_logs.models import AuditLog
+from apps.core.crud import render_list, save_form_with_audit
+from apps.core.lifecycle import reason
+from apps.core.store_purchasing import visible
+from apps.core.tables import Column, choice_filter
+from apps.suppliers.forms import SupplierForm, SUPPLIER_FIELDS
+from apps.suppliers.models import Supplier
+from . import services
+from .forms import OrderForm
+from .models import PurchaseOrder
+from .scope import PurchaseScope
+
+
+def version(obj):
+    return signing.Signer(salt="purchasing").sign_object(
+        [obj._meta.label, obj.pk, obj.updated_at.isoformat()] if obj and obj.pk else ["new"])
+
+
+def check_version(request, obj):
+    value = version(obj)
+    if request.method == "POST" and request.POST.get("version") != value:
+        raise PermissionDenied("This record changed. Reopen it before continuing.")
+    return value
+
+
+def purchasing_page(request, scope, branch, route, pk):
+    access = PurchaseScope(request.user, branch=branch)
+    post = request.method == "POST"
+    query = request.GET.get("q", "").strip()[:100]
+    ctx = {"revision": scope.revision, "branch": branch}
+
+    def can(name, method="GET"):
+        return visible(request.user, scope, name, method)
+
+    def listing(rows, title, columns, detail, new=None, label="", filters=()):
+        return render_list(request, rows, title=title, subtitle=branch.name, columns=columns,
+                           filters=filters, search_placeholder="Search " + title.lower(),
+                           create_url=reverse(new) if new and can(new) else None, create_label=label,
+                           actions=[{"label": "View", "url": detail, "icon": "fa-eye"}], per_page=25)
+
+    if route.startswith("suppliers:"):
+        rows = access.suppliers
+        if route == "suppliers:supplier_list":
+            if query:
+                rows = rows.filter(Q(name__icontains=query) | Q(contact_person__icontains=query)
+                                   | Q(phone__icontains=query))
+            return listing(rows, "Suppliers", [
+                Column("Supplier", "name", "link", link="suppliers:supplier_detail"),
+                Column("Contact", "contact_person"), Column("Phone", "phone"),
+                Column("Terms", "get_payment_terms_display"), Column("Active", "is_active", "bool"),
+            ], "suppliers:supplier_detail", "suppliers:supplier_create", "Add supplier")
+        if post:
+            rows = rows.select_for_update()
+        obj = get_object_or_404(rows, pk=pk) if pk else Supplier(business_entity_id=scope.business_id)
+        ctx.update(supplier=obj, version=check_version(request, obj))
+        if route == "suppliers:supplier_detail":
+            ctx.update(edit=can("suppliers:supplier_edit"), toggle=can("suppliers:supplier_toggle", "POST"),
+                       blocked=reason(obj))
+            return render(request, "purchases/workspace_supplier.html", ctx)
+        if route == "suppliers:supplier_toggle":
+            if reason(obj):
+                messages.error(request, reason(obj))
+            else:
+                obj.is_active = not obj.is_active
+                obj.save(update_fields=["is_active", "updated_at"])
+                audit.record(audit.Action.UPDATE, "suppliers", request=request, instance=obj,
+                             old={"is_active": not obj.is_active}, new={"is_active": obj.is_active})
+            return redirect("suppliers:supplier_detail", pk=obj.pk)
+        old = audit.snapshot(obj, SUPPLIER_FIELDS) if pk else {}
+        form = SupplierForm(request.POST if post else None, instance=obj)
+        form.fields.pop("is_active")
+        if post and form.is_valid():
+            try:
+                saved = save_form_with_audit(request, form, module="suppliers", fields=SUPPLIER_FIELDS,
+                                             old=old, label="Supplier")
+            except IntegrityError:
+                form.add_error("name", "Unable to save this supplier. Check for a duplicate name.")
+            else:
+                messages.success(request, "Supplier saved.")
+                return redirect("suppliers:supplier_detail", pk=saved.pk)
+        return render(request, "purchases/workspace_supplier.html", dict(ctx, form=form))
+
+    if route == "purchases:receipt_list":
+        rows = access.receipts().select_related("purchase_order__supplier", "warehouse")
+        if query:
+            rows = rows.filter(Q(number__icontains=query) | Q(purchase_order__number__icontains=query)
+                               | Q(purchase_order__supplier__name__icontains=query))
+        return listing(rows, "Receiving", [
+            Column("Receipt", "number", "link", link="purchases:receipt_detail"),
+            Column("Order", "purchase_order.number"), Column("Supplier", "purchase_order.supplier.name"),
+            Column("Location", "warehouse.name"), Column("Received", "received_at", "datetime"),
+        ], "purchases:receipt_detail")
+    if route == "purchases:receipt_detail":
+        receipt = get_object_or_404(access.receipts(), pk=pk)
+        items = receipt.items.filter(po_item__purchase_order_id=receipt.purchase_order_id).select_related(
+            "po_item__variant__product", "po_item__unit")
+        return render(request, "purchases/workspace_receipt.html", dict(ctx, receipt=receipt, items=items))
+
+    orders = access.orders().select_related("supplier", "warehouse")
+    if route == "purchases:order_list":
+        if query:
+            orders = orders.filter(Q(number__icontains=query) | Q(supplier__name__icontains=query))
+        if request.GET.get("status"):
+            orders = orders.filter(status=request.GET["status"])
+        return listing(orders, "Purchase orders", [
+            Column("Order", "number", "link", link="purchases:order_detail"),
+            Column("Supplier", "supplier.name"), Column("Location", "warehouse.name"),
+            Column("Date", "order_date", "date"), Column("Total", "total", "money"),
+            Column("Status", "status", "status"),
+        ], "purchases:order_detail", "purchases:order_create", "New purchase order",
+            [choice_filter(request, "status", "All statuses", PurchaseOrder.Status.choices)])
+    po = get_object_or_404(orders.select_for_update() if post else orders, pk=pk) if pk else None
+    ctx.update(po=po, version=check_version(request, po))
+    if route in {"purchases:order_create", "purchases:order_edit"}:
+        if po and not po.is_draft:
+            raise PermissionDenied
+        return draft(request, ctx, access)
+    items = list(po.items.select_related("variant__product", "unit"))
+    ctx["items"] = items
+    if route == "purchases:order_receive":
+        return receive(request, ctx)
+    pending = po.status == PurchaseOrder.Status.PENDING
+    independent = pending and po.created_by_id and po.created_by_id != request.user.pk and not AuditLog.objects.filter(
+        module="purchases", record_type=po._meta.label, record_id=str(po.pk),
+        action=audit.Action.PURCHASE, user=request.user).exists()
+    if route == "purchases:order_detail":
+        ctx.update(edit=po.is_draft and can("purchases:order_edit"),
+                   submit=po.is_draft and can("purchases:order_submit", "POST"),
+                   approve=independent and can("purchases:order_approve", "POST"),
+                   cancel=po.can_cancel and can("purchases:order_cancel", "POST"),
+                   receive=po.can_receive and can("purchases:order_receive"))
+        return render(request, "purchases/workspace_order.html", ctx)
+    if route == "purchases:order_approve" and not independent:
+        raise PermissionDenied
+    transition = {"purchases:order_submit": services.submit, "purchases:order_approve": services.approve,
+                  "purchases:order_cancel": services.cancel}[route]
+    try:
+        if transition != services.cancel and (not po.supplier.is_active or not po.warehouse.is_active):
+            raise services.PurchaseError("Choose an active supplier and location before proceeding.")
+        updated = transition(po, request.user, request, branch=branch)
+        messages.success(request, f"{po.number} · {updated.get_status_display()}")
+    except services.PurchaseError as exc:
+        messages.error(request, str(exc))
+    return redirect("purchases:order_detail", pk=po.pk)
+
+
+class DraftLine(forms.Form):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name, field in self.fields.items():
+            field.widget.attrs.update({"class": "form-control", "aria-label": name.replace("_", " ")})
+
+
+    sku = forms.CharField(max_length=40, widget=forms.TextInput(attrs={"list": "choices", "autocomplete": "off", "placeholder": "Search name or SKU"}))
+    quantity = forms.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal("0.001"))
+    unit_cost = forms.DecimalField(max_digits=14, decimal_places=4, min_value=0)
+
+
+def draft(request, ctx, access):
+    branch, po = ctx["branch"], ctx["po"]
+    data = request.POST if request.method == "POST" else None
+    initial = {name: getattr(po, name + "_id" if name in ("supplier", "warehouse") else name)
+               for name in OrderForm.base_fields} if po else {}
+    form = OrderForm(data, initial=initial, user=request.user, branch=branch)
+    for name in ("discount_amount", "tax_rate"):
+        form.fields[name].widget.attrs["step"] = "0.01"
+    previous = [{"sku": i.variant.sku, "quantity": i.quantity, "unit_cost": i.unit_cost}
+                for i in po.items.select_related("variant")] if po else []
+    line_set = forms.formset_factory(DraftLine, extra=0, min_num=1, validate_min=True, max_num=100,
+                                     validate_max=True, absolute_max=100, can_delete=True)
+    lines = line_set(data, initial=previous, prefix="lines")
+    variants = access.variants.filter(is_active=True, product__is_active=True).select_related(
+        "product", "product__base_unit", "product__purchase_unit")
+    if data is None and "lookup" in request.GET:
+        if request.headers.get("X-Workspace-Revision") != ctx["revision"]:
+            raise PermissionDenied
+        term = request.GET["lookup"].strip()[:80]
+        found = variants.filter(Q(sku__icontains=term) | Q(product__name__icontains=term)).order_by("sku")
+        return JsonResponse({"results": [
+            {"sku": v.sku, "label": f"{v.display_name} · {v.product.unit_for_purchase.abbreviation}"}
+            for v in found[:25]
+        ]})
+    if data is not None and form.is_valid() and lines.is_valid():
+        try:
+            entries = []
+            for line in lines.cleaned_data:
+                if not line or line.get("DELETE"):
+                    continue
+                variant = variants.filter(sku__iexact=line["sku"]).first()
+                if not variant:
+                    raise services.PurchaseError("Choose an active SKU from this business.")
+                entries.append(dict(variant=variant, quantity=line["quantity"], unit_cost=line["unit_cost"]))
+            saved = services.save_order(user=request.user, po=po, branch=branch, request=request,
+                                        lines=entries, **form.cleaned_data)
+        except services.PurchaseError as exc:
+            form.add_error(None, str(exc))
+        else:
+            messages.success(request, "Draft saved. Stock is unchanged.")
+            return redirect("purchases:order_detail", pk=saved.pk)
+    return render(request, "purchases/workspace_draft.html", dict(ctx, form=form, lines=lines))
+
+
+class ReceivedLine(forms.Form):
+    quantity = forms.DecimalField(required=False, max_digits=14, decimal_places=3, min_value=0)
+    batch = forms.CharField(required=False, max_length=60)
+    expiry = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
+
+
+def receive(request, ctx):
+    po = ctx["po"]
+    if not po.can_receive or not po.warehouse.is_active:
+        raise PermissionDenied
+    data = request.POST if request.method == "POST" else None
+    rows = [(item, ReceivedLine(data, prefix=str(item.pk))) for item in ctx["items"] if item.remaining_quantity]
+    if data is not None and all(line.is_valid() for item, line in rows):
+        entries = [dict(item=item, quantity=line.cleaned_data["quantity"], batch_number=line.cleaned_data["batch"],
+                        expiry_date=line.cleaned_data["expiry"]) for item, line in rows if line.cleaned_data["quantity"]]
+        try:
+            receipt = services.receive(po, request.user, entries, note=data.get("note", ""),
+                                       request=request, branch=ctx["branch"])
+        except (services.StockError, services.PurchaseError) as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Goods received into stock.")
+            return redirect("purchases:receipt_detail", pk=receipt.pk)
+    return render(request, "purchases/workspace_receipt.html", dict(ctx, rows=rows))

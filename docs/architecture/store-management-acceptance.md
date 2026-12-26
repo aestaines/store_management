@@ -61,7 +61,7 @@ To return to the previous route behavior, set `ERP_STORE_INVENTORY_ENABLED` to `
 |---|---|
 | Sales and POS | Run connected acceptance across checkout, held sales, proof review and partial returns |
 | Payment and invoicing | Invoice series administration, readings and closing |
-| Purchasing | Suppliers, purchase orders, approval, receiving, supplier payments and purchase returns |
+| Purchasing | Supplier payments, supplier product links, purchase returns and order printing |
 | Customers and promotions | Customer records, promotions, activation and eligibility |
 | Expenses and reporting | Expense recording, branch reports, financial visibility and exports |
 
@@ -181,3 +181,36 @@ python manage.py test apps.sales.tests --tag legacy_sales --keepdb
 The first test covers purchasing and stock transfers through services and the sale, proof and return through Django requests. It does not test the purchasing screens or authorize staff for those operations. It verifies that the movement ledger reconciles at both locations after a partial customer refund.
 
 The four role-based payment proof suites cover the fallback routes when Sales workspace is off. They are tagged separately because their cross-store expectations must never be used as acceptance criteria for the workspace. Retire them only when the corresponding fallback is removed. A full run includes both modes. A passing smoke run does not certify the complete purchasing-to-close cycle.
+
+## Suppliers, purchase orders and receiving
+
+Use the development database with ERP_BUSINESS_WORKSPACE_ENABLED and ERP_STORE_PURCHASING_ENABLED set to true. Restart Django after setting the flags. The subscription needs Suppliers for supplier records and Purchases with its dependencies for orders. Select a branch with an active warehouse.
+
+```powershell
+python manage.py sync_operational_capabilities
+python manage.py sync_operational_capabilities --apply
+python manage.py prepare_store_suppliers
+python manage.py prepare_store_suppliers --apply
+python manage.py prepare_store_purchases
+python manage.py prepare_store_purchases --apply
+```
+
+Check the target database and each preview before applying. Expect one supplier page with four actions and three purchasing pages with eight actions. These commands assign no staff permissions.
+
+| Position | Suggested access under Store Management → Purchasing |
+|---|---|
+| Supplier coordinator | Suppliers view, add, edit and status |
+| Buyer | Purchase orders view, create, edit and submit. Assign cancellation separately. |
+| Approver | Purchase orders view and Purchase approvals approve |
+| Receiver | Purchase orders view and Receiving view and receive |
+| Receiving auditor | Receiving view only |
+
+Suppliers belong to the business. Purchase orders and goods receipts belong to the selected branch. Buyers can look up active supplier names and product SKUs without permission to change supplier or product records. Order viewing includes costs. Receiving view alone lists posted deliveries without costs.
+
+1. Add a supplier. Confirm it appears at another branch of the same business and stays hidden in another business. Verify that editing cannot change status and an open order prevents deactivation.
+2. In Purchase orders create a draft with an active SKU and a destination warehouse. Edit quantities and submit. The order creator, draft editors and submitter cannot approve the order.
+3. As a separate approver, open the pending order from Purchase orders and approve it. Verify the stock balance has not changed.
+4. As a receiver, open the approved purchase order and choose Receive goods. Record part of the delivery, check the receipt and stock movement, then receive the remaining units. A stale submission must not post stock again.
+5. Revoke the receive grant. Check an already open form cannot post. Switch branch and check the old order and receipt are inaccessible.
+
+This pilot blocks unreviewed supplier and purchasing URLs while active, including linked product maintenance, printing, reverting orders to draft, supplier payments and purchase returns. Keep it off in live stores until those workflows are ready.

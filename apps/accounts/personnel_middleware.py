@@ -67,11 +67,12 @@ class RestrictedPersonnelMiddleware:
         )
         from apps.core import store_inventory
         reviewed_inventory_route |= store_inventory.enabled() and name in store_inventory.ROUTES
-        from apps.core import store_sales
+        from apps.core import store_sales, store_purchasing
         sales_read = store_sales.enabled() and name in store_sales.ROUTES
         from apps.core import store_pos
         pos_route = store_pos.enabled() and name in store_pos.ROUTES
-        reviewed_route = pos_route or sales_read or reviewed_inventory_route or reviewed_catalog_route or (
+        purchasing = store_purchasing.enabled() and name in store_purchasing.ROUTES
+        reviewed_route = purchasing or pos_route or sales_read or reviewed_inventory_route or reviewed_catalog_route or (
             enabled() and name in {"stores:workspace_switch", "stores:workspace_search"}
         )
         if not pilot and not reviewed_route and name not in ALLOWED_VIEWS and name not in ROUTES:

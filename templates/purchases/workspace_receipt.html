@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{% if receipt %}Receipt {{ receipt.number }}{% else %}Receive goods · {{ po.number }}{% endif %}{% endblock %}
+{% block heading %}{% if receipt %}Receipt {{ receipt.number }}{% else %}Receive goods · {{ po.number }}{% endif %}{% endblock %}
+{% block content %}
+<a href="{% url 'purchases:receipt_list' %}">← Receiving</a>
+<section class="card card-body mt-3">
+{% if receipt %}
+<h5>{{ receipt.purchase_order.supplier.name }} · {{ receipt.purchase_order.number }}</h5>
+<p>{{ branch.name }} · {{ receipt.warehouse.name }} · {{ receipt.received_at }}</p>
+<div class="table-responsive"><table class="table"><thead><tr><th>Product</th><th>Received</th><th>Batch</th><th>Expiry</th></tr></thead>
+<tbody>{% for i in items %}<tr><td>{{ i.po_item.variant.display_name }}</td><td>{{ i.quantity|qty }} {{ i.po_item.unit.abbreviation }}</td><td>{{ i.batch_number|default:"—" }}</td><td>{{ i.expiry_date|default:"—" }}</td></tr>{% endfor %}</tbody></table></div><p>{{ receipt.note }}</p>
+{% else %}
+<h5>{{ po.supplier.name }} · {{ branch.name }} · {{ po.warehouse.name }}</h5>
+<p>Enter only what arrived in this delivery. Leave undelivered items blank.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Item</th><th>Remaining</th><th>Received now</th><th>Batch</th><th>Expiry date</th></tr></thead>
+<tbody>{% for i, row in rows %}<tr><td>{{ i.variant.display_name }}</td><td>{{ i.remaining_quantity|qty }} {{ i.unit.abbreviation }}</td>{% for field in row %}<td>{{ field }}{{ field.errors }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+<label for="note">Delivery note</label><input class="form-control mb-3" id="note" name="note" maxlength="255" value="{{ request.POST.note }}">
+<button class="btn btn-primary">Receive into stock</button></form>
+{% endif %}</section>
+{% endblock %}

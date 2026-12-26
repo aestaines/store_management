@@ -73,13 +73,16 @@ def recalculate(po):
 
 # ------------------------------------------------------------------ create / edit
 def save_order(*, po=None, user, supplier, warehouse, order_date, expected_date, discount_amount, tax_rate, notes, lines,
-               request=None):
+               request=None, branch=None):
     """Create a draft or replace the lines of an existing draft. `lines`: dicts of variant, quantity, unit_cost."""
     if not lines:
         raise PurchaseError("Add at least one product to the order.")
     with transaction.atomic():
-        access = PurchaseScope(user)
+        access = PurchaseScope(user, branch=branch)
         supplier, warehouse, variants = _purchase_inputs(access, supplier, warehouse, lines)
+        if branch is not None and (not supplier.is_active or any(
+                not v.is_active or not v.product.is_active for v in variants.values())):
+            raise PurchaseError("Only active suppliers and products are available.")
         if po is None:
             po = PurchaseOrder(created_by=user)
         else:
@@ -107,6 +110,8 @@ def save_order(*, po=None, user, supplier, warehouse, order_date, expected_date,
             _base(variant, qty, unit)  # fail early if the unit cannot be converted
             PurchaseOrderItem.objects.create(purchase_order=po, variant=variant, unit=unit, quantity=qty, unit_cost=cost)
         recalculate(po)
+        if branch is not None and max(po.total, po.subtotal, po.tax_amount) >= 10**12:
+            raise PurchaseError("Order total exceeds the supported amount.")
         po.save()
         audit.record(Action.PURCHASE, "purchases", request=request, user=user, instance=po,
                      new={"supplier": str(supplier), "total": po.total, "status": po.status},
@@ -146,18 +151,18 @@ def return_to_draft(po, user, request=None):
                           approved_by=None, approved_at=None)
 
 
-def cancel(po, user, request=None):
+def cancel(po, user, request=None, *, branch=None):
     if po.receipts.exists():
         raise PurchaseError("Goods have already been received on this order, so it cannot be cancelled.")
     return _change_status(po, (Status.DRAFT, Status.PENDING, Status.APPROVED), Status.CANCELLED, user,
-                          f"{po.number} cancelled", request)
+                          f"{po.number} cancelled", request, branch=branch)
 
 
 # ------------------------------------------------------------------ receiving
-def receive(po, user, lines, note="", request=None):
+def receive(po, user, lines, note="", request=None, *, branch=None):
     """Receive goods. `lines`: dicts of item (PurchaseOrderItem), quantity, batch_number, expiry_date."""
     with transaction.atomic():
-        access = PurchaseScope(user)
+        access = PurchaseScope(user, branch=branch)
         po = _locked(access.orders().select_related("supplier", "warehouse", "warehouse__store"), po)
         if po.status not in (Status.APPROVED, Status.PARTIAL):
             raise PurchaseError("Only approved orders can receive goods.")

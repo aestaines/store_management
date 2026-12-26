@@ -1,0 +1,177 @@
+from io import StringIO
+
+
+from django.core.management import call_command
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from apps.organization.models import JobPositionCapability, JobPositionPageAccess
+from apps.suppliers.models import Supplier
+from apps.purchases.models import PurchaseOrder, GoodsReceipt
+from apps.inventory.models import StockLevel
+from . import test_inventory_overview_pilot as fixtures
+from .action_registry import PURCHASES, PURCHASING_ACTIONS
+from .entitlements import deployment_catalog, required_modules
+from .models import CapabilityAction, ModuleResource, PageRoute, RegisteredPage, ResourceCapability
+from .page_registry import BY_KEY
+from .page_action_registry import page_for_action
+from .store_purchasing import PAGES
+
+
+@override_settings(ERP_STORE_PURCHASING_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True,
+                   OTP_LOGIN_INTEGRATION_ENABLED=False)
+class PurchasingTests(TestCase):
+    MODULE = "aes.retail.inventory"
+
+    def setUp(self):
+        fixtures.InventoryOverviewPilotTests.setUp(self)
+        self.plan.modules.add(*required_modules(PURCHASES, deployment_catalog()))
+        self.pages, self.caps = {}, {}
+        for key in PAGES:
+            definition = BY_KEY[key]
+            page, _ = RegisteredPage.objects.update_or_create(
+                key=key, defaults={"module_id": definition.module, "label": definition.label, "is_active": True})
+            for name in definition.routes:
+                PageRoute.objects.update_or_create(route_name=name, slug="", defaults={"page": page})
+            self.pages[key] = page
+        for contract in PURCHASING_ACTIONS:
+            resource, _ = ModuleResource.objects.get_or_create(
+                module_id=contract.module, code=contract.resource, defaults={"name": contract.resource})
+            action, _ = CapabilityAction.objects.get_or_create(
+                code=contract.action, defaults={"name": contract.action})
+            cap, _ = ResourceCapability.objects.update_or_create(
+                resource=resource, action=action, defaults={"is_active": True})
+            self.caps[contract.resource, contract.action] = (cap, page_for_action(contract.key))
+        self.enter(self.staff)
+        self.vendor = Supplier.objects.create(business_entity=self.business, name="Local supplier")
+        self.foreign = Supplier.objects.create(business_entity=self.other, name="Foreign supplier")
+
+    def enter(self, user):
+        self.client.force_login(user)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(self.switch, {"branch": self.branch.pk})
+
+    def allow(self, resource, action="view"):
+        cap, key = self.caps[resource, action]
+        JobPositionPageAccess.objects.update_or_create(
+            position=self.position, page=self.pages[key], defaults={"is_allowed": True})
+        return JobPositionCapability.objects.create(position=self.position, capability=cap)
+
+    def tokens(self, url):
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        return dict(workspace_revision=response.context["revision"], version=response.context["version"])
+
+    def test_directory_scope_and_permissions(self):
+        home = reverse("stores:store_management")
+        url = reverse("suppliers:supplier_list")
+        create = reverse("suppliers:supplier_create")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.allow("directory")
+        self.assertContains(self.client.get(home), url)
+        self.assertContains(self.client.get(url), self.vendor.name)
+        self.assertNotContains(self.client.get(url), self.foreign.name)
+        self.assertEqual(self.client.get(reverse("suppliers:supplier_detail", args=[self.foreign.pk])).status_code, 404)
+        self.assertEqual(self.client.get(create).status_code, 403)
+        self.allow("directory", "create")
+        data = dict(self.tokens(create), name=self.foreign.name, payment_terms="cod")
+        self.assertEqual(self.client.post(create, data).status_code, 302)
+        obj = Supplier.objects.get(business_entity=self.business, name=self.foreign.name)
+        self.assertTrue(obj.is_active)
+        self.assertEqual(self.client.post(create, data).status_code, 200)
+        detail = reverse("suppliers:supplier_detail", args=[obj.pk])
+        toggle = reverse("suppliers:supplier_toggle", args=[obj.pk])
+        edit = reverse("suppliers:supplier_edit", args=[obj.pk])
+        self.allow("directory", "update")
+        self.assertEqual(self.client.post(edit, dict(self.tokens(edit), name="New name", payment_terms="cod",
+                                                      is_active="")).status_code, 302)
+        obj.refresh_from_db()
+        self.assertTrue(obj.is_active)
+        self.assertEqual(obj.name, "New name")
+        token = self.tokens(detail)
+        self.assertEqual(self.client.post(toggle, token).status_code, 403)
+        self.allow("directory", "status")
+        self.assertRedirects(self.client.post(toggle, token), detail)
+        obj.refresh_from_db()
+        self.assertFalse(obj.is_active)
+        self.foreign.refresh_from_db()
+        self.assertTrue(self.foreign.is_active)
+
+    def draft(self):
+        self.allow("orders")
+        self.allow("orders", "create")
+        url = reverse("purchases:order_create")
+        data = dict(self.tokens(url), supplier=self.vendor.pk, warehouse=self.warehouse.pk,
+                    order_date="2026-12-27", discount_amount="0", tax_rate="0")
+        data.update({"lines-TOTAL_FORMS": "1", "lines-INITIAL_FORMS": "0",
+                     "lines-0-sku": self.variant.sku, "lines-0-quantity": "4", "lines-0-unit_cost": "5"})
+        return url, data
+
+    def test_order_isolation_and_revocation(self):
+        url, data = self.draft()
+        response = self.client.get(url, {"lookup": "Pilot"}, HTTP_X_WORKSPACE_REVISION=data["workspace_revision"])
+        self.assertEqual([r["sku"] for r in response.json()["results"]], [self.variant.sku])
+        self.assertEqual(self.client.post(url, dict(data, workspace_revision="old")).status_code, 403)
+        for extra in ({"warehouse": self.sibling_warehouse.pk}, {"supplier": self.foreign.pk},
+                      {"lines-0-sku": "PIL-FOREIGN"}):
+            self.assertEqual(self.client.post(url, {**data, **extra}).status_code, 200)
+        self.assertFalse(PurchaseOrder.objects.exists())
+        self.client.post(self.switch, {"branch": self.sibling.pk})
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        data.update(self.tokens(url), warehouse=self.sibling_warehouse.pk)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        po = PurchaseOrder.objects.get()
+        self.assertEqual(po.warehouse, self.sibling_warehouse)
+        detail = reverse("purchases:order_detail", args=[po.pk])
+        cancel = reverse("purchases:order_cancel", args=[po.pk])
+        grant = self.allow("orders", "cancel")
+        token = self.tokens(detail)
+        grant.delete()
+        self.assertEqual(self.client.post(cancel, token).status_code, 403)
+        self.client.post(self.switch, {"branch": self.branch.pk})
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        self.plan.modules.remove(PURCHASES)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_submit_independent_approval_and_partial_receiving(self):
+        url, data = self.draft()
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        order = PurchaseOrder.objects.get()
+        self.assertEqual(order.total, 20)
+        detail, submit, approve, receive = [reverse("purchases:order_" + suffix, args=[order.pk])
+                                             for suffix in ("detail", "submit", "approve", "receive")]
+        self.assertEqual(self.client.post(submit, self.tokens(detail)).status_code, 403)
+        self.allow("orders", "submit")
+        self.allow("approvals", "approve")
+        self.assertRedirects(self.client.post(submit, self.tokens(detail)), detail)
+        self.assertEqual(self.client.post(approve, self.tokens(detail)).status_code, 403)
+        self.enter(self.owner)
+        self.assertContains(self.client.get(detail), "Approve order")
+        self.assertRedirects(self.client.post(approve, self.tokens(detail)), detail)
+        self.enter(self.staff)
+        self.allow("receipts")
+        self.assertEqual(self.client.get(receive).status_code, 403)
+        self.allow("receipts", "receive")
+        key = f"{order.items.get().pk}-quantity"
+        body = {**self.tokens(receive), key: "2"}
+        self.assertEqual(self.client.post(receive, {**body, key: "5"}).status_code, 200)
+        self.assertFalse(GoodsReceipt.objects.exists())
+        response = self.client.post(receive, body)
+        receipt = GoodsReceipt.objects.get()
+        self.assertRedirects(response, reverse("purchases:receipt_detail", args=[receipt.pk]))
+        self.assertContains(self.client.get(reverse("purchases:receipt_list")), receipt.number)
+        self.assertEqual(self.client.post(receive, body).status_code, 403)
+        order.refresh_from_db()
+        self.assertEqual(order.status, "partial")
+        self.assertEqual(self.client.post(receive, {**self.tokens(receive), key: "2"}).status_code, 302)
+        order.refresh_from_db()
+        self.assertEqual(order.status, "received")
+        self.assertEqual(order.balance_due, 20)
+        self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 7)
+        self.assertEqual(self.client.get(receive).status_code, 403)
+
+    def test_prepare_only_previews(self):
+        for name, expected in (("suppliers", "1 pages, 4 actions"), ("purchases", "3 pages, 8 actions")):
+            output = StringIO()
+            call_command("prepare_store_" + name, stdout=output)
+            self.assertIn(expected + ", 0 changes. No grants assigned.", output.getvalue())

@@ -9,6 +9,7 @@ from .action_registry import (
     INVENTORY_ACTIONS,
     SALES_ACTIONS,
     POS_ACTIONS,
+    PURCHASING_ACTIONS,
     action_for,
     build_action_index,
 )
@@ -20,7 +21,7 @@ class ActionRegistryTests(SimpleTestCase):
         self.assertEqual(len(INVENTORY_ACTIONS), 12)
 
     def test_all_contracts_are_unique(self):
-        self.assertEqual(len(BY_KEY), len(INVENTORY_ACTIONS) + len(CATALOG_ACTIONS) + len(SALES_ACTIONS) + len(POS_ACTIONS))
+        self.assertEqual(len(BY_KEY), len(INVENTORY_ACTIONS) + len(CATALOG_ACTIONS) + len(SALES_ACTIONS) + len(POS_ACTIONS) + len(PURCHASING_ACTIONS))
 
     def test_exact_action_lookup(self):
         contract = action_for(INVENTORY, "stock", "adjust")

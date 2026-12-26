@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{% if form %}{% if supplier.pk %}Edit supplier{% else %}Add supplier{% endif %}{% else %}{{ supplier.name }}{% endif %}{% endblock %}
+{% block heading %}{% if form %}{% if supplier.pk %}Edit supplier{% else %}Add supplier{% endif %}{% else %}{{ supplier.name }}{% endif %}{% endblock %}
+{% block content %}
+<a href="{% url 'suppliers:supplier_list' %}">← Suppliers</a>
+<div class="card card-body my-3">
+<p class="text-body-secondary">Shared across branches of {{ branch.business_entity }}.</p>
+{% if form %}
+<form method="post">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
+{% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+<div class="row g-3">{% for field in form.visible_fields %}
+<div class="col-md-6 col-xl-4"><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+{{ field }}{{ field.errors }}{% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}</div>
+{% endfor %}</div>
+<button class="btn btn-primary mt-4">Save supplier</button></form>
+{% else %}
+<div><span class="badge {% if supplier.is_active %}bg-success{% else %}bg-secondary{% endif %}">{{ supplier.is_active|yesno:"Active,Inactive" }}</span></div>
+<dl class="row mt-3">
+<dt class="col-md-3">Contact</dt><dd class="col-md-9">{{ supplier.contact_person|default:"—" }} · {{ supplier.phone|default:"—" }} · {{ supplier.email|default:"—" }}</dd>
+<dt class="col-md-3">Address</dt><dd class="col-md-9">{{ supplier.address|default:"—" }}</dd>
+<dt class="col-md-3">Tax ID</dt><dd class="col-md-9">{{ supplier.tin|default:"—" }}</dd>
+<dt class="col-md-3">Payment terms</dt><dd class="col-md-9">{{ supplier.get_payment_terms_display }}</dd>
+<dt class="col-md-3">Notes</dt><dd class="col-md-9">{{ supplier.notes|default:"—" }}</dd>
+</dl>
+<div class="d-flex flex-wrap gap-2">{% if edit %}<a class="btn btn-primary" href="{% url 'suppliers:supplier_edit' supplier.pk %}">Edit supplier</a>{% endif %}
+{% if toggle %}<form method="post" action="{% url 'suppliers:supplier_toggle' supplier.pk %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
+<button class="btn btn-outline-secondary" {% if blocked %}disabled{% endif %}>{{ supplier.is_active|yesno:"Deactivate,Activate" }}</button>
+{% if blocked %}<small>{{ blocked }}</small>{% endif %}</form>{% endif %}</div>
+{% endif %}</div>
+{% endblock %}

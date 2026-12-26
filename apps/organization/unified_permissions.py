@@ -63,7 +63,7 @@ def capabilities():
 
 
 def reviewed_actions():
-    from apps.core import store_inventory, store_sales
+    from apps.core import store_inventory, store_sales, store_purchasing
     keys = set()
     if settings.ERP_CATALOG_PRODUCTS_PILOT_ENABLED:
         keys.update(f"{CATALOG}.products.{code}" for code in (
@@ -72,6 +72,8 @@ def reviewed_actions():
         keys.add(f"{INVENTORY}.stock.view")
     if store_inventory.enabled():
         keys.update(store_inventory.reviewed_keys())
+    if store_purchasing.enabled():
+        keys.update(contract.key for contract in store_purchasing.PURCHASING_ACTIONS)
     if store_sales.enabled():
         keys.update(contract.key for contract in SALES_ACTIONS if contract not in HELD_ACTIONS)
     if store_pos.ready():
