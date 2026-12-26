@@ -44,7 +44,12 @@ class RestrictedPersonnelMiddleware:
         reviewed_inventory_route = inventory_pilot_enabled() and name in {
             "stores:workspace_switch", "stores:workspace_search", "inventory:overview",
         }
-        if not pilot and not reviewed_inventory_route and name not in ALLOWED_VIEWS and name not in ROUTES:
+        from apps.catalog.secure_products import enabled as catalog_enabled, REVIEWED as CATALOG_ROUTES
+        reviewed_catalog_route = catalog_enabled() and (
+            name in CATALOG_ROUTES or name in {"stores:workspace_switch", "stores:workspace_search"}
+        )
+        reviewed_route = reviewed_inventory_route or reviewed_catalog_route
+        if not pilot and not reviewed_route and name not in ALLOWED_VIEWS and name not in ROUTES:
             raise PermissionDenied
         try:
             state = resolve(member)
@@ -54,7 +59,7 @@ class RestrictedPersonnelMiddleware:
             request.operational_access = set()
         # Keep legacy navigation state for unrelated pages, but never use it
         # to override the reviewed pilot authorization decision.
-        if not pilot and not reviewed_inventory_route and name in ROUTES and ROUTES[name] not in request.operational_access:
+        if not pilot and not reviewed_route and name in ROUTES and ROUTES[name] not in request.operational_access:
             raise PermissionDenied
         return None
 

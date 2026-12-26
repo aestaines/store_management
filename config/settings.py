@@ -220,3 +220,8 @@ PAGE_DASHBOARD_PILOT_ENABLED = os.environ.get("PAGE_DASHBOARD_PILOT_ENABLED", "f
 ERP_INVENTORY_OVERVIEW_PILOT_ENABLED = os.environ.get(
     "ERP_INVENTORY_OVERVIEW_PILOT_ENABLED", "false",
 ).strip().lower() == "true"
+
+# Opt-in live product catalog. Unreviewed catalog routes are denied in this mode.
+ERP_CATALOG_PRODUCTS_PILOT_ENABLED = os.environ.get(
+    "ERP_CATALOG_PRODUCTS_PILOT_ENABLED", "false",
+).strip().lower() == "true"

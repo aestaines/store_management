@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block content %}
+<div class="row">
+  <div class="col-xl-9">
+    <div class="card"><div class="card-body p-4">
+      <p class="text-muted">Products are shared across the selected business. Stock and branch assignments are not changed here.</p>
+      <form method="post" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
+        {% include "partials/_form_fields.html" %}
+        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check me-1"></i>Save product</button>
+        <a class="btn btn-light" href="{{ back_url }}">Cancel</a>
+      </form>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

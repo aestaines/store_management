@@ -142,7 +142,11 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
 
     from .inventory_overview_pilot import enabled as inventory_pilot_enabled, overview_visible
 
+    from apps.catalog.secure_products import enabled as catalog_enabled, products_visible
+
     def visible(item):
+        if catalog_enabled() and item["url"].startswith("catalog:"):
+            return item["url"] == "catalog:product_list" and products_visible(user, operational_workspace)
         if item["url"] == "inventory:overview" and inventory_pilot_enabled():
             return overview_visible(user, operational_workspace)
         if not restricted:

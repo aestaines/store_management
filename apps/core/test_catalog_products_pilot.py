@@ -1,0 +1,276 @@
+"""HTTP integration checks for the actual product catalog routes."""
+from decimal import Decimal
+from io import StringIO
+
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.db import connection
+from django.test import TestCase, override_settings, skipUnlessDBFeature
+from django.urls import reverse
+
+from apps.accounts.models import UserStoreAssignment
+from apps.catalog.models import Category, Product, ProductVariant, UnitOfMeasurement
+from apps.inventory.models import StockLevel
+from apps.organization.models import JobPositionCapability, JobPositionPageAccess
+from apps.stores.business_workspace_session import KEY
+
+from . import test_combined_authorization_integration as fixtures
+from .action_registry import CATALOG
+from .entitlements import deployment_catalog, required_modules
+from .page_registry import BY_KEY
+from .models import (
+    CapabilityAction, ModuleResource, PageRoute, RegisteredModule, RegisteredPage,
+    ResourceCapability,
+)
+
+
+@override_settings(ERP_CATALOG_PRODUCTS_PILOT_ENABLED=True, OTP_LOGIN_INTEGRATION_ENABLED=False)
+@skipUnlessDBFeature("has_select_for_update")
+class CatalogProductsPilotTests(TestCase):
+    MODULE = "aes.retail.inventory"
+
+    def setUp(self):
+        if connection.vendor != "mysql":
+            self.skipTest("MySQL or MariaDB required.")
+        fixtures.CombinedAuthorizationIntegrationTests.setUp(self)
+        self.plan.modules.add(*required_modules(CATALOG, deployment_catalog()))
+        module = RegisteredModule.objects.get(pk=CATALOG)
+        self.catalog_page, _ = RegisteredPage.objects.update_or_create(
+            key="catalog.products", defaults={"module": module, "label": "Products", "is_active": True},
+        )
+        self.catalog_grant = JobPositionPageAccess.objects.create(
+            position=self.position, page=self.catalog_page, is_allowed=True,
+        )
+        resource, _ = ModuleResource.objects.get_or_create(
+            module=module, code="products", defaults={"name": "Products"},
+        )
+        self.capabilities = {}
+        for code in ("view", "create", "update", "view_cost", "update_cost", "activate", "deactivate"):
+            action, _ = CapabilityAction.objects.get_or_create(code=code, defaults={"name": code.title()})
+            cap, _ = ResourceCapability.objects.get_or_create(resource=resource, action=action)
+            self.capabilities[code] = cap
+        self.grant_action("view")
+        for name in ("product_list", "product_detail", "product_create", "product_edit", "product_toggle"):
+            PageRoute.objects.update_or_create(
+                route_name=f"catalog:{name}", slug="", defaults={"page": self.catalog_page},
+            )
+        self.owner.store = self.branch
+        self.owner.save(update_fields=["store"])
+        UserStoreAssignment.objects.update_or_create(
+            user=self.owner, store=self.branch, defaults={"is_active": True},
+        )
+        self.category = Category.objects.create(name="Catalog pilot category", code="CPLT")
+        self.unit = UnitOfMeasurement.objects.create(name="Catalog pilot unit", abbreviation="cpu")
+        self.product = self.make_product(self.business, "Local catalog item")
+        self.foreign = self.make_product(self.other, "Foreign catalog item")
+
+    def make_product(self, business, name):
+        product = Product.objects.create(
+            business_entity=business, name=name, category=self.category, base_unit=self.unit,
+        )
+        ProductVariant.objects.create(
+            product=product, sku="CAT-PILOT-001", selling_price=25,
+            cost_price=Decimal("18.4321"), is_default=True,
+        )
+        return product
+
+    def grant_action(self, code):
+        return JobPositionCapability.objects.create(
+            position=self.position, capability=self.capabilities[code], is_active=True,
+        )
+
+    def choose(self, user=None):
+        self.client.force_login(user or self.staff)
+        response = self.client.post(reverse("stores:workspace_switch"), {"branch": str(self.branch.pk)})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session[KEY]["business_id"], self.business.pk)
+
+    def url(self, name="product_list", product=None):
+        return reverse(f"catalog:{name}", args=[product.pk] if product else [])
+
+    def form_data(self, **values):
+        data = {
+            "workspace_revision": self.client.session[KEY]["revision"],
+            "name": "Catalog pilot created", "category": str(self.category.pk),
+            "base_unit": str(self.unit.pk), "tax_type": "vat",
+            "sku": "CAT-NEW-001", "selling_price": "65",
+            "min_stock_level": "0", "reorder_level": "0",
+        }
+        data.update(values)
+        return data
+
+    def test_view_only_scope_and_buttons(self):
+        self.choose()
+        response = self.client.get(self.url())
+        self.assertContains(response, self.product.name)
+        self.assertNotContains(response, self.foreign.name)
+        self.assertIsNone(response.context["create_url"])
+        self.assertNotIn("Cost", [col.label for col in response.context["columns"]])
+        self.assertNotContains(response, self.url("product_edit", self.product))
+        self.assertIn("no-store", response["Cache-Control"])
+        detail = self.client.get(self.url("product_detail", self.product))
+        self.assertFalse(detail.context["can_cost"])
+        self.assertFalse(detail.context["can_inventory"])
+        self.assertFalse(detail.context["can_product_edit"])
+
+    def test_cross_tenant_detail_and_edit(self):
+        self.choose(self.owner)
+        self.assertEqual(self.client.get(self.url("product_detail", self.foreign)).status_code, 404)
+        self.assertEqual(self.client.post(
+            self.url("product_edit", self.foreign), self.form_data(),
+        ).status_code, 404)
+        self.assertEqual(self.foreign.default_variant.selling_price, Decimal("25"))
+
+    def test_requires_explicit_workspace_and_no_query_override(self):
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(self.url()).status_code, 403)
+        self.choose(self.owner)
+        self.assertEqual(self.client.get(self.url(), {"business_id": self.other.pk}).status_code, 403)
+
+    def test_personnel_requires_create_capability(self):
+        self.choose()
+        response = self.client.post(self.url("product_create"), self.form_data())
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(Product.objects.filter(name="Catalog pilot created").exists())
+        self.grant_action("create")
+        response = self.client.post(self.url("product_create"), self.form_data())
+        self.assertEqual(response.status_code, 302)
+        saved = Product.objects.get(name="Catalog pilot created")
+        self.assertEqual(saved.business_entity_id, self.business.pk)
+        self.assertEqual(saved.default_variant.sku, "CAT-NEW-001")
+        self.assertEqual(saved.default_variant.selling_price, Decimal("65"))
+
+    def test_owner_create_and_edit_with_cost(self):
+        self.choose(self.owner)
+        response = self.client.post(self.url("product_create"), self.form_data(cost_price="12.50"))
+        self.assertEqual(response.status_code, 302)
+        saved = Product.objects.get(name="Catalog pilot created")
+        self.assertEqual(saved.default_variant.cost_price, Decimal("12.50"))
+        data = self.form_data(name="Updated catalog product", cost_price="13", selling_price="70")
+        response = self.client.post(self.url("product_edit", saved), data)
+        self.assertEqual(response.status_code, 302)
+        saved.refresh_from_db()
+        self.assertEqual(saved.name, "Updated catalog product")
+        self.assertEqual(saved.default_variant.cost_price, Decimal("13"))
+
+    def test_update_without_cost_cannot_change_cost(self):
+        self.grant_action("update")
+        self.choose()
+        url = self.url("product_edit", self.product)
+        response = self.client.get(url)
+        self.assertNotIn("cost_price", response.context["form"].fields)
+        self.assertEqual(self.client.post(url, self.form_data(cost_price="0")).status_code, 403)
+        response = self.client.post(url, self.form_data(name="Updated local", is_active=""))
+        self.assertEqual(response.status_code, 302)
+        self.product.refresh_from_db()
+        self.assertTrue(self.product.is_active)
+        self.assertEqual(self.product.default_variant.cost_price, Decimal("18.4321"))
+
+    def test_view_cost_without_update_cost(self):
+        self.grant_action("view_cost")
+        self.grant_action("update")
+        self.choose()
+        self.assertTrue(self.client.get(self.url("product_detail", self.product)).context["can_cost"])
+        self.assertEqual(self.client.post(
+            self.url("product_edit", self.product), self.form_data(cost_price="0"),
+        ).status_code, 403)
+
+    def test_stale_form_rejected(self):
+        self.choose(self.owner)
+        self.assertEqual(self.client.post(
+            self.url("product_create"), self.form_data(workspace_revision="stale"),
+        ).status_code, 403)
+        self.assertFalse(Product.objects.filter(name="Catalog pilot created").exists())
+
+    def test_toggle_requires_correct_action_and_expected_status(self):
+        self.choose()
+        url = self.url("product_toggle", self.product)
+        self.assertEqual(self.client.post(url, self.form_data(target_status="archive")).status_code, 403)
+        self.grant_action("deactivate")
+        self.assertEqual(self.client.post(url, self.form_data(target_status="archive")).status_code, 302)
+        self.product.refresh_from_db()
+        self.assertFalse(self.product.is_active)
+        self.assertEqual(self.client.post(url, self.form_data(target_status="restore")).status_code, 403)
+        self.grant_action("activate")
+        self.assertEqual(self.client.post(url, self.form_data(target_status="archive")).status_code, 403)
+        self.assertEqual(self.client.post(url, self.form_data(target_status="restore")).status_code, 302)
+
+    def test_stock_blocks_archive(self):
+        self.choose(self.owner)
+        StockLevel.objects.create(warehouse=self.warehouse, variant=self.product.default_variant, quantity=2)
+        response = self.client.post(
+            self.url("product_toggle", self.product), self.form_data(target_status="archive"),
+        )
+        self.assertEqual(response.status_code, 302)
+        self.product.refresh_from_db()
+        self.assertTrue(self.product.is_active)
+
+    def test_unreviewed_routes_denied_even_to_owner(self):
+        self.choose(self.owner)
+        for name in ("product_export", "product_import", "product_cleanup", "category_list"):
+            with self.subTest(name=name):
+                self.assertEqual(self.client.get(self.url(name)).status_code, 403)
+        self.assertEqual(self.client.post(self.url("product_bulk_status"), {}).status_code, 403)
+
+    def test_revoked_grant_and_paused_subscription(self):
+        self.choose()
+        self.catalog_grant.delete()
+        self.assertEqual(self.client.get(self.url()).status_code, 403)
+        self.choose(self.owner)
+        self.subscription.is_active = False
+        self.subscription.save(update_fields=["is_active"])
+        self.assertEqual(self.client.get(self.url()).status_code, 403)
+
+    def test_platform_denied(self):
+        self.client.force_login(self.platform)
+        self.assertEqual(self.client.get(self.url()).status_code, 403)
+
+    def test_unsynchronized_route_denied(self):
+        self.choose(self.owner)
+        PageRoute.objects.filter(route_name="catalog:product_list").delete()
+        self.assertEqual(self.client.get(self.url()).status_code, 403)
+
+    def setup_arguments(self):
+        for route in BY_KEY["catalog.products"].routes:
+            PageRoute.objects.update_or_create(
+                route_name=route, slug="", defaults={"page": self.catalog_page},
+            )
+        return {
+            "database_name": str(connection.settings_dict["NAME"]),
+            "business_id": self.business.pk, "branch_id": self.branch.pk,
+            "activate_reviewed_capabilities": True, "stdout": StringIO(),
+        }
+
+    @override_settings(DEBUG=True, APP_ENV="test")
+    def test_prepare_activates_only_reviewed_capabilities(self):
+        if str(connection.settings_dict.get("HOST") or "").strip().lower() not in {
+            "", "localhost", "127.0.0.1", "::1",
+        }:
+            self.skipTest("Activation is local-only.")
+        capability = self.capabilities["create"]
+        capability.is_active = False
+        capability.save(update_fields=["is_active"])
+        options = self.setup_arguments()
+        grant_count = JobPositionCapability.objects.count()
+        call_command("prepare_catalog_products_pilot", **options)
+        capability.refresh_from_db()
+        self.assertFalse(capability.is_active)
+        call_command("prepare_catalog_products_pilot", apply=True, **options)
+        capability.refresh_from_db()
+        self.assertTrue(capability.is_active)
+        self.assertEqual(JobPositionCapability.objects.count(), grant_count)
+
+    def test_prepare_refuses_retained_grants(self):
+        capability = self.capabilities["create"]
+        self.grant_action("create")
+        capability.is_active = False
+        capability.save(update_fields=["is_active"])
+        with self.assertRaisesMessage(CommandError, "Review retained capability grants"):
+            call_command("prepare_catalog_products_pilot", **self.setup_arguments())
+        capability.refresh_from_db()
+        self.assertFalse(capability.is_active)
+
+    @override_settings(ERP_CATALOG_PRODUCTS_PILOT_ENABLED=False)
+    def test_disabled_flag_keeps_legacy_restricted_boundary(self):
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(self.url()).status_code, 403)

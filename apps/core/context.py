@@ -40,8 +40,11 @@ def app_context(request):
         ctx["workspace_branch"] = workspace_branch(request)
         from .inventory_overview_pilot import enabled as inventory_pilot_enabled
         ctx["inventory_overview_pilot_enabled"] = inventory_pilot_enabled()
+        from apps.catalog.secure_products import enabled as catalog_enabled
+        ctx["catalog_products_pilot_enabled"] = catalog_enabled()
+        ctx["operational_pilot_enabled"] = ctx["inventory_overview_pilot_enabled"] or ctx["catalog_products_pilot_enabled"]
         operational_workspace = None
-        if ctx["inventory_overview_pilot_enabled"] and not user.is_superuser:
+        if ctx["operational_pilot_enabled"] and not user.is_superuser:
             from apps.stores.business_workspace_session import current_workspace
             from apps.stores.models import Store
             operational_workspace = current_workspace(user, request.session)
@@ -51,7 +54,7 @@ def app_context(request):
                     business_entity_id=operational_workspace.business_id,
                     is_active=True,
                 ).first()
-                if current == "inventory:overview":
+                if current == "inventory:overview" or (catalog_enabled() and current.startswith("catalog:")):
                     ctx["workspace_branch"] = ctx["strict_workspace_branch"]
         from .collaboration import communication_shortcuts
         mailbox = match.kwargs.get("business_id") if current == "core:messages" else None
@@ -95,6 +98,8 @@ def app_context(request):
 
         ctx["my_business_roles"] = my_business_roles
         store = get_active_store(user)
+        if catalog_enabled() and current.startswith("catalog:"):
+            store = ctx.get("strict_workspace_branch")
         ctx["active_store"] = store
         ctx["legacy_store"] = cache(lambda: store if store and not BusinessEntity.objects.exists() else None)
         ctx["CURRENCY"] = store.currency_symbol if store else "₱"
