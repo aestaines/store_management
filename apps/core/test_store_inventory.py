@@ -41,7 +41,7 @@ class StoreInventoryTests(TestCase):
         self.client.post(self.switch, {"branch": self.branch.pk})
         self.home = reverse("stores:store_management")
 
-    def grant(self, route):
+    def grant_tool(self, route):
         JobPositionPageAccess.objects.update_or_create(
             position=self.position, page=self.pages[route], defaults={"is_allowed": True})
         return JobPositionCapability.objects.create(position=self.position, capability=self.caps[route])
@@ -51,7 +51,7 @@ class StoreInventoryTests(TestCase):
         route = "inventory:movement_list"
         url = reverse(route)
         self.assertEqual(self.client.get(url).status_code, 403)
-        grant = self.grant(route)
+        grant = self.grant_tool(route)
         self.assertContains(self.client.get(self.home), url)
         response = self.client.get(url)
         self.assertContains(response, "Stock movements")
@@ -60,7 +60,7 @@ class StoreInventoryTests(TestCase):
         self.assertEqual(self.client.post(url).status_code, 403)
         grant.delete()
         self.assertEqual(self.client.get(url).status_code, 403)
-        self.grant(route)
+        self.grant_tool(route)
         JobPositionPageAccess.objects.filter(position=self.position, page=self.pages[route]).delete()
         self.assertEqual(self.client.get(url).status_code, 403)
 
@@ -70,7 +70,7 @@ class StoreInventoryTests(TestCase):
         StockTransfer.objects.create(from_warehouse=self.warehouse, to_warehouse=self.sibling_warehouse,
                                      number="LOCAL-TRANSFER")
         for route, label in (("inventory:count_list", "LOCAL-COUNT"), ("inventory:transfer_list", "LOCAL-TRANSFER")):
-            self.grant(route)
+            self.grant_tool(route)
             response = self.client.get(reverse(route))
             self.assertContains(response, label)
             self.assertNotContains(response, "SIBLING-COUNT")
@@ -82,10 +82,10 @@ class StoreInventoryTests(TestCase):
     def test_expiry_export_requires_view_and_export(self):
         url = reverse("inventory:expiry")
         export = reverse(EXPORT)
-        view = self.grant("inventory:expiry")
+        view = self.grant_tool("inventory:expiry")
         self.assertNotContains(self.client.get(url), export)
         self.assertEqual(self.client.get(export).status_code, 403)
-        self.grant(EXPORT)
+        self.grant_tool(EXPORT)
         self.assertContains(self.client.get(url), export)
         self.assertEqual(self.client.get(export, {"format": "csv"}).status_code, 200)
         view.delete()
@@ -94,7 +94,7 @@ class StoreInventoryTests(TestCase):
     def test_adjustment_rechecks_scope_and_revocation(self):
         route = "inventory:adjust"
         url = reverse(route)
-        grant = self.grant(route)
+        grant = self.grant_tool(route)
         response = self.client.get(url)
         self.assertContains(response, "workspace_revision")
         self.assertNotContains(response, self.sibling_warehouse.name)
@@ -125,7 +125,7 @@ class StoreInventoryTests(TestCase):
             cap.refresh_from_db()
             self.assertTrue(cap.is_active)
             self.assertEqual(self.client.get(reverse(route)).status_code, 403)
-        self.grant(route)
+        self.grant_tool(route)
         ResourceCapability.objects.filter(pk=cap.pk).update(is_active=False)
         with self.assertRaises(CommandError):
             call_command("prepare_store_inventory", stdout=StringIO())

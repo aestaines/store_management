@@ -52,6 +52,10 @@ Check the following on desktop and mobile in light and dark themes.
 
 The two retail pilots are the initial scope for plan locks. Administration and collaboration shortcuts reuse existing destinations. APP-01D covers switching workspaces and APP-01F covers the upgrade flow. Disable the workspace flag to restore the existing login destination.
 
+### APP-01G Store Management acceptance
+
+Store Management groups Overview, Catalog and Inventory. The [permission and UI acceptance guide](store-management-acceptance.md) tracks which pages and actions are connected. The inventory pilot introduced in 5f7223d is opt-in. It covers stock movement history, adjustments, transfer and count lists, and expiration reports with a separate export grant. Transfer and count writes remain pending. Verify CI and local acceptance before release.
+
 ## Product delivery sequence
 
 | Stage | Scope | Dependency / exit criterion |

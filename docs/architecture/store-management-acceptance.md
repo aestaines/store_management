@@ -1,0 +1,68 @@
+# Store Management permissions and acceptance
+
+## Scope for the first branch
+
+The business owner assigns defaults under **Organization Management → Job Positions → Position permissions**. Select the correct business and position first. A position change affects everyone assigned to that position. Use a dedicated test position for a single clerk, or use the personnel page and action exceptions where appropriate.
+
+A page controls entry. An action controls an operation on that page. Both are required on the reviewed inventory routes. Staff must also have an active branch assignment, an eligible position and an entitled, active subscription with the necessary setup. The business needs Catalog and Inventory, plus an active warehouse in the branch. A subscription upgrade alone does not assign staff access.
+
+| Area | Page access | Actions to assign | Current behavior |
+|---|---|---|---|
+| Overview | Dashboard | Dashboard page permission | Branch landing page |
+| Catalog | Products | View products | Browse products. Assign create, update, cost and status permissions separately. |
+| Inventory | Stock overview | View stock | Read quantities |
+| Inventory | Stock movements | View stock movements | Read movement history for the selected branch |
+| Inventory | Stock adjustments | Adjust stock | Post a correction with a reason. This changes real stock. |
+| Inventory | Stock transfers | View stock transfers | List transfers involving the selected branch with both locations authorized |
+| Inventory | Stock counts | View stock counts | List counts at the selected branch |
+| Inventory | Expiration tracking | View expiration tracking | Review dated batches |
+| Inventory | Expiration tracking | View expiration tracking and Export expiration records | Download the filtered report |
+
+Transfer and count creation, details, application and cancellation remain unavailable in this inventory pilot. Do not grant those actions on the assumption that they are operational. No new administrator delegation is included.
+
+## Local installation
+
+Use the development database only. Keep your existing Dashboard, Catalog and Stock overview configuration. The preparation command checks for a local MySQL or MariaDB host, development or test mode and debug mode before it writes. Never enable debug on a production server.
+
+Run from the project directory in the same PowerShell session as the development server.
+
+```powershell
+$env:ERP_BUSINESS_WORKSPACE_ENABLED = "true"
+$env:ERP_INVENTORY_OVERVIEW_PILOT_ENABLED = "true"
+$env:ERP_STORE_INVENTORY_ENABLED = "true"
+python manage.py check
+python manage.py prepare_store_inventory
+```
+
+If the command reports missing page or action definitions, preview the relevant registry sync with `python manage.py sync_page_registry` or `python manage.py sync_operational_capabilities`. Review any unrelated registry changes before using the corresponding command with `--apply`. Then repeat the preparation preview. If a retained grant is reported, review its holders before activation. Do not delete grants as a workaround.
+
+Check the database name and expected changes. Activation is global on that database. It enables up to five pages and six action definitions without assigning positions, modifying subscriptions or posting inventory. Existing active grants still apply.
+
+```powershell
+python manage.py prepare_store_inventory --apply
+python manage.py runserver
+```
+
+To return to the previous route behavior, set `ERP_STORE_INVENTORY_ENABLED` to `false` and restart. This restores older inventory handlers and their permission checks. It does not undo registry changes or inventory transactions.
+
+## Staff test
+
+1. Use the owner account to save **Stock movements** on **Page access**. Leave its action unchecked. Check that the test clerk cannot open the page.
+2. Save **View stock movements** under **Actions**. Refresh the clerk session on the same branch. Open **Store Management → Inventory → Stock movements**. Save that URL.
+3. Remove the action and refresh the URL. Expect access denied and no menu link. Restore the action and remove the page. Expect the same outcome.
+4. Repeat with **Expiration tracking**. With view alone the report opens and export is unavailable. Grant export as well and check CSV, Excel and PDF. Revoke view and verify exports stop working.
+5. Use a test branch with disposable stock for adjustments. Switch branches in a second tab before submitting an old form. Verify rejection and unchanged stock. Submit a fresh correction and verify the quantity and movement record.
+6. Confirm the transfer and count lists have no create or edit controls. Switch businesses and verify the previous branch and its inventory disappear.
+
+## Remaining work in the Store Management launcher
+
+| Area | Next workflows to connect and test |
+|---|---|
+| Inventory | Transfer details and creation, stock count entry, application and cancellation |
+| Sales and POS | Terminal acquisition, checkout, transactions, held sales, sales returns and approvals |
+| Payment and invoicing | Payment proof review and files, invoice series administration, readings and closing |
+| Purchasing | Suppliers, purchase orders, approval, receiving and purchase returns |
+| Customers and promotions | Customer records, promotions, activation and eligibility |
+| Expenses and reporting | Expense recording, branch reports, financial visibility and exports |
+
+These are integration targets. Existing legacy pages can have different permissions. Test the menu, direct requests, data scope, writes, exports and revocation for each workflow before enabling it in the new launcher.
