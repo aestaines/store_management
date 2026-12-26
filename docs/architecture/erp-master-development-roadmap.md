@@ -39,6 +39,19 @@ The metadata baseline at [7e39060](https://github.com/aestaines/store_management
 
 Edit `apps/core/application_groups.py` to adjust the initial groupings. Built-in synchronization validates both levels before writing. Run `python manage.py test apps.core.test_application_registry apps.core.test_application_sync` to check the contract. Eleven tests passed in isolated SQLite with fixture routes. APP-01C will filter the catalog for the selected business and user before display.
 
+### APP-01C business home pilot
+
+[APP-01B CI](https://github.com/aestaines/store_management/actions/runs/51908803002) passed on 4c4167b. With ERP_BUSINESS_WORKSPACE_ENABLED enabled, business home groups existing module shortcuts under workspace labels. Each shortcut requires an eligible deployment, a ready subscription and a matching filtered sidebar link. Existing views still authorize each request. Standalone application routes remain disabled.
+
+Check the following on desktop and mobile in light and dark themes.
+
+- Select a business as owner. Expand Coming soon and verify that planned products have no launch or purchase links.
+- With the Catalog or Inventory pilot enabled and deployed, use an active plan missing the module or a dependency. Verify a locked card and an owner-only Review subscription link. Switching businesses must refresh these results. Billing changes remain separate.
+- Select an eligible branch as assigned personnel. Confirm the authorized shortcut opens the correct branch. Clear the branch and verify the shortcut disappears. Personnel should see neither upgrade prompts nor planned products.
+- Verify the empty state for personnel without a branch. Check the platform administrator still lands outside business home.
+
+The two retail pilots are the initial scope for plan locks. Administration and collaboration shortcuts reuse existing destinations. APP-01D covers switching workspaces and APP-01F covers the upgrade flow. Disable the workspace flag to restore the existing login destination.
+
 ## Product delivery sequence
 
 | Stage | Scope | Dependency / exit criterion |

@@ -149,6 +149,10 @@ def app_context(request):
         if (getattr(request, "business_only_personnel", False)
                 or (ctx["business_workspace_enabled"] and not ctx.get("workspace_business"))):
             ctx["communication_shortcuts"] = {}
+        if (current == "stores:business_workspace_home" and ctx.get("workspace_business")
+                and not getattr(request, "business_only_personnel", False)):
+            from .application_launcher import business_launcher
+            ctx["launcher"] = business_launcher(user, ctx)
         ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)
         ctx["workspace"]["page"] = current.split(":")[-1].replace("_", " ").capitalize()
 

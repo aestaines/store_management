@@ -4,30 +4,66 @@
 {% block heading_detail %}<p class="mb-0">{{ business.code }} · Business workspace</p>{% endblock %}
 {% block heading_actions %}<a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_choose' %}"><i class="fa-solid fa-building me-1"></i>Change business</a>{% endblock %}
 {% block content %}
-<div class="row g-3">
-  <div class="col-lg-7">
-    <div class="card h-100"><div class="card-body p-4">
-      <h2 class="h5">Your workspace</h2>
-      <p class="mb-3 text-secondary">Use the sidebar to open reviewed pages available to your account.</p>
-      <dl class="row mb-0">
-        <dt class="col-sm-4">Business</dt><dd class="col-sm-8">{{ business.registered_name }}</dd>
-        <dt class="col-sm-4">Operational branch</dt>
-        <dd class="col-sm-8">{% if strict_workspace_branch %}{{ strict_workspace_branch.name }} ({{ strict_workspace_branch.code }}){% else %}Not selected{% endif %}</dd>
-      </dl>
-    </div></div>
+<div class="card mb-4"><div class="card-body d-flex flex-wrap align-items-center gap-3">
+  <i class="fa-solid fa-location-dot text-primary fs-4" aria-hidden="true"></i>
+  {% if strict_workspace_branch %}
+    <div class="me-auto"><span class="small text-secondary d-block">Operational branch</span>
+      <strong>{{ strict_workspace_branch.name }} · {{ strict_workspace_branch.code }}</strong></div>
+    <form method="post" action="{% url 'stores:workspace_switch' %}">{% csrf_token %}
+      <button class="btn btn-outline-secondary btn-sm" name="branch" value="">Clear branch</button>
+    </form>
+  {% elif available_branches %}
+    <span>Choose a branch from the top bar to see your branch applications.</span>
+  {% else %}
+    <span>No branches are available. You can still use your business workspace.</span>
+  {% endif %}
+</div></div>
+<section aria-labelledby="my-apps">
+  <h2 class="h5 mb-3" id="my-apps">My applications</h2>
+  <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 g-3">
+    {% for card in launcher.available %}
+      <div class="col">
+        <a class="card h-100 text-decoration-none text-body" href="{{ card.href }}">
+          <div class="card-body d-flex align-items-center gap-3">
+            <span class="bg-primary text-white rounded-3 p-3"><i class="fa-solid {{ card.icon }} fa-fw" aria-hidden="true"></i></span>
+            <div class="me-auto"><small class="text-secondary">{{ card.workspace }}</small>
+              <strong class="d-block">{{ card.label }}</strong></div>
+            <i class="fa-solid fa-arrow-right text-primary" aria-hidden="true"></i>
+          </div>
+        </a>
+      </div>
+    {% empty %}
+      <p class="col-12 w-100 text-secondary">No application shortcuts are available in this workspace.</p>
+    {% endfor %}
   </div>
-  <div class="col-lg-5">
-    <div class="card h-100"><div class="card-body p-4">
-      <h2 class="h5">Branch operations</h2>
-      {% if strict_workspace_branch %}
-        <p class="mb-3">Your selected branch is ready for authorized branch-dependent pages.</p>
-        <form method="post" action="{% url 'stores:workspace_switch' %}">{% csrf_token %}<button class="btn btn-outline-secondary btn-sm" name="branch" value="">Clear branch</button></form>
-      {% elif available_branches %}
-        <p class="mb-0">To open the current Catalog or Inventory pages, select an authorized operational branch from the top bar.</p>
-      {% else %}
-        <p class="mb-0">No branches are available. You can remain in the business workspace without selecting a store.</p>
-      {% endif %}
-    </div></div>
+</section>
+{% if launcher.locked %}
+<section class="mt-4" aria-labelledby="locked-apps">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <h2 class="h5 me-auto mb-0" id="locked-apps">Outside your plan</h2>
+    {% if launcher.subscription_url %}<a class="btn btn-outline-primary btn-sm" href="{{ launcher.subscription_url }}">Review subscription</a>{% endif %}
   </div>
-</div>
+  <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 g-3">
+    {% for card in launcher.locked %}
+      <div class="col"><div class="card h-100"><div class="card-body">
+        <i class="fa-solid fa-lock text-secondary me-2" aria-hidden="true"></i><strong>{{ card.label }}</strong>
+        <small class="d-block mt-2 text-secondary">{{ card.workspace }} · Requires a plan that includes this module and its dependencies.</small>
+      </div></div></div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% if launcher.upcoming %}
+<details class="mt-4">
+  <summary class="fw-semibold">Coming soon ({{ launcher.upcoming|length }})</summary>
+  <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 g-3 mt-1">
+    {% for app in launcher.upcoming %}
+      <div class="col"><div class="card h-100"><div class="card-body">
+        <i class="fa-solid {{ app.icon }} text-secondary me-2" aria-hidden="true"></i><strong>{{ app.label }}</strong>
+        <small class="d-block mt-2 text-secondary">{{ app.description }}</small>
+      </div></div></div>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
 {% endblock %}

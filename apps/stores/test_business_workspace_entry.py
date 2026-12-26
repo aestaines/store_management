@@ -189,3 +189,42 @@ class BusinessWorkspaceEntryTests(TestCase):
         self.assertEqual(self.client.get(self.home).status_code, 403)
         self.assertEqual(self.client.post(self.switch, {"branch": self.branch.pk}).status_code, 302)
         self.assertEqual(self.client.session[KEY]["branch_id"], self.branch.pk)
+
+    def test_owner_sees_previews_without_a_subscription(self):
+        self.choose_a()
+        response = self.client.get(self.home)
+        self.assertContains(response, "My applications")
+        self.assertContains(response, "School management and enrollment")
+        self.assertNotContains(response, "Outside your plan")
+        self.assertNotContains(response, "Review subscription")
+
+    def test_business_only_employee_has_no_catalog(self):
+        self.make_personnel()
+        self.client.force_login(self.worker)
+        response = self.client.get(self.home)
+        self.assertContains(response, "No application shortcuts")
+        self.assertNotContains(response, "School management and enrollment")
+        self.assertNotContains(response, "Outside your plan")
+
+    @override_settings(ERP_CATALOG_PRODUCTS_PILOT_ENABLED=True)
+    def test_plan_lock_tracks_selected_business_and_suspension(self):
+        from django.utils import timezone
+        from apps.core.models import BusinessSubscription, SubscriptionPlan
+        from apps.core.registry import synchronize
+
+        synchronize(dry_run=False)
+        plan = SubscriptionPlan.objects.create(code="entry-basic", version=1)
+        sub = BusinessSubscription.objects.create(business=self.a, plan=plan, starts_at=timezone.now())
+        self.choose_a()
+        response = self.client.get(self.home)
+        self.assertContains(response, "Outside your plan")
+        self.assertContains(response, "Review subscription")
+        self.assertNotContains(response, reverse("catalog:product_list"))
+        self.client.post(self.select, {"business": self.b.pk})
+        self.assertNotContains(self.client.get(self.home), "Outside your plan")
+        self.choose_a()
+        plan.modules.add("aes.retail.catalog")
+        sub.suspended_modules.add("aes.retail.catalog")
+        response = self.client.get(self.home)
+        self.assertNotContains(response, "Outside your plan")
+        self.assertNotContains(response, reverse("catalog:product_list"))
