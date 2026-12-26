@@ -369,6 +369,8 @@ class BusinessWorkspaceEntryTests(TestCase):
             "business_entity": self.a.pk, "store": self.branch.pk,
             "code": "POS", "name": "Floor", "kind": "floor",
         })
-        self.assertIn("is_active", response.context["form"].errors)
+        self.assertContains(response, "Choose another POS default location")
+        self.assertTrue(response.context["form"].fields["is_active"].disabled)
+        self.assertIn("is_default", response.context["form"].errors)
         location.refresh_from_db()
         self.assertTrue(location.is_default and location.is_active)

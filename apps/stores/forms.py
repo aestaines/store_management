@@ -267,17 +267,13 @@ class WarehouseForm(BranchSetupForm):
         ).exclude(pk=self.instance.pk).exists())
 
     def clean(self):
-        from apps.core.lifecycle import reason
-
         data = super().clean()
         if self.code_conflicts():
             self.add_error("code", self.duplicate_code)
-        if not data.get("is_active"):
-            blocker = reason(self.instance)
-            if blocker:
-                self.add_error("is_active", blocker)
-            elif data.get("is_default"):
-                self.add_error("is_default", "The POS default location must be active.")
+        if self.instance.is_default and self.instance.is_active and not data.get("is_default"):
+            self.add_error("is_default", "Choose another POS default location in this branch first.")
+        elif data.get("is_default") and not data.get("is_active"):
+            self.add_error("is_default", "The POS default location must be active.")
         return data
 
     def clean_code(self):
