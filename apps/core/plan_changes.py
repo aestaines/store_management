@@ -83,7 +83,7 @@ def compare(request, pk):
     business = get_object_or_404(_workspace_owned(request), pk=pk)
     sub = sub or get_object_or_404(BusinessSubscription, business=business)
     history = PlanChangeRequest.objects.filter(subscription=sub).select_related("target").order_by("-pk")
-    pending = history.filter(status__in=["pending", "scheduled"]).first()
+    pending = history.filter(status__in=["pending", "scheduled", "awaiting_payment"]).first()
     latest = history.values_list("pk", flat=True).first()
     cancel = cancellation(sub, latest)
     outstanding = sub.billingstatement_set.filter(status__in=["open", "review"]).exists()
@@ -105,7 +105,7 @@ def compare(request, pk):
                             "Access continues until the current term ends. You can undo this before expiry.")
             messages.success(request, "Cancellation scheduled for the end of this term.")
         elif request.POST.get("operation") == "withdraw":
-            if not pending or str(pending.pk) != request.POST.get("change"):
+            if not pending or pending.status == "awaiting_payment" or str(pending.pk) != request.POST.get("change"):
                 raise PermissionDenied
             if pending.status == "scheduled" and (not sub.ends_at or timezone.now() >= sub.ends_at):
                 raise PermissionDenied
@@ -154,11 +154,14 @@ def queue(request):
     rows = PlanChangeRequest.objects.select_related("subscription__business", "target").order_by("-pk")
     history = request.GET.get("history") == "1"
     scheduled = request.GET.get("scheduled") == "1" and not history
-    rows = (rows.exclude(status__in=["pending", "scheduled"]) if history
-            else rows.filter(status="scheduled" if scheduled else "pending"))
+    rows = (rows.exclude(status__in=["pending", "scheduled", "awaiting_payment"]) if history
+            else rows.filter(status__in=["scheduled"] if scheduled else ["pending", "awaiting_payment"]))
     pagination = listing_pagination(request, rows)
     for item in pagination["page_obj"]:
         item.deferred = at_term(item.proposal)
+        old, new = item.proposal["old"], item.proposal["new"]
+        item.can_quote = (not item.deferred and old["price"] and old["cycle"] == new["cycle"]
+                          and item.subscription.ends_at and old["price"] != new["price"])
         item.expired = bool(item.subscription.ends_at and item.subscription.ends_at <= timezone.now())
         item.removed = sorted(differences(item.proposal)[1])
     return render(request, "core/subscriptions/changes.html", {

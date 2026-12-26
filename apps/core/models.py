@@ -123,6 +123,9 @@ class BranchRoleAssignment(TimeStampedModel):
 
 
 class BillingStatement(TimeStampedModel):
+    upgrade = models.OneToOneField("PlanChangeRequest", null=True, blank=True,
+                                   on_delete=models.PROTECT, related_name="adjustment")
+    calculation = models.JSONField(default=dict, blank=True)
     subscription = models.ForeignKey(BusinessSubscription, on_delete=models.PROTECT)
     plan = models.ForeignKey(SubscriptionPlan, on_delete=models.PROTECT)
     amount = models.DecimalField(max_digits=12, decimal_places=2)

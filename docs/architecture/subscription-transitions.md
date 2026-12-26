@@ -28,3 +28,11 @@ Platform administrators can terminate a subscription from Manage subscription. U
 Confirmation closes pending and scheduled requests as superseded. The closed subscription keeps its former dates, billing history, module suspensions and business records. The audit entry records when access ended. No refund is issued.
 
 After termination or completed cancellation, the administrator can choose an active plan revision and supply a future end date. Verify payment arrangements separately. Review and confirm reactivation to start a new term immediately. Existing suspensions must be retained during reactivation and can be reviewed separately afterward.
+
+## Optional prorated upgrade statements
+
+For a higher price on the same billing cycle with no coverage reduction, select Preview prorated charge under Plan changes. Check the business, dates, current price and proposed price. Provide payment instructions and a due date before expiry, review the amount and issue the statement. The existing direct approval path remains for payment arrangements handled separately.
+
+The quote uses local calendar days including the preview date and excluding the end date. Multiply the positive price difference by remaining days divided by total days and round once to centavos, half up. The approved statement amount stays fixed until voided. An explicit initial term must match one cycle. For a renewal the period begins at the later of the prior expiry and verified payment time. Custom terms, overlapping prepaid periods, zero charges and cycle changes need manual review.
+
+The owner can submit proof through My Subscription. Full verification before expiry changes the plan without extending the end date. An open upgrade statement blocks another request or renewal. Reject invalid proof before voiding an open statement. A void closes the request and leaves coverage unchanged. Reconcile any transferred funds separately. No automatic debits, refunds or credits are issued.

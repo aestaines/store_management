@@ -255,3 +255,89 @@ class OwnerPlanChanges(TestCase):
         self.client.post(url, data)
         self.sub.refresh_from_db()
         self.assertTrue(self.sub.is_active)
+
+    def upgrade_bill(self):
+        from .billing import next_end
+        self.old.price = 200
+        self.old.cycle = "monthly"
+        self.old.save()
+        self.sub.starts_at = timezone.now() - timedelta(days=10)
+        self.sub.ends_at = next_end(self.sub.starts_at, "monthly")
+        self.sub.save()
+        item = self.submit()
+        url = reverse("core:upgrade_statement", args=[item.pk])
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("core:plan_changes")), url)
+        data = {"due": timezone.localdate().isoformat(), "instructions": "Pay via bank", "amount": "0.01"}
+        review = self.client.post(url, data)
+        self.assertContains(review, "Issue upgrade statement")
+        self.assertFalse(BillingStatement.objects.filter(subscription=self.sub).exists())
+        data["confirm"] = review.context["token"]
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.client.post(url, data)
+        bill = BillingStatement.objects.get(subscription=self.sub)
+        self.assertEqual(bill.upgrade_id, item.pk)
+        self.assertGreater(bill.amount, 100)
+        self.sub.refresh_from_db()
+        self.assertEqual(self.sub.plan, self.old)
+        return bill, reverse("core:statement", args=[bill.pk])
+
+    def test_prorated_verified_payment_changes_plan_once_without_renewal(self):
+        bill, url = self.upgrade_bill()
+        end = self.sub.ends_at
+        self.assertContains(self.client.get(url), "Record payment and upgrade")
+        data = {"operation": "submit", "verified": "on", "reference": "ADJ-01",
+                "amount": "1.00", "method": "cash"}
+        self.client.post(url, data)
+        bill.refresh_from_db()
+        self.assertEqual(bill.status, "open")
+        data["amount"] = str(bill.amount)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.client.post(url, data)
+        self.sub.refresh_from_db()
+        bill.refresh_from_db()
+        self.assertEqual(self.sub.plan, self.new)
+        self.assertEqual(self.sub.ends_at, end)
+        self.assertIsNone(bill.renewed_until)
+        self.assertEqual(bill.status, "paid")
+        self.assertEqual(bill.upgrade.status, "approved")
+        self.assertEqual(bill.payments.count(), 1)
+
+    def test_upgrade_invalidated_and_voided(self):
+        bill, url = self.upgrade_bill()
+        self.client.force_login(self.owner)
+        self.select(self.business)
+        self.assertContains(self.client.get(self.url), url)
+        self.assertEqual(self.client.post(self.url, {"operation": "withdraw", "change": bill.upgrade_id}).status_code, 403)
+        self.client.force_login(self.admin)
+        self.new.is_public = False
+        self.new.save()
+        self.client.post(url, {"operation": "submit", "verified": "on", "reference": "ADJ-02",
+                               "amount": str(bill.amount), "method": "cash"})
+        self.assertFalse(bill.payments.exists())
+        self.client.post(url, {"operation": "void"})
+        bill.refresh_from_db()
+        self.sub.refresh_from_db()
+        self.assertEqual(bill.status, "void")
+        self.assertEqual(bill.upgrade.status, "void")
+        self.assertEqual(self.sub.plan, self.old)
+
+    def test_proration_rounding_and_cycle_boundaries(self):
+        from datetime import datetime, date
+        from decimal import Decimal
+        from django.core.exceptions import ValidationError
+        from .adjustments import calculate
+        from .billing import next_end
+        self.old.price = Decimal("200.00")
+        self.old.cycle = "monthly"
+        self.old.save()
+        self.sub.plan = self.old
+        self.sub.starts_at = timezone.make_aware(datetime(2028, 1, 31))
+        self.sub.ends_at = next_end(self.sub.starts_at, "monthly")
+        self.assertEqual(calculate(self.sub, self.new, date(2028, 2, 19))["amount"], "103.45")
+        with self.assertRaises(ValidationError):
+            calculate(self.sub, self.new, date(2028, 2, 29))
+        self.new.cycle = "annual"
+        with self.assertRaises(ValidationError):
+            calculate(self.sub, self.new, date(2028, 2, 19))

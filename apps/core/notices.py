@@ -100,6 +100,9 @@ def notify(request, bill):
         for admin in User.objects.filter(is_active=True, is_superuser=True):
             deliver(admin, "Payment needs review", "Check the proof against the receiving account.", True)
         title, text = "Payment proof received", "Verification is pending. Your term has not changed yet."
+    elif bill.status == "paid" and bill.upgrade_id:
+        end = timezone.localtime(bill.previous_end).strftime("%d %b %Y, %H:%M %Z")
+        title, text = "Upgrade verified", f"Your plan has changed. The current term still ends on {end}."
     elif bill.status == "paid":
         end = timezone.localtime(bill.renewed_until).strftime("%d %b %Y, %H:%M %Z")
         title, text = "Payment verified", f"Thank you. Your subscription term now ends on {end}."

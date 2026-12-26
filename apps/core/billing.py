@@ -158,7 +158,10 @@ def issue(request, pk):
 
 
 def _settle(bill, sub, payment, user):
-    if sub.closure or sub.plan_id != bill.plan_id or sub.ends_at != bill.previous_end:
+    if bill.upgrade_id:
+        from .adjustments import check_statement, settle
+        change = check_statement(bill, sub)
+    elif sub.closure or sub.plan_id != bill.plan_id or sub.ends_at != bill.previous_end:
         raise ValidationError("Subscription changed. Reconcile this payment against the current terms.")
     now = timezone.now()
     payment.reviewed_by = user
@@ -171,9 +174,12 @@ def _settle(bill, sub, payment, user):
         if not SubscriptionPayment.objects.filter(verified_key=payment.verified_key).exists():
             raise
         raise ValidationError("This payment reference was already verified.")
-    sub.ends_at = next_end(max(now, sub.ends_at), bill.cycle)
-    sub.save(update_fields=["ends_at"])
-    bill.renewed_until = sub.ends_at
+    if bill.upgrade_id:
+        settle(bill, sub, change, user)
+    else:
+        sub.ends_at = next_end(max(now, sub.ends_at), bill.cycle)
+        sub.save(update_fields=["ends_at"])
+        bill.renewed_until = sub.ends_at
     bill.status = "paid"
 
 
@@ -204,6 +210,9 @@ def _process(request, pk, sub_id, payment_data, attachments):
         if admin:
             _settle(bill, sub, payment, request.user)
         else:
+            if bill.upgrade_id:
+                from .adjustments import check_statement
+                check_statement(bill, sub)
             payment.save()
             bill.status = "review"
     elif admin and operation in ("approve", "reject") and bill.status == "review":
@@ -222,6 +231,13 @@ def _process(request, pk, sub_id, payment_data, attachments):
             payment.save(update_fields=["rejection", "reviewed_by", "reviewed_at"])
             bill.status = "open"
     elif admin and operation == "void" and bill.status == "open":
+        if bill.upgrade_id:
+            from .plan_changes import log
+            change = bill.upgrade
+            change.status = "void"
+            change.reason = "Upgrade statement cancelled. Submit a new request if needed."
+            change.save(update_fields=["status", "reason", "updated_at"])
+            log(request, change)
         bill.status = "void"
     else:
         raise ValidationError("This action is unavailable. Check the current statement status.")

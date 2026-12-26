@@ -1,10 +1,11 @@
 from django.urls import path
 
-from . import plan_changes, module_admin, collaboration, acquisition, directory, notices, billing, subscriptions, views
+from . import adjustments, plan_changes, module_admin, collaboration, acquisition, directory, notices, billing, subscriptions, views
 
 app_name = "core"
 
 urlpatterns = [
+    path("subscriptions/changes/<int:pk>/adjustment/", adjustments.issue, name="upgrade_statement"),
     path("subscriptions/<int:pk>/terminate/", subscriptions.terminate, name="subscription_terminate"),
     path("my-subscription/<int:pk>/plans/", plan_changes.compare, name="compare_plans"),
     path("subscriptions/changes/", plan_changes.queue, name="plan_changes"),

@@ -29,7 +29,9 @@
   <p>Added modules · {% for key in new.modules %}{% if key not in old.modules %}<span class="org-pill">{{ key }}</span> {% endif %}{% endfor %}</p>
   {% if item.removed %}<p>Removed modules · {{ item.removed|join:", " }}</p>{% endif %}
   {% endif %}
-  {% if scheduled %}
+  {% if item.status == "awaiting_payment" %}
+    <a class="btn btn-outline-primary align-self-start" href="{% url 'core:statement' item.adjustment.pk %}">Review upgrade statement #{{ item.adjustment.pk }}</a>
+  {% elif scheduled %}
     <p>Term ends {{ item.subscription.ends_at|date:"M j, Y H:i" }}. {{ item.reason }}</p>
     {% if item.expired %}
     <details><summary>Resolve a blocked transition</summary>
@@ -42,6 +44,12 @@
   {% elif history %}<div class="text-break">{{ item.reason }}</div>
   {% else %}
     <p>{% if item.deferred %}Keep current coverage until {{ item.subscription.ends_at|date:"M j, Y H:i" }}. Renewal payment is required for the next term.{% else %}Verify payment arrangements before approval. Access changes immediately. The end date and suspensions stay in place.{% endif %}</p>
+    {% if item.can_quote %}
+    <div class="border rounded p-3 mb-3">
+      <a class="btn btn-primary" href="{% url 'core:upgrade_statement' item.pk %}">Preview prorated charge</a>
+      <div class="small mt-2">Issue a separate statement to require verified payment before switching. Use immediate approval only for arrangements settled separately.</div>
+    </div>
+    {% endif %}
     <form method="post" action="{% url 'core:decide_plan_change' item.pk %}">{% csrf_token %}
       <label class="form-label" for="reason-{{ item.pk }}">Decision note visible to the owner</label>
       <input class="form-control mb-3" id="reason-{{ item.pk }}" name="reason" required maxlength="500">
