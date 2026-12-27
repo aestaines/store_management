@@ -186,7 +186,7 @@ def app_context(request):
             return business_roles_by_user([user.pk])[user.pk]
 
         ctx["my_business_roles"] = my_business_roles
-        store = get_active_store(user)
+        store = getattr(request, "pos_store", None) or get_active_store(user)
         if catalog_enabled() and current.startswith("catalog:"):
             store = ctx.get("strict_workspace_branch")
         ctx["active_store"] = store

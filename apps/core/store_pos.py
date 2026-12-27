@@ -12,7 +12,7 @@ from django.http import JsonResponse
 from django.utils.cache import add_never_cache_headers
 
 from apps.stores.business_workspace_session import current_workspace
-from apps.stores.selectors import get_active_store
+from apps.accounts.tenant_access import tenant_stores
 from .action_registry import HELD_ACTIONS, POS, POS_ACTIONS, SALES, action_for
 from .combined_authorization import resolve_combined_actions
 from .models import PageRoute
@@ -53,7 +53,7 @@ def permitted(actor, workspace, contracts):
 
 
 def visible(actor, workspace):
-    return bool(ready() and workspace and workspace.branch_id and actor.store_id == workspace.branch_id
+    return bool(ready() and workspace and workspace.branch_id
                 and synchronized() and permitted(actor, workspace, (OPEN,)))
 
 
@@ -144,7 +144,7 @@ def guard(route, legacy):
                               "warehouse", "warehouse_id"} or ("hold" in request.GET and route != "sales:pos"):
             raise PermissionDenied
         scope = current_workspace(request.user, request.session)
-        if not scope or not scope.branch_id or request.user.store_id != scope.branch_id:
+        if not scope or not scope.branch_id:
             raise PermissionDenied
         revision = (request.POST.get("workspace_revision") if route == "sales:hold_discard"
                     else request.headers.get("X-POS-Workspace"))
@@ -158,11 +158,15 @@ def guard(route, legacy):
         contracts = (OPEN, CHECKOUT) if route in PAY or route == "sales:receipt" else (OPEN,)
         with authorized_runtime_transaction(actor=request.user, business_id=scope.business_id,
                                             branch_id=scope.branch_id, page_key=PAGE, contracts=contracts):
-            store = get_active_store(request.user)
+            # Both page and action authorization require the current business primary.
+            store = tenant_stores(request.user).filter(
+                pk=scope.branch_id, business_entity_id=scope.business_id,
+            ).first()
             if (not store or store.pk != scope.branch_id or store.business_entity_id != scope.business_id
                     or not synchronized() or require_operational_workspace(request, revision=scope.revision) != scope
                     or store.warehouses.filter(is_active=True, is_default=True).count() != 1):
                 raise PermissionDenied
+            request.pos_store = store
             request.pos_revision = scope.revision
             request.pos_checkout = route == "sales:pos" and permitted(request.user, scope, (OPEN, CHECKOUT))
             request.operational_access = {"use_pos"}

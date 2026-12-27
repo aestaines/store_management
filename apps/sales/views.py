@@ -53,9 +53,9 @@ USE_POS, VIEW_SALES, RETURNS = "accounts.use_pos", "accounts.view_sales", "accou
 
 
 # ================================================================== helpers
-def pos_location(user):
+def pos_location(user, selected=None):
     """The store and warehouse this user sells from."""
-    store = get_active_store(user)
+    store = selected or get_active_store(user)
     if store is None:
         return None, None
     warehouse = (store.warehouses.filter(is_active=True, is_default=True).first()
@@ -131,7 +131,7 @@ def valid_hold_id(value):
 
 
 def own_holds(request, warehouse):
-    carts = SuspendedSale.objects.filter(store=request.user.store, warehouse=warehouse, cashier=request.user)
+    carts = SuspendedSale.objects.filter(store=getattr(request, "pos_store", None) or request.user.store, warehouse=warehouse, cashier=request.user)
     if hasattr(request, "pos_options"):
         from apps.core.store_pos import held_filter
         return carts.filter(held_filter(request.pos_options, warehouse.store.business_entity_id))
@@ -196,7 +196,7 @@ def parse_cart(data, warehouse=None, store=None):
 # ================================================================== POS terminal
 @personnel_or_legacy(access_required(USE_POS))
 def pos(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
     if store is None or warehouse is None:
         return render(request, "sales/pos_unavailable.html", status=200)
     initial = {"items": [], "customer": None, "price_type": "retail", "discount_type": "percent",
@@ -266,7 +266,7 @@ def pos(request):
 
 @personnel_or_legacy(access_required(USE_POS))
 def api_lookup(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
     if warehouse is None:
         return JsonResponse({"error": "No sales location is set up."}, status=400)
     code = request.GET.get("code", "").strip()
@@ -281,7 +281,7 @@ def api_lookup(request):
 
 @personnel_or_legacy(access_required(USE_POS))
 def api_search(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
     if warehouse is None:
         return JsonResponse({"results": []})
     field = request.GET.get("field", "all").strip().lower()
@@ -343,7 +343,7 @@ def validate_payment_proof_image(upload):
 @personnel_or_legacy(access_required(USE_POS))
 @require_POST
 def api_payment_proof_upload(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
 
     if store is None or warehouse is None:
         return JsonResponse(
@@ -450,7 +450,7 @@ def api_payment_proof_upload(request):
 @personnel_or_legacy(access_required(USE_POS))
 @require_POST
 def api_preview(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
 
     try:
         data = json.loads(request.body)
@@ -522,7 +522,7 @@ def api_preview(request):
 @personnel_or_legacy(access_required(USE_POS))
 @require_POST
 def api_checkout(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
     try:
         data = json.loads(request.body)
         key = uuid.UUID(str(data.get("key")))
@@ -553,7 +553,7 @@ def api_checkout(request):
 @personnel_or_legacy(access_required(USE_POS))
 @require_POST
 def api_hold(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
     try:
         data = json.loads(request.body)
     except (ValueError, TypeError):
@@ -617,7 +617,7 @@ def workspace_held_action(request, store, pk, action):
 # ================================================================== held sales
 @personnel_or_legacy(access_required(USE_POS))
 def hold_list(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
     if hasattr(request, "operational_access"):
         return render_list(request, own_holds(request, warehouse), title="My held sales", icon="fa-pause",
                            searchable=False, columns=[Column("Label", "label"), Column("Held at", "created_at", "datetime")],
@@ -641,7 +641,7 @@ def hold_list(request):
 @personnel_or_legacy(access_required(USE_POS))
 def hold_resume(request, pk):
     if hasattr(request, "operational_access"):
-        _, warehouse = pos_location(request.user)
+        _, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
         get_object_or_404(own_holds(request, warehouse), pk=pk)
     return redirect(f"{reverse('sales:pos')}?hold={pk}")
 
@@ -649,7 +649,7 @@ def hold_resume(request, pk):
 @access_required(USE_POS)
 @require_POST
 def hold_discard(request, pk):
-    store, _ = pos_location(request.user)
+    store, _ = pos_location(request.user, getattr(request, "pos_store", None))
     hold = get_object_or_404(SuspendedSale, pk=pk, store=store)
     services.discard_hold(hold)
     messages.success(request, "Held sale discarded and its stock released.")
@@ -1018,13 +1018,12 @@ def sale_detail(request, pk):
 
 @personnel_or_legacy(access_any(VIEW_SALES, USE_POS))
 def receipt(request, pk):
-    sale = get_object_or_404(
-        visible_sales(request.user).select_related("store", "store__business_entity"),
-        pk=pk,
-    )
+    selected = getattr(request, "pos_store", None)
+    sales = Sale.objects.filter(store=selected, cashier=request.user) if selected else visible_sales(request.user)
+    sale = get_object_or_404(sales.select_related("store", "store__business_entity"), pk=pk)
     store = sale.store
     if hasattr(request, "operational_access") and (
-        sale.cashier_id != request.user.pk or store.pk != request.user.store_id
+        sale.cashier_id != request.user.pk or store.pk != (selected.pk if selected else request.user.store_id)
         or sale.warehouse.store_id != store.pk
         or (sale.customer_id and ("select_customer" not in getattr(request, "pos_options", ())
                                  or sale.customer.business_entity_id != store.business_entity_id))

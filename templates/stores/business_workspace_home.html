@@ -12,12 +12,39 @@
     <form method="post" action="{% url 'stores:workspace_switch' %}">{% csrf_token %}
       <button class="btn btn-outline-primary btn-sm" name="branch" value="">Clear branch</button>
     </form>
+  {% elif owner_branches and not owner_primary_id %}
+    <span>Set your operating branch below to open Store Management for {{ business.code }}.</span>
   {% elif available_branches %}
     <span>Select <strong>Choose branch</strong> in the top bar to see branch applications.</span>
   {% else %}
     <span>No branches are available. You can still use your business workspace.</span>
   {% endif %}
 </div></div>
+{% if owner_branches %}
+<details class="card mb-4" {% if not owner_primary_id %}open{% endif %}>
+  <summary class="card-body fw-semibold">My operating branch · {{ business.code }}
+    {% for branch in owner_branches %}{% if branch.pk == owner_primary_id %} · {{ branch.name }}{% endif %}{% endfor %}
+  </summary>
+  <div class="card-body border-top">
+    <p class="small text-body-secondary">Select a branch to enable your operational access and set your POS primary for this business. Other businesses and staff assignments stay unchanged.</p>
+    <form method="post" class="d-flex align-items-end gap-2 flex-wrap" action="{% url 'stores:owner_operating_branch' %}"
+          data-confirm-title="Set operating branch for {{ business.code }}?"
+          data-confirm="This will activate your assignment at the selected branch and use it for POS in {{ business.code }}. Existing branch assignments will remain active.">
+      {% csrf_token %}
+      <input type="hidden" name="revision" value="{{ selected_workspace.revision }}">
+      <div class="flex-grow-1">
+        <label for="owner-branch" class="form-label">Branch</label>
+        <select required id="owner-branch" name="branch" class="form-select">
+          {% for branch in owner_branches %}
+            <option value="{{ branch.pk }}" {% if branch.pk == owner_primary_id %}selected{% endif %}>{{ branch.name }} ({{ branch.code }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="btn btn-primary">Set operating branch</button>
+    </form>
+  </div>
+</details>
+{% endif %}
 <section aria-labelledby="my-apps">
   <h2 class="h5 mb-3" id="my-apps">My applications</h2>
   <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 g-3">

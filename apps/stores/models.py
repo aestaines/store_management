@@ -530,3 +530,9 @@ class RegistrationDocument(TimeStampedModel):
         if self.business_entity_id:
             return f"Registration document - {self.business_entity}"
         return f"Branch registration document - {self.store}"
+
+
+class OwnerOperatingBranch(models.Model):
+    """Explicit business POS preference. The assignment must still be valid."""
+    business = models.OneToOneField(BusinessEntity, primary_key=True, on_delete=models.CASCADE)
+    assignment = models.ForeignKey("accounts.UserStoreAssignment", on_delete=models.CASCADE)

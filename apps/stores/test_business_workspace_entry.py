@@ -392,3 +392,43 @@ class BusinessWorkspaceEntryTests(TestCase):
         self.assertIn("is_default", response.context["form"].errors)
         location.refresh_from_db()
         self.assertTrue(location.is_default and location.is_active)
+
+
+    def test_owner_opt_in_is_explicit_scoped_and_preserves_first_business(self):
+        from .owner_branch import primary_for_business
+        self.choose_a()
+        url = reverse("stores:owner_operating_branch")
+        revision = self.client.session[KEY]["revision"]
+        self.assertEqual(self.client.get(url).status_code, 405)
+        data = {"branch": self.other_branch.pk, "revision": revision}
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.client.post(self.select, {"business": self.b.pk})
+        self.assertContains(self.client.get(self.home), "Set operating branch")
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        data["revision"] = self.client.session[KEY]["revision"]
+        self.assertEqual(self.client.post(url, dict(data, branch=self.foreign_branch.pk)).status_code, 403)
+        self.assertFalse(branches(self.owner, self.b.pk).exists())
+        self.assertRedirects(self.client.post(url, data), self.home)
+        self.assertEqual(self.client.session[KEY]["branch_id"], self.other_branch.pk)
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.owner.refresh_from_db()
+        self.assertEqual(self.owner.store_id, self.branch.pk)
+        self.assertEqual(primary_for_business(self.owner.pk, self.a.pk), self.branch.pk)
+        self.assertEqual(primary_for_business(self.owner.pk, self.b.pk), self.other_branch.pk)
+        UserStoreAssignment.objects.filter(user=self.owner, store=self.other_branch).update(is_active=False)
+        self.assertIsNone(primary_for_business(self.owner.pk, self.b.pk))
+        self.assertFalse(branches(self.owner, self.b.pk).exists())
+
+    def test_administrator_cannot_self_assign_owner_branch(self):
+        BusinessEntityMembership.objects.create(
+            business_entity=self.b, user=self.other, role=BusinessEntityMembership.Role.ADMINISTRATOR,
+            is_active=True,
+        )
+        self.client.force_login(self.other)
+        self.client.post(self.select, {"business": self.b.pk})
+        self.assertNotContains(self.client.get(self.home), "Set operating branch")
+        response = self.client.post(reverse("stores:owner_operating_branch"), {
+            "branch": self.other_branch.pk, "revision": self.client.session[KEY]["revision"],
+        })
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(UserStoreAssignment.objects.filter(user=self.other, store=self.other_branch).exists())

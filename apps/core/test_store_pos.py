@@ -387,3 +387,45 @@ class StorePosTests(TestCase):
         for level in levels:
             moves = StockMovement.objects.filter(warehouse=level.warehouse, variant=self.variant)
             self.assertEqual(sum(move.quantity for move in moves), level.quantity)
+
+
+    def test_owner_second_business_checkout_uses_selected_business_only(self):
+        from apps.accounts.business_access import create_business_entity
+        from apps.accounts.models import UserStoreAssignment
+        from apps.stores.business_workspace_session import KEY
+        from apps.stores.models import Store
+        from .entitlements import module_status
+
+        first = create_business_entity(owner=self.owner, code="FIRST", registered_name="First retail")
+        primary = Store.objects.create(business_entity=first, code=self.branch.code, name="First main")
+        UserStoreAssignment.objects.create(user=self.owner, store=primary)
+        self.owner.store = primary
+        self.owner.save(update_fields=["store"])
+        UserStoreAssignment.objects.filter(user=self.owner, store=self.branch).delete()
+        self.client.force_login(self.owner)
+        select = reverse("stores:business_workspace_select")
+        self.client.post(select, {"business": self.business.pk})
+        self.assertEqual(self.client.get(self.pos).status_code, 403)
+        response = self.client.post(reverse("stores:owner_operating_branch"), {
+            "branch": self.branch.pk, "revision": self.client.session[KEY]["revision"],
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(module_status(business_id=self.business.pk, key=POS, branch_id=self.branch.pk,
+                                      operator_id=self.owner.pk).ready)
+        self.assertContains(self.client.get(reverse("stores:store_management")), self.pos)
+        response = self.client.get(self.pos)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["active_store"], self.branch)
+        self.headers["HTTP_X_POS_WORKSPACE"] = response.context["config"]["workspaceRevision"]
+        self.acquire()
+        result = self.post("checkout", self.data)
+        self.assertEqual(result.status_code, 200, result.content[:300])
+        sale = Sale.objects.get()
+        self.assertEqual((sale.store, sale.warehouse, sale.terminal), (self.branch, self.warehouse, self.terminal))
+        self.assertContains(self.client.get(result.json()["receipt_url"]), sale.number)
+        self.owner.refresh_from_db()
+        self.assertEqual(self.owner.store_id, primary.pk)
+        self.client.post(select, {"business": first.pk})
+        self.client.post(self.switch, {"branch": primary.pk})
+        self.assertEqual(self.post("checkout", self.data).status_code, 403)
+        self.assertEqual(Sale.objects.count(), 1)

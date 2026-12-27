@@ -68,7 +68,9 @@ def home(request):
     business = rows.filter(pk=workspace.business_id).first()
     if business is None:
         raise PermissionDenied("Business workspace is unavailable.")
+    from .owner_branch import owner_options
     return render(request, "stores/business_workspace_home.html", {
+        **owner_options(request, business),
         "business": business,
         "selected_workspace": workspace,
         "available_branches": selection_choices(request).exists(),

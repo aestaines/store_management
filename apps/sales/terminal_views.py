@@ -23,7 +23,7 @@ def _session_key(request):
 
 
 def _terminal_context(request):
-    store = get_active_store(request.user)
+    store = getattr(request, "pos_store", None) or get_active_store(request.user)
     if store is None:
         return None, None
     return store, _session_key(request)
