@@ -106,10 +106,13 @@ class CatalogProductsPilotTests(TestCase):
         return data
 
     @override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=True)
-    def test_business_only_context_does_not_authorize_catalog_until_branch_selected(self):
+    def test_sole_assignment_auto_selects_and_clearing_blocks_catalog(self):
         self.client.force_login(self.staff)
         response = self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
         self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session[KEY]["branch_id"], self.branch.pk)
+        self.assertContains(self.client.get(self.url()), self.product.name)
+        self.assertEqual(self.client.post(reverse("stores:workspace_switch"), {"branch": ""}).status_code, 302)
         self.assertIsNone(self.client.session[KEY]["branch_id"])
         self.assertEqual(self.client.get(self.url()).status_code, 403)
         self.assertEqual(self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk}).status_code, 302)
