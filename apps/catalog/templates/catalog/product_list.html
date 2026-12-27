@@ -684,7 +684,7 @@
             title: (archive ? "Archive " : "Restore ") + selected + (selected === 1 ? " product?" : " products?"),
             message: archive ? "The selected products will no longer be available for POS sales."
                              : "The selected products will become active again.",
-            label: archive ? "Archive selected" : "Restore selected", danger: archive, trigger: this
+            label: this.textContent.trim(), danger: archive, trigger: this
           })) return;
           actionInput.value = this.dataset.action;
           bulkForm.requestSubmit();
