@@ -177,6 +177,42 @@ class CatalogProductsPilotTests(TestCase):
             self.assertEqual(self.client.post(route, self.form_data()).status_code, 403)
         self.assertFalse(Product.objects.filter(name="Catalog pilot created").exists())
 
+    def test_filters_apply_to_default_variant_and_business_only(self):
+        self.choose()
+        own = Category.objects.create(business_entity=self.business, name="Local grains", code="LC")
+        other = Category.objects.create(business_entity=self.other, name="Private grains", code="LC")
+        Product.objects.filter(pk=self.product.pk).update(category=own, track_expiry=True)
+        url = self.url()
+        page = self.client.get(url, {"category": own.pk, "expiry_tracking": "tracked", "max_price": "25"})
+        self.assertContains(page, self.product.name)
+        self.assertNotContains(page, other.name)
+        for filters in ({"category": other.pk}, {"expiry_tracking": "not_tracked"}, {"min_price": "26"}):
+            self.assertNotContains(self.client.get(url, filters), self.product.name)
+
+    @override_settings(ERP_CATALOG_CONFIG_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True)
+    def test_variant_creation_needs_its_own_grant(self):
+        self.client.force_login(self.staff)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
+        PageRoute.objects.update_or_create(route_name="catalog:variant_create", slug="",
+                                           defaults={"page": self.catalog_page})
+        url = self.url("variant_create", self.product)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        resource, _ = ModuleResource.objects.get_or_create(
+            module_id=CATALOG, code="variants", defaults={"name": "Variants"})
+        cap, _ = ResourceCapability.objects.update_or_create(
+            resource=resource, action=self.capabilities["create"].action, defaults={"is_active": True})
+        JobPositionCapability.objects.create(position=self.position, capability=cap)
+        self.assertContains(self.client.get(self.url("product_detail", self.product)), "Add variant")
+        self.assertContains(self.client.get(url), "Save variant")
+        self.assertEqual(self.client.get(self.url("variant_create", self.foreign)).status_code, 404)
+        data = dict(workspace_revision=self.client.session[KEY]["revision"], sku="blue-1",
+                    name="Blue", selling_price="18", wholesale_price="15")
+        self.assertEqual(self.client.post(url, dict(data, cost_price="10")).status_code, 403)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertFalse(self.product.variants.get(sku="BLUE-1").is_default)
+        self.assertEqual(self.client.post(url, data).status_code, 200)
+
     def test_view_only_scope_and_buttons(self):
         self.choose()
         response = self.client.get(self.url())

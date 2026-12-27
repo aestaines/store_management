@@ -89,6 +89,11 @@ class StoreInventoryTests(TestCase):
         url = reverse("inventory:expiry")
         export = reverse(EXPORT)
         view = self.grant_tool("inventory:expiry")
+        from apps.catalog.models import Category
+        local = Category.objects.create(name="Expiry local", code="EXP1", business_entity=self.business)
+        foreign = Category.objects.create(name="Expiry foreign", code="EXP1", business_entity=self.other)
+        self.assertContains(self.client.get(url, {"category": local.pk}), local.name)
+        self.assertEqual(self.client.get(url, {"category": foreign.pk}).status_code, 403)
         self.assertNotContains(self.client.get(url), export)
         self.assertEqual(self.client.get(export).status_code, 403)
         self.grant_tool(EXPORT)

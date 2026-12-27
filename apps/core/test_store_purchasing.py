@@ -70,6 +70,7 @@ class PurchasingTests(TestCase):
         self.allow("directory")
         self.assertContains(self.client.get(home), url)
         self.assertContains(self.client.get(url), self.vendor.name)
+        self.assertNotContains(self.client.get(url, {"status": "inactive"}), self.vendor.name)
         self.assertNotContains(self.client.get(url), self.foreign.name)
         self.assertEqual(self.client.get(reverse("suppliers:supplier_detail", args=[self.foreign.pk])).status_code, 404)
         self.assertEqual(self.client.get(create).status_code, 403)
@@ -109,6 +110,9 @@ class PurchasingTests(TestCase):
 
     def test_order_isolation_and_revocation(self):
         url, data = self.draft()
+        listing = reverse("purchases:order_list")
+        self.assertContains(self.client.get(listing), 'name="from"')
+        self.assertEqual(self.client.get(listing, {"supplier": self.foreign.pk}).status_code, 403)
         response = self.client.get(url, {"lookup": "Pilot"}, HTTP_X_WORKSPACE_REVISION=data["workspace_revision"])
         self.assertEqual([r["sku"] for r in response.json()["results"]], [self.variant.sku])
         self.assertEqual(self.client.post(url, dict(data, workspace_revision="old")).status_code, 403)

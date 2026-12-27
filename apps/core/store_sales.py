@@ -27,7 +27,7 @@ PARENTS = {"sales:sale_detail": "sales:sale_list", "sales:return_detail": "sales
 RETURN_ROUTES = {"sales:return_start", "sales:return_create"}
 PROOF_ROUTES = {"sales:payment_proof_" + name for name in ("detail", "image", "approve", "reject")}
 PARENTS.update(dict.fromkeys(PROOF_ROUTES, "sales:payment_proof_list"))
-ROUTES = frozenset((*TOOLS, *PARENTS, *RETURN_ROUTES))
+ROUTES = frozenset((*TOOLS, *PARENTS, *RETURN_ROUTES, "sales:invoice_series_create"))
 PAGES = frozenset(page_for_route(name).key for name in TOOLS)
 
 
@@ -69,6 +69,11 @@ def sales_view(route, legacy):
     def dispatch(request, *args, **kwargs):
         if not enabled():
             return legacy(request, *args, **kwargs)
+        if route == "sales:invoice_series_create":
+            from apps.sales.workspace_invoice import draft
+            if args or kwargs or request.method not in {"GET", "HEAD", "POST"} or request.resolver_match.view_name != route:
+                raise PermissionDenied
+            return draft(request)
         if route in PROOF_ROUTES:
             from apps.sales.workspace_proofs import dispatch_proof
             return dispatch_proof(request, route, args, kwargs)
@@ -82,8 +87,10 @@ def sales_view(route, legacy):
             raise PermissionDenied
         if set(request.GET).intersection({
             "business", "business_id", "branch", "branch_id", "store", "store_id",
-            "warehouse", "warehouse_id", "cashier", "cashier_id", "user_id",
+            "warehouse", "warehouse_id", "cashier_id", "user_id",
         }):
+            raise PermissionDenied
+        if "cashier" in request.GET and route != "sales:sale_list":
             raise PermissionDenied
         workspace = current_workspace(request.user, request.session)
         contract = action_for_route(route, request.method)

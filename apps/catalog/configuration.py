@@ -26,8 +26,13 @@ class RuleForm(BootstrapFormMixin, forms.ModelForm):
         help_texts = {"factor": "For 1 case containing 24 pieces, select Case, Piece and enter 24."}
 
 
+class WorkspaceCategoryForm(CategoryForm):
+    class Meta(CategoryForm.Meta):
+        fields = [*CategoryForm.Meta.fields, "require_expiry"]
+
+
 CONFIG = {
-    "categories": (CategoryForm, "category", "Categories", "Use a short code as the prefix for generated SKUs."),
+    "categories": (WorkspaceCategoryForm, "category", "Categories", "Use a short code as the prefix for generated SKUs."),
     "subcategories": (SubcategoryForm, "subcategory", "Subcategories", "Group related products under an active category."),
     "brands": (BrandForm, "brand", "Brands", "Keep product brands consistent across branches."),
     "units": (UnitForm, "unit", "Units", "Allow decimals for products sold by weight or volume."),
@@ -115,6 +120,13 @@ def handle(request, scope, contract, pk):
                 elif model == UnitOfMeasurement:
                     match |= Q(abbreviation__icontains=q)
                 rows = rows.filter(match)
+            if model == Subcategory:
+                ctx["parents"] = owned(Category, business)
+                parent = request.GET.get("category")
+                if parent:
+                    rows = rows.filter(category_id=parent) if parent.isascii() and parent.isdigit() and len(parent) < 19 else rows.none()
+            if model == Category and request.GET.get("expiry_tracking") in ("tracked", "not_tracked"):
+                rows = rows.filter(require_expiry=request.GET["expiry_tracking"] == "tracked")
             if status in ("active", "inactive"):
                 rows = rows.filter(is_active=status == "active")
             rows = annotate_usage(annotate_usage(rows), deleting=True)

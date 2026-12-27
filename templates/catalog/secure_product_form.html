@@ -10,7 +10,8 @@
         {% csrf_token %}
         <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
         {% include "partials/_form_fields.html" %}
-        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check me-1"></i>Save product</button>
+        {% if not variant_form %}{% include "catalog/_dependent_subcategories.html" %}{% endif %}
+        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check me-1"></i>{% if variant_form %}Save variant{% else %}Save product{% endif %}</button>
         <a class="btn btn-light" href="{{ back_url }}">Cancel</a>
       </form>
     </div></div>

@@ -1,0 +1,31 @@
+{{ category_map|json_script:"catalog-parents" }}
+{{ expiry_categories|default:""|json_script:"catalog-expiry" }}
+<script>
+(() => {
+  const category = document.getElementById("id_category");
+  const sub = document.getElementById("id_subcategory");
+  if (!category || !sub) return;
+  const parents = JSON.parse(document.getElementById("catalog-parents").textContent);
+  const required = JSON.parse(document.getElementById("catalog-expiry").textContent);
+  const options = Array.from(sub.options);
+  const expiry = document.getElementById("id_track_expiry");
+  function refresh() {
+    const selected = Array.from(category.selectedOptions, o => o.value).filter(Boolean);
+    const allowed = options.filter(o => !o.value || selected.includes(parents[o.value]) ||
+      (category.multiple && !selected.length));
+    const previous = Array.from(sub.selectedOptions, o => o.value);
+    sub.replaceChildren(...allowed);
+    for (const o of allowed) o.selected = previous.includes(o.value);
+    sub.disabled = !category.multiple && !selected.length;
+    if (expiry) {
+      const mandatory = required.includes(category.value) && !!category.value;
+      if (mandatory) expiry.checked = true;
+      expiry.disabled = mandatory;
+      expiry.title = mandatory ? "Required by the selected category" : "";
+      if (expiry.checked) document.getElementById("id_track_batches").checked = true;
+    }
+  }
+  category.addEventListener("change", refresh);
+  refresh();
+})();
+</script>

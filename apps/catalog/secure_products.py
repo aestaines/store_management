@@ -7,7 +7,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Prefetch, Q, F
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.cache import add_never_cache_headers
@@ -27,7 +27,7 @@ from apps.core.tables import Column, choice_filter
 from apps.stores.business_workspace_session import current_workspace
 
 from .forms import SubcategoryChoice
-from .models import Product, ProductVariant, Subcategory
+from .models import Product, ProductVariant, ProductBarcode, Subcategory, Category, Brand
 from .services import generate_sku
 
 PAGE = "catalog.products"
@@ -38,6 +38,7 @@ REVIEWED = {
     "catalog:product_create": ("GET", "HEAD", "POST"),
     "catalog:product_edit": ("GET", "HEAD", "POST"),
     "catalog:product_toggle": ("POST",),
+    "catalog:variant_create": ("GET", "HEAD", "POST"),
 }
 
 # Product-level fields, not ownership or lifecycle. On edit, preserve existing
@@ -93,6 +94,8 @@ def protect_catalog_route(legacy, name):
         from apps.core import catalog_config
         if catalog_config.enabled() and route in catalog_config.ROUTES:
             return catalog_config.dispatch(request, route, args, kwargs)
+        if name == "variant_create" and not catalog_config.enabled():
+            raise PermissionDenied
         match = getattr(request, "resolver_match", None)
         if (
             route not in REVIEWED or request.method not in REVIEWED[route]
@@ -100,7 +103,7 @@ def protect_catalog_route(legacy, name):
         ):
             raise PermissionDenied("Unreviewed catalog operation.")
         pk = kwargs.get("pk")
-        expected_pk = name in {"product_detail", "product_edit", "product_toggle"}
+        expected_pk = name in {"product_detail", "product_edit", "product_toggle", "variant_create"}
         if (expected_pk and (set(kwargs) != {"pk"} or not valid_scope_id(pk))
                 or not expected_pk and kwargs):
             raise PermissionDenied("Invalid catalog record scope.")
@@ -153,7 +156,12 @@ def protect_catalog_route(legacy, name):
 
 
 def _products(workspace):
-    return Product.objects.filter(business_entity_id=workspace.business_id)
+    business = workspace.business_id
+    return Product.objects.filter(
+        Q(category__business_entity_id=business) | Q(category__business_entity__isnull=True),
+        Q(brand__business_entity_id=business) | Q(brand__business_entity__isnull=True),
+        Q(subcategory__isnull=True) | Q(subcategory__category_id=F("category_id")),
+        business_entity_id=business)
 
 
 def product_list(request, workspace):
@@ -179,7 +187,10 @@ def product_list(request, workspace):
         Column("Brand", "brand.name"),
         Column("Price", "default_variant.selling_price", "money", "end"),
     ]
-    if _allowed(request.user, workspace, _contract("view_cost")):
+    from .workspace_filters import product_filters
+    can_cost = _allowed(request.user, workspace, _contract("view_cost"))
+    qs, filter_context = product_filters(request, workspace, qs, can_cost)
+    if can_cost:
         columns.append(Column("Cost", "default_variant.cost_price", "money", "end"))
     columns += [
         Column("Unit", "base_unit.abbreviation"),
@@ -189,7 +200,7 @@ def product_list(request, workspace):
     if _button(request, workspace, "catalog:product_edit", "update"):
         actions.append({"label": "Edit", "url": "catalog:product_edit", "icon": "fa-pen"})
     return render_list(
-        request, qs.order_by("name", "pk"),
+        request, qs, **filter_context,
         title="Products", subtitle="Business catalog • Stock quantities are in Inventory.",
         icon="fa-box-open", search_placeholder="Search name, SKU, barcode or brand",
         create_url=reverse("catalog:product_create") if _button(
@@ -205,6 +216,7 @@ def product_list(request, workspace):
 
 def product_detail(request, workspace, pk):
     product = get_object_or_404(_products(workspace), pk=pk)
+    from apps.core import catalog_config
     toggle = "deactivate" if product.is_active else "activate"
     return render(request, "catalog/product_detail.html", {
         "product": product,
@@ -213,6 +225,9 @@ def product_detail(request, workspace, pk):
         "can_manage": False, "can_inventory": False,
         "can_cost": _allowed(request.user, workspace, _contract("view_cost")),
         "secure_catalog": True,
+        "can_variant_create": (catalog_config.enabled() and product.is_active
+            and _synchronized("catalog:variant_create") and _allowed(
+                request.user, workspace, _contract("view"), action_for(CATALOG, "variants", "create"))),
         "can_product_edit": _button(request, workspace, "catalog:product_edit", "update"),
         "can_product_toggle": _button(request, workspace, "catalog:product_toggle", toggle),
         "workspace_revision": workspace.revision,
@@ -253,7 +268,17 @@ class SecureProductForm(BootstrapFormMixin, forms.ModelForm):
         for name in ("category", "subcategory", "brand", "base_unit", "purchase_unit", "selling_unit"):
             if name in self.fields:
                 query = self.fields[name].queryset.filter(is_active=True)
-                self.fields[name].queryset = choices(query, self.instance.business_entity_id)
+                business = self.instance.business_entity_id
+                if catalog_config.enabled():
+                    owner = "category__business_entity_id" if name == "subcategory" else "business_entity_id"
+                    allowed = Q(**{owner: business})
+                    current = getattr(self.instance, name + "_id", None)
+                    if current and self.instance.pk:
+                        allowed |= Q(pk=current, **{owner + "__isnull": True})
+                    query = query.filter(allowed)
+                    if name == "subcategory":
+                        query = query.filter(category__is_active=True)
+                self.fields[name].queryset = choices(query, business)
         if variant:
             self.fields["selling_price"].initial = variant.selling_price
             self.fields["wholesale_price"].initial = variant.wholesale_price
@@ -271,6 +296,11 @@ class SecureProductForm(BootstrapFormMixin, forms.ModelForm):
                 except ConversionError:
                     self.add_error(name, "Define a conversion to the base unit first.")
         category, subcategory = data.get("category"), data.get("subcategory")
+        if category and category.require_expiry:
+            if not self.instance.pk:
+                data["track_expiry"] = data["track_batches"] = True
+            elif category.pk != self.instance.category_id and not self.instance.track_expiry:
+                self.add_error("category", "This category requires expiry tracking. Existing stock cannot be converted here.")
         if category and subcategory and subcategory.category_id != category.pk:
             self.add_error("subcategory", "Choose a subcategory of the selected category.")
         return data
@@ -361,6 +391,10 @@ def _form(request, workspace, product=None):
             return redirect(_product_destination(saved.pk))
 
     return render(request, "catalog/secure_product_form.html", {
+        "category_map": {str(pk): str(parent) for pk, parent in
+                         form.fields["subcategory"].queryset.values_list("pk", "category_id")},
+        "expiry_categories": [str(pk) for pk in form.fields["category"].queryset.filter(
+            require_expiry=True).values_list("pk", flat=True)],
         "form": form, "title": "Add product" if creating else f"Edit product: {product.name}",
         "back_url": _product_destination(product.pk),
         "workspace_revision": workspace.revision,
@@ -399,7 +433,48 @@ def product_toggle(request, workspace, pk):
     return redirect(_product_destination(pk))
 
 
+class VariantForm(BootstrapFormMixin, forms.ModelForm):
+    class Meta:
+        model = ProductVariant
+        fields = ("name", "sku", "selling_price", "wholesale_price", "cost_price")
+
+    def clean_sku(self):
+        sku = self.cleaned_data["sku"].strip().upper()
+        business = self.instance.product.business_entity_id
+        if (len(sku) > 40 or ProductVariant.objects.filter(business_key=business, sku__iexact=sku).exists()
+                or ProductBarcode.objects.filter(business_key=business, code__iexact=sku).exists()):
+            raise forms.ValidationError("Choose a unique SKU of up to 40 characters.")
+        return sku
+
+
+def variant_create(request, workspace, pk):
+    product = get_object_or_404(_products(workspace).select_for_update(), pk=pk, is_active=True)
+    form = VariantForm(request.POST if request.method == "POST" else None,
+                       instance=ProductVariant(product=product, name=""))
+    if not _allowed(request.user, workspace, _contract("view_cost"), _contract("update_cost")):
+        form.fields.pop("cost_price")
+    if request.method == "POST":
+        if set(request.POST) - set(form.fields) - {"workspace_revision", "csrfmiddlewaretoken"}:
+            raise PermissionDenied
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    variant = form.save()
+                    audit.record(audit.Action.CREATE, "catalog", request=request, instance=variant,
+                                 new=audit.snapshot(variant, list(form.fields)), message="Product variant created")
+            except IntegrityError:
+                form.add_error(None, "This variant name or SKU is already in use.")
+            else:
+                messages.success(request, "Variant added.")
+                return redirect(_product_destination(product.pk))
+    return render(request, "catalog/secure_product_form.html", {
+        "form": form, "title": f"Add variant · {product.name}", "back_url": _product_destination(product.pk),
+        "workspace_revision": workspace.revision, "variant_form": True,
+    })
+
+
 HANDLERS = {
+    "variant_create": variant_create,
     "product_list": product_list,
     "product_detail": product_detail,
     "product_create": product_create,

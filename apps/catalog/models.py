@@ -10,6 +10,9 @@ code_validator = RegexValidator(r"^[A-Z0-9]{2,6}$", "Use 2 to 6 capital letters 
 
 
 class Category(TimeStampedModel):
+    require_expiry = models.BooleanField(
+        "Require expiry tracking on new products", default=False,
+        help_text="New products in this category track batches and expiry. Existing stock is unchanged.")
     business_entity = models.ForeignKey("stores.BusinessEntity", null=True, blank=True,
                                         on_delete=models.PROTECT, related_name="+")
     name = models.CharField(max_length=120)

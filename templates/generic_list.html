@@ -77,6 +77,19 @@
   <input type="date" name="from" value="{{ date_from }}" class="form-control" aria-label="From">
   <input type="date" name="to" value="{{ date_to }}" class="form-control" aria-label="To">
   {% endif %}
+  {% if product_filters %}
+    <details class="w-100" {% if expanded or product_filters.errors %}open{% endif %}>
+      <summary class="fw-semibold py-2">More filters and sorting</summary>
+      <div class="row g-3 pb-3">
+        {% for field in product_filters %}<div class="col-12 col-md-6 col-xl-4">
+          <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {{ field }}{{ field.errors }}
+        </div>{% endfor %}
+      </div>
+      <small>Hold Ctrl or Command to select multiple entries.</small>
+    </details>
+    {% include "catalog/_dependent_subcategories.html" %}
+  {% endif %}
   {% include "partials/_filter_actions.html" %}
 </form>
 

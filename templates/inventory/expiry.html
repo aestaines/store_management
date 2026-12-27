@@ -42,7 +42,7 @@
     <form method="get" class="row g-2 align-items-end">
       <div class="col-12 col-md-4 col-xl-3">
         <label class="form-label small fw-semibold" for="expiryStore">Store</label>
-        <select class="form-select" id="expiryStore" name="store" onchange="document.getElementById('expiryWarehouse').value=''; this.form.submit();">
+        <select class="form-select" id="expiryStore" name="store" onchange="document.getElementById('expiryCategory').value=''; document.getElementById('expiryWarehouse').value=''; this.form.submit();">
           <option value="">All available stores</option>
           {% for store in stores %}<option value="{{ store.pk }}" {% if store_id == store.pk|stringformat:'s' %}selected{% endif %}>{{ store.name }}</option>{% endfor %}
         </select>
@@ -55,6 +55,11 @@
         </select>
       </div>
       <div class="col-12 col-md-4 col-xl-3">
+        <label class="form-label small fw-semibold" for="expiryCategory">Category</label>
+        <select class="form-select mb-2" name="category" id="expiryCategory">
+          <option value="">All categories</option>
+          {% for c in categories %}<option value="{{ c.pk }}" {% if category_id == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+        </select>
         <label class="form-label small fw-semibold" for="expiryStatus">Expiry period</label>
         <select class="form-select" id="expiryStatus" name="status">
           <option value="expired" {% if status == 'expired' %}selected{% endif %}>Already expired</option>

@@ -85,6 +85,11 @@ class StoreSalesTests(TestCase):
         self.allow("transactions")
         response = self.client.get(url)
         self.assertContains(response, "PEER-001")
+        filtered = self.client.get(url, {"cashier": self.owner.pk})
+        self.assertContains(filtered, "PEER-001")
+        self.assertNotContains(filtered, "OWN-001")
+        self.assertNotContains(self.client.get(url, {"to": "2000-01-01"}), "PEER-001")
+        self.assertNotContains(self.client.get(url, {"method": "cash"}), "PEER-001")
         self.assertNotContains(response, "OTHER-001")
         self.assertEqual(self.client.get(reverse("sales:sale_detail", args=[other.pk])).status_code, 404)
         self.assertContains(self.client.get(detail), "PEER-001")
@@ -130,6 +135,30 @@ class StoreSalesTests(TestCase):
         self.enter(self.owner)
         self.assertContains(self.client.get(url), "Invoice series")
         self.assertEqual(self.client.get(reverse("sales:invoice_series_create")).status_code, 403)
+
+    def test_owner_invoice_manager_can_only_draft_for_current_business(self):
+        from django.contrib.auth.models import Permission
+        from django.utils import timezone
+        from apps.stores.models import RegulatoryApproval
+        from apps.sales.models import InvoiceSeries
+        self.owner.user_permissions.add(Permission.objects.get(
+            content_type__app_label="accounts", codename="manage_invoice_series"))
+        self.enter(self.owner)
+        approval = RegulatoryApproval.objects.create(
+            business_entity=self.business, scope="taxpayer", approval_type="sample_authorization",
+            reference_number="LOCAL-APPROVAL", document_reference="private://demo",
+            status="verified", is_active=True, verified_at=timezone.now(), verified_by=self.owner)
+        url = reverse("sales:invoice_series_create")
+        response = self.client.get(url)
+        self.assertContains(response, "Save as draft")
+        data = dict(workspace_revision=response.context["revision"], regulatory_approval=approval.pk,
+                    scope="taxpayer", document_type="sales_invoice", number_start="100", number_end="199",
+                    warning_threshold_1="70", warning_threshold_2="85", warning_threshold_3="95")
+        self.assertEqual(self.client.post(url, dict(data, business_entity=self.other.pk)).status_code, 403)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        row = InvoiceSeries.objects.get(business_entity=self.business)
+        self.assertEqual((row.status, row.next_number), ("draft", 100))
+        self.assertNotContains(self.client.get(reverse("sales:invoice_series_list"), {"scope": "terminal"}), "sales_invoice")
 
     def test_prepare_preview(self):
         out = StringIO()

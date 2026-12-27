@@ -6,7 +6,8 @@ from django.urls import reverse
 from apps.core.crud import render_list
 from apps.core.store_sales import synchronized
 from apps.core.tables import Column, choice_filter
-from .models import InvoiceSeries, PaymentProof, Sale, SaleReturn, SuspendedSale
+from apps.core.workspace_filters import date_range, selected_id
+from .models import Payment, InvoiceSeries, PaymentProof, Sale, SaleReturn, SuspendedSale
 
 
 def sales_page(request, workspace, route, wide, pk=None):
@@ -39,15 +40,27 @@ def sales_page(request, workspace, route, wide, pk=None):
                 Column("Unit", "unit"), Column("Price", "unit_price", "money"),
                 Column("Line total", "line_total", "money"),
             ], search=None)
+        filters = [choice_filter(request, "status", "All statuses", Sale.Status.choices),
+                   choice_filter(request, "method", "All payment methods", Payment.Method.choices)]
+        people = list(sales.exclude(cashier=None).order_by("cashier__username").values_list(
+            "cashier_id", "cashier__username").distinct()) if wide else []
+        if wide:
+            filters.append(choice_filter(request, "cashier", "All branch cashiers", people))
+        cashier = selected_id(request, "cashier", people)
+        if cashier:
+            sales = sales.filter(cashier_id=cashier)
+        if request.GET.get("method"):
+            sales = sales.filter(pk__in=Payment.objects.filter(method=request.GET["method"]).values("sale_id"))
+        sales, dates = date_range(request, sales, "created_at__date")
         if q:
-            sales = sales.filter(number__icontains=q)
+            sales = sales.filter(Q(number__icontains=q) | Q(customer__business_entity_id=business, customer__name__icontains=q))
         status = request.GET.get("status")
         if status:
             sales = sales.filter(status=status)
         return listing(sales.select_related("cashier"), "Sales transactions", [
             Column("Receipt", "number"), when, Column("Cashier", "cashier.username"),
             Column("Total", "total", "money"), Column("Status", "get_status_display"),
-        ], detail="sales:sale_detail", filters=[choice_filter(request, "status", "All statuses", Sale.Status.choices)])
+        ], detail="sales:sale_detail", filters=filters, search="Search receipt or customer", **dates)
 
     if route == "sales:hold_list":
         rows = SuspendedSale.objects.filter(store_id=branch, warehouse__store_id=branch,
@@ -125,6 +138,7 @@ def sales_page(request, workspace, route, wide, pk=None):
            filters=[choice_filter(request, "status", "All statuses", PaymentProof.Status.choices)])
 
     if route == "sales:invoice_series_list":
+        from .workspace_invoice import can_create
         subtitle = "Business-wide series and series assigned to this branch or its terminals"
         rows = InvoiceSeries.objects.filter(business_entity_id=business, regulatory_approval__business_entity_id=business).filter(
             Q(scope="taxpayer", store__isnull=True, terminal__isnull=True)
@@ -133,9 +147,16 @@ def sales_page(request, workspace, route, wide, pk=None):
         )
         if q:
             rows = rows.filter(Q(prefix__icontains=q) | Q(document_type__icontains=q))
+        for key in ("status", "scope"):
+            if request.GET.get(key):
+                rows = rows.filter(**{key: request.GET[key]})
         return listing(rows, "Invoice series", [
             Column("Scope", "get_scope_display"), Column("Document", "document_type"),
             Column("Prefix", "prefix"), Column("Start", "number_start"), Column("End", "number_end"),
             Column("Next", "next_number"), Column("Status", "get_status_display"),
-        ], search="Search document type or prefix")
+        ], search="Search document type or prefix",
+           create_url=reverse("sales:invoice_series_create") if can_create(request.user, workspace) else None,
+           create_label="Set up invoice series", filters=[
+            choice_filter(request, "status", "All statuses", InvoiceSeries.Status.choices),
+            choice_filter(request, "scope", "All scopes", InvoiceSeries.Scope.choices)])
     raise ValueError("Unknown sales route")

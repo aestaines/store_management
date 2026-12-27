@@ -15,6 +15,7 @@ from apps.audit_logs import services as audit
 from apps.audit_logs.models import AuditLog
 from apps.core.crud import render_list, save_form_with_audit
 from apps.core.lifecycle import reason
+from apps.core.workspace_filters import date_range, selected_id
 from apps.core.store_purchasing import visible
 from apps.core.tables import Column, choice_filter
 from apps.suppliers.forms import SupplierForm, SUPPLIER_FIELDS
@@ -46,9 +47,9 @@ def purchasing_page(request, scope, branch, route, pk):
     def can(name, method="GET"):
         return visible(request.user, scope, name, method)
 
-    def listing(rows, title, columns, detail, new=None, label="", filters=()):
+    def listing(rows, title, columns, detail, new=None, label="", filters=(), **options):
         return render_list(request, rows, title=title, subtitle=branch.name, columns=columns,
-                           filters=filters, search_placeholder="Search " + title.lower(),
+                           filters=filters, **options, search_placeholder="Search " + title.lower(),
                            create_url=reverse(new) if new and can(new) else None, create_label=label,
                            actions=[{"label": "View", "url": detail, "icon": "fa-eye"}], per_page=25)
 
@@ -81,12 +82,22 @@ def purchasing_page(request, scope, branch, route, pk):
         if route == "suppliers:supplier_list":
             if query:
                 rows = rows.filter(Q(name__icontains=query) | Q(contact_person__icontains=query)
-                                   | Q(phone__icontains=query))
+                                   | Q(phone__icontains=query) | Q(email__icontains=query))
+            status = request.GET.get("status")
+            if status in ("active", "inactive"):
+                rows = rows.filter(is_active=status == "active")
+            filters = [choice_filter(request, "status", "All statuses",
+                                     [("active", "Active"), ("inactive", "Inactive")])]
+            if can("purchases:payment_create"):
+                from .selectors import annotate_supplier_balance
+                filters.append(choice_filter(request, "owing", "All balances", [("1", "Business balance due")]))
+                if request.GET.get("owing") == "1":
+                    rows = annotate_supplier_balance(rows, scope=access).filter(balance__gt=0)
             return listing(rows, "Suppliers", [
                 Column("Supplier", "name", "link", link="suppliers:supplier_detail"),
                 Column("Contact", "contact_person"), Column("Phone", "phone"),
                 Column("Terms", "get_payment_terms_display"), Column("Active", "is_active", "bool"),
-            ], "suppliers:supplier_detail", "suppliers:supplier_create", "Add supplier")
+            ], "suppliers:supplier_detail", "suppliers:supplier_create", "Add supplier", filters)
         if post:
             rows = rows.select_for_update()
         obj = get_object_or_404(rows, pk=pk) if pk else Supplier(business_entity_id=scope.business_id)
@@ -141,13 +152,19 @@ def purchasing_page(request, scope, branch, route, pk):
             orders = orders.filter(Q(number__icontains=query) | Q(supplier__name__icontains=query))
         if request.GET.get("status"):
             orders = orders.filter(status=request.GET["status"])
+        suppliers = list(access.suppliers.order_by("name").values_list("pk", "name"))
+        selected = selected_id(request, "supplier", suppliers)
+        if selected:
+            orders = orders.filter(supplier_id=selected)
+        orders, dates = date_range(request, orders, "order_date")
         return listing(orders, "Purchase orders", [
             Column("Order", "number", "link", link="purchases:order_detail"),
             Column("Supplier", "supplier.name"), Column("Location", "warehouse.name"),
             Column("Date", "order_date", "date"), Column("Total", "total", "money"),
             Column("Status", "status", "status"),
         ], "purchases:order_detail", "purchases:order_create", "New purchase order",
-            [choice_filter(request, "status", "All statuses", PurchaseOrder.Status.choices)])
+            [choice_filter(request, "status", "All statuses", PurchaseOrder.Status.choices),
+             choice_filter(request, "supplier", "All suppliers", suppliers)], **dates)
     po = get_object_or_404(orders.select_for_update() if post else orders, pk=pk) if pk else None
     ctx.update(po=po, version=check_version(request, po))
     if route in {"purchases:order_create", "purchases:order_edit"}:

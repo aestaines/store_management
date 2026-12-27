@@ -164,6 +164,26 @@ class CatalogConfigurationTests(TestCase):
         self.assertEqual(self.client.post(reverse("catalog:conversion_remove", args=[row.pk]), tokens).status_code, 302)
         self.assertTrue(UnitConversion.objects.filter(pk=row.pk).exists())
 
+    def test_owned_category_hierarchy_and_required_expiry(self):
+        self.local.require_expiry = True
+        self.local.save()
+        unit = UnitOfMeasurement.objects.create(name="Piece", abbreviation="pc", business_entity=self.business)
+        child = Subcategory.objects.create(category=self.local, name="Local child")
+        wrong = Subcategory.objects.create(category=self.foreign, name="Foreign child")
+        legacy = Category.objects.create(name="Shared", code="SH")
+        Product.objects.create(business_entity=self.business, category=legacy, base_unit=unit, name="Legacy")
+        def make(category, sub):
+            return SecureProductForm(
+                dict(name="Milk", category=category.pk, subcategory=sub.pk,
+                     base_unit=unit.pk, tax_type="vat", selling_price="50", min_stock_level="0", reorder_level="0"),
+                instance=Product(business_entity=self.business), variant=None, edit_cost=False)
+        self.assertIn("subcategory", make(self.local, wrong).errors)
+        self.assertIn("category", make(legacy, child).errors)
+        form = make(self.local, child)
+        self.assertTrue(form.is_valid(), form.errors)
+        product = form.save()
+        self.assertTrue(product.track_batches and product.track_expiry)
+
     def test_preview(self):
         out = StringIO()
         call_command("prepare_catalog_config", stdout=out)

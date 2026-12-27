@@ -46,6 +46,18 @@
     <div class="org-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
       <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Search {{ title|lower }}" aria-label="Search {{ title|lower }}">
     </div>
+    {% if resource == 'subcategories' %}
+    <select class="form-select" name="category" aria-label="Parent category">
+      <option value="">All categories</option>
+      {% for c in parents %}<option value="{{ c.pk }}" {% if request.GET.category == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+    </select>
+    {% elif resource == 'categories' %}
+    <select class="form-select" name="expiry_tracking" aria-label="Expiry tracking">
+      <option value="">All expiry rules</option>
+      <option value="tracked" {% if request.GET.expiry_tracking == 'tracked' %}selected{% endif %}>Expiry required</option>
+      <option value="not_tracked" {% if request.GET.expiry_tracking == 'not_tracked' %}selected{% endif %}>Expiry optional</option>
+    </select>
+    {% endif %}
     {% if resource != 'conversions' %}
     <select class="form-select" name="status" aria-label="Status">
       <option value="">All statuses</option>
@@ -74,7 +86,7 @@
             <td><strong>1 {{ row.from_unit }}</strong></td><td>{{ row.factor|floatformat:"-6" }} {{ row.to_unit }}</td>
           {% else %}
             <td><strong>{{ row.name }}</strong></td>
-            {% if resource == 'categories' %}<td><span class="org-pill">{{ row.code }}</span></td>
+            {% if resource == 'categories' %}<td><span class="org-pill">{{ row.code }}</span>{% if row.require_expiry %} <span class="badge text-bg-info">Expiry required</span>{% endif %}</td>
             {% elif resource == 'subcategories' %}<td>{{ row.category }}</td>{% endif %}
             {% if resource == 'units' %}<td>{{ row.abbreviation }}</td><td>{{ row.allow_decimal|yesno:"Fractions allowed,Whole numbers" }}</td>
             {% else %}<td class="text-break">{{ row.description|default:"—" }}</td>{% endif %}

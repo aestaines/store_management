@@ -73,8 +73,14 @@ def overview(request):
         product__business_entity_id__in=scope.values("store__business_entity_id"),
         is_active=True, product__is_active=True,
     )
-    categories = Category.objects.all()
+    categories = Category.objects.filter(
+        Q(business_entity_id__in=scope.values("store__business_entity_id")) | Q(business_entity__isnull=True))
     if pilot:
+        from apps.core import catalog_config
+        variants = variants.filter(Q(product__category__business_entity__isnull=True)
+                                   | Q(product__category__business_entity_id=F("product__business_entity_id")))
+        if catalog_config.enabled():
+            categories = categories.filter(business_entity_id=request.inventory_overview_workspace.business_id)
         categories = categories.filter(pk__in=variants.order_by().values("product__category_id"))
         _selected(request, "category", categories)
     qs = (variants.select_related("product", "product__category", "product__base_unit")
@@ -694,6 +700,10 @@ def _expiry_report_data(request):
         include_expired=True,
     ).filter(warehouse__in=warehouses)
 
+    categories = Category.objects.filter(business_entity_id__in=stores.values("business_entity_id"))
+    category_id = _selected(request, "category", categories)
+    if category_id:
+        levels = levels.filter(variant__product__category_id=category_id)
     rows = []
     for level in levels:
         days_left = (level.batch.expiry_date - today).days
@@ -734,6 +744,7 @@ def _expiry_report_data(request):
         "warehouse_id": warehouse_id,
         "status": status,
         "rows": filtered,
+        "categories": categories, "category_id": category_id,
         "summary": summary,
     }
 
