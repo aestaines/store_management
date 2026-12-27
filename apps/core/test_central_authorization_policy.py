@@ -60,10 +60,14 @@ class CentralAuthorizationPolicyTests(TestCase):
             is_active=True,
         )
 
+        expenses, _ = RegisteredModule.objects.update_or_create(
+            key="aes.retail.expenses",
+            defaults=dict(plugin="aes.retail", definition={}, available=True, enabled=True),
+        )
         self.unreviewed_page = RegisteredPage.objects.create(
-            key="settings.catalog.categories",
-            module=self.catalog,
-            label="Categories",
+            key="settings.expense_categories",
+            module=expenses,
+            label="Expense categories",
             is_active=True,
         )
 

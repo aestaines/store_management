@@ -142,11 +142,11 @@ class CatalogActionRegistryTests(SimpleTestCase):
             action_for(CATALOG, "cleanup", "execute")
         )
 
-    def test_shared_master_data_not_registered(self):
-        for resource in ("categories", "subcategories", "brands", "units"):
-            self.assertIsNone(
-                action_for(CATALOG, resource, "create")
-            )
+    def test_business_configuration_contracts(self):
+        for resource in ("categories", "subcategories", "brands", "units", "conversions"):
+            for action in ("view", "create", "update", "delete"):
+                self.assertIsNotNone(action_for(CATALOG, resource, action))
+            self.assertEqual(action_for(CATALOG, resource, "status") is not None, resource != "conversions")
 
     def test_inventory_contracts_are_preserved(self):
         self.assertEqual(len(INVENTORY_ACTIONS), 12)

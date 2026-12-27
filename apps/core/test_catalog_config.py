@@ -140,6 +140,29 @@ class CatalogConfigurationTests(TestCase):
         self.assertNotIn(foreign, form.fields["purchase_unit"].queryset)
         self.assertNotIn(self.foreign, form.fields["category"].queryset)
         self.assertContains(self.client.get(reverse("catalog:conversion_list")), "Piece")
+        kg = UnitOfMeasurement.objects.create(business_entity=self.business, name="Kilogram",
+                                              abbreviation="kg", allow_decimal=True)
+
+        def product_form(purchase):
+            return SecureProductForm(
+                dict(name="Boxed goods", category=self.local.pk, base_unit=piece.pk,
+                     purchase_unit=purchase.pk, selling_unit=piece.pk, tax_type="vat",
+                     selling_price="65", min_stock_level="0", reorder_level="0"),
+                instance=Product(business_entity=self.business), variant=None, edit_cost=False)
+
+        self.assertIn("purchase_unit", product_form(kg).errors)
+        self.assertIn("purchase_unit", product_form(foreign).errors)
+        valid = product_form(case)
+        self.assertTrue(valid.is_valid(), valid.errors)
+        product = valid.save()
+        self.assertEqual(product.purchase_unit, case)
+        self.assertEqual(product.base_unit, piece)
+        page = self.client.get(reverse("catalog:conversion_list"))
+        row = page.context["page_obj"][0]
+        tokens = dict(workspace_revision=page.context["revision"], version=row.token)
+        self.allow("conversions", "delete")
+        self.assertEqual(self.client.post(reverse("catalog:conversion_remove", args=[row.pk]), tokens).status_code, 302)
+        self.assertTrue(UnitConversion.objects.filter(pk=row.pk).exists())
 
     def test_preview(self):
         out = StringIO()

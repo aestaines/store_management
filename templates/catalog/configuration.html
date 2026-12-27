@@ -83,7 +83,8 @@
           {% if can_update or can_delete or can_status %}
           <td>
             <div class="d-flex flex-wrap justify-content-end gap-2">
-              {% if can_update %}<a class="btn btn-sm btn-outline-primary" href="{% url edit row.pk %}">Edit</a>{% endif %}
+              {% if can_update and row.edit_reason %}<button class="btn btn-sm btn-outline-secondary" disabled title="{{ row.edit_reason }}">Edit</button>
+              {% elif can_update %}<a class="btn btn-sm btn-outline-primary" href="{% url edit row.pk %}">Edit</a>{% endif %}
               {% if can_status %}
                 <form method="post" action="{% url toggle row.pk %}">{% csrf_token %}
                   <input type="hidden" name="workspace_revision" value="{{ revision }}">

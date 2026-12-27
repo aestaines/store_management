@@ -4,7 +4,7 @@ from django.contrib import messages
 from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.db.models.deletion import ProtectedError
 from django.shortcuts import get_object_or_404, redirect, render
 
@@ -59,7 +59,7 @@ def choices(query, business):
 
 
 def connected(edges, start):
-    found = {start}
+    found = set(start)
     while True:
         previous = len(found)
         for a, b in edges:
@@ -69,11 +69,16 @@ def connected(edges, start):
             return found
 
 
-def rule_used(rule, business):
-    edges = owned(UnitConversion, business).values_list("from_unit_id", "to_unit_id")
-    units = connected(list(edges), rule.from_unit_id)
-    return Product.objects.filter(business_entity_id=business, base_unit_id__in=units).filter(
-        Q(purchase_unit_id__in=units) | Q(selling_unit_id__in=units)).exists()
+def locked_units(business):
+    """Keep conversion groups stable while a product uses multiple units."""
+    products = Product.objects.filter(business_entity_id=business).filter(
+        (Q(purchase_unit__isnull=False) & ~Q(purchase_unit=F("base_unit"))) |
+        (Q(selling_unit__isnull=False) & ~Q(selling_unit=F("base_unit"))))
+    used = set(products.values_list("base_unit_id", flat=True).distinct())
+    if not used:
+        return used
+    edges = list(owned(UnitConversion, business).values_list("from_unit_id", "to_unit_id"))
+    return connected(edges, used)
 
 
 def version(obj, scope, resource):
@@ -116,7 +121,11 @@ def handle(request, scope, contract, pk):
         ctx.update(listing_pagination(request, rows), q=q, status=status)
         for op in ("create", "update", "delete", "status"):
             ctx["can_" + op] = False if rules and op == "status" else visible(request.user, scope, home, op)
+        locked = locked_units(business) if rules and (ctx['can_update'] or ctx['can_delete']) else set()
         for row in ctx["page_obj"]:
+            if rules and row.from_unit_id in locked:
+                row.delete_reason = 'A product uses this conversion group.'
+                row.edit_reason = row.delete_reason
             row.token = version(row, scope, resource)
             if model == Subcategory and not row.category.is_active:
                 row.usage_reason = "Activate the parent category first."
@@ -134,7 +143,7 @@ def handle(request, scope, contract, pk):
     if action in ("delete", "status"):
         deleting = action == "delete"
         problem = reason(obj, deleting)
-        if rules and rule_used(obj, business):
+        if rules and obj.from_unit_id in locked_units(business):
             problem = "This conversion group is in use by a product."
         if model == Subcategory and not deleting and not obj.is_active and not obj.category.is_active:
             problem = "Activate the parent category first."
@@ -172,7 +181,7 @@ def handle(request, scope, contract, pk):
     if rules:
         for key in ("from_unit", "to_unit"):
             form.fields[key].queryset = owned(UnitOfMeasurement, business).filter(is_active=True)
-        if pk and rule_used(obj, business):
+        if pk and obj.from_unit_id in locked_units(business):
             messages.error(request, "A product uses this conversion group. Keep its existing factors.")
             return redirect(home)
     if post and set(request.POST) - set(form.fields) - {"csrfmiddlewaretoken", "workspace_revision", "version"}:
@@ -181,7 +190,7 @@ def handle(request, scope, contract, pk):
     if post and form.is_valid():
         if rules:
             edges = list(rows.exclude(pk=pk).values_list("from_unit_id", "to_unit_id"))
-            if obj.to_unit_id in connected(edges, obj.from_unit_id):
+            if obj.to_unit_id in connected(edges, [obj.from_unit_id]):
                 form.add_error(None, "These units are already connected. Edit the existing conversion instead.")
         else:
             for field in ("name", "code", "abbreviation"):
