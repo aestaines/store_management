@@ -3,6 +3,7 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import F, Q
 
 from apps.core.scope import scope_store
+from apps.purchases.models import PurchaseOrder
 from apps.purchases.scope import PurchaseScope
 from apps.sales.models import Sale, SaleItem, SaleReturn, SaleReturnItem
 from apps.stores.models import BusinessEntity, Store
@@ -39,6 +40,14 @@ class ReportScope:
         else:
             self.stores = Store.objects.filter(pk=branch.pk)
             self.sales = branch_sales(branch)
+
+    def purchase_rows(self, slug):
+        if slug == "supplier-purchases":
+            return self.purchases.receipts(), "purchase_order__supplier"
+        orders = self.purchases.orders()
+        if slug == "supplier-balances":
+            orders = orders.filter(status__in=(PurchaseOrder.Status.PARTIAL, PurchaseOrder.Status.RECEIVED))
+        return orders, "supplier"
 
     def returns(self):
         invalid = SaleReturnItem.objects.exclude(

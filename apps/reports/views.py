@@ -5,7 +5,8 @@ from django.http import Http404
 from django.shortcuts import render
 from django.utils import timezone
 
-from apps.core.store_reports import INVENTORY_SLUGS, access
+from apps.core.store_reports import INVENTORY_SLUGS, PURCHASE_SOURCES, access
+from apps.purchases.models import PurchaseOrder
 from apps.core.exporting import export_response
 from apps.core.utils import parse_date
 
@@ -39,14 +40,24 @@ def report_view(request, slug):
     start = parse_date(request.GET.get("from", "")) or today.replace(day=1)
     end = parse_date(request.GET.get("to", "")) or today
     inventory = workspace is not None and slug in INVENTORY_SLUGS
+    purchasing = workspace is not None and slug in PURCHASE_SOURCES
     locations = []
+    filters = list(report.options)
+    if purchasing and slug == "purchase-history":
+        filters.append(("status", "Order status", [("", "All statuses"), *PurchaseOrder.Status.choices]))
+    if purchasing and slug == "supplier-balances":
+        filters.append(("balance", "Balance", [
+            ("due", "Payment due"), ("credit", "Credit available"), ("settled", "Settled"), ("all", "All balances"),
+        ]))
     if workspace:
-        options = {name: dict(choices) for name, _, choices in report.options}
+        options = {name: dict(choices) for name, _, choices in filters}
         accepted = {"export", *options}
         if report.dates:
             accepted.update(("from", "to"))
-        if inventory:
+        if inventory or purchasing:
             accepted.add("location")
+        if purchasing:
+            accepted.add("supplier")
         if (set(request.GET) - accepted
                 or any(request.GET.get(k) and not parse_date(request.GET[k]) for k in ("from", "to"))
                 or any(k in request.GET and request.GET[k] not in choices for k, choices in options.items())
@@ -54,14 +65,14 @@ def report_view(request, slug):
             raise PermissionDenied
     if start > end:
         start, end = end, start
-    params = {name: request.GET.get(name, options[0][0]) for name, _, options in report.options}
+    params = {name: request.GET.get(name, options[0][0]) for name, _, options in filters}
     scope = ReportScope(request)
     if workspace:
         if scope.business_id != workspace.business_id or not scope.stores.filter(pk=workspace.branch_id).exists():
             raise PermissionDenied
         scope.sales = scope.sales.filter(store_id=workspace.branch_id)
         scope.reviewed_reports = True
-        if inventory:
+        if inventory or purchasing:
             scope.warehouses = scope.warehouses.filter(store_id=workspace.branch_id)
             locations = [(str(pk), f"{name} ({code})") for pk, name, code in
                          scope.warehouses.order_by("name", "pk").values_list("pk", "name", "code")]
@@ -70,6 +81,18 @@ def report_view(request, slug):
                 if selected not in dict(locations):
                     raise PermissionDenied
                 scope.warehouses = scope.warehouses.filter(pk=selected)
+        if purchasing:
+            rows, relation = scope.purchase_rows(slug)
+            suppliers = rows.order_by(relation + "__name", relation + "__pk").values_list(
+                relation + "__pk", relation + "__name").distinct()
+            choices = [("", "All suppliers"), *((str(pk), name) for pk, name in suppliers)]
+            supplier = request.GET.get("supplier", "")
+            if supplier not in dict(choices):
+                raise PermissionDenied
+            filters.append(("supplier", "Supplier", choices))
+            params["supplier"] = supplier
+            rows = rows.filter(warehouse__in=scope.warehouses)
+            scope.purchase_records = rows.filter(**{relation + "_id": supplier}) if supplier else rows
     data = report.func(scope, start, end, params)
     fmt = request.GET.get("export")
     if fmt in ("csv", "xlsx"):
@@ -82,5 +105,5 @@ def report_view(request, slug):
         "report": report, "data": data, "rows": shown, "truncated": len(data.rows) > len(shown),
         "date_from": start.isoformat(), "date_to": end.isoformat(), "params": params,
         "query": request.GET.urlencode(),
-        "options": [(n, l, c, params[n]) for n, l, c in report.options],
+        "options": [(n, l, c, params[n]) for n, l, c in filters],
     })

@@ -14,7 +14,8 @@ from apps.core.utils import day_start, next_day_start
 from apps.expenses.models import Expense
 from apps.inventory.models import StockMovement
 from apps.inventory.selectors import expiring_levels, matching_stock, variant_stock_total
-from apps.purchases.selectors import annotate_supplier_balance
+from apps.purchases.models import PurchaseOrder
+from apps.purchases.selectors import annotate_order_balance, annotate_supplier_balance
 from apps.sales.models import Payment, SaleItem, SaleItemAllocation, SaleReturnItem
 
 ZERO = Decimal("0")
@@ -243,23 +244,55 @@ def expiring_report(scope, start, end, params):
 
 # =================================================================== purchase reports
 def purchase_history(scope, start, end, params):
-    qs = scope.purchases.orders().filter(order_date__range=(start, end)).select_related("supplier", "warehouse")
+    orders = scope.purchase_records if hasattr(scope, "purchase_records") else scope.purchases.orders()
+    if params.get("status"):
+        orders = orders.filter(status=params["status"])
+    qs = orders.filter(order_date__range=(start, end)).select_related("supplier", "warehouse")
     rows = [[p.number, p.supplier.name, p.order_date, p.get_status_display(), p.subtotal, p.discount_amount, p.tax_amount, p.total] for p in qs]
     return ReportData(["Order", "Supplier", "Order date", "Status", "Subtotal", "Discount", "Tax", "Total"], rows,
-                      summary=[("Orders", len(rows)), ("Ordered value", r2(sum((r[7] for r in rows if r[3] != "Cancelled"), ZERO)))],
+                      summary=[("Orders", len(rows)), ("Ordered value", r2(sum((p.total for p in qs if p.status != PurchaseOrder.Status.CANCELLED), ZERO)))],
                       note="Ordered value excludes cancelled orders.")
 
 
 def supplier_purchases(scope, start, end, params):
     s, e = _range(start, end)
-    qs = (scope.purchases.receipts().filter(created_at__gte=s, created_at__lt=e)
-          .values("purchase_order__supplier__name").annotate(n=Count("id"), received=Sum("total")).order_by("-received"))
+    receipts = scope.purchase_records if hasattr(scope, "purchase_records") else scope.purchases.receipts()
+    qs = (receipts.filter(received_at__gte=s, received_at__lt=e)
+          .values("purchase_order__supplier_id", "purchase_order__supplier__name")
+          .annotate(n=Count("id"), received=Sum("total")).order_by("-received", "purchase_order__supplier_id"))
     rows = [[r["purchase_order__supplier__name"], r["n"], r2(r["received"])] for r in qs]
     return ReportData(["Supplier", "Deliveries received", "Value received"], rows,
                       summary=[("Total received", r2(sum((r[2] for r in rows), ZERO)))])
 
 
+def branch_supplier_balances(orders, balance):
+    # A credit on one order cannot settle a different order automatically.
+    groups = {}
+    for order in annotate_order_balance(orders).select_related("supplier").order_by("supplier__name", "supplier_id"):
+        row = groups.setdefault(order.supplier_id, [
+            order.supplier.name, order.supplier.get_payment_terms_display(), ZERO, ZERO, ZERO, ZERO, ZERO,
+        ])
+        row[2] += order.received_sum
+        row[3] += order.paid_sum
+        row[4] += order.credit_sum
+        row[5] += max(order.order_due, ZERO)
+        row[6] += max(-order.order_due, ZERO)
+    rows = [r for r in groups.values() if balance == "all" or
+            (balance == "due" and r[5]) or (balance == "credit" and r[6]) or
+            (balance == "settled" and not r[5] and not r[6])]
+    rows.sort(key=lambda r: -r[5])
+    return ReportData(
+        ["Supplier", "Terms", "Received", "Paid", "Returns", "Order balances due", "Order credits"],
+        [[*row[:2], *(r2(value) for value in row[2:])] for row in rows],
+        summary=[("Suppliers", len(rows)), ("Due", r2(sum((r[5] for r in rows), ZERO))),
+                 ("Credits", r2(sum((r[6] for r in rows), ZERO)))],
+        note="Selected branch only. Includes partially and fully received orders. Payments and returns without an order "
+             "are excluded. Credits on other orders are shown separately.")
+
+
 def supplier_balances(scope, start, end, params):
+    if hasattr(scope, "purchase_records"):
+        return branch_supplier_balances(scope.purchase_records, params["balance"])
     qs = annotate_supplier_balance(scope.purchases.suppliers, scope=scope.purchases).filter(balance__gt=0).order_by("-balance")
     rows = [[s.name, s.get_payment_terms_display(), s.received_sum, s.paid_sum, s.returned_sum, s.balance] for s in qs]
     return ReportData(["Supplier", "Terms", "Received", "Paid", "Returned (credit)", "Balance owing"], rows,

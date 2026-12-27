@@ -227,7 +227,12 @@ INVENTORY_REPORTS = (
     ("expiring", "expiring products"),
     ("damaged", "damaged and expired goods"),
 )
-REVIEWED_REPORTS = SALES_REPORTS + INVENTORY_REPORTS
+PURCHASE_REPORTS = (
+    ("purchase-history", "purchase history"),
+    ("supplier-purchases", "purchases by supplier"),
+    ("supplier-balances", "outstanding supplier balances"),
+)
+REVIEWED_REPORTS = SALES_REPORTS + INVENTORY_REPORTS + PURCHASE_REPORTS
 REPORT_ACTIONS = tuple(
     ActionContract(REPORTS, slug.replace("-", "_"), action, f"{action.title()} {label}")
     for slug, label in REVIEWED_REPORTS for action in ("view", "export")

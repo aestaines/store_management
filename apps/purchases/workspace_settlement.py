@@ -5,7 +5,7 @@ from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import F, Q
+from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -15,8 +15,8 @@ from apps.core.forms import BootstrapFormMixin
 from apps.suppliers.models import SupplierProduct
 from . import services
 from .forms import PaymentForm
-from .models import GoodsReceipt, PurchaseOrder, PurchasePayment, PurchaseReturn
-from .selectors import _sub
+from .models import PurchaseOrder
+from .selectors import annotate_order_balance
 from .workspace import check_version, version
 from .workspace_review import narrow
 from apps.core.tables import choice_filter
@@ -84,14 +84,7 @@ def select_order(request, access, ctx, purpose):
             orders = orders.filter(Q(number__icontains=term) | Q(supplier__name__icontains=term))
         orders, filters, dates = narrow(request, access, orders)
         if purpose == "payments":
-            orders = orders.annotate(
-                received_sum=_sub(GoodsReceipt.objects.filter(warehouse_id=F("purchase_order__warehouse_id")),
-                                  "total", "purchase_order_id"),
-                paid_sum=_sub(PurchasePayment.objects.filter(supplier_id=F("purchase_order__supplier_id")),
-                              "amount", "purchase_order_id"),
-                credit_sum=_sub(PurchaseReturn.objects.filter(supplier_id=F("purchase_order__supplier_id"),
-                                warehouse_id=F("purchase_order__warehouse_id")), "credit_amount", "purchase_order_id"),
-            ).annotate(order_due=F("received_sum") - F("paid_sum") - F("credit_sum"))
+            orders = annotate_order_balance(orders)
             filters.append(choice_filter(request, "balance", "All balances", [
                 ("due", "Payment due"), ("settled", "Settled"), ("credit", "Credit balance")]))
             lookup = {"due": "order_due__gt", "settled": "order_due", "credit": "order_due__lt"}

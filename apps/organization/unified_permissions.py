@@ -141,6 +141,17 @@ def make_rows(business, pages, caps, active, inherited, overrides, personal):
                 if statuses["aes.retail.inventory"].reason == "outside_plan":
                     reason = "Upgrade required"
                     selectable = False
+            if page.module == store_reports.REPORTS and page.slug in store_reports.PURCHASE_SOURCES:
+                source = store_reports.page_for_route(store_reports.PURCHASE_SOURCES[page.slug])
+                label += f" (requires {source.label} · View)"
+                if not store_reports.store_purchasing.enabled():
+                    selectable = False
+                if source.module not in statuses:
+                    statuses[source.module] = module_status(
+                        business_id=business.pk, key=source.module, snapshot=snapshot)
+                if statuses[source.module].reason == "outside_plan":
+                    reason = "Upgrade required"
+                    selectable = False
             if contract == store_pos.SELECT_CUSTOMER and not module_status(
                     business_id=business.pk, key="aes.retail.customers", snapshot=snapshot).ready:
                 selectable = False

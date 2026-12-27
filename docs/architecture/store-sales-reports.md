@@ -1,10 +1,10 @@
-# Store Management sales and inventory reports
+# Store Management sales, inventory and purchasing reports
 
 Enable ERP_BUSINESS_WORKSPACE_ENABLED and ERP_STORE_REPORTS_ENABLED in local development.
-With the reports flag enabled the Reports directory lists only authorized sales and inventory reports. Other legacy report slugs are blocked during this pilot. Promotion performance remains under Promotions.
+With the reports flag enabled the Reports directory lists only authorized sales, inventory and purchasing reports. Other legacy report slugs are blocked during this pilot. Promotion performance remains under Promotions.
 
 1. Include Reports in the business plan. Run `python manage.py sync_page_registry` and `python manage.py sync_operational_capabilities`. Check the previews before applying missing definitions with `--apply`.
-2. Run `python manage.py prepare_store_reports`, review the twelve pages and twenty-four actions, then repeat with `--apply`. This assigns no grants.
+2. Run `python manage.py prepare_store_reports`, review the fifteen pages and thirty actions, then repeat with `--apply`. This assigns no grants.
 3. In position permissions select the relevant report and View. Grant Export separately to allow CSV and Excel. The directory appears automatically with the first authorized report.
 4. Select the business and branch in the cashier session. Check Store Management → Reports. Remove Export and retry the saved download link. Remove View and confirm the report vanishes. Repeat with another branch and an excluded plan.
 
@@ -23,3 +23,19 @@ The report and its source page each require View. Downloads also require both Ex
 | Expiring products | Expiration tracking |
 
 Start with all branch locations, then choose one warehouse. Stock uses on-hand quantity for active variants in the business catalog. A positive balance at or below the product reorder level is low. Zero and negative balances are out of stock. Valuation includes positive balances only. Expiry includes past dates and the selected horizon in local calendar days. Movement and write-off reports include up to 5,000 recent entries per query. Use a narrower date range for larger ledgers.
+
+## Purchasing and suppliers
+
+Enable ERP_STORE_PURCHASING_ENABLED with Purchasing and Reports in the subscription. If needed, preview and apply `prepare_store_purchases`. Select View on the source page and on the report. Add Export on the report for CSV and Excel downloads.
+
+| Report | Source page | Filters |
+| --- | --- | --- |
+| Purchase history | Purchase orders | Order date, supplier, location, order status |
+| Purchases by supplier | Receiving | Delivery date, supplier, location |
+| Outstanding supplier balances | Purchase payments | Supplier, location, payment due, credit available, settled or all |
+
+Purchase history includes drafts. Cancelled orders appear in the list and are excluded from ordered value. Purchases by supplier totals deliveries using the received date.
+
+The balance report uses partially and fully received orders. Each order contributes receipts less payments and return credits. Positive balances and available credits appear separately, so a supplier can appear under both filters. Settled means neither amount remains. Business payments and returns without an order are excluded. Use the business supplier ledger to reconcile unallocated amounts.
+
+For a branch check, receive 150, pay 50 and return 15 on one order. The balance due should be 85. A credit of 3 on another order should remain visible separately. Repeat with a second branch and confirm its records never appear in the first branch's downloads.

@@ -13,6 +13,18 @@ def _sub(records, field, ref):
     return Coalesce(Subquery(sub, output_field=MONEY), Value(Decimal("0"), output_field=MONEY), output_field=MONEY)
 
 
+def annotate_order_balance(orders):
+    """Calculate each order independently so multiple receipts and payments cannot multiply totals."""
+    return orders.annotate(
+        received_sum=_sub(GoodsReceipt.objects.filter(warehouse_id=F("purchase_order__warehouse_id")),
+                          "total", "purchase_order_id"),
+        paid_sum=_sub(PurchasePayment.objects.filter(supplier_id=F("purchase_order__supplier_id")),
+                      "amount", "purchase_order_id"),
+        credit_sum=_sub(PurchaseReturn.objects.filter(supplier_id=F("purchase_order__supplier_id"),
+                        warehouse_id=F("purchase_order__warehouse_id")), "credit_amount", "purchase_order_id"),
+    ).annotate(order_due=F("received_sum") - F("paid_sum") - F("credit_sum"))
+
+
 def annotate_supplier_balance(queryset, *, scope=None):
     """Adds `balance` = received - paid - returned for each supplier."""
     # Supplier-level payments have no branch. Aggregate the entire business,

@@ -8,11 +8,13 @@ from django.utils import timezone
 
 from apps.inventory.models import Batch, StockLevel, StockMovement
 from apps.stores.models import Warehouse
+from apps.purchases.models import GoodsReceipt, PurchaseOrder, PurchasePayment, PurchaseReturn
+from apps.suppliers.models import Supplier
 
 from apps.organization.models import JobPositionCapability, JobPositionPageAccess
 from apps.sales.models import Payment, Sale, SaleReturn
 from . import test_inventory_overview_pilot as fixtures
-from .action_registry import INVENTORY_ACTIONS, REPORTS, REPORT_ACTIONS
+from .action_registry import INVENTORY_ACTIONS, PURCHASES, PURCHASING_ACTIONS, REPORTS, REPORT_ACTIONS
 from .page_registry import BY_KEY
 from .entitlements import deployment_catalog, required_modules
 from .models import CapabilityAction, ModuleResource, PageRoute, RegisteredPage, ResourceCapability
@@ -20,7 +22,7 @@ from .page_action_registry import page_for_action
 from .store_reports import PAGES, INVENTORY_SLUGS
 
 
-@override_settings(ERP_STORE_INVENTORY_ENABLED=True, ERP_INVENTORY_OVERVIEW_PILOT_ENABLED=True,
+@override_settings(ERP_STORE_PURCHASING_ENABLED=True, ERP_STORE_INVENTORY_ENABLED=True, ERP_INVENTORY_OVERVIEW_PILOT_ENABLED=True,
                    ERP_STORE_REPORTS_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True,
                    OTP_LOGIN_INTEGRATION_ENABLED=False)
 class StoreReportsTests(TestCase):
@@ -29,8 +31,10 @@ class StoreReportsTests(TestCase):
     def setUp(self):
         fixtures.InventoryOverviewPilotTests.setUp(self)
         self.plan.modules.add(*required_modules(REPORTS, deployment_catalog()))
+        self.plan.modules.add(*required_modules(PURCHASES, deployment_catalog()))
         self.pages, self.caps = {}, {}
-        sources = [BY_KEY[k] for k in ("inventory.overview", "inventory.expiry", "inventory.movements")]
+        sources = [BY_KEY[k] for k in ("inventory.overview", "inventory.expiry", "inventory.movements",
+                                       "purchases.orders", "purchases.receiving", "purchases.payments")]
         for definition in [*PAGES.values(), *sources]:
             key = definition.key
             page, _ = RegisteredPage.objects.update_or_create(
@@ -40,7 +44,8 @@ class StoreReportsTests(TestCase):
             self.pages[key] = page
         inventory = [c for c in INVENTORY_ACTIONS if c.resource in {"stock", "expiry", "movements"}
                      and c.action in {"view", "export", "view_cost"}]
-        for contract in (*REPORT_ACTIONS, *inventory):
+        purchasing = [c for c in PURCHASING_ACTIONS if c.action == "view" and c.resource in {"orders", "receipts", "payments"}]
+        for contract in (*REPORT_ACTIONS, *inventory, *purchasing):
             resource, _ = ModuleResource.objects.get_or_create(
                 module_id=contract.module, code=contract.resource, defaults={"name": contract.resource})
             action, _ = CapabilityAction.objects.get_or_create(
@@ -178,10 +183,76 @@ class StoreReportsTests(TestCase):
                 self.assertEqual(self.client.get(reverse("reports:report", args=[slug])).status_code, 403)
             self.assertEqual(self.client.get(reverse("reports:report", args=["sales-summary"])).status_code, 200)
 
+    def test_purchase_history_requires_source_and_respects_filters(self):
+        vendor = Supplier.objects.create(business_entity=self.business, name="Local vendor")
+        foreign = Supplier.objects.create(business_entity=self.other, name="Foreign vendor")
+        for number, supplier, location, status in (
+            ("BR-1", vendor, self.warehouse, "received"), ("BR-2", vendor, self.warehouse, "cancelled"),
+            ("SIB-9", vendor, self.sibling_warehouse, "received"), ("BAD-1", foreign, self.warehouse, "received"),
+        ):
+            PurchaseOrder.objects.create(number=number, supplier=supplier, warehouse=location,
+                                         status=status, total=80, order_date=timezone.localdate())
+        url = reverse("reports:report", args=["purchase-history"])
+        self.allow("purchase_history")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        orders = self.allow("orders")
+        response = self.client.get(url)
+        self.assertEqual(response.context["data"].summary, [("Orders", 2), ("Ordered value", 80)])
+        self.assertNotContains(response, "Foreign vendor")
+        self.assertNotContains(response, "SIB-9")
+        for params in ({"location": self.sibling_warehouse.pk}, {"supplier": foreign.pk}, {"status": "bad"}):
+            self.assertEqual(self.client.get(url, params).status_code, 403)
+        self.assertEqual(self.client.get(url, {"export": "csv"}).status_code, 403)
+        self.allow("purchase_history", "export")
+        csv = self.client.get(url, {"status": "received", "supplier": vendor.pk, "export": "csv"})
+        self.assertContains(csv, "BR-1")
+        self.assertNotContains(csv, "BR-2")
+        orders.delete()
+        self.assertEqual(self.client.get(url, {"export": "xlsx"}).status_code, 403)
+
+    def test_supplier_receipts_and_balances_reconcile_by_order(self):
+        supplier = Supplier.objects.create(business_entity=self.business, name="Vendor")
+        def receive(number, warehouse, *amounts):
+            order = PurchaseOrder.objects.create(supplier=supplier, warehouse=warehouse, number=number, status="partial")
+            for amount in amounts:
+                GoodsReceipt.objects.create(purchase_order=order, warehouse=warehouse, total=amount)
+            return order
+
+        first = receive("ORD-A", self.warehouse, 100, 50)
+        credit = receive("ORD-B", self.warehouse, 20)
+        receive("ORD-C", self.sibling_warehouse, 900)
+        GoodsReceipt.objects.create(purchase_order=first, warehouse=self.sibling_warehouse, total=200)
+        for order, amount in ((first, 40), (first, 10), (credit, 20), (None, 500)):
+            PurchasePayment.objects.create(purchase_order=order, supplier=supplier, amount=amount)
+        for order, amount in ((first, 15), (credit, 3)):
+            PurchaseReturn.objects.create(purchase_order=order, supplier=supplier, warehouse=self.warehouse,
+                                          reason="Damaged", credit_amount=amount)
+        shipments = reverse("reports:report", args=["supplier-purchases"])
+        self.allow("supplier_purchases")
+        self.assertEqual(self.client.get(shipments).status_code, 403)
+        self.allow("receipts")
+        self.assertEqual(self.client.get(shipments).context["data"].rows, [["Vendor", 3, 170]])
+        url = reverse("reports:report", args=["supplier-balances"])
+        self.allow("supplier_balances")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.allow("payments")
+        response = self.client.get(url, {"location": self.warehouse.pk})
+        self.assertEqual(response.context["data"].rows[0][2:], [170, 70, 18, 85, 3])
+        self.assertEqual(self.client.get(url, {"balance": "settled"}).context["data"].rows, [])
+        self.assertEqual(self.client.get(url, {"export": "csv"}).status_code, 403)
+        self.allow("supplier_balances", "export")
+        csv = self.client.get(url, {"export": "csv", "balance": "credit"})
+        self.assertContains(csv, "85.00")
+        self.assertNotContains(csv, "900.00")
+        with self.settings(ERP_STORE_PURCHASING_ENABLED=False):
+            self.assertEqual(self.client.get(url).status_code, 403)
+        self.plan.modules.remove(PURCHASES)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
     def test_setup_and_registry_drift(self):
         output = StringIO()
         call_command("prepare_store_reports", stdout=output)
-        self.assertIn("12 pages, 24 actions, 0 changes. No grants assigned.", output.getvalue())
+        self.assertIn("15 pages, 30 actions, 0 changes. No grants assigned.", output.getvalue())
         url = reverse("reports:report", args=["sales-summary"])
         self.assertEqual(self.client.get(url).status_code, 403)
         self.allow("sales_summary")

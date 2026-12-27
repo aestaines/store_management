@@ -7,7 +7,8 @@ from django.core.exceptions import PermissionDenied
 from django.utils.cache import add_never_cache_headers
 
 from apps.stores.business_workspace_session import current_workspace
-from . import store_inventory
+from . import store_inventory, store_purchasing
+from .action_registry import PURCHASES
 from .action_registry import INVENTORY, INVENTORY_REPORTS, REPORT_ACTIONS, REPORTS, REVIEWED_REPORTS, action_for
 from .combined_authorization import resolve_combined_actions
 from .models import PageRoute
@@ -17,7 +18,12 @@ from .runtime_module_security import coordinated_runtime_transaction
 
 PAGES = {slug: page_for_route("reports:report", slug=slug) for slug, _ in REVIEWED_REPORTS}
 INVENTORY_SLUGS = frozenset(slug for slug, _ in INVENTORY_REPORTS)
-TOOLS = {"reports:index": "Review sales and inventory at this branch."}
+PURCHASE_SOURCES = {
+    "purchase-history": "purchases:order_list",
+    "supplier-purchases": "purchases:receipt_list",
+    "supplier-balances": "purchases:payment_create",
+}
+TOOLS = {"reports:index": "Review sales, inventory and purchasing at this branch."}
 
 
 def enabled():
@@ -47,6 +53,8 @@ def source_for(slug):
 def permitted(actor, scope, page, export=False):
     if not resolve_combined_actions(**operation(actor, scope, page, export)).granted:
         return False
+    if page.slug in PURCHASE_SOURCES:
+        return store_purchasing.visible(actor, scope, PURCHASE_SOURCES[page.slug])
     if page.slug not in INVENTORY_SLUGS:
         return True
     route, resource = source_for(page.slug)
@@ -108,7 +116,11 @@ def access(*permissions):
                         or ("export" in query and query["export"] not in {"csv", "xlsx"})):
                     raise PermissionDenied
                 # Lock both modules together before checking the report and source contracts.
-                modules = (REPORTS, INVENTORY) if page.slug in INVENTORY_SLUGS else (REPORTS,)
+                modules = (REPORTS,)
+                if page.slug in INVENTORY_SLUGS:
+                    modules += (INVENTORY,)
+                elif page.slug in PURCHASE_SOURCES:
+                    modules += (PURCHASES,)
                 if request.user.is_staff or request.user.is_superuser or not request.user.is_active:
                     raise PermissionDenied
                 with coordinated_runtime_transaction(scope.business_id, modules):
