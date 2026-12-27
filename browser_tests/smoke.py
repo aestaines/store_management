@@ -584,6 +584,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         return {ok:true, json: async () => data};
                     };
                 }""")
+                page.add_script_tag(path=str(root / "static/js/app.js"))
                 page.add_script_tag(path=str(root / "static/js/pos.js"))
                 expect(page.locator("#cartBody .pos-saving")).to_have_count(15)
                 expect(page.locator("#posSaleTools #posHeld")).to_be_visible()
@@ -598,6 +599,14 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(page.locator("#posLineFacts")).to_contain_text("SM-006")
                 page.keyboard.press("Escape")
                 expect(page.locator("#posLineInfo")).not_to_be_visible()
+                close = page.get_by_role("button", name="Close item details")
+                for _ in range(3):
+                    row.locator(".pos-line-info").click()
+                    expect(close).to_be_enabled()
+                    expect(close).to_have_text("")
+                    close.click()
+                    expect(page.locator("#posLineInfo")).not_to_be_visible()
+                expect(page.locator("#cartItemCount")).to_have_text("15 items")
                 page.locator("#posExpand").click()
                 expect(page.locator("#posExpand")).to_have_attribute("aria-pressed", "true")
                 page.locator("#posExpand").click()
