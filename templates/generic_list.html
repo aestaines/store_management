@@ -151,6 +151,7 @@
                             class="d-inline"
                             {% if a.confirm %}data-confirm="{{ a.confirm }}"{% endif %}>
                         {% csrf_token %}
+                        {% if a.workspace_revision %}<input type="hidden" name="workspace_revision" value="{{ a.workspace_revision }}">{% endif %}
                         {% if a.hold_revision %}
                           <input type="hidden" name="workspace_revision" value="{{ a.hold_revision }}">
                           <input type="hidden" name="hold_version" value="{{ obj.updated_at.isoformat }}">

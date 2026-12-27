@@ -3,6 +3,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
 from django.db.models import F, Q, Sum
 from django.shortcuts import render
 from django.utils import timezone
@@ -39,6 +40,11 @@ def index(request):
     user = request.user
     today = timezone.localdate()
     if hasattr(request, "operational_access"):
+        from apps.stores.business_workspace_entry import applies_to
+        # The legacy cashier permission is primary-only. Never display it under
+        # another branch's header. Reviewed dashboard requests use page_pilot.
+        if applies_to(user) and current(request) != user.store:
+            raise PermissionDenied
         own = branch_sales(user.store).filter(cashier=user,
                                   created_at__gte=day_start(today), created_at__lt=next_day_start(today))
         return render(request, "dashboard/cashier.html", {
