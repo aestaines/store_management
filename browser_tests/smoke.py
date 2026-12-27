@@ -497,3 +497,41 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         {"product_ids": "81", "operation": "deactivate"},
                     ])
             browser.close()
+
+
+    def test_current_branch_stays_visible_while_filtering_and_reopening(self):
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            for width in (360, 1280):
+                with self.traced_page(browser, "branch-picker", width, 720) as page:
+                    page.set_content("""
+                        <details class="workspace-pop workspace-switch">
+                        <summary>Second</summary>
+                        <div class="branch-current" aria-current="true">Operating now · Second</div>
+                        <input type="search">
+                        <form data-branch-switch>
+                        <div id="branch-results" data-url="/branches" data-current="2"></div>
+                        <p role="status"></p></form></details>
+                    """)
+                    page.evaluate("""() => {
+                        window.fetch = async url => ({ok:true, json:async () => ({
+                            results:[{id:1,branch:"Main",business:"Mart"},
+                                     {id:2,branch:"Second",business:"Mart"}]
+                                .filter(row => row.branch.includes(new URL(url,"https://example.test").searchParams.get("q")))
+                        })});
+                    }""")
+                    page.add_script_tag(path=str(Path(settings.BASE_DIR) / "static/js/workspace.js"))
+                    summary = page.locator("summary")
+                    summary.click()
+                    options = page.locator("#branch-results button")
+                    expect(options).to_have_text(["MartMain"])
+                    page.locator("input").fill("Missing")
+                    expect(page.locator("[role=status]")).to_have_text("No matching branches.")
+                    current = page.locator('[aria-current="true"]')
+                    expect(current).to_be_visible()
+                    summary.click()
+                    summary.click()
+                    expect(current).to_be_visible()
+                    expect(page.locator("input")).to_have_value("")
+                    expect(options).to_have_count(1)
+            browser.close()

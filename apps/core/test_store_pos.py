@@ -109,7 +109,13 @@ class StorePosTests(TestCase):
         self.open_pos()
         self.acquire()
         self.client.post(self.switch, {"branch": self.sibling.pk})
-        self.assertEqual(self.client.get(self.pos).status_code, 403)
+        response = self.client.get(self.pos)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["active_store"], self.sibling)
+        options = self.client.get(reverse("sales:api_terminal_options"))
+        self.assertContains(options, "Second till")
+        self.assertNotContains(options, "Main till")
+        self.assertEqual(self.post("checkout", self.data).status_code, 403)
         self.client.post(self.switch, {"branch": self.branch.pk})
         self.assertEqual(self.post("checkout", self.data).status_code, 403)
         self.plan.modules.remove(POS)
@@ -406,7 +412,7 @@ class StorePosTests(TestCase):
         select = reverse("stores:business_workspace_select")
         self.client.post(select, {"business": self.business.pk})
         self.assertEqual(self.client.get(self.pos).status_code, 403)
-        response = self.client.post(reverse("stores:owner_operating_branch"), {
+        response = self.client.post(self.switch, {
             "branch": self.branch.pk, "revision": self.client.session[KEY]["revision"],
         })
         self.assertEqual(response.status_code, 302)
@@ -425,6 +431,7 @@ class StorePosTests(TestCase):
         self.assertContains(self.client.get(result.json()["receipt_url"]), sale.number)
         self.owner.refresh_from_db()
         self.assertEqual(self.owner.store_id, primary.pk)
+        self.assertFalse(UserStoreAssignment.objects.filter(user=self.owner, store=self.branch).exists())
         self.client.post(select, {"business": first.pk})
         self.client.post(self.switch, {"branch": primary.pk})
         self.assertEqual(self.post("checkout", self.data).status_code, 403)

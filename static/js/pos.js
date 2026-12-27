@@ -223,6 +223,15 @@
   let customer = cfg.initial.customer;
   let holdId = cfg.initial.hold_id;
   let busy = false;
+  // Guard both the original submit and the confirmed replay.
+  window.addEventListener('submit', event => {
+    if (!event.target.matches('[data-branch-switch]')) return;
+    if (busy || pays.some(payment => payment.proof_uploading)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      showError('Wait for the current POS operation to finish before switching branches.');
+    }
+  }, true);
   let pays = [{
     method: 'cash',
     amount: '',

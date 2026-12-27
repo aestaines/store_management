@@ -53,7 +53,7 @@ def _businesses(actor, validate_personnel):
 
 
 def branches(actor, business_id):
-    """Operational branches only; owner setup scope is deliberately separate."""
+    """Validate owner authority or an explicit operational assignment in this business."""
     rows = Store.objects.filter(is_active=True, business_entity__is_active=True)
     if not valid_scope_id(business_id):
         return rows.none()
@@ -62,5 +62,5 @@ def branches(actor, business_id):
         return rows.none()
     return rows.filter(
         business_entity_id=business_id,
-        pk__in=tenant_stores(user).values("pk"),
+        pk__in=tenant_stores(user, workspace_business=business_id).values("pk"),
     ).order_by("name", "pk")

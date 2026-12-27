@@ -88,11 +88,11 @@ class AdjustForm(BootstrapFormMixin, forms.Form):
         help_text="Why is this change being made?"
     )
 
-    def __init__(self, *args, user, **kwargs):
+    def __init__(self, *args, user, workspace=None, **kwargs):
         super().__init__(*args, **kwargs)
 
-        self.fields["store"].queryset = tenant_stores(user)
-        self.fields["warehouse"].queryset = tenant_warehouses(user)
+        self.fields["store"].queryset = tenant_stores(user, workspace_business=getattr(workspace, "business_id", None))
+        self.fields["warehouse"].queryset = tenant_warehouses(user, workspace_business=getattr(workspace, "business_id", None))
         stores = self.fields["store"].queryset
         if self.is_bound:
             selected = str(self.data.get(self.add_prefix("store"), ""))
@@ -183,12 +183,12 @@ class TransferForm(BootstrapFormMixin, forms.Form):
         required=False
     )
 
-    def __init__(self, *args, user, **kwargs):
+    def __init__(self, *args, user, workspace=None, **kwargs):
         super().__init__(*args, **kwargs)
 
         # Authorized stores and warehouses
-        stores = tenant_stores(user)
-        warehouses = tenant_warehouses(user)
+        stores = tenant_stores(user, workspace_business=getattr(workspace, "business_id", None))
+        warehouses = tenant_warehouses(user, workspace_business=getattr(workspace, "business_id", None))
         for prefix in ("from", "to"):
             self.fields[f"{prefix}_store"].queryset = stores
             self.fields[f"{prefix}_warehouse"].queryset = warehouses
@@ -253,11 +253,11 @@ class CountForm(BootstrapFormMixin, forms.Form):
         required=False
     )
 
-    def __init__(self, *args, user, **kwargs):
+    def __init__(self, *args, user, workspace=None, **kwargs):
         super().__init__(*args, **kwargs)
 
-        self.fields["store"].queryset = tenant_stores(user)
-        self.fields["warehouse"].queryset = tenant_warehouses(user)
+        self.fields["store"].queryset = tenant_stores(user, workspace_business=getattr(workspace, "business_id", None))
+        self.fields["warehouse"].queryset = tenant_warehouses(user, workspace_business=getattr(workspace, "business_id", None))
 
     def clean(self):
         cleaned_data = super().clean()

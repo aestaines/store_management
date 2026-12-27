@@ -1,12 +1,11 @@
 from django.urls import path
 
-from . import owner_branch, views, business_choices, workspace, business_workspace_entry
+from . import views, business_choices, workspace, business_workspace_entry
 from apps.core import administrator_page_views
 
 app_name = "stores"
 
 urlpatterns = [
-    path("workspace/business/operating-branch/", owner_branch.activate, name="owner_operating_branch"),
     path("business-entities/<int:business_id>/administrators/<int:membership_id>/pages/", administrator_page_views.editor, name="administrator_pages"),
     path("workspace/store/", business_workspace_entry.store_management, name="store_management"),
     path("workspace/business/", business_workspace_entry.home, name="business_workspace_home"),

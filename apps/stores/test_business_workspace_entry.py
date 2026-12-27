@@ -123,7 +123,7 @@ class BusinessWorkspaceEntryTests(TestCase):
         self.owner.refresh_from_db()
         self.assertEqual(self.owner.store_id, self.branch.pk)
 
-    def test_clear_branch_keeps_business_and_setup_branch_not_operational(self):
+    def test_clear_branch_keeps_business_and_owner_can_select_second_business_branch(self):
         self.choose_a()
         self.assertEqual(self.client.post(self.switch, {"branch": self.branch.pk}).status_code, 302)
         revision = self.client.session[KEY]["revision"]
@@ -134,7 +134,7 @@ class BusinessWorkspaceEntryTests(TestCase):
         self.assertNotEqual(revision, result["revision"])
         self.assertEqual(self.client.post(self.select, {"business": self.b.pk}).status_code, 302)
         self.assertEqual(self.client.post(self.switch, {"branch": self.other_branch.pk}).status_code, 302)
-        self.assertIsNone(self.client.session[KEY]["branch_id"])
+        self.assertEqual(self.client.session[KEY]["branch_id"], self.other_branch.pk)
         self.assertEqual(self.client.session[KEY]["business_id"], self.b.pk)
 
     def test_revoked_business_context_returns_to_chooser(self):
@@ -394,30 +394,42 @@ class BusinessWorkspaceEntryTests(TestCase):
         self.assertTrue(location.is_default and location.is_active)
 
 
-    def test_owner_opt_in_is_explicit_scoped_and_preserves_first_business(self):
-        from .owner_branch import primary_for_business
+    def test_owner_switch_is_session_only_and_rejects_stale_selection(self):
         self.choose_a()
-        url = reverse("stores:owner_operating_branch")
-        revision = self.client.session[KEY]["revision"]
-        self.assertEqual(self.client.get(url).status_code, 405)
-        data = {"branch": self.other_branch.pk, "revision": revision}
-        self.assertEqual(self.client.post(url, data).status_code, 403)
         self.client.post(self.select, {"business": self.b.pk})
-        self.assertContains(self.client.get(self.home), "Set operating branch")
-        self.assertEqual(self.client.post(url, data).status_code, 403)
-        data["revision"] = self.client.session[KEY]["revision"]
-        self.assertEqual(self.client.post(url, dict(data, branch=self.foreign_branch.pk)).status_code, 403)
-        self.assertFalse(branches(self.owner, self.b.pk).exists())
-        self.assertRedirects(self.client.post(url, data), self.home)
+        revision = self.client.session[KEY]["revision"]
+        self.assertEqual(self.client.post(self.switch, {"branch": self.foreign_branch.pk}).status_code, 404)
+        data = {"branch": self.other_branch.pk, "revision": revision}
+        self.assertEqual(self.client.post(self.switch, data).status_code, 302)
+        response = self.client.get(self.home)
+        self.assertContains(response, "Operating now")
+        self.assertContains(response, 'aria-current="true"')
+        self.assertNotContains(response, "Set operating branch")
+        self.assertEqual(self.client.post(self.switch, {"branch": "", "revision": revision}).status_code, 403)
         self.assertEqual(self.client.session[KEY]["branch_id"], self.other_branch.pk)
-        self.assertEqual(self.client.post(url, data).status_code, 403)
         self.owner.refresh_from_db()
         self.assertEqual(self.owner.store_id, self.branch.pk)
-        self.assertEqual(primary_for_business(self.owner.pk, self.a.pk), self.branch.pk)
-        self.assertEqual(primary_for_business(self.owner.pk, self.b.pk), self.other_branch.pk)
-        UserStoreAssignment.objects.filter(user=self.owner, store=self.other_branch).update(is_active=False)
-        self.assertIsNone(primary_for_business(self.owner.pk, self.b.pk))
+        self.assertFalse(UserStoreAssignment.objects.filter(user=self.owner, store=self.other_branch).exists())
+        Store.objects.filter(pk=self.other_branch.pk).update(is_active=False)
         self.assertFalse(branches(self.owner, self.b.pk).exists())
+
+    def test_owner_switch_leaves_cashier_in_assigned_branch(self):
+        self.make_personnel()
+        self.worker.store = self.branch
+        self.worker.save(update_fields=["store"])
+        UserStoreAssignment.objects.update_or_create(user=self.worker, store=self.branch, defaults={"is_active": True})
+        second = Store.objects.create(business_entity=self.a, name="Second", code="SEC")
+        employee = Client()
+        employee.force_login(self.worker)
+        employee.get(self.home)
+        self.assertEqual(employee.session[KEY]["branch_id"], self.branch.pk)
+        self.choose_a()
+        self.client.post(self.switch, {"branch": second.pk})
+        self.assertEqual(self.client.session[KEY]["branch_id"], second.pk)
+        self.assertEqual(employee.post(self.switch, {"branch": second.pk}).status_code, 404)
+        employee.get(self.home)
+        self.assertEqual(employee.session[KEY]["branch_id"], self.branch.pk)
+        self.assertEqual(list(branches(self.worker, self.a.pk)), [self.branch])
 
     def test_administrator_cannot_self_assign_owner_branch(self):
         BusinessEntityMembership.objects.create(
@@ -427,8 +439,8 @@ class BusinessWorkspaceEntryTests(TestCase):
         self.client.force_login(self.other)
         self.client.post(self.select, {"business": self.b.pk})
         self.assertNotContains(self.client.get(self.home), "Set operating branch")
-        response = self.client.post(reverse("stores:owner_operating_branch"), {
+        response = self.client.post(self.switch, {
             "branch": self.other_branch.pk, "revision": self.client.session[KEY]["revision"],
         })
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
         self.assertFalse(UserStoreAssignment.objects.filter(user=self.other, store=self.other_branch).exists())

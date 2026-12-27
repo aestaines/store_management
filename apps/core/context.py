@@ -56,6 +56,7 @@ def app_context(request):
             from apps.stores.models import Store
             operational_workspace = current_workspace(user, request.session)
             if operational_workspace and ctx["business_workspace_enabled"]:
+                ctx["branch_switch_revision"] = operational_workspace.revision
                 ctx["workspace_business"] = BusinessEntity.objects.filter(
                     pk=operational_workspace.business_id, is_active=True,
                 ).first()

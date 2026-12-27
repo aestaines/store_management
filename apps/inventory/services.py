@@ -34,11 +34,12 @@ def q3(value):
 
 
 # ------------------------------------------------------------------ levels and ledger
-def _location(warehouse, user):
+def _location(warehouse, user, request):
     locations = Warehouse.objects.select_related("store")
     if user is not None:
         from apps.accounts.tenant_access import tenant_warehouses
-        locations = tenant_warehouses(user)
+        workspace = getattr(request, "inventory_overview_workspace", None)
+        locations = tenant_warehouses(user, workspace_business=getattr(workspace, "business_id", None))
     current = locations.filter(pk=warehouse.pk).first()
     if current is None:
         raise StockError("This location is unavailable.")
@@ -195,7 +196,7 @@ def adjust_stock(*, warehouse, variant, quantity, reason, user, batch_number="",
         raise StockError("The quantity cannot be zero.")
     movements = []
     with transaction.atomic():
-        warehouse = _location(warehouse, user)
+        warehouse = _location(warehouse, user, request)
         _check_product(warehouse, variant)
         if quantity > 0:
             batch = resolve_batch(variant, batch_number, expiry_date) if variant.product.track_batches else None
@@ -222,8 +223,8 @@ def transfer_stock(*, from_warehouse, to_warehouse, lines, user, note="", reques
     if not lines:
         raise StockError("Add at least one product to transfer.")
     with transaction.atomic():
-        from_warehouse = _location(from_warehouse, user)
-        to_warehouse = _location(to_warehouse, user)
+        from_warehouse = _location(from_warehouse, user, request)
+        to_warehouse = _location(to_warehouse, user, request)
         if from_warehouse.store.business_entity_id != to_warehouse.store.business_entity_id:
             raise StockError("Transfers must stay within one business.")
         transfer = StockTransfer.objects.create(from_warehouse=from_warehouse, to_warehouse=to_warehouse,
@@ -250,9 +251,9 @@ def transfer_stock(*, from_warehouse, to_warehouse, lines, user, note="", reques
 
 
 # ------------------------------------------------------------------ physical counts
-def create_count(*, warehouse, user, note="", category=None):
+def create_count(*, warehouse, user, note="", category=None, request=None):
     with transaction.atomic():
-        warehouse = _location(warehouse, user)
+        warehouse = _location(warehouse, user, request)
         count = StockCount.objects.create(warehouse=warehouse, note=note[:255], created_by=user)
         count.number = f"CNT-{count.pk:06d}"
         count.save(update_fields=["number"])
@@ -271,7 +272,7 @@ def apply_count(count, user, request=None):
         count = StockCount.objects.select_for_update().get(pk=count.pk)
         if count.status != StockCount.Status.OPEN:
             raise StockError("This count has already been closed.")
-        count.warehouse = _location(count.warehouse, user)
+        count.warehouse = _location(count.warehouse, user, request)
         adjusted = 0
         for item in count.items.select_for_update().select_related("variant", "batch"):
             _check_product(count.warehouse, item.variant, item.batch)

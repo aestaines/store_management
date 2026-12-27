@@ -39,10 +39,21 @@ def _require_entry(request):
 
 def _select(request, business_id):
     from .business_workspace_session import select_workspace
-    from .workspace import KEY as BRANCH_KEY
-    # Validate first; an invalid switch must not destroy a good workspace.
-    workspace = select_workspace(request.user, request.session, business_id=business_id)
+    from .workspace import KEY as BRANCH_KEY, release_session_terminal
+    from .business_workspace import branches
+    from apps.accounts.personnel_middleware import is_restricted_personnel
+
+    # Auto-enter only a sole, validated personnel assignment. Clearing stays explicit.
+    branch_id = None
+    if is_restricted_personnel(request.user):
+        eligible = list(branches(request.user, business_id).values_list("pk", flat=True)[:2])
+        if len(eligible) == 1:
+            branch_id = eligible[0]
+    workspace = select_workspace(request.user, request.session, business_id=business_id, branch_id=branch_id)
+    release_session_terminal(request)
     request.session.pop(BRANCH_KEY, None)
+    if branch_id:
+        request.session[BRANCH_KEY] = branch_id
     return workspace
 
 
@@ -68,9 +79,7 @@ def home(request):
     business = rows.filter(pk=workspace.business_id).first()
     if business is None:
         raise PermissionDenied("Business workspace is unavailable.")
-    from .owner_branch import owner_options
     return render(request, "stores/business_workspace_home.html", {
-        **owner_options(request, business),
         "business": business,
         "selected_workspace": workspace,
         "available_branches": selection_choices(request).exists(),

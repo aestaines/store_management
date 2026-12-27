@@ -87,9 +87,17 @@ def module_status(*, business_id, key, branch_id=None, operator_id=None, snapsho
     elif "default_warehouse" in setup and not warehouses.filter(is_default=True).exists():
         missing.append("default_warehouse")
     if "primary_branch" in setup:
-        from apps.stores.owner_branch import primary_for_business
-        if primary_for_business(operator_id, business_id) != branch_id:
-            missing.append("primary_branch")
+        from .store_pos import ready
+        if ready():
+            from apps.accounts.models import User
+            from apps.stores.business_workspace import branches
+            operator = User.objects.filter(pk=operator_id, is_active=True).first()
+            if not operator or not branches(operator, business_id).filter(pk=branch_id).exists():
+                missing.append("branch_access")
+        else:
+            from apps.stores.owner_branch import primary_for_business
+            if primary_for_business(operator_id, business_id) != branch_id:
+                missing.append("primary_branch")
     if "terminal" in setup and not POSTerminal.objects.filter(store_id=branch_id, is_active=True).exists():
         missing.append("terminal")
     return ModuleStatus(True, "setup" if missing else "ready", tuple(missing))

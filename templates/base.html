@@ -7,7 +7,7 @@
   <title>{% block title %}Home{% endblock %} | {{ APP_NAME }}</title>
   <script src="{% static 'js/appearance.js' %}?v=3"></script>
   {% include "partials/_assets_css.html" %}
-  <link rel="stylesheet" href="{% static 'css/workspace.css' %}">
+  <link rel="stylesheet" href="{% static 'css/workspace.css' %}?v=branch2">
   <link rel="stylesheet" href="{% static 'css/confirm.css' %}">
   {% block page_styles %}{% endblock %}
 </head>
@@ -116,7 +116,7 @@
 {% include "partials/_confirm_modal.html" %}
 <script src="{% static 'js/confirm.js' %}"></script>
 {% include "partials/_assets_js.html" %}
-<script src="{% static 'js/workspace.js' %}"></script>
+<script src="{% static 'js/workspace.js' %}?v=branch2"></script>
 {% block extra_js %}{% endblock %}
 </body>
 </html>

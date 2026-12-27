@@ -43,8 +43,8 @@ def _selected(request, key, choices):
 
 
 def _inventory_filters(request):
-    stores = tenant_stores(request.user)
     workspace = getattr(request, "inventory_overview_workspace", None)
+    stores = tenant_stores(request.user, workspace_business=getattr(workspace, "business_id", None))
     if workspace is not None:
         # Neither querystring identifiers nor primary/POS assignments can
         # widen the selected operational branch.
@@ -53,7 +53,7 @@ def _inventory_filters(request):
         stores = stores.filter(pk=workspace.branch_id, business_entity_id=workspace.business_id)
         _selected(request, "store", stores)
         store_id = str(workspace.branch_id)
-        warehouses = tenant_warehouses(request.user, store=workspace.branch_id).filter(
+        warehouses = tenant_warehouses(request.user, store=workspace.branch_id, workspace_business=workspace.business_id).filter(
             store__business_entity_id=workspace.business_id,
         )
     else:
@@ -336,7 +336,7 @@ def adjust(request):
     initial = {"store": workspace.branch_id} if workspace else {}
     if not workspace and request.GET.get("variant"):
         initial["variant"] = request.GET["variant"]
-    form = AdjustForm(request.POST or None, user=request.user, initial=initial)
+    form = AdjustForm(request.POST or None, user=request.user, workspace=workspace, initial=initial)
     if workspace:
         from django import forms
         form.fields["store"].queryset = form.fields["store"].queryset.filter(
@@ -387,8 +387,8 @@ def _stock_quantity(raw, minimum):
         raise StockError("Enter a valid quantity with up to three decimal places.") from exc
 
 
-def _visible_transfers(user):
-    warehouses = tenant_warehouses(user)
+def _visible_transfers(user, workspace):
+    warehouses = tenant_warehouses(user, workspace_business=getattr(workspace, "business_id", None))
     invalid = StockTransferItem.objects.exclude(matching_stock("transfer__from_warehouse"))
     return StockTransfer.objects.exclude(pk__in=invalid.values("transfer_id")).filter(
         from_warehouse__in=warehouses,
@@ -412,12 +412,12 @@ def _created_dates(request, qs):
 @store_inventory.inventory_access("inventory:transfer_list", MANAGE)
 def transfer_list(request):
     workspace = getattr(request, "inventory_overview_workspace", None)
-    stores = tenant_stores(request.user)
+    stores = tenant_stores(request.user, workspace_business=getattr(workspace, "business_id", None))
     if workspace:
         stores = stores.filter(business_entity_id=workspace.business_id)
     from_store_id = _selected(request, "from_store", stores)
     to_store_id = _selected(request, "to_store", stores)
-    qs = _visible_transfers(request.user).annotate(line_count=Count("items"))
+    qs = _visible_transfers(request.user, workspace).annotate(line_count=Count("items"))
     if workspace:
         qs = qs.filter(Q(from_warehouse__store_id=workspace.branch_id)
                        | Q(to_warehouse__store_id=workspace.branch_id))
@@ -490,7 +490,7 @@ def transfer_list(request):
 @store_inventory.inventory_access("inventory:transfer_create", MANAGE)
 def transfer_create(request):
     workspace = getattr(request, "inventory_overview_workspace", None)
-    form = TransferForm(request.POST or None, user=request.user)
+    form = TransferForm(request.POST or None, user=request.user, workspace=workspace)
     choices = None
     if workspace:
         form.initial["from_store"] = workspace.branch_id
@@ -556,7 +556,7 @@ def transfer_create(request):
 @store_inventory.inventory_access("inventory:transfer_detail", MANAGE)
 def transfer_detail(request, pk):
     workspace = getattr(request, "inventory_overview_workspace", None)
-    transfers = _visible_transfers(request.user)
+    transfers = _visible_transfers(request.user, workspace)
     if workspace:
         transfers = transfers.filter(
             Q(from_warehouse__store_id=workspace.branch_id) | Q(to_warehouse__store_id=workspace.branch_id),
@@ -651,7 +651,7 @@ def count_list(request):
 @store_inventory.inventory_access("inventory:count_create", MANAGE)
 def count_create(request):
     workspace = getattr(request, "inventory_overview_workspace", None)
-    form = CountForm(request.POST or None, user=request.user)
+    form = CountForm(request.POST or None, user=request.user, workspace=workspace)
     if workspace:
         form.initial["store"] = workspace.branch_id
         form.fields["store"].queryset = form.fields["store"].queryset.filter(pk=workspace.branch_id)
@@ -662,7 +662,7 @@ def count_create(request):
             product__business_entity_id=workspace.business_id,
         ).values("product__category_id"))
     if request.method == "POST" and form.is_valid():
-        count = services.create_count(warehouse=form.cleaned_data["warehouse"], user=request.user,
+        count = services.create_count(request=request, warehouse=form.cleaned_data["warehouse"], user=request.user,
                                       note=form.cleaned_data["note"], category=form.cleaned_data["category"])
         messages.success(request, f"Count {count.number} started with {count.items.count()} lines.")
         return redirect("inventory:count_detail", pk=count.pk)
@@ -678,7 +678,7 @@ def count_create(request):
 @transaction.atomic
 def count_detail(request, pk):
     workspace = getattr(request, "inventory_overview_workspace", None)
-    warehouses = tenant_warehouses(request.user)
+    warehouses = tenant_warehouses(request.user, workspace_business=getattr(workspace, "business_id", None))
     if workspace:
         warehouses = warehouses.filter(store_id=workspace.branch_id)
     counts = _visible_counts(warehouses)

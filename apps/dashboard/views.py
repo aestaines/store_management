@@ -59,7 +59,7 @@ def index(request):
 
     legacy = not BusinessEntity.objects.exists()
     branch = current(request)
-    operational = bool(branch and tenant_stores(user).filter(pk=branch.pk).exists())
+    operational = bool(branch and tenant_stores(user, workspace_business=branch.business_entity_id).filter(pk=branch.pk).exists())
     store_id = scoped_store_id(user) if legacy else getattr(branch, "pk", None)
 
     def enabled(module, permission):

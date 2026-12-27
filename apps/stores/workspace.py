@@ -27,7 +27,6 @@ def selection_choices(request):
     from .business_workspace_entry import applies_to
     from .business_workspace_session import current_workspace
     from .business_workspace import branches
-    from apps.accounts.personnel_middleware import is_restricted_personnel
 
     rows = choices(request.user)
     if not applies_to(request.user):
@@ -35,9 +34,7 @@ def selection_choices(request):
     workspace = current_workspace(request.user, request.session)
     if workspace is None:
         return rows.none()
-    if is_restricted_personnel(request.user):
-        return rows.filter(pk__in=branches(request.user, workspace.business_id).values("pk"))
-    return rows.filter(business_entity_id=workspace.business_id)
+    return branches(request.user, workspace.business_id).select_related("business_entity")
 
 
 def current(request):
@@ -50,7 +47,7 @@ def current(request):
             if workspace is None:
                 request.session.pop(KEY, None)
                 key = None
-            elif workspace.branch_id is not None:
+            else:
                 key = workspace.branch_id
             request._workspace_branch = selection_choices(request).filter(pk=key).first() if key else None
         else:
@@ -58,6 +55,15 @@ def current(request):
                 key = request.user.store_id
             request._workspace_branch = choices(request.user).filter(pk=key).first() if key else None
     return request._workspace_branch
+
+
+def release_session_terminal(request):
+    terminal_id = request.session.pop("pos_terminal_id", None)
+    token = request.session.pop("pos_terminal_token", None)
+    if terminal_id and token and request.session.session_key:
+        from .terminal_services import release_terminal
+        release_terminal(terminal_id=terminal_id, user=request.user,
+                         session_key=request.session.session_key, token=token)
 
 
 @login_required
@@ -78,11 +84,26 @@ def switch(request):
     if len(values) > 1:
         raise Http404
     value = values[0] if values else ""
-    if not value:
-        if business_first:
-            select_workspace(request.user, request.session, business_id=workspace.business_id)
+    if business_first:
+        if "revision" in request.POST and request.POST.getlist("revision") != [workspace.revision]:
+            raise PermissionDenied("Workspace changed. Refresh before switching branches.")
+        if len(values) != 1:
+            raise Http404
+        if value and not (value.isascii() and value.isdecimal() and len(value) <= 19 and 0 < int(value) < 2**63):
+            raise Http404
+        target = int(value) if value else None
+        if target and not branches(request.user, workspace.business_id).filter(pk=target).exists():
+            raise Http404
+        if target != workspace.branch_id:
+            select_workspace(request.user, request.session, business_id=workspace.business_id, branch_id=target)
+            release_session_terminal(request)
+        if target:
+            request.session[KEY] = target
         else:
-            request.session.pop(OPERATIONAL_KEY, None)
+            request.session.pop(KEY, None)
+        return redirect("stores:business_workspace_home")
+    if not value:
+        request.session.pop(OPERATIONAL_KEY, None)
         request.session.pop(KEY, None)
     else:
         if not (value.isascii() and value.isdecimal() and len(value) <= 19 and int(value) < 2**63):
@@ -100,17 +121,10 @@ def switch(request):
                 business_id=branch.business_entity_id, branch_id=branch.pk,
             )
         else:
-            if business_first:
-                select_workspace(request.user, request.session, business_id=workspace.business_id)
-            else:
-                request.session.pop(OPERATIONAL_KEY, None)
+            request.session.pop(OPERATIONAL_KEY, None)
         request.session[KEY] = branch.pk
-        if business_first and not tenant_stores(request.user).filter(pk=branch.pk).exists():
-            return redirect("stores:business_workspace_home")
         if request.user.is_superuser or not tenant_stores(request.user).filter(pk=branch.pk).exists():
             return redirect(reverse("stores:settings") + "?tab=branches")
-    if business_first:
-        return redirect("stores:business_workspace_home")
     from apps.core.page_pilot_policy import pilot_enabled_for
     if pilot_enabled_for(request.user, "dashboard:index"):
         from apps.core.page_route_authorization import resolve_page_route_access
@@ -140,9 +154,18 @@ def search(request):
     rows = selection_choices(request)
     if q:
         rows = rows.filter(Q(name__icontains=q) | Q(code__icontains=q) | Q(city__icontains=q) |
-                           Q(business_entity__registered_name__icontains=q) | Q(business_entity__code__icontains=q))
+                           Q(business_entity__business_name__icontains=q) | Q(business_entity__registered_name__icontains=q) | Q(business_entity__code__icontains=q))
+    from .business_workspace_entry import applies_to
+    preference = None
+    if applies_to(request.user):
+        from .business_workspace_session import current_workspace
+        from .owner_branch import primary_for_business
+        scope = current_workspace(request.user, request.session)
+        if scope:
+            preference = primary_for_business(request.user.pk, scope.business_id)
     rows = list(rows[:26])
     return JsonResponse({"results": [{"id": row.pk,
-                                     "business": f"{row.business_entity.registered_name} ({row.business_entity.code})",
+                                     "business": f"{row.business_entity.business_name or row.business_entity.registered_name} ({row.business_entity.code})",
+                                     **({"preferred": row.pk == preference} if preference else {}),
                                      "branch": f"{row.name} ({row.code}) · {row.city}".rstrip(" ·")}
                                     for row in rows[:25]], "more": len(rows) > 25})

@@ -1,4 +1,4 @@
-"""Opt-in primary-branch POS. No grants inferred from a legacy cashier role."""
+"""Opt-in workspace POS. No grants inferred from a legacy cashier role."""
 import json
 import re
 from decimal import Decimal
@@ -158,8 +158,8 @@ def guard(route, legacy):
         contracts = (OPEN, CHECKOUT) if route in PAY or route == "sales:receipt" else (OPEN,)
         with authorized_runtime_transaction(actor=request.user, business_id=scope.business_id,
                                             branch_id=scope.branch_id, page_key=PAGE, contracts=contracts):
-            # Both page and action authorization require the current business primary.
-            store = tenant_stores(request.user).filter(
+            # Use only the validated session branch, including non-primary assignments.
+            store = tenant_stores(request.user, workspace_business=scope.business_id).filter(
                 pk=scope.branch_id, business_entity_id=scope.business_id,
             ).first()
             if (not store or store.pk != scope.branch_id or store.business_entity_id != scope.business_id

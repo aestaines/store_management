@@ -26,7 +26,7 @@ class PurchaseScope:
         if branch is not None:
             # Staff actions may explicitly select an assigned non-primary branch.
             from apps.accounts.tenant_access import tenant_stores
-            if not tenant_stores(user).filter(pk=branch.pk, business_entity_id=self.business_id).exists():
+            if not tenant_stores(user, workspace_business=self.business_id).filter(pk=branch.pk, business_entity_id=self.business_id).exists():
                 raise PermissionDenied
             warehouses = warehouses.filter(store=branch)
         elif self.business_id is not None:
