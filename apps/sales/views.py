@@ -21,6 +21,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from apps.catalog.models import ProductVariant
+from apps.catalog.business_scope import business_variants
 from apps.catalog.services import ConversionError, conversion_factor, find_variant_by_code, search_variants
 from apps.core.crud import render_list
 from apps.core.decorators import access_any, access_required, personnel_or_legacy
@@ -179,7 +180,7 @@ def parse_cart(data, warehouse=None, store=None):
     lines = []
     variants = _load_variants()
     if store is not None:
-        variants = variants.filter(product__business_entity_id=store.business_entity_id)
+        variants = business_variants(variants, store.business_entity_id)
     if warehouse is not None:
         variants = variants.filter(stock_levels__warehouse=warehouse, is_active=True,
                                    product__is_active=True).distinct()
@@ -205,7 +206,7 @@ def pos(request):
     hold_id = request.GET.get("hold")
     if hold_id:
         holds = store_holds(store)
-        variants = _load_variants().filter(product__business_entity_id=store.business_entity_id)
+        variants = business_variants(_load_variants(), store.business_entity_id)
         if hasattr(request, "operational_access"):
             if "resume_sale" not in request.operational_access or not valid_hold_id(hold_id):
                 raise Http404

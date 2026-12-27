@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from apps.accounts.tenant_access import tenant_stores, tenant_warehouses
+from apps.catalog.business_scope import business_variants
 from apps.catalog.models import Brand, Subcategory, Category, ProductBarcode, ProductVariant
 from apps.core.authorization_scope import valid_scope_id
 from apps.core import store_inventory
@@ -77,8 +78,7 @@ def overview(request):
         Q(business_entity_id__in=scope.values("store__business_entity_id")) | Q(business_entity__isnull=True))
     if pilot:
         from apps.core import catalog_config
-        variants = variants.filter(Q(product__category__business_entity__isnull=True)
-                                   | Q(product__category__business_entity_id=F("product__business_entity_id")))
+        variants = business_variants(variants, request.inventory_overview_workspace.business_id)
         if catalog_config.enabled():
             categories = categories.filter(business_entity_id=request.inventory_overview_workspace.business_id)
         categories = categories.filter(pk__in=variants.order_by().values("product__category_id"))
@@ -347,8 +347,8 @@ def adjust(request):
         )
         field = form.fields["variant"]
         field.widget = forms.Select(attrs={"class": "form-select"})
-        field.queryset = field.queryset.filter(
-            product__business_entity_id=workspace.business_id, product__is_active=True, is_active=True,
+        field.queryset = business_variants(field.queryset, workspace.business_id).filter(
+            product__is_active=True, is_active=True,
         ).order_by("product__name", "sku")
         if request.method == "GET":
             for key in ("variant", "warehouse"):
@@ -501,8 +501,10 @@ def transfer_create(request):
             if prefix == "from":
                 stores.queryset = stores.queryset.filter(pk=workspace.branch_id)
             locations.queryset = locations.queryset.filter(store__in=stores.queryset, is_active=True)
-        choices = ProductVariant.objects.select_related("product", "product__base_unit").filter(
-            product__business_entity_id=workspace.business_id, product__is_active=True, is_active=True,
+        choices = business_variants(ProductVariant.objects.all(), workspace.business_id).select_related(
+            "product", "product__base_unit",
+        ).filter(
+            product__is_active=True, is_active=True,
         ).order_by("product__name", "sku")
     rows = parse_lines(request.POST, ["variant", "quantity"]) if request.method == "POST" else []
     valid = request.method == "POST" and form.is_valid()
@@ -658,7 +660,11 @@ def count_create(request):
         form.fields["warehouse"].queryset = form.fields["warehouse"].queryset.filter(
             store_id=workspace.branch_id, is_active=True,
         )
-        form.fields["category"].queryset = Category.objects.filter(pk__in=ProductVariant.objects.filter(
+        from apps.core import catalog_config
+        categories = Category.objects.filter(business_entity_id=workspace.business_id)
+        if not catalog_config.enabled():
+            categories = categories | Category.objects.filter(business_entity__isnull=True)
+        form.fields["category"].queryset = categories.filter(pk__in=ProductVariant.objects.filter(
             product__business_entity_id=workspace.business_id,
         ).values("product__category_id"))
     if request.method == "POST" and form.is_valid():

@@ -456,3 +456,18 @@ class StorePosTests(TestCase):
         grant.delete()
         self.assertNotContains(self.client.get(detail), "View receipt")
         self.assertEqual(self.client.get(receipt).status_code, 403)
+
+
+    def test_foreign_unit_blocks_pos_lookup_search_and_checkout(self):
+        from apps.catalog.models import Product, UnitOfMeasurement
+        self.allow("checkout")
+        self.open_pos()
+        self.acquire()
+        unit = UnitOfMeasurement.objects.create(business_entity=self.other, name="Foreign selling", abbreviation="frs")
+        Product.objects.filter(pk=self.variant.product_id).update(selling_unit=unit)
+        lookup = self.client.get(reverse("sales:api_lookup"), {"code": self.variant.sku})
+        self.assertEqual(lookup.status_code, 404)
+        search = self.client.get(reverse("sales:api_search"), {"q": self.variant.sku})
+        self.assertEqual(search.json()["results"], [])
+        self.assertEqual(self.post("checkout", self.data).status_code, 400)
+        self.assertFalse(Sale.objects.exists())

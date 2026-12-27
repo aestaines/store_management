@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.db.models import Q
 
 from . import ean
+from .business_scope import business_variants
 from .models import Product, ProductBarcode, ProductVariant, UnitConversion
 
 
@@ -128,8 +129,10 @@ def find_variant_by_code(code, *, active_only=True, business_entity=None):
                                                "product__purchase_unit")
     if active_only:
         qs = qs.filter(is_active=True, product__is_active=True)
-    qs = qs.filter(product__business_entity=business_entity)
-    barcodes = ProductBarcode.objects.filter(code=code, variant__product__business_entity=business_entity)
+    business_id = getattr(business_entity, "pk", business_entity)
+    qs = business_variants(qs, business_id)
+    barcodes = ProductBarcode.objects.filter(code=code, business_key=business_id or 0,
+                                            variant__product__business_entity_id=business_id)
     barcode = barcodes.first()
     if barcode:
         return qs.filter(pk=barcode.variant_id).first()
@@ -146,7 +149,7 @@ def search_variants(text, *, field="all", limit=10, active_only=True, warehouse=
     if active_only:
         qs = qs.filter(is_active=True, product__is_active=True)
     if products is None or business_entity is not None:
-        qs = qs.filter(product__business_entity=business_entity)
+        qs = business_variants(qs, getattr(business_entity, "pk", business_entity))
     if products is not None:
         qs = qs.filter(product__in=products)
     if warehouse is not None:

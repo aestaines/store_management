@@ -2,6 +2,7 @@
 from django.core.exceptions import PermissionDenied
 from django.db.models import F, Q
 
+from apps.catalog.business_scope import business_variants
 from apps.catalog.models import ProductVariant
 from apps.core.scope import scope_store
 from apps.stores.models import BusinessEntity, Warehouse
@@ -39,7 +40,7 @@ class PurchaseScope:
                 warehouses = warehouses.filter(store=store)
         self.warehouses = warehouses if branch is not None else scope_store(warehouses, user, "store")
         self.suppliers = Supplier.objects.filter(business_entity_id=self.business_id)
-        self.variants = ProductVariant.objects.filter(product__business_entity_id=self.business_id)
+        self.variants = business_variants(ProductVariant.objects.all(), self.business_id)
 
     def orders(self):
         invalid = PurchaseOrderItem.objects.exclude(

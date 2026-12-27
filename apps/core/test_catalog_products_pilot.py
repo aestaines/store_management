@@ -491,6 +491,26 @@ class CatalogProductsPilotTests(TestCase):
         self.assertFalse(detail.context["can_inventory"])
         self.assertFalse(detail.context["can_product_edit"])
 
+    def test_repeated_sku_and_barcode_resolve_in_their_own_business(self):
+        from apps.catalog.models import ProductBarcode
+        from apps.catalog.services import find_variant_by_code
+        for product in (self.product, self.foreign):
+            ProductBarcode.objects.create(variant=product.variants.get(), code="SHARED-123")
+        for product in (self.product, self.foreign):
+            for code in ("CAT-PILOT-001", "SHARED-123"):
+                match = find_variant_by_code(code, business_entity=product.business_entity)
+                self.assertEqual(match.product_id, product.pk)
+
+    def test_foreign_unit_blocks_catalog_and_purchase_choices(self):
+        from apps.purchases.scope import PurchaseScope
+        self.choose(self.owner)
+        unit = UnitOfMeasurement.objects.create(business_entity=self.other, name="Foreign case", abbreviation="frc")
+        Product.objects.filter(pk=self.product.pk).update(purchase_unit=unit)
+        self.assertNotContains(self.client.get(self.url()), self.product.name)
+        self.assertEqual(self.client.get(self.url("product_detail", self.product)).status_code, 404)
+        scope = PurchaseScope(self.owner, branch=self.branch)
+        self.assertFalse(scope.variants.filter(product=self.product).exists())
+
     def test_cross_tenant_detail_and_edit(self):
         self.choose(self.owner)
         self.assertEqual(self.client.get(self.url("product_detail", self.foreign)).status_code, 404)

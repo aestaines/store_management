@@ -34,12 +34,14 @@ def q3(value):
 
 
 # ------------------------------------------------------------------ levels and ledger
-def _location(warehouse, user, request):
+def _location(warehouse, user, request, *, transfer_destination=False):
     locations = Warehouse.objects.select_related("store")
     if user is not None:
         from apps.accounts.tenant_access import tenant_warehouses
         workspace = getattr(request, "inventory_overview_workspace", None)
         locations = tenant_warehouses(user, workspace_business=getattr(workspace, "business_id", None))
+        if workspace is not None and not transfer_destination:
+            locations = locations.filter(store_id=workspace.branch_id)
     current = locations.filter(pk=warehouse.pk).first()
     if current is None:
         raise StockError("This location is unavailable.")
@@ -224,7 +226,7 @@ def transfer_stock(*, from_warehouse, to_warehouse, lines, user, note="", reques
         raise StockError("Add at least one product to transfer.")
     with transaction.atomic():
         from_warehouse = _location(from_warehouse, user, request)
-        to_warehouse = _location(to_warehouse, user, request)
+        to_warehouse = _location(to_warehouse, user, request, transfer_destination=True)
         if from_warehouse.store.business_entity_id != to_warehouse.store.business_entity_id:
             raise StockError("Transfers must stay within one business.")
         transfer = StockTransfer.objects.create(from_warehouse=from_warehouse, to_warehouse=to_warehouse,

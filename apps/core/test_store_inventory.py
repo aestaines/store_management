@@ -286,3 +286,40 @@ class StoreInventoryTests(TestCase):
         url = reverse("inventory:expiry")
         self.assertContains(self.client.get(url, {"q": "FIND"}), "FIND-LOT")
         self.assertNotContains(self.client.get(url, {"q": "absent"}), "FIND-LOT")
+
+    def test_count_choices_reject_foreign_category_even_on_inconsistent_local_product(self):
+        from apps.catalog.models import Category, Product
+        self.grant_tool("inventory:count_list")
+        self.grant_tool("inventory:count_create")
+        category = Category.objects.create(business_entity=self.other, name="Foreign department", code="OTH")
+        Product.objects.filter(pk=self.variant.product_id).update(category=category)
+        url = reverse("inventory:count_create")
+        self.assertNotContains(self.client.get(url), category.name)
+        response = self.client.post(url, {
+            "workspace_revision": self.client.session[KEY]["revision"],
+            "store": self.branch.pk, "warehouse": self.warehouse.pk, "category": category.pk,
+        })
+        self.assertIn("category", response.context["form"].errors)
+        self.assertFalse(StockCount.objects.exists())
+
+    def test_workspace_stock_services_require_selected_origin_even_with_two_assignments(self):
+        from types import SimpleNamespace
+        from apps.inventory import services
+        from apps.stores.business_workspace_session import current_workspace
+        request = SimpleNamespace(inventory_overview_workspace=current_workspace(self.staff, self.client.session))
+        self.assertEqual(request.inventory_overview_workspace.branch_id, self.branch.pk)
+        with self.assertRaises(services.StockError):
+            services.create_count(warehouse=self.sibling_warehouse, user=self.staff, request=request)
+        with self.assertRaises(services.StockError):
+            services.transfer_stock(from_warehouse=self.sibling_warehouse, to_warehouse=self.warehouse,
+                                    lines=[(self.variant, 1)], user=self.staff, request=request)
+        self.assertFalse(StockTransfer.objects.exists())
+        self.assertFalse(StockCount.objects.exists())
+
+    def test_overview_excludes_product_linked_to_another_business_unit(self):
+        from apps.catalog.models import Product, UnitOfMeasurement
+        unit = UnitOfMeasurement.objects.create(business_entity=self.other, name="Foreign unit", abbreviation="fux")
+        Product.objects.filter(pk=self.variant.product_id).update(base_unit=unit)
+        response = self.client.get(reverse("inventory:overview"))
+        self.assertNotContains(response, self.variant.product.name)
+        self.assertNotContains(response, unit.abbreviation)

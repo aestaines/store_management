@@ -8,7 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Prefetch, Q, F
+from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.cache import add_never_cache_headers
@@ -28,6 +28,7 @@ from apps.core.tables import Column, choice_filter
 from apps.stores.business_workspace_session import current_workspace
 
 from .forms import SubcategoryChoice
+from .business_scope import business_products
 from .models import Product, ProductVariant, ProductBarcode, Subcategory, Category, Brand
 from . import ean
 from .services import generate_sku, generate_internal_barcode
@@ -198,18 +199,13 @@ def protect_catalog_route(legacy, name):
 
 
 def _products(workspace):
-    business = workspace.business_id
-    return Product.objects.filter(
-        Q(category__business_entity_id=business) | Q(category__business_entity__isnull=True),
-        Q(brand__business_entity_id=business) | Q(brand__business_entity__isnull=True),
-        Q(subcategory__isnull=True) | Q(subcategory__category_id=F("category_id")),
-        business_entity_id=business)
+    return business_products(workspace.business_id)
 
 
 def filtered_products(request, workspace):
     qs = _products(workspace).select_related("category", "brand", "base_unit")
     qs = qs.prefetch_related(Prefetch(
-        "variants", queryset=ProductVariant.objects.filter(is_default=True),
+        "variants", queryset=ProductVariant.objects.filter(is_default=True, business_key=workspace.business_id),
         to_attr="prefetched_default",
     ))
     q = request.GET.get("q", "").strip()[:200]
