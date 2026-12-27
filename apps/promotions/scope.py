@@ -10,8 +10,9 @@ from .models import Promotion
 
 
 def business_promotions(business_id):
+    from apps.catalog.business_scope import business_products
     invalid_products = Promotion.products.through.objects.exclude(
-        product__business_entity_id=business_id,
+        product__in=business_products(business_id),
     ).values("promotion_id")
     invalid_stores = Promotion.stores.through.objects.exclude(
         store__business_entity_id=business_id,
@@ -23,6 +24,17 @@ def business_promotions(business_id):
 
 class PromotionScope:
     def __init__(self, user, request=None):
+        workspace = getattr(request, "promotion_scope", None)
+        if workspace:
+            from apps.accounts.business_access import business_administration_role
+            self.business_id = workspace.business_id
+            owner = business_administration_role(user, self.business_id) == "owner"
+            report = request.resolver_match.view_name.startswith("promotions:report")
+            self.branch_id = None if owner and not report else workspace.branch_id
+            self.stores = Store.objects.filter(business_entity_id=self.business_id, is_active=True).order_by("name")
+            if self.branch_id:
+                self.stores = self.stores.filter(pk=self.branch_id)
+            return
         self.business_id = None
         stores = Store.objects.filter(is_active=True)
         self.branch_id = scoped_store_id(user) if user else None

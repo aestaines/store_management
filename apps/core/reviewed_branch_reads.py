@@ -20,4 +20,7 @@ def reviewed_branch_reads():
     from . import store_expenses
     if store_expenses.enabled():
         routes["expenses"] = ("expenses:expense_list", "Expenses", store_expenses.records_visible)
+    from . import store_promotions
+    if store_promotions.enabled():
+        routes["promotions"] = ("promotions:list", "Promotions", store_promotions.offers_visible)
     return routes

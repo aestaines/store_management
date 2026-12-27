@@ -32,6 +32,14 @@ def get_best_promotion(*, variant, store, unit_price, on_date=None):
     if unit_price <= 0 or store is None or variant.product.business_entity_id != store.business_entity_id:
         return None
 
+    if store.business_entity_id:
+        from apps.core import store_promotions
+        if store_promotions.enabled():
+            from apps.core.entitlements import module_status
+            if not module_status(business_id=store.business_entity_id, branch_id=store.pk,
+                                 key=store_promotions.PROMOTIONS).ready:
+                return None
+
     promotions = (
         business_promotions(store.business_entity_id).filter(
             is_active=True,

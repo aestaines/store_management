@@ -199,7 +199,18 @@ EXPENSE_ACTIONS = (
     ActionContract(EXPENSES, "categories", "update", "Edit expense categories and status"),
 )
 
-ACTION_CONTRACTS = EXPENSE_ACTIONS + CUSTOMER_ACTIONS + INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
+PROMOTIONS = "aes.retail.promotions"
+PROMOTION_ACTIONS = (
+    ActionContract(PROMOTIONS, "offers", "view", "View promotions"),
+    ActionContract(PROMOTIONS, "offers", "create", "Create inactive promotions"),
+    ActionContract(PROMOTIONS, "offers", "update", "Edit promotion details and coverage"),
+    ActionContract(PROMOTIONS, "offers", "status", "Activate or deactivate promotions"),
+    ActionContract(PROMOTIONS, "offers", "delete", "Delete unused promotions"),
+    ActionContract(PROMOTIONS, "performance", "view", "View promotion reports"),
+    ActionContract(PROMOTIONS, "performance", "export", "Export promotion reports"),
+)
+
+ACTION_CONTRACTS = PROMOTION_ACTIONS + EXPENSE_ACTIONS + CUSTOMER_ACTIONS + INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
 
 BY_KEY = build_action_index(ACTION_CONTRACTS)
 

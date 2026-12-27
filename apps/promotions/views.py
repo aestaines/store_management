@@ -55,7 +55,7 @@ from apps.core.crud import (
     model_form_view,
     render_list,
 )
-from apps.core.decorators import access_required
+from apps.core import store_promotions
 from .scope import PromotionScope
 from apps.core.tables import Column, choice_filter
 
@@ -76,8 +76,29 @@ PROMOTION_FIELDS = [
 ]
 
 
-def _can_manage(request):
-    return request.user.has_perm(MANAGE)
+def _allowed(request, name):
+    scope = getattr(request, "promotion_scope", None)
+    if scope:
+        return store_promotions.visible(request.user, scope, "promotions:" + name)
+    return name.startswith("report") or request.user.has_perm(MANAGE)
+
+
+def _actions(request):
+    actions = _edit_actions()
+    if not hasattr(request, "promotion_scope"):
+        return actions
+    result = []
+    for item in actions:
+        name = item["url"].split(":")[1]
+        if name != "detail" and not _allowed(request, name):
+            continue
+        item.pop("perm", None)
+        if item.get("post"):
+            item["workspace_revision"] = request.promotion_scope.revision
+        if name in ("edit", "delete"):
+            item["when"] = "can_manage_inactive"
+        result.append(item)
+    return result
 
 
 
@@ -126,7 +147,7 @@ def _edit_actions():
     ]
 
 
-@access_required(VIEW)
+@store_promotions.access(VIEW)
 def promotion_list(request):
     manageable = _scope(request).manageable().filter(
         pk=OuterRef("pk")
@@ -147,11 +168,21 @@ def promotion_list(request):
 
     status = request.GET.get("status")
 
+    today = timezone.localdate()
     if status == "active":
         qs = qs.filter(is_active=True)
+        if hasattr(request, "promotion_scope"):
+            qs = qs.filter(starts_on__lte=today, ends_on__gte=today)
+    elif status == "scheduled":
+        qs = qs.filter(is_active=True, starts_on__gt=today)
+    elif status == "expired":
+        qs = qs.filter(is_active=True, ends_on__lt=today)
     elif status == "inactive":
         qs = qs.filter(is_active=False)
 
+    kind = request.GET.get("discount_type")
+    if kind:
+        qs = qs.filter(discount_type=kind)
     scope = request.GET.get("scope")
 
     if scope == "global":
@@ -170,9 +201,9 @@ def promotion_list(request):
                 "url": "promotions:report",
                 "icon": "fa-chart-line",
             },
-        ],
+        ] if _allowed(request, "report") else [],
         search_placeholder="Search promotions",
-        create_url=reverse("promotions:create") if _can_manage(request) else None,
+        create_url=reverse("promotions:create") if _allowed(request, "create") else None,
         create_label="Create promotion",
         filters=[
             choice_filter(
@@ -181,6 +212,8 @@ def promotion_list(request):
                 "Any status",
                 [
                     ("active", "Active"),
+                    ("scheduled", "Scheduled"),
+                    ("expired", "Expired"),
                     ("inactive", "Inactive"),
                 ],
             ),
@@ -193,6 +226,7 @@ def promotion_list(request):
                     ("specific", "Selected stores"),
                 ],
             ),
+            choice_filter(request, "discount_type", "All discounts", Promotion.DiscountType.choices),
         ],
         columns=[
             Column("Promotion", "name"),
@@ -205,12 +239,12 @@ def promotion_list(request):
             Column("Status", "display_status", "promotion_status"),
             
         ],
-        actions=_edit_actions(),
+        actions=_actions(request),
         empty_text="No promotions found. Create your first promotion.",
         
     )
 
-@access_required(MANAGE)
+@store_promotions.access(MANAGE)
 def promotion_create(request):
     return model_form_view(
         request,
@@ -223,12 +257,13 @@ def promotion_create(request):
         title="Create promotion",
         back_url=reverse("promotions:list"),
         submit_label="Save promotion",
-        subtitle="Leave stores empty to create a promotion available in all stores of this business.",
+        subtitle=("Save an inactive promotion, then activate it from the list." if hasattr(request, "promotion_scope")
+                  else "Leave stores empty to create a promotion available in all stores of this business."),
         user=request.user, workspace_request=request,
     )
     
 
-@access_required(VIEW)
+@store_promotions.access(VIEW)
 def promotion_detail(request, pk):
     promotion = get_object_or_404(
         _scope(request).visible().prefetch_related(
@@ -243,17 +278,23 @@ def promotion_detail(request, pk):
         "promotions/promotion_detail.html",
         {
             "promotion": promotion,
+            "covered_stores": promotion.stores.all() if not hasattr(request, "promotion_scope")
+                              else promotion.stores.filter(pk__in=_scope(request).stores),
+            "can_manage": _allowed(request, "edit") and _scope(request).manageable().filter(pk=pk).exists()
+                          and not (hasattr(request, "promotion_scope") and promotion.is_active),
         },
     )
 
 
-@access_required(MANAGE)
+@store_promotions.access(MANAGE)
 def promotion_edit(request, pk):
     promotion = get_object_or_404(
         _scope(request).manageable(),
         pk=pk,
     )
 
+    if hasattr(request, "promotion_scope") and promotion.is_active:
+        raise PermissionDenied("Deactivate this promotion before editing.")
     return model_form_view(
         request,
         PromotionForm,
@@ -269,7 +310,7 @@ def promotion_edit(request, pk):
     )
 
 
-@access_required(MANAGE)
+@store_promotions.access(MANAGE)
 @require_POST
 def promotion_delete(request, pk):
     promotion = get_object_or_404(
@@ -277,6 +318,8 @@ def promotion_delete(request, pk):
         pk=pk,
     )
 
+    if hasattr(request, "promotion_scope") and (promotion.is_active or promotion.sale_items.exists()):
+        raise PermissionDenied("Only unused inactive promotions can be deleted.")
     delete_with_audit(
         request,
         promotion,
@@ -293,13 +336,32 @@ def _scope(request):
     return request._promotion_scope
 
 
-@access_required(MANAGE)
+@store_promotions.access(MANAGE)
 @require_POST
 def promotion_toggle_status(request, pk):
     promotion = get_object_or_404(
         _scope(request).manageable(),
         pk=pk,
     )
+
+    if hasattr(request, "promotion_scope") and not promotion.is_active:
+        from apps.catalog.business_scope import business_products
+        products = promotion.products.all()
+        stores = promotion.stores.all()
+        if (not products.exists() or products.exclude(pk__in=business_products(
+                promotion.business_entity_id).filter(is_active=True)).exists()
+                or stores.filter(is_active=False).exists()):
+            messages.error(request, "Review inactive or unavailable products and branches before activation.")
+            return redirect("promotions:list")
+        conflicts = _scope(request).visible().filter(
+            is_active=True, products__in=products, starts_on__lte=promotion.ends_on,
+            ends_on__gte=promotion.starts_on,
+        ).exclude(pk=pk)
+        if stores.exists():
+            conflicts = conflicts.filter(Q(stores__isnull=True) | Q(stores__in=stores))
+        if conflicts.exists():
+            messages.error(request, "Another active promotion covers these products, dates and branches.")
+            return redirect("promotions:list")
 
     old = audit.snapshot(promotion, PROMOTION_FIELDS)
 
@@ -334,16 +396,26 @@ def promotion_toggle_status(request, pk):
 
 
 
+def _spreadsheet_text(name):
+    return "'" + name if name.lstrip().startswith(("=", "+", "-", "@")) else name
+
+
 def _report_rows(request):
     scope = _scope(request)
     today = timezone.localdate()
-    date_from = parse_date(request.GET.get("from", ""))
-    date_to = parse_date(request.GET.get("to", ""))
+    try:
+        date_from = parse_date(request.GET.get("from", ""))
+        date_to = parse_date(request.GET.get("to", ""))
+    except ValueError:
+        raise PermissionDenied("Invalid promotion report dates.")
+    if ((request.GET.get("from") and not date_from) or (request.GET.get("to") and not date_to)
+            or (date_from and date_to and date_to < date_from)):
+        raise PermissionDenied("Invalid promotion report dates.")
     selected_store = request.GET.get("store")
     stores = scope.stores
     qs = scope.visible()
     if selected_store:
-        if not (selected_store.isascii() and selected_store.isdecimal() and len(selected_store) <= 19
+        if not (selected_store.isascii() and selected_store.isdecimal() and len(selected_store) <= 19 and int(selected_store) < 2**63
                 and stores.filter(pk=selected_store).exists()):
             raise PermissionDenied
         stores = stores.filter(pk=selected_store)
@@ -433,7 +505,7 @@ def _report_rows(request):
     return rows.order_by("name", "pk")
 
 
-@access_required(VIEW)
+@store_promotions.access(VIEW)
 def promotion_report(request):
     today = timezone.localdate()
     qs = _report_rows(request)
@@ -445,7 +517,7 @@ def promotion_report(request):
     ]
 
     # Summary
-    visible = _scope(request).visible()
+    visible = qs if hasattr(request, "promotion_scope") else _scope(request).visible()
 
     summary = [
         ("Total Promotions", visible.count()),
@@ -490,22 +562,25 @@ def promotion_report(request):
                         {
                             "label": "Export CSV",
                             "url": "promotions:report_csv",
+                            "query": "?" + request.GET.urlencode(),
                             "icon": "fa-file-csv",
                         },
                         {
                             "label": "Export Excel",
                             "url": "promotions:report_excel",
+                            "query": "?" + request.GET.urlencode(),
                             "icon": "fa-file-excel",
                         },
                         {
                             "label": "Export PDF",
                             "url": "promotions:report_pdf",
+                            "query": "?" + request.GET.urlencode(),
                             "icon": "fa-file-pdf",
                         },
                     ],
                     "query": f"?{request.GET.urlencode()}" if request.GET else "",
                 },
-        ],
+        ] if _allowed(request, "report_csv") else [],
         # toolbar=[
         #     {
         #         "label": "Export CSV",
@@ -542,7 +617,7 @@ def promotion_report(request):
             choice_filter(
                 request,
                 "store",
-                "All stores",
+                "Current branch" if hasattr(request, "promotion_scope") else "All stores",
                 store_choices,
             ),
         ],
@@ -574,7 +649,7 @@ def promotion_report(request):
 
 
 
-@access_required(VIEW)
+@store_promotions.access(VIEW)
 def promotion_report_csv(request):
     qs = _report_rows(request)
 
@@ -598,7 +673,7 @@ def promotion_report_csv(request):
 
     for promotion in qs:
         writer.writerow([
-            promotion.name,
+            _spreadsheet_text(promotion.name),
             promotion.transaction_count,
             promotion.products_sold,
             promotion.quantity_sold,
@@ -611,7 +686,7 @@ def promotion_report_csv(request):
 
 
 
-@access_required(VIEW)
+@store_promotions.access(VIEW)
 def promotion_report_excel(request):
     qs = _report_rows(request)
 
@@ -660,7 +735,7 @@ def promotion_report_excel(request):
     # Data
     for promotion in qs:
         worksheet.append([
-            promotion.name,
+            _spreadsheet_text(promotion.name),
             promotion.transaction_count,
             promotion.products_sold,
             float(promotion.quantity_sold),
@@ -712,7 +787,7 @@ def promotion_report_excel(request):
 
 
 
-@access_required(VIEW)
+@store_promotions.access(VIEW)
 def promotion_report_pdf(request):
     qs = _report_rows(request)
     date_from = parse_date(request.GET.get("from", ""))

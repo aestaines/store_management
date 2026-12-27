@@ -471,3 +471,26 @@ class StorePosTests(TestCase):
         self.assertEqual(search.json()["results"], [])
         self.assertEqual(self.post("checkout", self.data).status_code, 400)
         self.assertFalse(Sale.objects.exists())
+
+    @override_settings(ERP_STORE_PROMOTIONS_ENABLED=True)
+    def test_pos_uses_branch_promotion_without_editor_grant_and_rechecks_plan(self):
+        from apps.promotions.models import Promotion
+        from django.utils import timezone
+        key = "aes.retail.promotions"
+        self.plan.modules.add(*required_modules(key, deployment_catalog()))
+        self.allow("checkout")
+        self.open_pos()
+        self.acquire()
+        today = timezone.localdate()
+        offer = Promotion.objects.create(business_entity=self.business, name="Branch special", discount_type="percent",
+                                         discount_value=10, starts_on=today, ends_on=today)
+        offer.products.add(self.variant.product)
+        offer.stores.add(self.sibling)
+        self.assertEqual(self.post("preview", self.data).json()["totals"]["discount_total"], "0.00")
+        offer.stores.set([self.branch])
+        self.assertEqual(self.post("preview", self.data).json()["totals"]["discount_total"], "1.00")
+        self.plan.modules.remove(key)
+        self.assertEqual(self.post("preview", self.data).json()["totals"]["discount_total"], "0.00")
+        self.plan.modules.add(key)
+        self.assertEqual(self.post("checkout", self.data).status_code, 200)
+        self.assertEqual(Sale.objects.get().promotion_discount_total, 1)

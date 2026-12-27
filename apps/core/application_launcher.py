@@ -71,7 +71,8 @@ def application_navigation(ctx, current):
     """Split the already filtered business menu without creating module grants."""
     from .store_sales import TOOLS as sales
     from . import store_pos, store_purchasing
-    from . import store_customers, store_expenses
+    from . import store_customers, store_expenses, store_promotions
+    promotions = store_promotions.TOOLS if store_promotions.enabled() else {}
     expenses = store_expenses.TOOLS if store_expenses.enabled() else {}
     from . import catalog_config
     config = catalog_config.TOOLS if catalog_config.enabled() else {}
@@ -80,7 +81,7 @@ def application_navigation(ctx, current):
     SALES_TOOLS = ({"sales:pos": "Open the terminal for walk-in sales.", **sales}
                    if store_pos.ready() else sales)
     from .store_inventory import TOOLS
-    routes = ("dashboard:index", "catalog:product_list", "inventory:overview", *TOOLS, *SALES_TOOLS, *customers, *purchasing, *config, *expenses)
+    routes = ("dashboard:index", "catalog:product_list", "inventory:overview", *TOOLS, *SALES_TOOLS, *customers, *purchasing, *config, *expenses, *promotions)
     urls = [reverse(route) for route in routes]
     menu = ctx["nav"]
     visible = {item["href"]: item for item in menu if item["type"] == "link"}
@@ -92,18 +93,19 @@ def application_navigation(ctx, current):
     # Additional pages pass their own combined authorization in build_navigation.
     # An operator can have movements access without an overview grant.
     links.extend(dict(visible[reverse(route)], description=description)
-                 for route, description in {**config, **TOOLS, **SALES_TOOLS, **customers, **purchasing, **expenses}.items() if reverse(route) in visible)
+                 for route, description in {**config, **TOOLS, **SALES_TOOLS, **customers, **purchasing, **expenses, **promotions}.items() if reverse(route) in visible)
     groups = []
     for label, paths in (("Overview", urls[:1]), ("Catalog", urls[1:2] + [reverse(r) for r in config]), ("Inventory", urls[2:3 + len(TOOLS)]),
                          ("Sales", [reverse(r) for r in (*SALES_TOOLS, *customers)]),
                          ("Purchasing", [reverse(r) for r in purchasing]),
+                         ("Promotions", [reverse(r) for r in promotions]),
                          ("Expenses", [reverse(r) for r in expenses])):
         entries = [link for link in links if link["href"] in paths]
         if entries:
             groups.append({"label": label, "links": entries})
     ctx["store_groups"] = groups
     ctx["store_links"] = links
-    store_page = current == STORE_HOME or current in routes or current.startswith(("catalog:", "inventory:", "sales:", "suppliers:", "purchases:", "customers:", "expenses:"))
+    store_page = current == STORE_HOME or current in routes or current.startswith(("catalog:", "inventory:", "sales:", "suppliers:", "purchases:", "customers:", "expenses:", "promotions:"))
     home = dict(menu[0], label="All Applications", icon="fa-grip")
     if store_page:
         ctx["nav"] = [home]

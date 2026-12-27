@@ -52,6 +52,16 @@ class PromotionForm(BootstrapFormMixin, forms.ModelForm):
             is_active=True, business_entity_id=self.scope.business_id,
         ).order_by("name")
         self.fields["stores"].queryset = self.scope.stores
+        if getattr(workspace_request, "promotion_scope", None):
+            from apps.catalog.business_scope import business_products
+            self.fields["products"].queryset = business_products(self.scope.business_id).filter(is_active=True).order_by("name")
+            self.fields.pop("is_active")
+            if not self.instance.pk:
+                self.instance.is_active = False
+            if self.scope.branch_id:
+                self.initial["stores"] = [self.scope.branch_id]
+                self.fields["stores"].required = True
+                self.fields["stores"].help_text = "This promotion applies to the selected branch only."
 
     
     def clean(self):
