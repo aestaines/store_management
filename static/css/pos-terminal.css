@@ -93,3 +93,5 @@ body.pos-expanded .main { margin-left:0 !important; }
   #drawerArt { width:6rem; margin:.35rem auto; }
   .drawer-actions { position:static; }
 }
+
+#receiptPaper.show-preview { position:static; width:100%; height:30dvh; clip-path:none; pointer-events:auto; }

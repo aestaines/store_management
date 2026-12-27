@@ -20,7 +20,7 @@ from .setup_scope import SetupScope, owned_businesses, regulatory_entities
 
 from .forms import (
     BUSINESS_ENTITY_FIELDS, STORE_FIELDS, WAREHOUSE_FIELDS,
-    BusinessEntityForm, POSTerminalForm, StoreForm, WarehouseForm,
+    BusinessEntityForm, POSTerminalForm, PRINTER_FIELDS, StoreForm, WarehouseForm,
 )
 from .models import (
     BusinessEntity, POSTerminal, RegistrationDocument, RegistrationVerificationStatus, Store, Warehouse,
@@ -282,7 +282,7 @@ def pos_terminal_create(request):
         obj = _save(
             request, form,
             ["store", "code", "name", "machine_identification_number",
-             "machine_serial_number", "software_license_number", "is_default", "is_active"],
+             "machine_serial_number", "software_license_number", "is_default", "is_active", *PRINTER_FIELDS],
             {}, "POS terminal", created=True,
         )
         messages.success(request, f"POS terminal '{obj.name}' was created.")
@@ -298,7 +298,7 @@ def pos_terminal_edit(request, pk):
     terminal = get_object_or_404(SetupScope.for_request(request).terminals.select_related("store"), pk=pk)
     fields = [
         "store", "code", "name", "machine_identification_number",
-        "machine_serial_number", "software_license_number", "is_default", "is_active",
+        "machine_serial_number", "software_license_number", "is_default", "is_active", *PRINTER_FIELDS,
     ]
     old = audit.snapshot(terminal, fields)
     scope = SetupScope.for_request(request)

@@ -280,17 +280,25 @@ class WarehouseForm(BranchSetupForm):
         return self.cleaned_data["code"].strip().upper()
 
 
+PRINTER_FIELDS = ("printer_label", "receipt_format", "receipt_copies", "auto_print", "receipt_preview", "simulate_drawer")
+
+
 class POSTerminalForm(BranchSetupForm):
     class Meta:
         model = POSTerminal
         fields = [
             "store", "code", "name", "machine_identification_number",
             "machine_serial_number", "software_license_number",
-            "is_default", "is_active",
+            "is_default", "is_active", *PRINTER_FIELDS,
         ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Older setup clients omit the complete printing section.
+        if self.is_bound and not any(self.add_prefix(name) in self.data for name in PRINTER_FIELDS):
+            for name in PRINTER_FIELDS:
+                self.fields[name].disabled = True
+        self.fields["printer_label"].widget.attrs["placeholder"] = "e.g. EPSONA84CE3 (L3250 Series)"
         current_store_id = self.instance.store_id
         stores = Store.objects.filter(is_active=True)
         if current_store_id:

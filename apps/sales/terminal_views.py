@@ -142,6 +142,7 @@ def api_terminal_acquire(request):
         "ok": True,
         "acquired": acquired,
         "terminal": {"id": terminal.pk, "code": terminal.code, "name": terminal.name},
+        "printer": terminal.printer_settings(),
         "token": str(lease.token),
         "expires_at": lease.expires_at.isoformat(),
     })

@@ -41,6 +41,16 @@
   });
 
   let activeTerminal = null;
+  let printer = {};
+  function setPrinter(settings) {
+    printer = settings || {};
+    $('chargeBtn').textContent = printer.auto_print === false ? 'Charge' : 'Charge & print receipt';
+    $('posPrinterTest').title = 'Test print · ' + (printer.printer_label || 'Browser printer');
+  }
+  $('posPrinterTest').addEventListener('click', () => {
+    if (!activeTerminal || busy) return;
+    window.receiptPrinter.test(printer, activeTerminal.name, $('scanMsg'));
+  });
   function workspaceHeaders() {
     if (!cfg.workspaceRevision) return {};
     return {
@@ -123,6 +133,7 @@
       return;
     }
 
+    setPrinter(result.data.printer);
     activeTerminal = {
       id: result.data.terminal.id,
       code: result.data.terminal.code,
@@ -1173,7 +1184,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     }
   }
 
-  async function loadPaper(sale) {
+  async function loadPaper(sale, printNow = true) {
     printButton.disabled = true;
     printButton.textContent = 'Print receipt';
     $('receiptStatus').textContent = 'Preparing receipt…';
@@ -1196,10 +1207,14 @@ $('scanBtn').addEventListener('click', lookupBarcode);
       doc.head.replaceChildren(style);
       doc.title = 'Receipt ' + sale.number;
       doc.body.replaceChildren(doc.importNode(receipt, true));
+      window.receiptPrinter.layout(doc, printer);
+      paper.classList.toggle('show-preview', !!printer.receipt_preview);
+      paper.setAttribute('aria-hidden', String(!printer.receipt_preview));
+      paper.tabIndex = printer.receipt_preview ? 0 : -1;
       paper.hidden = false;
       $('receiptStatus').textContent = '';
       printButton.disabled = false;
-      printPaper();
+      if (printNow) printPaper();
     } catch {
       if (sale !== completedSale || !complete.open) return;
       $('receiptStatus').textContent = 'Sale saved. Receipt unavailable. Retry without charging again.';
@@ -1243,19 +1258,21 @@ $('scanBtn').addEventListener('click', lookupBarcode);
       history.replaceState(history.state, '', url.href);
     }
     completedSale = sale;
+    if (sale.printer) setPrinter(sale.printer);
     $('saleNumber').textContent = 'Receipt ' + sale.number;
     $('paidTotal').textContent = money(Number(sale.total));
     $('paidChange').textContent = money(Number(sale.change));
     const cash = Number(sale.cash_received);
-    $('drawerArt').toggleAttribute('hidden', !cash);
+    const drawer = cash && printer.simulate_drawer !== false;
+    $('drawerArt').toggleAttribute('hidden', !drawer);
     $('cashRow').hidden = $('changeRow').hidden = !cash;
     $('cashReceived').textContent = money(cash);
-    $('saleHeading').textContent = cash ? 'Cash drawer open' : 'Payment complete';
+    $('saleHeading').textContent = drawer ? 'Cash drawer open' : 'Payment complete';
     $('drawerReminder').textContent = !cash ? 'You can start the next sale when ready.'
       : Number(sale.change) > 0 ? 'Put the cash away and give the customer their change.'
       : 'Exact cash received. Put the payment away before starting the next sale.';
     complete.showModal();
-    loadPaper(sale);
+    loadPaper(sale, printer.auto_print !== false);
   }
 
   $('chargeBtn').addEventListener('click', async function () {
@@ -1305,7 +1322,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     }
     $('posWorkspace').inert = false;
     busy = false;
-    $('chargeBtn').innerHTML = '<i class="fa-solid fa-print me-1"></i>Charge &amp; print receipt';
+    setPrinter(printer);
     if (saved) finishSale(saved);
     else render();
   });

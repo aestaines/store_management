@@ -587,6 +587,8 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         if (url === 'charge') {
                             window.sales.push(JSON.parse(options.body));
                             return {ok:true, json:async () => ({ok:true, number:'TEST-001',
+                                printer:window.sales.length >= 2 ? {auto_print:false, receipt_preview:true,
+                                    receipt_format:'a4_58', receipt_copies:2, simulate_drawer:false} : {},
                                 receipt_url:'/test-paper?print=1', total:'997.50', cash_received:'1000', change:'2.50'})};
                         }
                         if (url === location.origin + '/test-paper') {
@@ -609,6 +611,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     };
                 }""")
                 page.add_script_tag(path=str(root / "static/js/app.js"))
+                page.add_script_tag(path=str(root / "static/js/receipt-printer.js"))
                 page.add_script_tag(path=str(root / "static/js/pos.js"))
                 expect(page.locator("#cartBody .pos-saving")).to_have_count(15)
                 expect(page.locator("#posSaleTools #posHeld")).to_be_visible()
@@ -669,9 +672,13 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.locator(".pay-amount").fill("1000")
                 page.locator("#chargeBtn").click()
                 expect(page.locator("#printReceipt")).to_have_text("Retry receipt")
+                expect(page.locator("#saleHeading")).to_have_text("Payment complete")
+                self.assertEqual(page.evaluate("window.prints"), 2)
                 page.evaluate("window.failPaper = false")
                 page.locator("#printReceipt").click()
                 expect(page.locator("#printReceipt")).to_have_text("Print again")
+                expect(page.frame_locator("#receiptPaper").locator(".receipt")).to_have_count(2)
+                expect(page.locator("#receiptPaper")).to_have_class("show-preview")
                 page.keyboard.press("Escape")
                 expect(page.locator("#saleComplete")).to_be_visible()
                 page.set_viewport_size({"width": 390, "height": 800})
@@ -684,4 +691,28 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 sales = page.evaluate("window.sales")
                 self.assertEqual(len(sales), 2)
                 self.assertNotEqual(sales[0]["key"], sales[1]["key"])
+                page.set_viewport_size({"width": 1320, "height": 685})
+                page.locator("#scan").fill("SM-006")
+                page.locator("#scan").press("Enter")
+                expect(page.locator("#cartBody .pos-saving")).to_have_count(1)
+                page.locator(".pay-amount").fill("1000")
+                expect(page.locator("#chargeBtn")).to_have_text("Charge")
+                page.locator("#chargeBtn").click()
+                expect(page.locator("#printReceipt")).to_be_enabled()
+                expect(page.locator("#printReceipt")).to_have_text("Print receipt")
+                self.assertEqual(page.evaluate("window.prints"), 3)
+                page.locator("#printReceipt").click()
+                self.assertEqual(page.evaluate("window.prints"), 4)
+                page.locator("#nextSale").click()
+                page.evaluate("""() => {
+                    const frame = document.createElement('iframe');
+                    frame.id = 'testReceiptFrame';
+                    document.body.append(frame);
+                    frame.contentWindow.print = () => window.prints++;
+                }""")
+                page.locator("#posPrinterTest").click()
+                expect(page.frame_locator("#testReceiptFrame").locator(".receipt")).to_have_count(2)
+                expect(page.frame_locator("#testReceiptFrame").locator(".receipt").first).to_contain_text("TEST ONLY")
+                self.assertEqual(page.evaluate("window.prints"), 5)
+                self.assertEqual(page.evaluate("window.sales.length"), 3)
             browser.close()

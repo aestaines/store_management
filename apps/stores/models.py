@@ -294,6 +294,21 @@ class POSTerminal(TimeStampedModel):
     """A physical or logical POS machine operated at one store / branch."""
 
     store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="terminals")
+    printer_label = models.CharField("Printer name (reference only)", max_length=120, blank=True)
+    receipt_format = models.CharField("Paper and receipt width", max_length=8, default="roll80", choices=[
+        ("a4_80", "A4 · 80 mm receipt"), ("a4_58", "A4 · 58 mm receipt"),
+        ("roll80", "80 mm roll"), ("roll58", "58 mm roll"),
+    ])
+    receipt_copies = models.PositiveSmallIntegerField(default=1, choices=[(1, "1 copy"), (2, "2 copies"), (3, "3 copies")])
+    auto_print = models.BooleanField("Print automatically after checkout", default=True)
+    receipt_preview = models.BooleanField("Show receipt preview in POS", default=False)
+    simulate_drawer = models.BooleanField("Show simulated drawer for cash payments", default=True)
+
+    def printer_settings(self):
+        return {name: getattr(self, name) for name in (
+            "printer_label", "receipt_format", "receipt_copies", "auto_print", "receipt_preview", "simulate_drawer",
+        )}
+
     code = models.CharField(max_length=20)
     name = models.CharField(max_length=100)
     machine_identification_number = models.CharField(
