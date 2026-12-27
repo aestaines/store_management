@@ -551,12 +551,20 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             "store": {"name": "Main store", "currency_symbol": "₱"}, "warehouse": {"name": "Floor"},
             "config": {"initial": {"items": items}, "currency": "₱", "methods": [["cash", "Cash"]],
                        "canDiscount": True, "includeTax": True, "canCheckout": True,
-                       "urls": {"terminals": "terminals", "terminalAcquire": "acquire", "preview": "preview"}},
+                       "urls": {"terminals": "terminals", "terminalAcquire": "acquire", "preview": "preview",
+                                "checkout": "charge", "lookup": "lookup"}},
         }))
+        from django.template.loader import render_to_string
+        receipt = render_to_string("sales/receipt.html", {
+            "sale": {"number": "TEST-001", "status": "completed"}, "total_quantity": 15,
+        })
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             with self.traced_page(browser, "pos-compact", 1320, 685) as page:
-                page.set_content(html)
+                pos = self.live_server_url + reverse("sales:pos")
+                page.route(pos, lambda route: route.fulfill(content_type="text/html", body=html))
+                page.goto(pos)
+                page.evaluate("html => window.paperHTML = html", receipt)
                 # Basic framework utilities keep this isolated fixture independent of the CDN.
                 page.add_style_tag(content="""
                     * {box-sizing:border-box} body {margin:0;font:16px/1.5 Arial}
@@ -571,7 +579,23 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     page.add_style_tag(path=str(root / "static/css" / name))
                 page.evaluate("""() => {
                     document.body.classList.add('sidebar-collapsed');
+                    window.sales = [];
+                    window.acquires = window.prints = 0;
+                    document.getElementById('receiptPaper').contentWindow.print = () => window.prints++;
                     window.fetch = async (url, options) => {
+                        if (url === 'acquire') window.acquires++;
+                        if (url === 'charge') {
+                            window.sales.push(JSON.parse(options.body));
+                            return {ok:true, json:async () => ({ok:true, number:'TEST-001',
+                                receipt_url:'/test-paper?print=1', total:'997.50', change:'2.50'})};
+                        }
+                        if (url === location.origin + '/test-paper') {
+                            if (window.failPaper) return {ok:false};
+                            return {ok:true, text:async () => window.paperHTML};
+                        }
+                        if (url.startsWith('lookup?')) return {ok:true, json:async () => ({
+                            id:1, name:'Brown rice', price:70, available:24, unit:'smkg'
+                        })};
                         const terminal = {id:1, name:'Main', code:'01', owned_by_me:true};
                         const data = {ok:true, terminal, terminals:[terminal], token:'mock'};
                         if (url === 'preview') {
@@ -615,4 +639,36 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.locator("#mobileCartToggle").click()
                 expect(row).to_be_visible()
                 self.assertTrue(page.locator(".pos-cart").evaluate("el => el.scrollWidth <= el.clientWidth + 1"))
+                page.set_viewport_size({"width": 1320, "height": 685})
+                page.locator(".pay-amount").fill("1000")
+                page.locator("#chargeBtn").click()
+                expect(page.locator("#saleComplete")).to_be_visible()
+                expect(page.locator("#paidChange")).to_have_text("₱2.50")
+                expect(page.frame_locator("#receiptPaper").locator(".receipt")).to_contain_text("TEST-001")
+                expect(page.locator("#printReceipt")).to_have_text("Print again")
+                page.locator("#printReceipt").click()
+                self.assertEqual(page.evaluate("window.prints"), 2)
+                page.locator("#nextSale").click()
+                expect(page.locator("#scan")).to_be_focused()
+                expect(page.locator("#cartItemCount")).to_have_text("0 items")
+                expect(page.locator("#chargeBtn")).to_be_disabled()
+                expect(page.locator(".pay-amount")).to_have_value("")
+                page.evaluate("window.failPaper = true")
+                page.locator("#scan").fill("SM-006")
+                page.locator("#scan").press("Enter")
+                expect(page.locator("#cartBody .pos-saving")).to_have_count(1)
+                page.locator(".pay-amount").fill("1000")
+                page.locator("#chargeBtn").click()
+                expect(page.locator("#printReceipt")).to_have_text("Retry receipt")
+                page.evaluate("window.failPaper = false")
+                page.locator("#printReceipt").click()
+                expect(page.locator("#printReceipt")).to_have_text("Print again")
+                page.keyboard.press("Escape")
+                expect(page.locator("#scan")).to_be_focused()
+                expect(page).to_have_url(pos)
+                self.assertEqual(page.evaluate("window.acquires"), 1)
+                self.assertEqual(page.evaluate("window.prints"), 3)
+                sales = page.evaluate("window.sales")
+                self.assertEqual(len(sales), 2)
+                self.assertNotEqual(sales[0]["key"], sales[1]["key"])
             browser.close()

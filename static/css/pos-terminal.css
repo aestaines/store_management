@@ -70,3 +70,8 @@ body.pos-expanded .main { margin-left:0 !important; }
 @media (max-height:520px) {
   #posCheckoutPanel :is(.pos-checkout-actions,.pos-totals) { position:static; }
 }
+
+#saleComplete { width:min(26rem,96vw); max-height:94dvh; overflow:auto; }
+#saleComplete::backdrop { background:rgb(0 0 0 / .56); }
+#receiptPaper { width:100%; height:clamp(8rem, 94dvh - 19rem, 26rem); background:#eee; }
+#saleComplete > :last-child { position:sticky; bottom:0; background:var(--bs-body-bg); }

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=1">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=2">{% endblock %}
 {% block topbar_extra %}
   <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
@@ -164,6 +164,26 @@
     <strong id="mobileCartToggleTotal">₱0.00</strong>
   </button>
 </div>
+<dialog id="saleComplete" class="rounded-4 shadow border bg-body text-body p-0" aria-labelledby="saleHeading">
+  <div class="p-3">
+    <div class="d-flex align-items-center justify-content-between">
+      <h2 id="saleHeading" class="h5 mb-0"><i class="fa-solid fa-circle-check text-success me-2"></i>Sale complete</h2>
+      <button type="button" class="btn-close" aria-label="Close receipt" id="closeReceipt"></button>
+    </div>
+    <div id="saleNumber" class="small text-body-secondary mt-1"></div>
+    <div class="d-flex justify-content-between mt-3 rounded-3 bg-body-tertiary p-2">
+      <div>Total<strong class="d-block fs-5" id="paidTotal"></strong></div>
+      <div class="text-end">Change due<strong class="d-block fs-4 text-success-emphasis" id="paidChange"></strong></div>
+    </div>
+    <div id="drawerReminder" class="small mt-2">Give any change and close the cash drawer before the next sale.</div>
+    <div id="receiptStatus" role="status" class="small mt-2 text-body-secondary"></div>
+  </div>
+  <iframe id="receiptPaper" title="Receipt preview" class="border-0" hidden></iframe>
+  <div class="d-flex gap-2 p-3 border-top">
+    <button type="button" id="printReceipt" class="btn btn-outline-primary flex-fill">Print receipt</button>
+    <button type="button" id="nextSale" class="btn btn-success flex-fill" autofocus>Next sale <i class="fa-solid fa-arrow-right ms-1"></i></button>
+  </div>
+</dialog>
 <dialog id="posLineInfo" aria-labelledby="posLineTitle" class="rounded-3 border p-3 bg-body text-body">
   <form method="dialog" data-no-loading class="d-flex align-items-start gap-3 mb-3">
     <h2 class="h5 text-break me-auto mb-0" id="posLineTitle"></h2>
@@ -195,5 +215,5 @@
 {{ config|json_script:"pos-config" }}
 {% endblock %}
 {% block extra_js %}
-<script src="{% static 'js/pos.js' %}?v=29"></script>
+<script src="{% static 'js/pos.js' %}?v=30"></script>
 {% endblock %}

@@ -548,6 +548,7 @@ def api_checkout(request):
     except (SaleError, StockError, InvalidOperation) as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     return JsonResponse({"ok": True, "number": sale.number, "duplicate": not created,
+                         "total": str(sale.total), "change": str(sale.change_given or 0),
                          "receipt_url": reverse("sales:receipt", args=[sale.pk]) + "?print=1"})
 
 

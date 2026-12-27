@@ -861,7 +861,7 @@ async function lookupBarcode() {
   const scan = $('scan');
   const code = scan.value.trim();
 
-  if (!code || scanning) return;
+  if (!code || scanning || busy) return;
 
   scanning = true;
   $('scanBtn').disabled = true;
@@ -911,6 +911,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     box.innerHTML = '';
     if (q.length < 2) return;
 
+    const searchKey = key;
     const field = $('searchField').value;
     try {
       const response = await fetch(
@@ -919,6 +920,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
       if (!response.ok) throw new Error('Search request failed');
       const data = await response.json();
 
+      if (key !== searchKey || input.value.trim() !== q) return;
       data.results.forEach(function (p) {
         if (Number(p.available) <= 0) return;
 
@@ -1141,8 +1143,119 @@ $('scanBtn').addEventListener('click', lookupBarcode);
 
   function showError(msg) { const el = $('posError'); el.textContent = msg; el.classList.toggle('d-none', !msg); }
 
+  function resetCart() {
+    cart = []; customer = null;
+    pays.forEach(resetPaymentProof);
+    pays = [{
+      method: 'cash',
+      amount: '',
+      reference: '',
+      payment_key: uuid(),
+      proof_file: null,
+      proof_uploaded: false,
+      proof_uploading: false
+    }];
+    $('payments').dataset.built = '';
+    $('discValue').value = ''; key = uuid(); holdId = null; showCustomer(); render();
+  }
+
+  const complete = $('saleComplete');
+  const paper = $('receiptPaper');
+  const printButton = $('printReceipt');
+  let completedSale = null;
+
+  function printPaper() {
+    try {
+      paper.contentWindow.print();
+      printButton.textContent = 'Print again';
+    } catch {
+      $('receiptStatus').textContent = 'Printing unavailable. The sale is saved. Try printing again.';
+    }
+  }
+
+  async function loadPaper(sale) {
+    printButton.disabled = true;
+    printButton.textContent = 'Print receipt';
+    $('receiptStatus').textContent = 'Preparing receipt…';
+    try {
+      const url = new URL(sale.receipt_url, location.href);
+      if (url.origin !== location.origin) throw Error();
+      url.searchParams.delete('print');
+      const response = await fetch(url.href, {cache: 'no-store', redirect: 'error', headers: workspaceHeaders()});
+      if (!response.ok) throw Error();
+      const source = new DOMParser().parseFromString(await response.text(), 'text/html');
+      if (sale !== completedSale || !complete.open) return;
+      const receipt = source.querySelector('.receipt');
+      if (!receipt || !source.querySelector('style')) throw Error();
+      // Only the server-rendered receipt and its print rules belong in the print frame.
+      const doc = paper.contentDocument;
+      const style = doc.createElement('style');
+      style.textContent = source.querySelector('style').textContent +
+        'body{margin:0;line-height:1.5} .text-center{text-align:center} table{border-collapse:collapse}' +
+        '.receipt{box-sizing:border-box;max-width:100%;overflow-wrap:anywhere}';
+      doc.head.replaceChildren(style);
+      doc.title = 'Receipt ' + sale.number;
+      doc.body.replaceChildren(doc.importNode(receipt, true));
+      paper.hidden = false;
+      $('receiptStatus').textContent = '';
+      printButton.disabled = false;
+      printPaper();
+    } catch {
+      if (sale !== completedSale || !complete.open) return;
+      $('receiptStatus').textContent = 'Sale saved. Receipt unavailable. Retry without charging again.';
+      printButton.textContent = 'Retry receipt';
+      printButton.disabled = false;
+    }
+  }
+
+  printButton.addEventListener('click', () => {
+    if (!completedSale) return;
+    if (paper.hidden) loadPaper(completedSale);
+    else printPaper();
+  });
+  for (const id of ['nextSale', 'closeReceipt']) {
+    $(id).addEventListener('click', () => complete.close());
+  }
+  complete.addEventListener('close', () => {
+    completedSale = null;
+    paper.hidden = true;
+    paper.contentDocument.body.replaceChildren();
+    if (activeTerminal) $('scan').focus();
+  });
+
+  function finishSale(sale, cash) {
+    const resumed = !!holdId;
+    clearTimeout(st);
+    clearTimeout(ct);
+    for (const id of ['scan', 'search', 'custSearch', 'holdLabel']) $(id).value = '';
+    for (const id of ['results', 'custResults', 'scanMsg']) $(id).replaceChildren();
+    $('priceType').value = 'retail';
+    $('discType').value = 'percent';
+    cfg.initial = {items: []};
+    resetCart();
+    setMobileCartView(false);
+    if (resumed) {
+      const count = document.querySelector('#posHeld .badge');
+      if (count) count.textContent = Math.max(0, Number(count.textContent) - 1);
+      $('holdBtn').lastChild.textContent = 'Hold';
+      const url = new URL(location.href);
+      url.searchParams.delete('hold');
+      history.replaceState(history.state, '', url.href);
+    }
+    completedSale = sale;
+    $('saleNumber').textContent = 'Receipt ' + sale.number;
+    $('paidTotal').textContent = money(Number(sale.total));
+    $('paidChange').textContent = money(Number(sale.change));
+    $('drawerReminder').hidden = !cash;
+    complete.showModal();
+    loadPaper(sale);
+  }
+
   $('chargeBtn').addEventListener('click', async function () {
-    if (busy || cfg.canCheckout === false || needsPricing()) return;
+    if (busy || !activeTerminal || !cart.length || cfg.canCheckout === false || needsPricing()) return;
+    if (scanning) return showError('Wait for the barcode lookup to finish.');
+    $('posWorkspace').inert = true;
+    let saved;
     const pricedCart = previewRequestId;
     busy = true; showError(''); $('chargeBtn').disabled = true;
     $('chargeBtn').innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Processing...';
@@ -1175,16 +1288,19 @@ $('scanBtn').addEventListener('click', lookupBarcode);
       }
       const r = await post(cfg.urls.checkout, payload());
 
-      if (r.ok) {
-        // Do not leave a completed cart in the browser's Back history.
-        window.location.replace(r.data.receipt_url + '#pos-checkout');
-        return;
+      if (r.ok && r.data.ok) {
+        saved = {sale: r.data, cash: activePayments.some(p => p.method === 'cash')};
+      } else {
+        showError(r.data.error || 'The sale could not be confirmed.');
       }
-      showError(r.data.error || 'The sale could not be completed.');
     } catch (err) {
       showError(err.message || 'Could not complete checkout.');
     }
-    busy = false; $('chargeBtn').innerHTML = '<i class="fa-solid fa-print me-1"></i>Charge &amp; print receipt'; render();
+    $('posWorkspace').inert = false;
+    busy = false;
+    $('chargeBtn').innerHTML = '<i class="fa-solid fa-print me-1"></i>Charge &amp; print receipt';
+    if (saved) finishSale(saved.sale, saved.cash);
+    else render();
   });
   $('holdBtn').addEventListener('click', async function () {
     if (busy || cfg.canHold === false) return;
@@ -1219,19 +1335,8 @@ $('scanBtn').addEventListener('click', lookupBarcode);
       trigger: this
     })) return;
     if (busy) return;
-    cart = []; customer = null;
-    pays.forEach(resetPaymentProof);
-    pays = [{
-      method: 'cash',
-      amount: '',
-      reference: '',
-      payment_key: uuid(),
-      proof_file: null,
-      proof_uploaded: false,
-      proof_uploading: false
-    }]; 
-    $('payments').dataset.built = '';
-    $('discValue').value = ''; key = uuid(); holdId = null; showCustomer(); render(); $('scan').focus();
+    resetCart();
+    $('scan').focus();
   });
   $('addPay').addEventListener('click', function () {
     pays.push({
