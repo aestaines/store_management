@@ -79,6 +79,7 @@ def reviewed_actions():
     from apps.core import catalog_config
     if catalog_config.enabled():
         keys.update(c.key for c in catalog_config.variant_contracts())
+        keys.update(c.key for c in catalog_config.tool_contracts())
         keys.update(c.key for c in catalog_config.CONFIG_ACTIONS)
     if store_customers.enabled():
         keys.update(contract.key for contract in store_customers.CUSTOMER_ACTIONS)

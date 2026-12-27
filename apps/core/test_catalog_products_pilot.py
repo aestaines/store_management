@@ -320,6 +320,160 @@ class CatalogProductsPilotTests(TestCase):
         self.assertEqual(v.barcodes.get(is_primary=True).code, "SECOND")
         self.assertTrue(ProductBarcode.objects.filter(pk=foreign.pk).exists())
 
+    def tools_workspace(self):
+        from .catalog_config import PRODUCT_TOOLS
+        self.client.force_login(self.staff)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
+        for name in PRODUCT_TOOLS:
+            PageRoute.objects.update_or_create(route_name="catalog:" + name, slug="",
+                                               defaults={"page": self.catalog_page})
+        self.local_category = Category.objects.create(
+            business_entity=self.business, name="Fresh", code="FR", require_expiry=True)
+        self.piece = UnitOfMeasurement.objects.create(
+            business_entity=self.business, name="Piece", abbreviation="pc")
+        return dict(workspace_revision=self.client.session[KEY]["revision"])
+
+    @override_settings(ERP_CATALOG_CONFIG_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True)
+    def test_csv_preview_confirm_and_replay(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        tokens = self.tools_workspace()
+        url = self.url("product_import")
+        grant = self.variant_grant("products", "import")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.grant_action("create")
+        self.assertContains(self.client.get(self.url()), "Import products")
+        other = Category.objects.create(business_entity=self.other, name="Hidden", code="FR")
+        self.assertEqual(self.client.get(self.url("product_import_template")).status_code, 403)
+        self.variant_grant("products", "download_template")
+        self.assertContains(self.client.get(self.url("product_import_template")), "base_unit")
+
+        def preview(text):
+            content = "sku,name,category,base_unit,selling_price,cost_price\n" + text
+            return self.client.post(url, dict(tokens, file=SimpleUploadedFile("demo.csv", content.encode())))
+
+        good = "F001,Melon,Fresh,pc,45,\n"
+        self.assertContains(preview(good + f"F002,Fruit,{other.name},pc,12,"), "Nothing saved")
+        self.assertContains(preview(good + good), "Nothing saved")
+        self.assertContains(preview("F003,Rice,Fresh,pc,60,12"), "Cost entry requires")
+        response = preview(good)
+        self.assertContains(response, "Review 1 new products")
+        self.assertFalse(Product.objects.filter(name="Melon").exists())
+        data = dict(tokens, preview=response.context["preview"])
+        self.assertEqual(self.client.post(url, dict(data, preview="bad")).status_code, 403)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        product = Product.objects.get(business_entity=self.business, name="Melon")
+        self.assertEqual(product.default_variant.sku, "F001")
+        self.assertTrue(product.track_batches and product.track_expiry)
+        self.assertContains(self.client.post(url, data), "Nothing saved")
+        grant.delete()
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+
+    @override_settings(ERP_CATALOG_CONFIG_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True)
+    def test_excel_preview_and_template(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        tokens = self.tools_workspace()
+        self.grant_action("create")
+        for code in ("import", "download_template"):
+            self.variant_grant("products", code)
+        response = self.client.get(self.url("product_import_template"), {"format": "xlsx"})
+        book = load_workbook(BytesIO(response.content))
+        book.active.append(["FR001", "", "Pear", "", "Fresh", "", "", "pc", "", "", "vat", "", 15])
+        out = BytesIO()
+        book.save(out)
+        url = self.url("product_import")
+        response = self.client.post(url, dict(tokens, file=SimpleUploadedFile("fruit.xlsx", out.getvalue())))
+        self.assertContains(response, "Review 1 new products")
+        self.assertEqual(self.client.post(url, dict(tokens, preview=response.context["preview"])).status_code, 302)
+        self.assertEqual(ProductVariant.objects.get(sku="FR001").selling_price, 15)
+
+    @override_settings(ERP_CATALOG_CONFIG_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True)
+    def test_filtered_download_and_cost_grants(self):
+        self.tools_workspace()
+        url = self.url("product_export")
+        pdf = self.url("product_export_pdf")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.variant_grant("products", "export")
+        self.assertContains(self.client.get(self.url()), "CSV")
+        response = self.client.get(url)
+        self.assertContains(response, self.product.name)
+        self.assertNotContains(response, self.foreign.name)
+        self.assertNotContains(response, "Cost")
+        self.assertNotContains(self.client.get(url, {"q": "absent"}), self.product.name)
+        self.assertEqual(self.client.get(url, {"product_ids": self.foreign.pk}).status_code, 403)
+        self.assertEqual(self.client.get(pdf).status_code, 403)
+        self.variant_grant("products", "print")
+        self.assertTrue(self.client.get(pdf).content.startswith(b"%PDF"))
+        self.grant_action("view_cost")
+        self.assertContains(self.client.get(url, {"product_ids": self.product.pk}), "18.4321")
+        self.assertTrue(self.client.get(url, {"format": "xlsx"}).content.startswith(b"PK"))
+
+    @override_settings(ERP_CATALOG_CONFIG_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True)
+    def test_bulk_lifecycle_is_atomic(self):
+        data = dict(self.tools_workspace(), product_ids=[self.product.pk], operation="deactivate")
+        url = self.url("product_bulk_status")
+        self.grant_action("deactivate")
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.variant_grant("products", "bulk_deactivate")
+        self.assertEqual(self.client.post(url, dict(data, product_ids=[self.foreign.pk])).status_code, 403)
+        other = Product.objects.create(name="Stocked", business_entity=self.business,
+                                       category=self.local_category, base_unit=self.piece)
+        variant = ProductVariant.objects.create(product=other, sku="STOCKED", selling_price=20, is_default=True)
+        StockLevel.objects.create(warehouse=self.warehouse, variant=variant, quantity=1)
+        self.assertEqual(self.client.post(url, dict(data, product_ids=[self.product.pk, other.pk])).status_code, 302)
+        self.product.refresh_from_db()
+        self.assertTrue(self.product.is_active)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.product.refresh_from_db()
+        self.assertFalse(self.product.is_active)
+        data["operation"] = "activate"
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.grant_action("activate")
+        self.variant_grant("products", "bulk_activate")
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertTrue(self.product.default_variant.is_active)
+
+    @override_settings(ERP_CATALOG_CONFIG_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True)
+    def test_product_conversion_requires_separate_rights(self):
+        tokens = self.tools_workspace()
+        product = Product.objects.create(name="Test", business_entity=self.business,
+                                         category=self.local_category, base_unit=self.piece)
+        box = UnitOfMeasurement.objects.create(name="Carton", abbreviation="ctn", business_entity=self.business)
+        foreign = UnitOfMeasurement.objects.create(name="Carton", abbreviation="ctn", business_entity=self.other)
+        url = self.url("product_conversion_create", product)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.variant_grant("product_conversions", "create")
+        data = dict(tokens, from_unit=box.pk, to_unit=self.piece.pk, factor="12")
+        self.assertEqual(self.client.post(url, dict(data, from_unit=foreign.pk)).status_code, 200)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertEqual(self.client.post(url, data).status_code, 200)
+        detail = self.client.get(self.url("product_detail", product))
+        rule = detail.context["conversions"][0]
+        remove = dict(tokens, operation="delete", rule=rule.pk, version=rule.token)
+        self.assertEqual(self.client.post(url, remove).status_code, 403)
+        self.variant_grant("product_conversions", "delete")
+        self.assertEqual(self.client.post(url, remove).status_code, 302)
+        self.assertFalse(product.unit_conversions.exists())
+
+    @override_settings(ERP_CATALOG_CONFIG_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True,
+                       ERP_INVENTORY_OVERVIEW_PILOT_ENABLED=True)
+    def test_product_stock_requires_inventory_and_selected_branch(self):
+        from apps.stores.models import Store, Warehouse
+        self.tools_workspace()
+        PageRoute.objects.update_or_create(route_name="inventory:overview", slug="", defaults={"page": self.page})
+        store = Store.objects.create(name="Far branch", code="FAR", business_entity=self.business)
+        other = Warehouse.objects.create(store=store, code="FARLOC", name="Far location")
+        variant = self.product.default_variant
+        StockLevel.objects.create(warehouse=self.warehouse, variant=variant, quantity=7)
+        StockLevel.objects.create(warehouse=other, variant=variant, quantity=80)
+        url = self.url("product_detail", self.product)
+        response = self.client.get(url)
+        self.assertEqual([s.quantity for s in response.context["stock_rows"]], [7])
+        self.page_grant.delete()
+        self.assertFalse(self.client.get(url).context["can_inventory"])
+
     def test_view_only_scope_and_buttons(self):
         self.choose()
         response = self.client.get(self.url())

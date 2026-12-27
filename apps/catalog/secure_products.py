@@ -46,6 +46,12 @@ REVIEWED = {
     "catalog:barcode_create": ("GET", "HEAD", "POST"),
     "catalog:barcode_delete": ("POST",),
     "catalog:variant_label": ("GET", "HEAD"),
+    "catalog:product_import": ("GET", "HEAD", "POST"),
+    "catalog:product_import_template": ("GET", "HEAD"),
+    "catalog:product_export": ("GET", "HEAD"),
+    "catalog:product_export_pdf": ("GET", "HEAD"),
+    "catalog:product_bulk_status": ("POST",),
+    "catalog:product_conversion_create": ("GET", "HEAD", "POST"),
 }
 
 # Product-level fields, not ownership or lifecycle. On edit, preserve existing
@@ -101,7 +107,7 @@ def protect_catalog_route(legacy, name):
         from apps.core import catalog_config
         if catalog_config.enabled() and route in catalog_config.ROUTES:
             return catalog_config.dispatch(request, route, args, kwargs)
-        if name in catalog_config.VARIANT_ROUTES and not catalog_config.enabled():
+        if (name in catalog_config.VARIANT_ROUTES or name in catalog_config.PRODUCT_TOOLS) and not catalog_config.enabled():
             raise PermissionDenied
         match = getattr(request, "resolver_match", None)
         if (
@@ -110,7 +116,7 @@ def protect_catalog_route(legacy, name):
         ):
             raise PermissionDenied("Unreviewed catalog operation.")
         pk = kwargs.get("pk")
-        expected_pk = name in {"product_detail", "product_edit", "product_toggle"} or name in catalog_config.VARIANT_ROUTES
+        expected_pk = name in {"product_detail", "product_edit", "product_toggle", "product_conversion_create"} or name in catalog_config.VARIANT_ROUTES
         if (expected_pk and (set(kwargs) != {"pk"} or not valid_scope_id(pk))
                 or not expected_pk and kwargs):
             raise PermissionDenied("Invalid catalog record scope.")
@@ -131,7 +137,20 @@ def protect_catalog_route(legacy, name):
         if name in catalog_config.VARIANT_ROUTES and request.method == "POST":
             if any(len(request.POST.getlist(k)) != 1 for k in request.POST):
                 raise PermissionDenied
-        if route == "catalog:variant_toggle":
+        if name in catalog_config.PRODUCT_TOOLS and request.method == "POST":
+            if any(len(request.POST.getlist(k)) != 1 for k in request.POST if k != "product_ids"):
+                raise PermissionDenied
+        if name == "product_bulk_status":
+            operation = request.POST.get("operation")
+            if operation not in ("activate", "deactivate"):
+                raise PermissionDenied
+            contracts.extend([_contract(operation), _contract("bulk_" + operation)])
+        elif name == "product_conversion_create":
+            operation = request.POST.get("operation", "create")
+            if operation not in ("create", "delete"):
+                raise PermissionDenied
+            contracts.append(action_for(CATALOG, "product_conversions", operation))
+        elif route == "catalog:variant_toggle":
             target = request.POST.get("target_status")
             if target not in ("activate", "deactivate"):
                 raise PermissionDenied
@@ -143,6 +162,8 @@ def protect_catalog_route(legacy, name):
             if contract not in contracts:
                 contracts.append(contract)
 
+        if name == "product_import":
+            contracts.append(_contract("create"))
         with authorized_runtime_transaction(
             actor=request.user, business_id=workspace.business_id,
             branch_id=workspace.branch_id, page_key=PAGE, contracts=tuple(contracts),
@@ -154,7 +175,11 @@ def protect_catalog_route(legacy, name):
                 raise PermissionDenied("Operational workspace changed.")
             if name in catalog_config.VARIANT_ROUTES and not _synchronized("catalog:product_detail"):
                 raise PermissionDenied
-            response = HANDLERS[name](request, validated, **kwargs)
+            if name in catalog_config.PRODUCT_TOOLS:
+                from .workspace_tools import dispatch
+                response = dispatch(name, request, validated, pk)
+            else:
+                response = HANDLERS[name](request, validated, **kwargs)
             add_never_cache_headers(response)
             return response
 
@@ -181,7 +206,7 @@ def _products(workspace):
         business_entity_id=business)
 
 
-def product_list(request, workspace):
+def filtered_products(request, workspace):
     qs = _products(workspace).select_related("category", "brand", "base_unit")
     qs = qs.prefetch_related(Prefetch(
         "variants", queryset=ProductVariant.objects.filter(is_default=True),
@@ -196,6 +221,16 @@ def product_list(request, workspace):
     status = request.GET.get("status", "active")
     if status != "all":
         qs = qs.filter(is_active=status != "archived")
+    from .workspace_filters import product_filters
+    can_cost = _allowed(request.user, workspace, _contract("view_cost"))
+    qs, ctx = product_filters(request, workspace, qs, can_cost)
+    return qs, ctx, can_cost
+
+
+def product_list(request, workspace):
+    from .workspace_tools import list_tools
+    qs, filter_context, can_cost = filtered_products(request, workspace)
+    filter_context.update(list_tools(request, workspace))
     can_detail = _synchronized("catalog:product_detail")
     columns = [
         Column("SKU", "default_variant.sku", "badge"),
@@ -204,9 +239,6 @@ def product_list(request, workspace):
         Column("Brand", "brand.name"),
         Column("Price", "default_variant.selling_price", "money", "end"),
     ]
-    from .workspace_filters import product_filters
-    can_cost = _allowed(request.user, workspace, _contract("view_cost"))
-    qs, filter_context = product_filters(request, workspace, qs, can_cost)
     if can_cost:
         columns.append(Column("Cost", "default_variant.cost_price", "money", "end"))
     columns += [
@@ -246,12 +278,13 @@ def product_detail(request, workspace, pk):
         variant.can_toggle = not variant.is_default and rights.get("deactivate" if variant.is_active else "activate")
         for code in variant.barcodes.all():
             code.token = _version(code, workspace)
+    from .workspace_tools import detail_tools
     toggle = "deactivate" if product.is_active else "activate"
     return render(request, "catalog/product_detail.html", {
         "product": product,
         "variants": variants, "variant_rights": rights,
-        "conversions": product.unit_conversions.select_related("from_unit", "to_unit"),
-        "can_manage": False, "can_inventory": False,
+        **detail_tools(request, workspace, product),
+        "can_manage": False,
         "can_cost": _allowed(request.user, workspace, _contract("view_cost")),
         "secure_catalog": True,
         "can_variant_create": rights.get("create"),

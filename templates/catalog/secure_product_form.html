@@ -11,8 +11,8 @@
         <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
         {% if version %}<input type="hidden" name="version" value="{{ version }}">{% endif %}
         {% include "partials/_form_fields.html" %}
-        {% if not variant_form %}{% include "catalog/_dependent_subcategories.html" %}{% endif %}
-        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check me-1"></i>{% if barcode_form %}Add barcode{% elif variant_form %}Save variant{% else %}Save product{% endif %}</button>
+        {% if not variant_form and not conversion_form %}{% include "catalog/_dependent_subcategories.html" %}{% endif %}
+        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check me-1"></i>{% if conversion_form %}Save conversion{% elif barcode_form %}Add barcode{% elif variant_form %}Save variant{% else %}Save product{% endif %}</button>
         <a class="btn btn-light" href="{{ back_url }}">Cancel</a>
       </form>
     </div></div>

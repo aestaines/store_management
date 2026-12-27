@@ -1,0 +1,45 @@
+<div class="d-flex align-items-center flex-wrap gap-2 px-4 pb-3">
+  <span class="small me-auto" id="catalog-summary" aria-live="polite">No products selected</span>
+  <form id="catalog-status" class="d-flex flex-wrap gap-2" action="{% url 'catalog:product_bulk_status' %}" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
+    {% if catalog_tools.bulk_activate %}<button class="btn btn-sm btn-outline-success" name="operation" value="activate" disabled>Restore selected</button>{% endif %}
+    {% if catalog_tools.bulk_deactivate %}<button class="btn btn-sm btn-outline-danger" name="operation" value="deactivate" disabled>Archive selected</button>{% endif %}
+  </form>
+  {% if catalog_tools.export %}
+    <a data-catalog-export class="btn btn-sm btn-outline-primary" href="{% url 'catalog:product_export' %}?{{ export_query }}&amp;format=csv">CSV</a>
+    <a data-catalog-export class="btn btn-sm btn-outline-primary" href="{% url 'catalog:product_export' %}?{{ export_query }}&amp;format=xlsx">Excel</a>
+  {% endif %}
+  {% if catalog_tools.print %}<a data-catalog-export class="btn btn-sm btn-outline-primary" href="{% url 'catalog:product_export_pdf' %}?{{ export_query }}">PDF</a>{% endif %}
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const all = document.getElementById('catalog-select-page');
+  const form = document.getElementById('catalog-status');
+  const boxes = Array.from(document.querySelectorAll('.catalog-check'));
+  const links = Array.from(document.querySelectorAll('[data-catalog-export]'));
+  const update = () => {
+    const ids = boxes.filter(b => b.checked).map(b => b.value);
+    all.checked = ids.length > 0 && ids.length === boxes.length;
+    all.indeterminate = ids.length > 0 && !all.checked;
+    form.querySelectorAll('button').forEach(b => b.disabled = !ids.length);
+    document.getElementById('catalog-summary').textContent = ids.length ? ids.length + ' selected' :
+      (links.length ? 'Exports include all filtered products' : 'Select products on this page');
+    for (const link of links) {
+      const url = new URL(link.href);
+      url.searchParams.delete('product_ids');
+      url.searchParams.delete('selection');
+      if (ids.length) url.searchParams.set('selection', 'selected');
+      ids.forEach(id => url.searchParams.append('product_ids', id));
+      link.href = url.href;
+    }
+  };
+  all.addEventListener('change', () => { boxes.forEach(b => b.checked = all.checked); update(); });
+  boxes.forEach(b => b.addEventListener('change', update));
+  form.addEventListener('submit', event => {
+    const action = event.submitter?.value === 'activate' ? 'Restore' : 'Archive';
+    if (!confirm(action + ' ' + boxes.filter(b => b.checked).length + ' selected products across this business?')) event.preventDefault();
+  });
+  update();
+});
+</script>

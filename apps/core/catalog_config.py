@@ -13,6 +13,21 @@ from .page_registry import page_for_route
 from .route_action_registry import CONFIG_ROUTES, action_for_route
 from .runtime_authorization import authorized_runtime_transaction
 
+PRODUCT_TOOLS = {
+    "product_import": ("import",),
+    "product_import_template": ("download_template",),
+    "product_export": ("export",),
+    "product_export_pdf": ("print",),
+    "product_bulk_status": ("bulk_activate", "bulk_deactivate"),
+    "product_conversion_create": ("create", "delete"),
+}
+
+
+def tool_contracts():
+    return [action_for(CATALOG, "product_conversions" if name == "product_conversion_create" else "products", code)
+            for name, codes in PRODUCT_TOOLS.items() for code in codes]
+
+
 VARIANT_ACTIONS = {
     "create": ("variant_create", "variants", "create"),
     "edit": ("variant_edit", "variants", "update"),

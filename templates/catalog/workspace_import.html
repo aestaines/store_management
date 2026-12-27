@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Import products{% endblock %}
+{% block heading %}Import products{% endblock %}
+{% block content %}
+<section class="card card-body p-4">
+  <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+    <h2 class="h5 me-auto mb-0">{% if preview %}Review {{ count }} new products{% else %}Upload new products{% endif %}</h2>
+    {% if can_template %}
+      <a class="btn btn-sm btn-outline-primary" href="{% url 'catalog:product_import_template' %}">CSV template</a>
+      <a class="btn btn-sm btn-outline-primary" href="{% url 'catalog:product_import_template' %}?format=xlsx">Excel template</a>
+    {% endif %}
+  </div>
+  {% if preview %}
+    <p>Showing the first 25 rows or fewer. Confirm within 15 minutes to create all {{ count }} products. Stock stays unchanged.</p>
+    <div class="table-responsive"><table class="table align-middle">
+      <thead><tr><th>SKU</th><th>Product</th><th>Category</th><th>Unit</th><th>Price</th><th>Expiry tracking</th></tr></thead>
+      <tbody>{% for p,v,code in sample %}<tr><td>{{ v.sku }}</td><td>{{ p.name }}</td><td>{{ p.category.name }}</td><td>{{ p.base_unit.abbreviation }}</td><td>{{ v.selling_price }}</td><td>{{ p.track_expiry|yesno:"Yes,No" }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <form method="post">{% csrf_token %}
+      <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
+      <input type="hidden" name="preview" value="{{ preview }}">
+      <button class="btn btn-primary">Import {{ count }} products</button>
+      <a href="{% url 'catalog:product_import' %}" class="btn btn-outline-secondary">Choose another file</a>
+    </form>
+  {% else %}
+    <p>Use UTF-8 CSV or one Excel worksheet with up to 1,000 products and 5 MB. Existing products cannot be overwritten.</p>
+    <p>Required columns include <code>sku</code>, <code>name</code>, <code>category</code>, <code>base_unit</code> and <code>selling_price</code>. Use existing category names and unit abbreviations. Format identifiers as text to keep leading zeros.</p>
+    {% if errors %}
+      <div class="alert alert-warning">{{ error_count }} issues found. Nothing saved. Showing up to 100 issues.</div>
+      <div class="overflow-auto mb-3" style="max-height:18rem">
+        {% for line,message in errors %}<div class="py-1 border-bottom"><strong>Row {{ line }}</strong> · {{ message }}</div>{% endfor %}
+      </div>
+    {% endif %}
+    <form method="post" enctype="multipart/form-data">{% csrf_token %}
+      <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
+      {% include "partials/_form_fields.html" %}
+      <button class="btn btn-primary">Preview import</button>
+    </form>
+  {% endif %}
+  <a class="mt-3" href="{% url 'catalog:product_list' %}">Back to products</a>
+</section>
+{% endblock %}
