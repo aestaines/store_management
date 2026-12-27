@@ -213,6 +213,113 @@ class CatalogProductsPilotTests(TestCase):
         self.assertFalse(self.product.variants.get(sku="BLUE-1").is_default)
         self.assertEqual(self.client.post(url, data).status_code, 200)
 
+    def variant_workspace(self):
+        from .catalog_config import VARIANT_ROUTES
+        self.client.force_login(self.staff)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
+        for name in VARIANT_ROUTES:
+            PageRoute.objects.update_or_create(route_name="catalog:" + name, slug="",
+                                               defaults={"page": self.catalog_page})
+        return ProductVariant.objects.create(product=self.product, name="Blue", sku="BLUE-1",
+                                             selling_price=20, cost_price=9, wholesale_price=15)
+
+    def variant_grant(self, resource, action):
+        group, _ = ModuleResource.objects.get_or_create(
+            module_id=CATALOG, code=resource, defaults={"name": resource})
+        verb, _ = CapabilityAction.objects.get_or_create(code=action, defaults={"name": action})
+        cap, _ = ResourceCapability.objects.update_or_create(
+            resource=group, action=verb, defaults={"is_active": True})
+        return JobPositionCapability.objects.create(position=self.position, capability=cap)
+
+    def variant_tokens(self, url):
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        return dict(workspace_revision=self.client.session[KEY]["revision"], version=response.context["version"])
+
+    @override_settings(ERP_CATALOG_CONFIG_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True)
+    def test_edit_variant_is_scoped_and_preserves_cost(self):
+        v = self.variant_workspace()
+        url = self.url("variant_edit", v)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        grant = self.variant_grant("variants", "update")
+        self.assertEqual(self.client.get(self.url("variant_edit", self.foreign.default_variant)).status_code, 404)
+        self.assertEqual(self.client.get(self.url("variant_edit", self.product.default_variant)).status_code, 403)
+        data = dict(self.variant_tokens(url), name="Ocean blue", sku=v.sku, selling_price="25", wholesale_price="19")
+        self.assertEqual(self.client.post(url, dict(data, cost_price="5")).status_code, 403)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        v.refresh_from_db()
+        self.assertEqual((v.name, v.selling_price, v.cost_price), ("Ocean blue", 25, 9))
+        grant.delete()
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    @override_settings(ERP_CATALOG_CONFIG_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True)
+    def test_variant_status_requires_direction_and_clear_stock(self):
+        v = self.variant_workspace()
+        detail = self.url("product_detail", self.product)
+        url = self.url("variant_toggle", v)
+
+        def tokens(row, action):
+            result = self.client.get(detail)
+            current = next(item for item in result.context["variants"] if item.pk == row.pk)
+            return dict(workspace_revision=self.client.session[KEY]["revision"],
+                        version=current.token, target_status=action)
+
+        self.variant_grant("variants", "deactivate")
+        default = self.product.default_variant
+        self.assertEqual(self.client.post(self.url("variant_toggle", default), tokens(default, "deactivate")).status_code, 403)
+        level = StockLevel.objects.create(warehouse=self.warehouse, variant=v, quantity=2)
+        data = tokens(v, "deactivate")
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        v.refresh_from_db()
+        self.assertTrue(v.is_active)
+        StockLevel.objects.filter(pk=level.pk).update(quantity=0)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        v.refresh_from_db()
+        self.assertFalse(v.is_active)
+        data = tokens(v, "activate")
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.variant_grant("variants", "activate")
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        v.refresh_from_db()
+        self.assertTrue(v.is_active)
+
+    @override_settings(ERP_CATALOG_CONFIG_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True)
+    def test_barcodes_and_labels_have_separate_grants(self):
+        from apps.catalog.ean import is_valid_ean13
+        from apps.catalog.models import ProductBarcode
+        v = self.variant_workspace()
+        add = self.url("barcode_create", v)
+        label = self.url("variant_label", v)
+        self.assertEqual(self.client.get(add).status_code, 403)
+        self.variant_grant("barcodes", "create")
+        self.assertEqual(self.client.get(self.url("barcode_create", self.foreign.default_variant)).status_code, 404)
+        data = self.variant_tokens(add)
+        self.assertEqual(self.client.post(add, dict(data, code=v.sku)).status_code, 200)
+        self.assertEqual(self.client.post(add, dict(data, generate="on")).status_code, 302)
+        first = v.barcodes.get()
+        self.assertTrue(first.is_primary and is_valid_ean13(first.code))
+        self.assertEqual(self.client.post(add, dict(data, code=first.code)).status_code, 200)
+        self.assertEqual(self.client.post(add, dict(data, code="SECOND")).status_code, 302)
+        self.assertEqual(self.client.get(label).status_code, 403)
+        self.variant_grant("labels", "print")
+        response = self.client.get(label, {"copies": 70})
+        self.assertEqual(response.context["copy_count"], 60)
+        self.assertContains(response, "<svg")
+        self.assertEqual(self.client.get(self.url("variant_label", self.foreign.default_variant)).status_code, 404)
+        delete = self.url("barcode_delete", first)
+        detail = self.client.get(self.url("product_detail", self.product))
+        row = next(item for item in detail.context["variants"] if item.pk == v.pk)
+        data["version"] = next(b.token for b in row.barcodes.all() if b.pk == first.pk)
+        self.assertEqual(self.client.post(delete, data).status_code, 403)
+        self.variant_grant("barcodes", "delete")
+        foreign = ProductBarcode.objects.create(variant=self.foreign.default_variant, code=first.code)
+        self.assertEqual(self.client.post(self.url("barcode_delete", foreign), data).status_code, 404)
+        self.assertEqual(self.client.post(delete, data).status_code, 302)
+        self.assertEqual(v.barcodes.get(is_primary=True).code, "SECOND")
+        self.assertTrue(ProductBarcode.objects.filter(pk=foreign.pk).exists())
+
     def test_view_only_scope_and_buttons(self):
         self.choose()
         response = self.client.get(self.url())

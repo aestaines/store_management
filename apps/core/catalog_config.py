@@ -13,6 +13,22 @@ from .page_registry import page_for_route
 from .route_action_registry import CONFIG_ROUTES, action_for_route
 from .runtime_authorization import authorized_runtime_transaction
 
+VARIANT_ACTIONS = {
+    "create": ("variant_create", "variants", "create"),
+    "edit": ("variant_edit", "variants", "update"),
+    "activate": ("variant_toggle", "variants", "activate"),
+    "deactivate": ("variant_toggle", "variants", "deactivate"),
+    "add_code": ("barcode_create", "barcodes", "create"),
+    "remove_code": ("barcode_delete", "barcodes", "delete"),
+    "print": ("variant_label", "labels", "print"),
+}
+VARIANT_ROUTES = frozenset(route for route, _, _ in VARIANT_ACTIONS.values())
+
+
+def variant_contracts():
+    return [action_for(CATALOG, resource, action) for _, resource, action in VARIANT_ACTIONS.values()]
+
+
 TOOLS = {
     "catalog:category_list": "Group products and set SKU prefixes.",
     "catalog:subcategory_list": "Organize products within a category.",

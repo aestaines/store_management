@@ -5,6 +5,7 @@ from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, Q, F
@@ -18,7 +19,7 @@ from apps.core.authorization_scope import valid_scope_id
 from apps.core.combined_authorization import resolve_combined_actions
 from apps.core.crud import render_list
 from apps.core.forms import BootstrapFormMixin
-from apps.core.lifecycle import blocked, reason
+from apps.core.lifecycle import annotate_usage, blocked, reason
 from apps.core.models import PageRoute
 from apps.core.operational_workspace import require_operational_workspace
 from apps.core.route_action_registry import action_for_route
@@ -28,7 +29,8 @@ from apps.stores.business_workspace_session import current_workspace
 
 from .forms import SubcategoryChoice
 from .models import Product, ProductVariant, ProductBarcode, Subcategory, Category, Brand
-from .services import generate_sku
+from . import ean
+from .services import generate_sku, generate_internal_barcode
 
 PAGE = "catalog.products"
 LIST = "catalog:product_list"
@@ -39,6 +41,11 @@ REVIEWED = {
     "catalog:product_edit": ("GET", "HEAD", "POST"),
     "catalog:product_toggle": ("POST",),
     "catalog:variant_create": ("GET", "HEAD", "POST"),
+    "catalog:variant_edit": ("GET", "HEAD", "POST"),
+    "catalog:variant_toggle": ("POST",),
+    "catalog:barcode_create": ("GET", "HEAD", "POST"),
+    "catalog:barcode_delete": ("POST",),
+    "catalog:variant_label": ("GET", "HEAD"),
 }
 
 # Product-level fields, not ownership or lifecycle. On edit, preserve existing
@@ -94,7 +101,7 @@ def protect_catalog_route(legacy, name):
         from apps.core import catalog_config
         if catalog_config.enabled() and route in catalog_config.ROUTES:
             return catalog_config.dispatch(request, route, args, kwargs)
-        if name == "variant_create" and not catalog_config.enabled():
+        if name in catalog_config.VARIANT_ROUTES and not catalog_config.enabled():
             raise PermissionDenied
         match = getattr(request, "resolver_match", None)
         if (
@@ -103,7 +110,7 @@ def protect_catalog_route(legacy, name):
         ):
             raise PermissionDenied("Unreviewed catalog operation.")
         pk = kwargs.get("pk")
-        expected_pk = name in {"product_detail", "product_edit", "product_toggle", "variant_create"}
+        expected_pk = name in {"product_detail", "product_edit", "product_toggle"} or name in catalog_config.VARIANT_ROUTES
         if (expected_pk and (set(kwargs) != {"pk"} or not valid_scope_id(pk))
                 or not expected_pk and kwargs):
             raise PermissionDenied("Invalid catalog record scope.")
@@ -121,7 +128,15 @@ def protect_catalog_route(legacy, name):
                 raise PermissionDenied("Workspace changed. Reopen the form.")
 
         contracts = [_contract("view")]
-        if route != "catalog:product_toggle":
+        if name in catalog_config.VARIANT_ROUTES and request.method == "POST":
+            if any(len(request.POST.getlist(k)) != 1 for k in request.POST):
+                raise PermissionDenied
+        if route == "catalog:variant_toggle":
+            target = request.POST.get("target_status")
+            if target not in ("activate", "deactivate"):
+                raise PermissionDenied
+            contracts.append(action_for(CATALOG, "variants", target))
+        elif route != "catalog:product_toggle":
             contract = action_for_route(route, request.method)
             if contract is None:
                 raise PermissionDenied("Unregistered catalog action.")
@@ -137,6 +152,8 @@ def protect_catalog_route(legacy, name):
             validated = require_operational_workspace(request, revision=workspace.revision)
             if validated != workspace:
                 raise PermissionDenied("Operational workspace changed.")
+            if name in catalog_config.VARIANT_ROUTES and not _synchronized("catalog:product_detail"):
+                raise PermissionDenied
             response = HANDLERS[name](request, validated, **kwargs)
             add_never_cache_headers(response)
             return response
@@ -217,17 +234,27 @@ def product_list(request, workspace):
 def product_detail(request, workspace, pk):
     product = get_object_or_404(_products(workspace), pk=pk)
     from apps.core import catalog_config
+    rights = {}
+    if catalog_config.enabled() and product.is_active:
+        for key, (route, resource, action) in catalog_config.VARIANT_ACTIONS.items():
+            rights[key] = _synchronized("catalog:" + route) and _allowed(
+                request.user, workspace, _contract("view"), action_for(CATALOG, resource, action))
+    variants = annotate_usage(product.variants.filter(business_key=workspace.business_id)).prefetch_related(
+        Prefetch("barcodes", queryset=ProductBarcode.objects.filter(business_key=workspace.business_id)))
+    for variant in variants:
+        variant.token = _version(variant, workspace)
+        variant.can_toggle = not variant.is_default and rights.get("deactivate" if variant.is_active else "activate")
+        for code in variant.barcodes.all():
+            code.token = _version(code, workspace)
     toggle = "deactivate" if product.is_active else "activate"
     return render(request, "catalog/product_detail.html", {
         "product": product,
-        "variants": product.variants.prefetch_related("barcodes"),
+        "variants": variants, "variant_rights": rights,
         "conversions": product.unit_conversions.select_related("from_unit", "to_unit"),
         "can_manage": False, "can_inventory": False,
         "can_cost": _allowed(request.user, workspace, _contract("view_cost")),
         "secure_catalog": True,
-        "can_variant_create": (catalog_config.enabled() and product.is_active
-            and _synchronized("catalog:variant_create") and _allowed(
-                request.user, workspace, _contract("view"), action_for(CATALOG, "variants", "create"))),
+        "can_variant_create": rights.get("create"),
         "can_product_edit": _button(request, workspace, "catalog:product_edit", "update"),
         "can_product_toggle": _button(request, workspace, "catalog:product_toggle", toggle),
         "workspace_revision": workspace.revision,
@@ -307,6 +334,9 @@ class SecureProductForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean_sku(self):
         sku = self.cleaned_data["sku"].strip().upper()
+        if sku and ProductBarcode.objects.filter(business_key=self.instance.business_entity_id,
+                                                  code__iexact=sku).exists():
+            raise forms.ValidationError("This SKU is already a barcode in this business.")
         if sku and ProductVariant.objects.filter(
             business_key=self.instance.business_entity_id, sku=sku,
         ).exists():
@@ -441,40 +471,168 @@ class VariantForm(BootstrapFormMixin, forms.ModelForm):
     def clean_sku(self):
         sku = self.cleaned_data["sku"].strip().upper()
         business = self.instance.product.business_entity_id
-        if (len(sku) > 40 or ProductVariant.objects.filter(business_key=business, sku__iexact=sku).exists()
+        if (len(sku) > 40 or ProductVariant.objects.filter(business_key=business, sku__iexact=sku).exclude(pk=self.instance.pk).exists()
                 or ProductBarcode.objects.filter(business_key=business, code__iexact=sku).exists()):
             raise forms.ValidationError("Choose a unique SKU of up to 40 characters.")
         return sku
 
 
+def _version(obj, workspace):
+    return signing.Signer(salt="catalog.variant.v1").sign_object([
+        workspace.business_id, workspace.revision, obj._meta.label, obj.pk, obj.updated_at.isoformat(),
+    ])
+
+
+def _require_current(request, workspace, obj):
+    if request.method == "POST" and request.POST.get("version") != _version(obj, workspace):
+        raise PermissionDenied("This record changed. Reopen the product.")
+
+
+def _variants(workspace):
+    return ProductVariant.objects.select_related("product").filter(
+        business_key=workspace.business_id, product__in=_products(workspace).filter(is_active=True))
+
+
 def variant_create(request, workspace, pk):
     product = get_object_or_404(_products(workspace).select_for_update(), pk=pk, is_active=True)
-    form = VariantForm(request.POST if request.method == "POST" else None,
-                       instance=ProductVariant(product=product, name=""))
+    return _variant_form(request, workspace, ProductVariant(product=product, name=""))
+
+
+def variant_edit(request, workspace, pk):
+    variant = get_object_or_404(_variants(workspace).select_for_update(), pk=pk)
+    if variant.is_default and not _button(request, workspace, "catalog:product_edit", "update"):
+        raise PermissionDenied
+    _require_current(request, workspace, variant)
+    return _variant_form(request, workspace, variant)
+
+
+def _variant_form(request, workspace, variant):
+    editing = bool(variant.pk)
+    product = variant.product
+    form = VariantForm(request.POST if request.method == "POST" else None, instance=variant)
     if not _allowed(request.user, workspace, _contract("view_cost"), _contract("update_cost")):
         form.fields.pop("cost_price")
     if request.method == "POST":
-        if set(request.POST) - set(form.fields) - {"workspace_revision", "csrfmiddlewaretoken"}:
+        if set(request.POST) - set(form.fields) - {"workspace_revision", "version", "csrfmiddlewaretoken"}:
             raise PermissionDenied
+        old = audit.snapshot(variant, list(form.fields)) if editing else {}
         if form.is_valid():
             try:
                 with transaction.atomic():
                     variant = form.save()
-                    audit.record(audit.Action.CREATE, "catalog", request=request, instance=variant,
-                                 new=audit.snapshot(variant, list(form.fields)), message="Product variant created")
+                    audit.record(audit.Action.UPDATE if editing else audit.Action.CREATE, "catalog",
+                                 request=request, instance=variant, old=old,
+                                 new=audit.snapshot(variant, list(form.fields)), message="Product variant saved")
             except IntegrityError:
                 form.add_error(None, "This variant name or SKU is already in use.")
             else:
-                messages.success(request, "Variant added.")
+                messages.success(request, "Variant updated." if editing else "Variant added.")
                 return redirect(_product_destination(product.pk))
     return render(request, "catalog/secure_product_form.html", {
-        "form": form, "title": f"Add variant · {product.name}", "back_url": _product_destination(product.pk),
+        "form": form, "title": f"{'Edit' if editing else 'Add'} variant · {product.name}",
+        "back_url": _product_destination(product.pk), "version": _version(variant, workspace) if editing else "",
         "workspace_revision": workspace.revision, "variant_form": True,
+    })
+
+
+def variant_toggle(request, workspace, pk):
+    variant = get_object_or_404(_variants(workspace).select_for_update(), pk=pk)
+    _require_current(request, workspace, variant)
+    action = "deactivate" if variant.is_active else "activate"
+    if variant.is_default or request.POST.get("target_status") != action:
+        raise PermissionDenied
+    if variant.is_active and blocked(request, variant):
+        return redirect(_product_destination(variant.product_id))
+    variant.is_active = not variant.is_active
+    variant.save(update_fields=["is_active", "updated_at"])
+    audit.record(audit.Action.UPDATE, "catalog", request=request, instance=variant,
+                 old={"is_active": not variant.is_active}, new={"is_active": variant.is_active})
+    messages.success(request, "Variant activated." if variant.is_active else "Variant deactivated.")
+    return redirect(_product_destination(variant.product_id))
+
+
+class WorkspaceBarcodeForm(BootstrapFormMixin, forms.Form):
+    code = forms.CharField(required=False, max_length=64, label="Scan or enter a barcode")
+    generate = forms.BooleanField(required=False, label="Generate an internal EAN-13")
+
+    def clean(self):
+        data = super().clean()
+        if bool(data.get("code")) == bool(data.get("generate")):
+            raise forms.ValidationError("Enter a code or choose automatic generation, one at a time.")
+        return data
+
+
+def barcode_create(request, workspace, pk):
+    variant = get_object_or_404(_variants(workspace).select_for_update(), pk=pk, is_active=True)
+    _require_current(request, workspace, variant)
+    form = WorkspaceBarcodeForm(request.POST if request.method == "POST" else None)
+    business = workspace.business_id
+    if request.method == "POST":
+        if set(request.POST) - set(form.fields) - {"workspace_revision", "version", "csrfmiddlewaretoken"}:
+            raise PermissionDenied
+        if form.is_valid():
+            code = form.cleaned_data["code"] or generate_internal_barcode(business_entity_id=business)
+            if (ProductVariant.objects.filter(business_key=business, sku__iexact=code).exists()
+                    or ProductBarcode.objects.filter(business_key=business, code__iexact=code).exists()):
+                form.add_error("code", "This code is already a barcode or SKU in this business.")
+            else:
+                try:
+                    with transaction.atomic():
+                        barcode = ProductBarcode.objects.create(
+                            variant=variant, code=code, is_primary=not variant.barcodes.exists())
+                        audit.record(audit.Action.CREATE, "catalog", request=request, instance=barcode,
+                                     new={"variant": variant.pk, "code": code}, message="Barcode added")
+                except IntegrityError:
+                    form.add_error("code", "This barcode is already in use.")
+                else:
+                    messages.success(request, f"Barcode {code} added.")
+                    return redirect(_product_destination(variant.product_id))
+    return render(request, "catalog/secure_product_form.html", {
+        "form": form, "title": f"Add barcode · {variant.display_name}", "variant_form": True,
+        "barcode_form": True, "version": _version(variant, workspace),
+        "workspace_revision": workspace.revision, "back_url": _product_destination(variant.product_id),
+    })
+
+
+def barcode_delete(request, workspace, pk):
+    barcode = get_object_or_404(ProductBarcode.objects.select_for_update().select_related("variant"),
+                                pk=pk, business_key=workspace.business_id, variant__in=_variants(workspace))
+    _require_current(request, workspace, barcode)
+    variant = barcode.variant
+    audit.record(audit.Action.DELETE, "catalog", request=request, instance=barcode,
+                 old={"code": barcode.code, "variant": variant.pk}, message="Barcode removed")
+    barcode.delete()
+    if barcode.is_primary:
+        replacement = variant.barcodes.filter(business_key=workspace.business_id).order_by("pk").first()
+        if replacement:
+            replacement.is_primary = True
+            replacement.save(update_fields=["is_primary", "updated_at"])
+    messages.success(request, "Barcode removed.")
+    return redirect(_product_destination(variant.product_id))
+
+
+def variant_label(request, workspace, pk):
+    variant = get_object_or_404(_variants(workspace), pk=pk, is_active=True)
+    code = variant.barcodes.filter(business_key=workspace.business_id).order_by("-is_primary", "pk").first()
+    value = code.code if code else ""
+    try:
+        copies = max(1, min(60, int(request.GET.get("copies", 12))))
+    except ValueError:
+        copies = 12
+    return render(request, "catalog/label.html", {
+        "variant": variant, "code": value, "copies": range(copies), "copy_count": copies,
+        "barcode_svg": ean.svg(value) if value.isascii() and ean.is_valid_ean13(value) else "",
+        "back_url": _product_destination(variant.product_id),
     })
 
 
 HANDLERS = {
     "variant_create": variant_create,
+    "variant_edit": variant_edit,
+    "variant_toggle": variant_toggle,
+    "barcode_create": barcode_create,
+    "barcode_delete": barcode_delete,
+    "variant_label": variant_label,
     "product_list": product_list,
     "product_detail": product_detail,
     "product_create": product_create,

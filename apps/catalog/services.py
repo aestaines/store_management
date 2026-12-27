@@ -76,7 +76,8 @@ def generate_sku(category=None, *, business_entity_id=None):
     n = variants.count() + 1
     while True:
         sku = f"{prefix}-{n:05d}"
-        if not variants.filter(sku=sku).exists():
+        if not variants.filter(sku=sku).exists() and not ProductBarcode.objects.filter(
+                business_key=business_entity_id or 0, code__iexact=sku).exists():
             return sku
         n += 1
 
@@ -88,7 +89,8 @@ def generate_internal_barcode(*, business_entity_id=None):
     while True:
         base = f"200{n:09d}"
         code = base + ean.check_digit(base)
-        if not codes.filter(code=code).exists():
+        if not codes.filter(code=code).exists() and not ProductVariant.objects.filter(
+                business_key=business_entity_id or 0, sku=code).exists():
             return code
         n += 1
 
