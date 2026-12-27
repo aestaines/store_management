@@ -16,7 +16,8 @@ body.pos-expanded .main { margin-left:0 !important; }
 .pos-price, #cartBody td:nth-child(4) { font-variant-numeric:tabular-nums; white-space:nowrap; }
 .pos-unit { margin-left:.12rem; }
 .pos-cart { container-type:inline-size; }
-.pos-cart .table :is(th,td) { padding:.3rem .45rem; }
+.pos-cart .table { font-size:.9rem; }
+.pos-cart .table :is(th,td) { padding:.3rem .45rem; vertical-align:middle; }
 .pos-cart .table th { height:2rem; }
 .pos-cart .table td:first-child { width:100%; max-width:0; }
 .pos-cart .input-group { width:7.6rem; flex-wrap:nowrap; }

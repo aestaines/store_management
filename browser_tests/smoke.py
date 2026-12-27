@@ -590,6 +590,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(page.locator("#cartItemCount")).to_have_text("15 items")
                 row = page.locator("#cartBody tr").first
                 self.assertLessEqual(row.bounding_box()["height"], 50)
+                expect(row.locator(".pos-item-name")).to_be_visible()
                 self.assertTrue(page.locator(".pos-cart").evaluate("el => el.scrollWidth <= el.clientWidth + 1"))
                 expect(page.locator("#chargeBtn")).to_be_in_viewport()
                 row.locator(".pos-line-info").click()
