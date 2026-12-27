@@ -5,7 +5,7 @@ from django.http import Http404
 from django.shortcuts import render
 from django.utils import timezone
 
-from apps.core.store_reports import access
+from apps.core.store_reports import INVENTORY_SLUGS, access
 from apps.core.exporting import export_response
 from apps.core.utils import parse_date
 
@@ -38,9 +38,16 @@ def report_view(request, slug):
     today = timezone.localdate()
     start = parse_date(request.GET.get("from", "")) or today.replace(day=1)
     end = parse_date(request.GET.get("to", "")) or today
+    inventory = workspace is not None and slug in INVENTORY_SLUGS
+    locations = []
     if workspace:
         options = {name: dict(choices) for name, _, choices in report.options}
-        if (set(request.GET) - {"from", "to", "export", *options}
+        accepted = {"export", *options}
+        if report.dates:
+            accepted.update(("from", "to"))
+        if inventory:
+            accepted.add("location")
+        if (set(request.GET) - accepted
                 or any(request.GET.get(k) and not parse_date(request.GET[k]) for k in ("from", "to"))
                 or any(k in request.GET and request.GET[k] not in choices for k, choices in options.items())
                 or min(start, end).year < 1000 or max(start, end).year >= 9999):
@@ -54,6 +61,15 @@ def report_view(request, slug):
             raise PermissionDenied
         scope.sales = scope.sales.filter(store_id=workspace.branch_id)
         scope.reviewed_reports = True
+        if inventory:
+            scope.warehouses = scope.warehouses.filter(store_id=workspace.branch_id)
+            locations = [(str(pk), f"{name} ({code})") for pk, name, code in
+                         scope.warehouses.order_by("name", "pk").values_list("pk", "name", "code")]
+            selected = request.GET.get("location")
+            if selected:
+                if selected not in dict(locations):
+                    raise PermissionDenied
+                scope.warehouses = scope.warehouses.filter(pk=selected)
     data = report.func(scope, start, end, params)
     fmt = request.GET.get("export")
     if fmt in ("csv", "xlsx"):
@@ -61,6 +77,7 @@ def report_view(request, slug):
         return export_response(fmt, f"{slug}-{stamp}", data.headers, data.rows, sheet_title=report.title)
     shown = data.rows[:1000]
     return render(request, "reports/report.html", {
+        "locations": locations, "location": request.GET.get("location"),
         "can_export": getattr(request, "report_export", True),
         "report": report, "data": data, "rows": shown, "truncated": len(data.rows) > len(shown),
         "date_from": start.isoformat(), "date_to": end.isoformat(), "params": params,

@@ -4,7 +4,7 @@ from .prepare_store_inventory import Command as PrepareDefinitions
 
 
 class Command(PrepareDefinitions):
-    help = "Preview branch sales report definitions. Use --apply on a local test database."
+    help = "Preview branch sales and inventory report definitions. Use --apply on a local test database."
     module_key = REPORTS
     area = "reports"
     feature_enabled = staticmethod(enabled)

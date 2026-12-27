@@ -103,8 +103,8 @@ def inventory_valuation(store_id=None, warehouse_id=None, *, warehouses=None):
 #     return qs.order_by("batch__expiry_date")
 
 
-def expiring_levels(days=30, store_id=None, warehouse_id=None, include_expired=True):
-    today = dt.date.today()
+def expiring_levels(days=30, store_id=None, warehouse_id=None, include_expired=True, *, today=None):
+    today = today or dt.date.today()
 
     qs = (
         StockLevel.objects.filter(

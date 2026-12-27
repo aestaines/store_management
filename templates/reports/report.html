@@ -13,6 +13,15 @@
 <form class="row g-2 mb-3 align-items-end" method="get">
   {% if report.dates %}<div class="col-auto"><label class="form-label small mb-0">From</label><input type="date" name="from" value="{{ date_from }}" class="form-control"></div>
   <div class="col-auto"><label class="form-label small mb-0">To</label><input type="date" name="to" value="{{ date_to }}" class="form-control"></div>{% endif %}
+  {% if locations %}
+  <div class="col-auto">
+    <label for="report-location" class="form-label small mb-0">Warehouse / location</label>
+    <select name="location" id="report-location" class="form-select">
+      <option value="">All branch locations</option>
+      {% for value, label in locations %}<option value="{{ value }}"{% if location == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  {% endif %}
   {% for name, label, choices, selected in options %}<div class="col-auto"><label class="form-label small mb-0">{{ label }}</label>
     <select name="{{ name }}" class="form-select">{% for v, l in choices %}<option value="{{ v }}" {% if v == selected %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>{% endfor %}
   <div class="col-auto"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-filter me-1"></i>Run report</button></div>

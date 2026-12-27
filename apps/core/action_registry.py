@@ -218,9 +218,19 @@ SALES_REPORTS = (
     ("sales-by-cashier", "sales by cashier"),
     ("sales-by-payment", "sales by payment method"),
 )
+INVENTORY_REPORTS = (
+    ("stock-current", "current stock"),
+    ("low-stock", "low-stock products"),
+    ("out-of-stock", "out-of-stock products"),
+    ("inventory-valuation", "inventory valuation at cost"),
+    ("stock-movements", "stock movements"),
+    ("expiring", "expiring products"),
+    ("damaged", "damaged and expired goods"),
+)
+REVIEWED_REPORTS = SALES_REPORTS + INVENTORY_REPORTS
 REPORT_ACTIONS = tuple(
     ActionContract(REPORTS, slug.replace("-", "_"), action, f"{action.title()} {label}")
-    for slug, label in SALES_REPORTS for action in ("view", "export")
+    for slug, label in REVIEWED_REPORTS for action in ("view", "export")
 )
 
 ACTION_CONTRACTS = REPORT_ACTIONS + PROMOTION_ACTIONS + EXPENSE_ACTIONS + CUSTOMER_ACTIONS + INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS

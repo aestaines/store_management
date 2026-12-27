@@ -100,6 +100,7 @@ def reviewed_actions():
 
 
 def make_rows(business, pages, caps, active, inherited, overrides, personal):
+    from apps.core import store_reports
     snapshot = subscription_snapshot(business.pk)
     reviewed = reviewed_actions()
     statuses = {}
@@ -125,6 +126,21 @@ def make_rows(business, pages, caps, active, inherited, overrides, personal):
                 ac.ActionSecurity.OPERATIONAL, ac.ActionSecurity.SENSITIVE)
                 and name in reviewed)
             label = contract.label
+            if page.module == store_reports.REPORTS and page.slug in store_reports.INVENTORY_SLUGS:
+                route, _ = store_reports.source_for(page.slug)
+                source = store_reports.page_for_route(route).label
+                requirement = "Export" if contract.action == "export" else "View"
+                if page.slug == "inventory-valuation":
+                    requirement += " and View stock valuation"
+                label += f" (requires {source} · {requirement})"
+                if not store_reports.store_inventory.enabled():
+                    selectable = False
+                if "aes.retail.inventory" not in statuses:
+                    statuses["aes.retail.inventory"] = module_status(
+                        business_id=business.pk, key="aes.retail.inventory", snapshot=snapshot)
+                if statuses["aes.retail.inventory"].reason == "outside_plan":
+                    reason = "Upgrade required"
+                    selectable = False
             if contract == store_pos.SELECT_CUSTOMER and not module_status(
                     business_id=business.pk, key="aes.retail.customers", snapshot=snapshot).ready:
                 selectable = False

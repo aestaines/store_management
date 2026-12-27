@@ -7,15 +7,17 @@ from django.core.exceptions import PermissionDenied
 from django.utils.cache import add_never_cache_headers
 
 from apps.stores.business_workspace_session import current_workspace
-from .action_registry import REPORT_ACTIONS, REPORTS, SALES_REPORTS, action_for
+from . import store_inventory
+from .action_registry import INVENTORY, INVENTORY_REPORTS, REPORT_ACTIONS, REPORTS, REVIEWED_REPORTS, action_for
 from .combined_authorization import resolve_combined_actions
 from .models import PageRoute
 from .operational_workspace import require_operational_workspace
 from .page_registry import page_for_route
-from .runtime_authorization import authorized_runtime_transaction
+from .runtime_module_security import coordinated_runtime_transaction
 
-PAGES = {slug: page_for_route("reports:report", slug=slug) for slug, _ in SALES_REPORTS}
-TOOLS = {"reports:index": "Review sales, refunds and payments at this branch."}
+PAGES = {slug: page_for_route("reports:report", slug=slug) for slug, _ in REVIEWED_REPORTS}
+INVENTORY_SLUGS = frozenset(slug for slug, _ in INVENTORY_REPORTS)
+TOOLS = {"reports:index": "Review sales and inventory at this branch."}
 
 
 def enabled():
@@ -34,10 +36,38 @@ def operation(actor, scope, page, export=False):
                 page_key=page.key, contracts=tuple(action_for(REPORTS, resource, code) for code in codes))
 
 
+def source_for(slug):
+    if slug in {"stock-movements", "damaged"}:
+        return "inventory:movement_list", "movements"
+    if slug == "expiring":
+        return "inventory:expiry", "expiry"
+    return "inventory:overview", "stock"
+
+
+def permitted(actor, scope, page, export=False):
+    if not resolve_combined_actions(**operation(actor, scope, page, export)).granted:
+        return False
+    if page.slug not in INVENTORY_SLUGS:
+        return True
+    route, resource = source_for(page.slug)
+    source = page_for_route(route)
+    if not store_inventory.enabled() or not store_inventory.synchronized(route, source):
+        return False
+    codes = ["view"]
+    if page.slug == "inventory-valuation":
+        codes.append("view_cost")
+    if export:
+        codes.append("export")
+    return resolve_combined_actions(
+        actor=actor, business_id=scope.business_id, branch_id=scope.branch_id,
+        page_key=source.key, contracts=tuple(action_for(INVENTORY, resource, code) for code in codes),
+    ).granted
+
+
 def available(actor, scope):
     if enabled() and scope and scope.branch_id:
         for slug, page in PAGES.items():
-            if synchronized(page) and resolve_combined_actions(**operation(actor, scope, page)).granted:
+            if synchronized(page) and permitted(actor, scope, page):
                 yield slug
 
 
@@ -77,12 +107,17 @@ def access(*permissions):
                 if (not page or any(len(query.getlist(k)) != 1 for k in query)
                         or ("export" in query and query["export"] not in {"csv", "xlsx"})):
                     raise PermissionDenied
-                with authorized_runtime_transaction(**operation(request.user, scope, page, "export" in query)):
+                # Lock both modules together before checking the report and source contracts.
+                modules = (REPORTS, INVENTORY) if page.slug in INVENTORY_SLUGS else (REPORTS,)
+                if request.user.is_staff or request.user.is_superuser or not request.user.is_active:
+                    raise PermissionDenied
+                with coordinated_runtime_transaction(scope.business_id, modules):
+                    if not permitted(request.user, scope, page, "export" in query):
+                        raise PermissionDenied
                     if not synchronized(page) or require_operational_workspace(request, revision=scope.revision) != scope:
                         raise PermissionDenied
                     request.report_workspace = scope
-                    request.report_export = "export" in query or resolve_combined_actions(
-                        **operation(request.user, scope, page, True)).granted
+                    request.report_export = "export" in query or permitted(request.user, scope, page, True)
                     response = view(request, **kwargs)
             add_never_cache_headers(response)
             return response

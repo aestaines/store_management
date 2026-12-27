@@ -7,6 +7,7 @@ from decimal import Decimal
 from django.db.models import Case, CharField, Value, When, DecimalField, ExpressionWrapper, F, Q, Sum, Count
 from django.utils import timezone
 
+from apps.catalog.business_scope import business_variants
 from apps.catalog.models import ProductVariant
 from apps.core.tables import format_qty
 from apps.core.utils import day_start, next_day_start
@@ -153,9 +154,15 @@ def sales_by_payment(scope, start, end, params):
 
 
 # =================================================================== inventory reports
+def _inventory_variants(scope):
+    rows = ProductVariant.objects.filter(product__business_entity_id=scope.business_id)
+    if getattr(scope, "reviewed_reports", False):
+        return business_variants(rows, scope.business_id)
+    return rows
+
+
 def _stock_rows(scope, level):
-    qs = (ProductVariant.objects.filter(is_active=True, product__is_active=True,
-                                        product__business_entity_id=scope.business_id)
+    qs = (_inventory_variants(scope).filter(is_active=True, product__is_active=True)
           .select_related("product", "product__category", "product__base_unit")
           .annotate(qty=variant_stock_total(warehouses=scope.warehouses)).order_by("product__name"))
     if level == "low":
@@ -194,6 +201,8 @@ def inventory_valuation(scope, start, end, params):
 
 
 def _movement_rows(scope, qs):
+    if getattr(scope, "reviewed_reports", False):
+        qs = qs.filter(variant__in=_inventory_variants(scope))
     qs = qs.filter(matching_stock(), warehouse__in=scope.warehouses).select_related(
         "warehouse", "variant", "variant__product", "variant__product__base_unit", "created_by")
     return [[m.created_at, m.warehouse.name, m.variant.sku, m.variant.display_name, m.get_movement_type_display(), m.quantity,
@@ -215,15 +224,19 @@ def damaged_products(scope, start, end, params):
     qs = StockMovement.objects.filter(created_at__gte=s, created_at__lt=e,
                                       movement_type__in=[StockMovement.Type.DAMAGED, StockMovement.Type.EXPIRED])
     rows = _movement_rows(scope, qs)
-    return ReportData(MOVEMENT_HEADERS, rows, summary=[("Entries", len(rows))])
+    return ReportData(MOVEMENT_HEADERS, rows, summary=[("Entries", len(rows))],
+                      note="Shows up to 5,000 movements. Narrow the dates for more.")
 
 
 def expiring_report(scope, start, end, params):
     days = int(params.get("days") or 60)
-    today = dt.date.today()
+    today = timezone.localdate()
+    levels = expiring_levels(days, today=today).filter(warehouse__in=scope.warehouses)
+    if getattr(scope, "reviewed_reports", False):
+        levels = levels.filter(variant__in=_inventory_variants(scope))
     rows = [[l.variant.sku, l.variant.display_name, l.warehouse.name, l.batch.batch_number, l.batch.expiry_date,
              (l.batch.expiry_date - today).days, l.quantity, l.variant.product.base_unit.abbreviation]
-            for l in expiring_levels(days).filter(warehouse__in=scope.warehouses)]
+            for l in levels]
     return ReportData(["SKU", "Product", "Location", "Batch", "Expiry date", "Days left", "Quantity", "Unit"], rows,
                       summary=[("Batches", len(rows))], note="Negative days mean the batch has already expired.")
 
