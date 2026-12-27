@@ -9,6 +9,37 @@
   const uuid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() :
     'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
 
+  const expand = $('posExpand');
+  const heading = document.querySelector('.pos-page-heading');
+  const desktop = window.matchMedia('(min-width: 900px)');
+  function arrangeHeader() {
+    const compact = desktop.matches && !$('posWorkspace').classList.contains('d-none');
+    if ($('posHeld')) (compact ? $('posSaleTools') : heading).append($('posHeld'));
+    heading.classList.toggle('d-none', compact);
+  }
+  desktop.addEventListener('change', arrangeHeader);
+  function setFocusMode(active) {
+    document.body.classList.toggle('pos-expanded', active);
+    expand.setAttribute('aria-pressed', String(active));
+    expand.title = active ? 'Exit full screen' : 'Full screen';
+    expand.setAttribute('aria-label', expand.title);
+    expand.querySelector('i').className = 'fa-solid ' + (active ? 'fa-compress' : 'fa-expand');
+  }
+  document.addEventListener('fullscreenchange', () => setFocusMode(!!document.fullscreenElement));
+  expand.addEventListener('click', async () => {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+    } else if (document.body.classList.contains('pos-expanded')) {
+      setFocusMode(false);
+    } else {
+      try { await document.documentElement.requestFullscreen(); }
+      catch { setFocusMode(true); }
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !document.fullscreenElement && !$('posLineInfo').open) setFocusMode(false);
+  });
+
   let activeTerminal = null;
   function workspaceHeaders() {
     if (!cfg.workspaceRevision) return {};
@@ -29,6 +60,12 @@
     workspace.classList.toggle('opacity-50', !enabled);
     workspace.setAttribute('aria-disabled', enabled ? 'false' : 'true');
     workspace.classList.toggle('d-none', !enabled);
+    arrangeHeader();
+    if (!enabled) {
+      if ($('posLineInfo').open) $('posLineInfo').close();
+      setFocusMode(false);
+      if (document.fullscreenElement === document.documentElement) document.exitFullscreen().catch(() => {});
+    }
     $('mobileCartToggle').classList.toggle('d-none', !enabled);
     $('terminalGate').classList.toggle('d-none', enabled);
   }
@@ -431,36 +468,43 @@
       const hasDiscount = r.discount > 0;
       const promoWon = r.discountType === 'promotion';
 
-      const priceHtml = promoWon
-            ? '<span class="text-decoration-line-through text-muted small">' +
-                  money(actualPrice) +
-              '</span>' +
-              '<div class="text-success fw-semibold">' +
-                  money((r.gross - r.discount) / l.quantity) +
-              '</div>' +
-              '<div class="small text-success">' +
-                  esc(r.promotionName || 'Promotion') +
-              '</div>' +
-              '<div class="small text-muted">Save ' +
-                  money(r.discount / l.quantity) + ' per ' + esc(l.unit) +
-              '</div>'
-            : '<div>' + money(actualPrice) + '</div>' +
-              (hasDiscount
-                  ? '<div class="small text-success">' +
-                        esc(r.discountType || 'Discount') +
-                        ': Save ' + money(r.discount) +
-                    '</div>'
-                  : '');
-
-      tr.innerHTML = '<td>' + esc(l.name) + '<div class="small text-muted">' + esc(l.sku) + ' · ' + l.available + ' ' + esc(l.unit) + ' available</div></td>' +
-        '<td class="text-end">' + priceHtml + '<div class="small text-muted">per ' + esc(l.unit) + '</div></td>' +
-
+      const net = (r.gross - r.discount) / l.quantity;
+      const discountName = promoWon ? (r.promotionName || 'Promotion') : (r.discountType || 'Discount');
+      const stock = l.available + ' ' + l.unit + ' available';
+      const priceHtml = (hasDiscount
+        ? '<del class="text-body-secondary small me-1">' + money(actualPrice) + '</del>' +
+          '<strong class="text-success-emphasis">' + money(net) + '</strong>'
+        : money(actualPrice)) + '<small class="pos-unit text-body-secondary">/' + esc(l.unit) + '</small>';
+      tr.innerHTML = '<td><button class="pos-line-info" type="button" aria-haspopup="dialog">' +
+        '<span class="pos-item-name">' + esc(l.name) + '</span>' +
+        (hasDiscount ? '<span class="pos-saving">−' + money(r.discount) + '</span>' : '') +
+        '<span class="pos-stock ' + (over ? 'text-danger-emphasis fw-bold' : 'text-body-secondary') + '">' +
+        (over ? 'Low · ' : '') + esc(l.available) + ' ' + esc(l.unit) + '</span></button></td>' +
+        '<td class="pos-price text-end">' + priceHtml + '</td>' +
         '<td><div class="input-group input-group-sm"><button class="btn btn-outline-secondary" type="button" data-d="-1">-</button>' +
         '<input type="number" class="form-control text-center ' + (over ? 'is-invalid' : '') + '" min="1" step="' + (l.allow_decimal ? '1' : '1') + '" value="' + l.quantity + '">' +
         '<button class="btn btn-outline-secondary" type="button" data-d="1">+</button></div></td>' +
         '<td class="text-end fw-semibold">' + money(r.line) + '</td>' +
         '<td><button class="btn btn-sm btn-link text-danger" type="button" title="Remove"><i class="fa-solid fa-xmark"></i></button></td>';
+      const info = tr.querySelector('.pos-line-info');
+      info.title = [l.name, l.sku, stock, hasDiscount ? discountName + ' · Save ' + money(r.discount) : ''].filter(Boolean).join(' · ');
+      info.setAttribute('aria-label', 'Item details · ' + info.title);
+      info.addEventListener('click', () => {
+        $('posLineTitle').textContent = l.name;
+        const facts = [['SKU', l.sku], ['Available', stock], ['Unit price', money(actualPrice) + ' / ' + l.unit]];
+        if (hasDiscount) facts.push(['Discount', discountName], ['Savings per unit', money(r.discount / l.quantity)],
+                                    ['Line savings', money(r.discount)]);
+        facts.push(['Quantity', l.quantity], ['Line total', money(r.line)]);
+        $('posLineFacts').replaceChildren();
+        for (const [label, value] of facts) {
+          const dt = document.createElement('dt'), dd = document.createElement('dd');
+          dt.textContent = label; dd.textContent = value;
+          $('posLineFacts').append(dt, dd);
+        }
+        $('posLineInfo').showModal();
+      });
       const input = tr.querySelector('input');
+      input.setAttribute('aria-label', 'Quantity for ' + l.name);
       input.addEventListener('change', function () {
         let q = parseFloat(input.value) || 0;
         if (!l.allow_decimal) q = Math.round(q);
@@ -478,6 +522,7 @@
     $('cartEmpty').style.display = cart.length ? 'none' : '';
     const itemCount = cart.reduce((sum, line) => sum + line.quantity, 0);
     $('mobileCartToggleCount').textContent = itemCount.toLocaleString('en-US') + (itemCount === 1 ? ' item' : ' items');
+    $('cartItemCount').textContent = $('mobileCartToggleCount').textContent;
     $('mobileCartToggleTotal').textContent = money(c.total);
     $('sumSub').textContent = money(c.subtotal); $('sumDisc').textContent = '-' + money(c.disc);
     $('sumTax').textContent = money(c.tax); $('sumTotal').textContent = money(c.total);

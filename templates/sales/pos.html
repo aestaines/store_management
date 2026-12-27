@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=1">{% endblock %}
 {% block topbar_extra %}
   <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
@@ -8,6 +9,9 @@
       <span class="d-none d-sm-inline">Terminal:</span>
       <strong id="activeTerminalLabel" class="fw-semibold"></strong>
     </span>
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="posExpand" title="Full screen" aria-label="Full screen" aria-pressed="false">
+      <i class="fa-solid fa-expand" aria-hidden="true"></i>
+    </button>
     <button type="button" id="terminalRelease" class="btn btn-outline-secondary btn-sm"
             title="Switch POS terminal" aria-label="Switch POS terminal">
       <i class="fa-solid fa-right-left"></i>
@@ -20,7 +24,7 @@
   <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap org-banner pos-page-heading">
     <h1 class="page-title mb-0"><i class="fa-solid fa-cash-register text-primary me-2"></i>POS Terminal
       <small class="text-muted fs-6 ms-2">{{ store.name }} &middot; {{ warehouse.name }}</small></h1>
-    {% if not restricted_workspace or config.canResume or config.canViewHolds %}<a href="{% url 'sales:hold_list' %}" class="btn btn-light btn-sm"><i class="fa-solid fa-pause me-1"></i>Held sales <span class="badge text-bg-secondary">{{ held_count }}</span></a>{% endif %}
+    {% if not restricted_workspace or config.canResume or config.canViewHolds %}<a id="posHeld" href="{% url 'sales:hold_list' %}" class="btn btn-light btn-sm"><i class="fa-solid fa-pause me-1"></i>Held sales <span class="badge text-bg-secondary">{{ held_count }}</span></a>{% endif %}
   </div>
 
   <section id="terminalGate" class="container-fluid py-3">
@@ -85,13 +89,14 @@
       <div class="card pos-cart-card">
         <div class="card-header py-2 px-3 d-flex justify-content-between align-items-center">
           <strong><i class="fa-solid fa-basket-shopping me-2 text-primary"></i>Current sale</strong>
-          <span class="small text-muted" id="cartItemCount">Cart items</span>
+          <span class="small text-muted ms-2 me-auto" id="cartItemCount">0 items</span>
+          <span id="posSaleTools"></span>
         </div>
         <div class="card-body p-0 pos-cart-card-body">
           <div class="table-responsive pos-cart">
             <table class="table table-sticky align-middle mb-0">
               <thead><tr>
-                <th>Item</th><th class="text-end">Price</th><th style="width:150px">Quantity</th><th class="text-end">Total</th><th style="width:44px"></th>
+                <th>Item</th><th class="text-end">Price</th><th class="text-center">Quantity</th><th class="text-end">Total</th><th aria-label="Remove"></th>
               </tr></thead>
               <tbody id="cartBody"></tbody>
             </table>
@@ -105,7 +110,7 @@
       <div class="card pos-checkout-card" id="posCheckoutPanel">
         <div class="card-header py-2 px-3 d-flex justify-content-between align-items-center">
           <strong><i class="fa-solid fa-receipt me-2 text-primary"></i>Checkout</strong>
-          <span class="small text-muted">{{ store.name }}</span>
+          <span class="small text-muted text-truncate ms-2" title="{{ store.name }} · {{ warehouse.name }}">{{ store.name }} · {{ warehouse.name }}</span>
         </div>
         <div class="card-body p-3">
           {% if restricted_workspace and not config.canCustomer %}<div class="small text-muted mb-2">Walk-in sale · {{ store.name }}</div>{% endif %}
@@ -138,11 +143,11 @@
           <hr class="my-2">
           <div id="payments"></div>
           <button type="button" class="btn btn-sm btn-outline-secondary mb-2" id="addPay"><i class="fa-solid fa-plus me-1"></i>Split payment</button>
-          <div class="d-flex justify-content-between small"><span>Change</span><strong id="sumChange" class="text-success">0.00</strong></div>
-          <div class="d-flex justify-content-between small"><span>Still to pay</span><strong id="sumDue">0.00</strong></div>
+          <div class="pos-balance"><div class="d-flex justify-content-between small"><span>Change</span><strong id="sumChange" class="text-success">0.00</strong></div>
+          <div class="d-flex justify-content-between small"><span>Still to pay</span><strong id="sumDue">0.00</strong></div></div>
           <div id="posError" class="alert alert-danger py-2 mt-2 d-none"></div>
           <div class="pos-checkout-actions">
-            <div class="d-grid gap-2">
+            <div class="d-grid gap-2 pos-action-grid">
               {% if config.workspaceRevision and not config.canCheckout %}<div class="alert alert-info py-2 mb-0">Preview only. Your position can open the terminal but cannot charge sales.</div>{% endif %}
               <button {% if config.workspaceRevision and not config.canCheckout %}hidden{% endif %} id="chargeBtn" type="button" class="btn btn-success" disabled><i class="fa-solid fa-print me-2"></i>Charge &amp; print receipt</button>
               <div class="input-group input-group-sm{% if restricted_workspace and not config.canHold %} d-none{% endif %}"><input id="holdLabel" class="form-control" placeholder="Hold label (optional)" maxlength="80">
@@ -159,6 +164,13 @@
     <strong id="mobileCartToggleTotal">₱0.00</strong>
   </button>
 </div>
+<dialog id="posLineInfo" aria-labelledby="posLineTitle" class="rounded-3 border p-3 bg-body text-body">
+  <form method="dialog" class="d-flex align-items-start gap-3 mb-3">
+    <h2 class="h5 text-break me-auto mb-0" id="posLineTitle"></h2>
+    <button class="btn-close" aria-label="Close item details" autofocus></button>
+  </form>
+  <dl id="posLineFacts" class="mb-0"></dl>
+</dialog>
 <div class="modal fade" id="posCameraModal" tabindex="-1" aria-labelledby="posCameraModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-lg">
     <div class="modal-content">
@@ -183,5 +195,5 @@
 {{ config|json_script:"pos-config" }}
 {% endblock %}
 {% block extra_js %}
-<script src="{% static 'js/pos.js' %}?v=28"></script>
+<script src="{% static 'js/pos.js' %}?v=29"></script>
 {% endblock %}

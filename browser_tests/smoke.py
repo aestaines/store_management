@@ -535,3 +535,74 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     expect(page.locator("input")).to_have_value("")
                     expect(options).to_have_count(1)
             browser.close()
+
+
+    def test_pos_compact_discounted_rows_and_details(self):
+        from django.template import Context, Template
+        root = Path(settings.BASE_DIR)
+        source = (root / "templates/sales/pos.html").read_text(encoding="utf-8")
+        def block(name):
+            return source.split("{% block " + name + " %}")[1].split("{% endblock %}")[0]
+        markup = ("<div class='main'><header class='topbar'>" + block("topbar_extra")
+                  + "</header><main>" + block("content") + "</main></div>")
+        items = [dict(id=i, name="Brown rice", sku="SM-006", quantity=1, unit="smkg",
+                      price=70, available=24) for i in range(1, 16)]
+        html = Template(markup).render(Context({
+            "store": {"name": "Main store", "currency_symbol": "₱"}, "warehouse": {"name": "Floor"},
+            "config": {"initial": {"items": items}, "currency": "₱", "methods": [["cash", "Cash"]],
+                       "canDiscount": True, "includeTax": True, "canCheckout": True,
+                       "urls": {"terminals": "terminals", "terminalAcquire": "acquire", "preview": "preview"}},
+        }))
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            with self.traced_page(browser, "pos-compact", 1320, 685) as page:
+                page.set_content(html)
+                # Basic framework utilities keep this isolated fixture independent of the CDN.
+                page.add_style_tag(content="""
+                    * {box-sizing:border-box} body {margin:0;font:16px/1.5 Arial}
+                    .d-none {display:none!important} .card {display:flex;flex-direction:column}
+                    .d-flex,.input-group,.row {display:flex} .row {flex-wrap:wrap}
+                    .input-group input {min-width:0;flex:1} .form-control {width:100%}
+                    .topbar {height:54px} table {width:100%;border-collapse:collapse}
+                    .d-grid {display:grid} .col-5 {width:42%} .col-7 {width:58%}
+                    .btn,input,select {min-height:30px} .card-body {min-width:0}
+                """)
+                for name in ("app.css", "pos-terminal.css"):
+                    page.add_style_tag(path=str(root / "static/css" / name))
+                page.evaluate("""() => {
+                    document.body.classList.add('sidebar-collapsed');
+                    window.fetch = async (url, options) => {
+                        const terminal = {id:1, name:'Main', code:'01', owned_by_me:true};
+                        const data = {ok:true, terminal, terminals:[terminal], token:'mock'};
+                        if (url === 'preview') {
+                            data.items = JSON.parse(options.body).items.map(item => ({
+                                variant_id:item.variant_id, unit_price:70, gross:70, discount:3.5,
+                                discount_type:'promotion', promotion_name:'Rice special', line_total:66.50
+                            }));
+                            data.totals = {subtotal:1050, discount_total:52.5, tax_total:0,total:997.5};
+                        }
+                        return {ok:true, json: async () => data};
+                    };
+                }""")
+                page.add_script_tag(path=str(root / "static/js/pos.js"))
+                expect(page.locator("#cartBody .pos-saving")).to_have_count(15)
+                expect(page.locator("#posSaleTools #posHeld")).to_be_visible()
+                expect(page.locator("#cartItemCount")).to_have_text("15 items")
+                row = page.locator("#cartBody tr").first
+                self.assertLessEqual(row.bounding_box()["height"], 50)
+                self.assertTrue(page.locator(".pos-cart").evaluate("el => el.scrollWidth <= el.clientWidth + 1"))
+                expect(page.locator("#chargeBtn")).to_be_in_viewport()
+                row.locator(".pos-line-info").click()
+                expect(page.locator("#posLineFacts")).to_contain_text("Rice special")
+                expect(page.locator("#posLineFacts")).to_contain_text("SM-006")
+                page.keyboard.press("Escape")
+                expect(page.locator("#posLineInfo")).not_to_be_visible()
+                page.locator("#posExpand").click()
+                expect(page.locator("#posExpand")).to_have_attribute("aria-pressed", "true")
+                page.locator("#posExpand").click()
+                expect(page.locator("#posExpand")).to_have_attribute("aria-pressed", "false")
+                page.set_viewport_size({"width": 390, "height": 800})
+                page.locator("#mobileCartToggle").click()
+                expect(row).to_be_visible()
+                self.assertTrue(page.locator(".pos-cart").evaluate("el => el.scrollWidth <= el.clientWidth + 1"))
+            browser.close()
