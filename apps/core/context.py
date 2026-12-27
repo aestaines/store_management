@@ -144,6 +144,9 @@ def app_context(request):
                             allowed.update(reverse(name) for name in store_sales.TOOLS)
                         if catalog_enabled():
                             allowed.add(reverse("catalog:product_list"))
+                            from . import catalog_config
+                            if catalog_config.enabled():
+                                allowed.update(reverse(name) for name in catalog_config.TOOLS)
                         from .page_pilot_policy import pilot_enabled_for
                         if pilot_enabled_for(user, "dashboard:index"):
                             allowed.add(reverse("dashboard:index"))

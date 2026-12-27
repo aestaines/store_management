@@ -19,6 +19,11 @@ from .page_registry import BY_KEY as PAGES
 
 
 PAGE_ACTION_BINDINGS = (
+    ("settings.catalog.categories", CATALOG, "categories", ("view", "create", "update", "status", "delete")),
+    ("settings.catalog.subcategories", CATALOG, "subcategories", ("view", "create", "update", "status", "delete")),
+    ("settings.catalog.brands", CATALOG, "brands", ("view", "create", "update", "status", "delete")),
+    ("settings.catalog.units", CATALOG, "units", ("view", "create", "update", "status", "delete")),
+    ("settings.catalog.conversions", CATALOG, "conversions", ("view", "create", "update", "delete")),
     ("business.customers", CUSTOMERS, "directory", ("view", "create", "update", "discount", "eligibility", "status")),
     ("purchasing.suppliers", SUPPLIERS, "directory", ("view", "create", "update", "status", "catalogue", "link", "unlink",)),
     ("purchases.orders", PURCHASES, "orders", ("view", "create", "update", "submit", "cancel", "print", "revise",)),

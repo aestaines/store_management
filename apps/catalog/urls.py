@@ -1,11 +1,22 @@
 from django.urls import path
+from django.core.exceptions import PermissionDenied
 
 from . import views
 from .secure_products import protect_catalog_route
 
 app_name = "catalog"
 
+
+def unavailable(request, **kwargs):
+    raise PermissionDenied
+
+
 urlpatterns = [
+    path("brands/<int:pk>/toggle/", unavailable, name="brand_toggle"),
+    path("units/<int:pk>/toggle/", unavailable, name="unit_toggle"),
+    path("conversions/", unavailable, name="conversion_list"),
+    path("conversions/<int:pk>/edit/", unavailable, name="conversion_edit"),
+    path("conversions/<int:pk>/delete/", unavailable, name="conversion_remove"),
     path("categories/", views.category_list, name="category_list"),
     path("categories/new/", views.category_create, name="category_create"),
     path("categories/<int:pk>/edit/", views.category_edit, name="category_edit"),

@@ -44,7 +44,7 @@ REVIEWED = {
 # units, tracking, tax and identifiers until their dependent workflows are reviewed.
 EDIT_FIELDS = ("name", "description", "category", "subcategory", "brand")
 CREATE_FIELDS = EDIT_FIELDS + (
-    "base_unit", "tax_type", "is_sc_pwd_20_eligible", "is_bnpc_5_eligible",
+    "base_unit", "purchase_unit", "selling_unit", "tax_type", "is_sc_pwd_20_eligible", "is_bnpc_5_eligible",
     "min_stock_level", "reorder_level", "track_batches", "track_expiry",
 )
 
@@ -90,6 +90,9 @@ def protect_catalog_route(legacy, name):
 
     @login_required
     def dispatch(request, *args, **kwargs):
+        from apps.core import catalog_config
+        if catalog_config.enabled() and route in catalog_config.ROUTES:
+            return catalog_config.dispatch(request, route, args, kwargs)
         match = getattr(request, "resolver_match", None)
         if (
             route not in REVIEWED or request.method not in REVIEWED[route]
@@ -138,6 +141,11 @@ def protect_catalog_route(legacy, name):
     @wraps(legacy)
     def guarded(request, *args, **kwargs):
         if not enabled():
+            # The legacy catalog is global. Never expose business-owned setup through it.
+            from .models import Category, Brand, UnitOfMeasurement
+            if any(m.objects.filter(business_entity__isnull=False).exists()
+                   for m in (Category, Brand, UnitOfMeasurement)):
+                raise PermissionDenied("Business-owned setup requires the workspace catalog.")
             return legacy(request, *args, **kwargs)
         return dispatch(request, *args, **kwargs)
 
@@ -237,9 +245,15 @@ class SecureProductForm(BootstrapFormMixin, forms.ModelForm):
             self.fields.pop("sku")
         if not edit_cost:
             self.fields.pop("cost_price")
-        for name in ("category", "subcategory", "brand", "base_unit"):
+        from apps.core import catalog_config
+        from .configuration import choices
+        if not catalog_config.enabled():
+            for name in ("purchase_unit", "selling_unit"):
+                self.fields.pop(name, None)
+        for name in ("category", "subcategory", "brand", "base_unit", "purchase_unit", "selling_unit"):
             if name in self.fields:
-                self.fields[name].queryset = self.fields[name].queryset.filter(is_active=True)
+                query = self.fields[name].queryset.filter(is_active=True)
+                self.fields[name].queryset = choices(query, self.instance.business_entity_id)
         if variant:
             self.fields["selling_price"].initial = variant.selling_price
             self.fields["wholesale_price"].initial = variant.wholesale_price
@@ -248,6 +262,14 @@ class SecureProductForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        from .services import ConversionError, conversion_factor
+        base = data.get("base_unit")
+        for name in ("purchase_unit", "selling_unit"):
+            if base and data.get(name):
+                try:
+                    conversion_factor(data[name], base)
+                except ConversionError:
+                    self.add_error(name, "Define a conversion to the base unit first.")
         category, subcategory = data.get("category"), data.get("subcategory")
         if category and subcategory and subcategory.category_id != category.pk:
             self.add_error("subcategory", "Choose a subcategory of the selected category.")

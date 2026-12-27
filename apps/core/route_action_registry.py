@@ -54,7 +54,34 @@ INVENTORY_ROUTES = (
 )
 
 
-CATALOG_ROUTES = (
+CONFIG_ROUTES = (
+    ("catalog:category_list", READ, CATALOG, "categories", "view"),
+    ("catalog:category_create", FORM, CATALOG, "categories", "create"),
+    ("catalog:category_edit", FORM, CATALOG, "categories", "update"),
+    ("catalog:category_toggle", POST, CATALOG, "categories", "status"),
+    ("catalog:category_delete", POST, CATALOG, "categories", "delete"),
+    ("catalog:subcategory_list", READ, CATALOG, "subcategories", "view"),
+    ("catalog:subcategory_create", FORM, CATALOG, "subcategories", "create"),
+    ("catalog:subcategory_edit", FORM, CATALOG, "subcategories", "update"),
+    ("catalog:subcategory_toggle", POST, CATALOG, "subcategories", "status"),
+    ("catalog:subcategory_delete", POST, CATALOG, "subcategories", "delete"),
+    ("catalog:brand_list", READ, CATALOG, "brands", "view"),
+    ("catalog:brand_create", FORM, CATALOG, "brands", "create"),
+    ("catalog:brand_edit", FORM, CATALOG, "brands", "update"),
+    ("catalog:brand_toggle", POST, CATALOG, "brands", "status"),
+    ("catalog:brand_delete", POST, CATALOG, "brands", "delete"),
+    ("catalog:unit_list", READ, CATALOG, "units", "view"),
+    ("catalog:unit_create", FORM, CATALOG, "units", "create"),
+    ("catalog:unit_edit", FORM, CATALOG, "units", "update"),
+    ("catalog:unit_toggle", POST, CATALOG, "units", "status"),
+    ("catalog:unit_delete", POST, CATALOG, "units", "delete"),
+    ("catalog:conversion_list", READ, CATALOG, "conversions", "view"),
+    ("catalog:conversion_create", FORM, CATALOG, "conversions", "create"),
+    ("catalog:conversion_edit", FORM, CATALOG, "conversions", "update"),
+    ("catalog:conversion_remove", POST, CATALOG, "conversions", "delete"),
+)
+
+CATALOG_ROUTES = CONFIG_ROUTES + (
     ("catalog:product_list", READ, CATALOG, "products", "view"),
     ("catalog:product_detail", READ, CATALOG, "products", "view"),
     ("catalog:product_create", FORM, CATALOG, "products", "create"),

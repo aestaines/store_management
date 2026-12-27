@@ -148,7 +148,11 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
 
     from . import store_customers
 
+    from . import catalog_config
+
     def visible(item):
+        if item["url"] in catalog_config.TOOLS and catalog_config.enabled():
+            return catalog_config.visible(user, operational_workspace, item["url"])
         if item["url"] in store_customers.TOOLS and store_customers.enabled():
             return store_customers.visible(user, operational_workspace)
         if item["url"].startswith(("purchases:", "suppliers:")) and store_purchasing.enabled():
@@ -183,6 +187,10 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
             continue
         if "section" in entry:
             items = entry["items"]
+            if entry.get("menu_code") == "group-catalog" and catalog_config.enabled():
+                items = [dict(i, match=["catalog:unit"]) if i["url"] == "catalog:unit_list" else i for i in items]
+                items.append({"label": "Unit conversions", "url": "catalog:conversion_list",
+                              "match": ["catalog:conversion"], "icon": "fa-right-left"})
             if entry.get("menu_code") == "group-purchasing" and store_purchasing.enabled():
                 items = [dict(i, match=["purchases:order"]) if i["url"] == "purchases:order_list" else i
                          for i in items]

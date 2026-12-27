@@ -6,7 +6,7 @@ Unknown and unreviewed actions are denied by default.
 
 from enum import Enum
 
-from .action_registry import BY_KEY, INVENTORY, CATALOG, SALES, POS, PURCHASES, SUPPLIERS, CUSTOMERS
+from .action_registry import BY_KEY, CONFIG_ACTIONS, INVENTORY, CATALOG, SALES, POS, PURCHASES, SUPPLIERS, CUSTOMERS
 
 
 class ActionSecurity(str, Enum):
@@ -40,6 +40,7 @@ _OPERATIONAL = frozenset({
 
 
 _SENSITIVE = frozenset({
+    *(contract.key for contract in CONFIG_ACTIONS),
     f"{CUSTOMERS}.directory.view",
     f"{CUSTOMERS}.directory.create",
     f"{CUSTOMERS}.directory.update",

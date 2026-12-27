@@ -237,18 +237,23 @@ PAGES = (
         "catalog:subcategory_delete",
     )),
     Page("settings.catalog.brands", "aes.retail.catalog", "Brands", (
+        "catalog:brand_toggle",
         "catalog:brand_list",
         "catalog:brand_create",
         "catalog:brand_edit",
         "catalog:brand_delete",
     )),
     Page("settings.catalog.units", "aes.retail.catalog", "Units", (
+        "catalog:unit_toggle",
         "catalog:unit_list",
         "catalog:unit_create",
         "catalog:unit_edit",
         "catalog:unit_delete",
     )),
     Page("settings.catalog.conversions", "aes.retail.catalog", "Unit conversions", (
+        "catalog:conversion_remove",
+        "catalog:conversion_edit",
+        "catalog:conversion_list",
         "catalog:conversion_create",
     )),
     Page("catalog.product_cleanup", "aes.retail.catalog", "Product cleanup", (

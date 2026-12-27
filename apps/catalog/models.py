@@ -10,14 +10,20 @@ code_validator = RegexValidator(r"^[A-Z0-9]{2,6}$", "Use 2 to 6 capital letters 
 
 
 class Category(TimeStampedModel):
-    name = models.CharField(max_length=120, unique=True)
-    code = models.CharField("Code", max_length=6, unique=True, validators=[code_validator],
+    business_entity = models.ForeignKey("stores.BusinessEntity", null=True, blank=True,
+                                        on_delete=models.PROTECT, related_name="+")
+    name = models.CharField(max_length=120)
+    code = models.CharField("Code", max_length=6, validators=[code_validator],
                             help_text="Short code used in generated SKUs, e.g. RICE.")
     description = models.CharField(max_length=255, blank=True)
     image = models.ImageField(upload_to="categories/", blank=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["business_entity", "name"], name="catalog_category_name_biz"),
+            models.UniqueConstraint(fields=["business_entity", "code"], name="catalog_category_code_biz"),
+        ]
         ordering = ["name"]
         verbose_name_plural = "categories"
 
@@ -41,12 +47,17 @@ class Subcategory(TimeStampedModel):
 
 
 class Brand(TimeStampedModel):
-    name = models.CharField(max_length=120, unique=True)
+    business_entity = models.ForeignKey("stores.BusinessEntity", null=True, blank=True,
+                                        on_delete=models.PROTECT, related_name="+")
+    name = models.CharField(max_length=120)
     description = models.CharField(max_length=255, blank=True)
     logo = models.ImageField(upload_to="brands/", blank=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["business_entity", "name"], name="catalog_brand_name_biz"),
+        ]
         ordering = ["name"]
 
     def __str__(self):
@@ -54,14 +65,20 @@ class Brand(TimeStampedModel):
 
 
 class UnitOfMeasurement(TimeStampedModel):
-    name = models.CharField(max_length=50, unique=True)
-    abbreviation = models.CharField(max_length=10, unique=True)
+    business_entity = models.ForeignKey("stores.BusinessEntity", null=True, blank=True,
+                                        on_delete=models.PROTECT, related_name="+")
+    name = models.CharField(max_length=50)
+    abbreviation = models.CharField(max_length=10)
     allow_decimal = models.BooleanField(
         default=False, help_text="Allow fractional quantities (for example 0.5 kg).",
     )
     is_active = models.BooleanField(default=True)
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["business_entity", "name"], name="catalog_unit_name_biz"),
+            models.UniqueConstraint(fields=["business_entity", "abbreviation"], name="catalog_unit_abbreviation_biz"),
+        ]
         ordering = ["name"]
         verbose_name = "unit of measurement"
 

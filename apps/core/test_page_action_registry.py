@@ -37,7 +37,7 @@ class PageActionRegistryTests(SimpleTestCase):
                              "sales.payment_verification")
 
     def test_expected_page_count(self):
-        self.assertEqual(len(ACTIONS_BY_PAGE), 21)
+        self.assertEqual(len(ACTIONS_BY_PAGE), 26)
 
     def test_inventory_action_count(self):
         self.assertEqual(
@@ -54,7 +54,7 @@ class PageActionRegistryTests(SimpleTestCase):
                 key.startswith(CATALOG + ".")
                 for key in PAGE_BY_ACTION
             ),
-            24,
+            48,
         )
 
     def test_all_bound_pages_are_registered(self):

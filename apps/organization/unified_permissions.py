@@ -76,6 +76,9 @@ def reviewed_actions():
         keys.add(f"{INVENTORY}.stock.view")
     if store_inventory.enabled():
         keys.update(store_inventory.reviewed_keys())
+    from apps.core import catalog_config
+    if catalog_config.enabled():
+        keys.update(c.key for c in catalog_config.CONFIG_ACTIONS)
     if store_customers.enabled():
         keys.update(contract.key for contract in store_customers.CUSTOMER_ACTIONS)
     if store_purchasing.enabled():

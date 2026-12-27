@@ -62,7 +62,34 @@ def build_action_index(contracts):
 
 CATALOG = "aes.retail.catalog"
 
-CATALOG_ACTIONS = (
+CONFIG_ACTIONS = (
+    ActionContract(CATALOG, "categories", "view", "View categories"),
+    ActionContract(CATALOG, "categories", "create", "Add categories"),
+    ActionContract(CATALOG, "categories", "update", "Edit categories"),
+    ActionContract(CATALOG, "categories", "status", "Activate or deactivate categories"),
+    ActionContract(CATALOG, "categories", "delete", "Delete categories"),
+    ActionContract(CATALOG, "subcategories", "view", "View subcategories"),
+    ActionContract(CATALOG, "subcategories", "create", "Add subcategories"),
+    ActionContract(CATALOG, "subcategories", "update", "Edit subcategories"),
+    ActionContract(CATALOG, "subcategories", "status", "Activate or deactivate subcategories"),
+    ActionContract(CATALOG, "subcategories", "delete", "Delete subcategories"),
+    ActionContract(CATALOG, "brands", "view", "View brands"),
+    ActionContract(CATALOG, "brands", "create", "Add brands"),
+    ActionContract(CATALOG, "brands", "update", "Edit brands"),
+    ActionContract(CATALOG, "brands", "status", "Activate or deactivate brands"),
+    ActionContract(CATALOG, "brands", "delete", "Delete brands"),
+    ActionContract(CATALOG, "units", "view", "View units"),
+    ActionContract(CATALOG, "units", "create", "Add units"),
+    ActionContract(CATALOG, "units", "update", "Edit units"),
+    ActionContract(CATALOG, "units", "status", "Activate or deactivate units"),
+    ActionContract(CATALOG, "units", "delete", "Delete units"),
+    ActionContract(CATALOG, "conversions", "view", "View unit conversions"),
+    ActionContract(CATALOG, "conversions", "create", "Add unit conversions"),
+    ActionContract(CATALOG, "conversions", "update", "Edit unit conversions"),
+    ActionContract(CATALOG, "conversions", "delete", "Delete unit conversions"),
+)
+
+CATALOG_ACTIONS = CONFIG_ACTIONS + (
     ActionContract(CATALOG, "products", "view", "View products"),
     ActionContract(CATALOG, "products", "create", "Create products"),
     ActionContract(CATALOG, "products", "update", "Update products"),

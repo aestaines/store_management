@@ -19,6 +19,8 @@ _OPERATIONAL = frozenset({
     "business.customers", "business.collaboration", "reports.index",
 })
 _SENSITIVE = frozenset({
+    "settings.catalog.categories", "settings.catalog.subcategories", "settings.catalog.brands",
+    "settings.catalog.units", "settings.catalog.conversions",
     "sales.returns", "sales.payment_verification", "purchases.approvals",
     "purchases.receiving", "purchases.payments", "purchases.returns",
     "inventory.adjustments", "inventory.transfers", "inventory.counts",

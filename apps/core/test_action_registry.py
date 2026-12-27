@@ -82,7 +82,7 @@ class ActionRegistryTests(SimpleTestCase):
 class CatalogActionRegistryTests(SimpleTestCase):
 
     def test_catalog_contract_count(self):
-        self.assertEqual(len(CATALOG_ACTIONS), 24)
+        self.assertEqual(len(CATALOG_ACTIONS), 48)
 
     def test_sales_permissions_by_resource(self):
         expected = {

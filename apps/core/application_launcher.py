@@ -72,12 +72,14 @@ def application_navigation(ctx, current):
     from .store_sales import TOOLS as sales
     from . import store_pos, store_purchasing
     from . import store_customers
+    from . import catalog_config
+    config = catalog_config.TOOLS if catalog_config.enabled() else {}
     customers = store_customers.TOOLS if store_customers.enabled() else {}
     purchasing = store_purchasing.TOOLS if store_purchasing.enabled() else {}
     SALES_TOOLS = ({"sales:pos": "Open the terminal for walk-in sales.", **sales}
                    if store_pos.ready() else sales)
     from .store_inventory import TOOLS
-    routes = ("dashboard:index", "catalog:product_list", "inventory:overview", *TOOLS, *SALES_TOOLS, *customers, *purchasing)
+    routes = ("dashboard:index", "catalog:product_list", "inventory:overview", *TOOLS, *SALES_TOOLS, *customers, *purchasing, *config)
     urls = [reverse(route) for route in routes]
     menu = ctx["nav"]
     visible = {item["href"]: item for item in menu if item["type"] == "link"}
@@ -89,9 +91,9 @@ def application_navigation(ctx, current):
     # Additional pages pass their own combined authorization in build_navigation.
     # An operator can have movements access without an overview grant.
     links.extend(dict(visible[reverse(route)], description=description)
-                 for route, description in {**TOOLS, **SALES_TOOLS, **customers, **purchasing}.items() if reverse(route) in visible)
+                 for route, description in {**config, **TOOLS, **SALES_TOOLS, **customers, **purchasing}.items() if reverse(route) in visible)
     groups = []
-    for label, paths in (("Overview", urls[:1]), ("Catalog", urls[1:2]), ("Inventory", urls[2:3 + len(TOOLS)]),
+    for label, paths in (("Overview", urls[:1]), ("Catalog", urls[1:2] + [reverse(r) for r in config]), ("Inventory", urls[2:3 + len(TOOLS)]),
                          ("Sales", [reverse(r) for r in (*SALES_TOOLS, *customers)]),
                          ("Purchasing", [reverse(r) for r in purchasing])):
         entries = [link for link in links if link["href"] in paths]
