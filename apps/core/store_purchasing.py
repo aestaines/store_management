@@ -72,6 +72,7 @@ def guard(route, legacy):
                 or request.resolver_match.view_name != route or args
                 or set(kwargs) != (set() if route in NO_PK else {"pk"})
                 or ("pk" in kwargs and not valid_scope_id(kwargs["pk"]))
+                or any(len(request.GET.getlist(key)) != 1 for key in request.GET)
                 or set(request.GET) & {"business", "business_id", "store", "store_id", "branch",
                                        "branch_id", "warehouse", "warehouse_id"}):
             raise PermissionDenied

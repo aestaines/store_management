@@ -10,6 +10,7 @@
 <p>{{ branch.name }} · {{ receipt.warehouse.name }} · {{ receipt.received_at }}</p>
 <div class="table-responsive"><table class="table"><thead><tr><th>Product</th><th>Received</th><th>Batch</th><th>Expiry</th></tr></thead>
 <tbody>{% for i in items %}<tr><td>{{ i.po_item.variant.display_name }}</td><td>{{ i.quantity|qty }} {{ i.po_item.unit.abbreviation }}</td><td>{{ i.batch_number|default:"—" }}</td><td>{{ i.expiry_date|default:"—" }}</td></tr>{% endfor %}</tbody></table></div><p>{{ receipt.note }}</p>
+{% include "purchases/_posting_check.html" %}
 {% else %}
 <h5>{{ po.supplier.name }} · {{ branch.name }} · {{ po.warehouse.name }}</h5>
 <p>Enter only what arrived in this delivery. Leave undelivered items blank.</p>

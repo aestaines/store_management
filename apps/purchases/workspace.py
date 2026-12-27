@@ -7,7 +7,7 @@ from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError
 from django.http import JsonResponse
-from django.db.models import Q
+from django.db.models import F, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
@@ -15,7 +15,7 @@ from apps.audit_logs import services as audit
 from apps.audit_logs.models import AuditLog
 from apps.core.crud import render_list, save_form_with_audit
 from apps.core.lifecycle import reason
-from apps.core.workspace_filters import date_range, selected_id
+from .workspace_review import narrow, posting_check
 from apps.core.store_purchasing import visible
 from apps.core.tables import Column, choice_filter
 from apps.suppliers.forms import SupplierForm, SUPPLIER_FIELDS
@@ -66,16 +66,21 @@ def purchasing_page(request, scope, branch, route, pk):
         rows = access.returns().select_related("supplier", "warehouse")
         if route == "purchases:return_detail":
             ret = get_object_or_404(rows, pk=pk)
+            items = ret.items.select_related("variant__product", "unit")
             return render(request, "purchases/return_detail.html", {
-                "ret": ret, "items": ret.items.select_related("variant__product", "unit")})
+                "ret": ret, "items": items,
+                "posting": posting_check(request, scope, ret, items, receipt=False)})
         if query:
-            rows = rows.filter(Q(number__icontains=query) | Q(supplier__name__icontains=query))
+            rows = rows.filter(Q(number__icontains=query) | Q(supplier__name__icontains=query)
+                               | Q(reason__icontains=query) | Q(items__variant__sku__icontains=query)
+                               | Q(items__variant__product__name__icontains=query)).distinct()
+        rows, filters, dates = narrow(request, access, rows, "created_at")
         return listing(rows, "Purchase returns", [
             Column("Return", "number", "link", link="purchases:return_detail"),
             Column("Supplier", "supplier.name"), Column("Location", "warehouse.name"),
             Column("Date", "created_at", "datetime"), Column("Credit", "credit_amount", "money"),
         ], "purchases:return_detail",
-            "purchases:return_create" if can("purchases:order_detail") else None, "Return goods")
+            "purchases:return_create" if can("purchases:order_detail") else None, "Return goods", filters, **dates)
 
     if route.startswith("suppliers:"):
         rows = access.suppliers
@@ -88,6 +93,9 @@ def purchasing_page(request, scope, branch, route, pk):
                 rows = rows.filter(is_active=status == "active")
             filters = [choice_filter(request, "status", "All statuses",
                                      [("active", "Active"), ("inactive", "Inactive")])]
+            filters.append(choice_filter(request, "terms", "All payment terms", Supplier.Terms.choices))
+            if request.GET.get("terms"):
+                rows = rows.filter(payment_terms=request.GET["terms"])
             if can("purchases:payment_create"):
                 from .selectors import annotate_supplier_balance
                 filters.append(choice_filter(request, "owing", "All balances", [("1", "Business balance due")]))
@@ -134,29 +142,36 @@ def purchasing_page(request, scope, branch, route, pk):
         rows = access.receipts().select_related("purchase_order__supplier", "warehouse")
         if query:
             rows = rows.filter(Q(number__icontains=query) | Q(purchase_order__number__icontains=query)
-                               | Q(purchase_order__supplier__name__icontains=query))
+                               | Q(purchase_order__supplier__name__icontains=query)
+                               | Q(items__po_item__purchase_order_id=F("purchase_order_id"),
+                                   items__po_item__variant__sku__icontains=query)
+                               | Q(items__po_item__purchase_order_id=F("purchase_order_id"),
+                                   items__po_item__variant__product__name__icontains=query)
+                               | Q(items__po_item__purchase_order_id=F("purchase_order_id"),
+                                   items__batch_number__icontains=query)).distinct()
+        rows, filters, dates = narrow(request, access, rows, "received_at")
         return listing(rows, "Receiving", [
             Column("Receipt", "number", "link", link="purchases:receipt_detail"),
             Column("Order", "purchase_order.number"), Column("Supplier", "purchase_order.supplier.name"),
             Column("Location", "warehouse.name"), Column("Received", "received_at", "datetime"),
-        ], "purchases:receipt_detail")
+        ], "purchases:receipt_detail", filters=filters, **dates)
     if route == "purchases:receipt_detail":
         receipt = get_object_or_404(access.receipts(), pk=pk)
         items = receipt.items.filter(po_item__purchase_order_id=receipt.purchase_order_id).select_related(
             "po_item__variant__product", "po_item__unit")
-        return render(request, "purchases/workspace_receipt.html", dict(ctx, receipt=receipt, items=items))
+        return render(request, "purchases/workspace_receipt.html", dict(
+            ctx, receipt=receipt, items=items,
+            posting=posting_check(request, scope, receipt, items, receipt=True)))
 
     orders = access.orders().select_related("supplier", "warehouse")
     if route == "purchases:order_list":
         if query:
-            orders = orders.filter(Q(number__icontains=query) | Q(supplier__name__icontains=query))
+            orders = orders.filter(Q(number__icontains=query) | Q(supplier__name__icontains=query)
+                                   | Q(items__variant__sku__icontains=query)
+                                   | Q(items__variant__product__name__icontains=query)).distinct()
         if request.GET.get("status"):
             orders = orders.filter(status=request.GET["status"])
-        suppliers = list(access.suppliers.order_by("name").values_list("pk", "name"))
-        selected = selected_id(request, "supplier", suppliers)
-        if selected:
-            orders = orders.filter(supplier_id=selected)
-        orders, dates = date_range(request, orders, "order_date")
+        orders, filters, dates = narrow(request, access, orders)
         return listing(orders, "Purchase orders", [
             Column("Order", "number", "link", link="purchases:order_detail"),
             Column("Supplier", "supplier.name"), Column("Location", "warehouse.name"),
@@ -164,7 +179,7 @@ def purchasing_page(request, scope, branch, route, pk):
             Column("Status", "status", "status"),
         ], "purchases:order_detail", "purchases:order_create", "New purchase order",
             [choice_filter(request, "status", "All statuses", PurchaseOrder.Status.choices),
-             choice_filter(request, "supplier", "All suppliers", suppliers)], **dates)
+             *filters], **dates)
     po = get_object_or_404(orders.select_for_update() if post else orders, pk=pk) if pk else None
     ctx.update(po=po, version=check_version(request, po))
     if route in {"purchases:order_create", "purchases:order_edit"}:

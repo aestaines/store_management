@@ -5,14 +5,34 @@
 {% block content %}
 <section class="card card-body"><h5>{{ branch.name }} · Received orders</h5>
 <p class="text-body-secondary">{% if paying %}Balances cover individual purchase orders at this branch. Unallocated payments are excluded.{% else %}Choose the original order to return goods from its receiving location.{% endif %}</p>
-<form method="get" class="input-group mb-3"><input type="search" name="q" class="form-control" value="{{ q }}" placeholder="Find order or supplier" aria-label="Order or supplier"><button class="btn btn-primary">Search</button></form>
-<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Order</th><th>Supplier</th><th>Warehouse</th>
+<form method="get" class="row g-2 mb-3 align-items-end">
+  <div class="col-12 col-lg-4">
+    <label for="search-orders" class="form-label">Order or supplier</label>
+    <input type="search" id="search-orders" name="q" class="form-control" value="{{ q }}" placeholder="Find order or supplier">
+  </div>
+  {% for f in filters %}
+  <div class="col-12 col-md-4">
+    <label class="form-label" for="filter-{{ f.name }}">{{ f.name|capfirst }}</label>
+    <select class="form-select" name="{{ f.name }}" id="filter-{{ f.name }}">
+      <option value="">{{ f.label }}</option>
+      {% for id, name in f.options %}<option value="{{ id }}"{% if f.selected == id|stringformat:"s" %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+  </div>
+  {% endfor %}
+  <div class="col-6 col-lg-3"><label class="form-label" for="order-from">Order date from</label>
+    <input class="form-control" id="order-from" type="date" name="from" value="{{ date_from }}"></div>
+  <div class="col-6 col-lg-3"><label class="form-label" for="order-to">Order date to</label>
+    <input class="form-control" id="order-to" type="date" name="to" value="{{ date_to }}"></div>
+  <div class="col-auto"><button class="btn btn-primary">Apply filters</button>
+    <a class="btn btn-outline-secondary" href="{{ request.path }}">Reset</a></div>
+</form>
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Order</th><th>Order date</th><th>Supplier</th><th>Warehouse</th>
 {% if paying %}<th>Received</th><th>Credits</th><th>Paid</th><th>Balance</th>{% endif %}<th>Action</th></tr></thead>
-<tbody>{% for order in page %}<tr><td>{{ order.number }}</td><td>{{ order.supplier.name }}</td><td>{{ order.warehouse.name }}</td>
+<tbody>{% for order in page %}<tr><td>{{ order.number }}</td><td>{{ order.order_date|date:"M d, Y" }}</td><td>{{ order.supplier.name }}</td><td>{{ order.warehouse.name }}</td>
 {% if paying %}<td>{% money order.received_sum %}</td><td>{% money order.credit_sum %}</td><td>{% money order.paid_sum %}</td><td class="fw-bold">{% money order.order_due %}</td>{% endif %}
 <td><a href="?order={{ order.pk }}" class="btn btn-outline-primary btn-sm">{% if paying %}View balance{% else %}Select order{% endif %}</a></td></tr>
-{% empty %}<tr><td colspan="8">No matching received orders at this branch.</td></tr>{% endfor %}</tbody></table></div>{% if page.has_other_pages %}<nav aria-label="Pages" class="d-flex justify-content-between my-3">
-{% if page.has_previous %}<a href="?q={{ q|urlencode }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+{% empty %}<tr><td colspan="9">No matching received orders at this branch.</td></tr>{% endfor %}</tbody></table></div>{% if page.has_other_pages %}<nav aria-label="Pages" class="d-flex justify-content-between my-3">
+{% if page.has_previous %}<a href="?{{ querystring }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
 <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
-{% if page.has_next %}<a href="?q={{ q|urlencode }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}</section>
+{% if page.has_next %}<a href="?{{ querystring }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}</nav>{% endif %}</section>
 {% endblock %}

@@ -18,6 +18,8 @@ from .forms import PaymentForm
 from .models import GoodsReceipt, PurchaseOrder, PurchasePayment, PurchaseReturn
 from .selectors import _sub
 from .workspace import check_version, version
+from .workspace_review import narrow
+from apps.core.tables import choice_filter
 
 
 class ProductLinkForm(BootstrapFormMixin, forms.ModelForm):
@@ -80,6 +82,7 @@ def select_order(request, access, ctx, purpose):
         term = request.GET.get("q", "").strip()[:100]
         if term:
             orders = orders.filter(Q(number__icontains=term) | Q(supplier__name__icontains=term))
+        orders, filters, dates = narrow(request, access, orders)
         if purpose == "payments":
             orders = orders.annotate(
                 received_sum=_sub(GoodsReceipt.objects.filter(warehouse_id=F("purchase_order__warehouse_id")),
@@ -89,7 +92,16 @@ def select_order(request, access, ctx, purpose):
                 credit_sum=_sub(PurchaseReturn.objects.filter(supplier_id=F("purchase_order__supplier_id"),
                                 warehouse_id=F("purchase_order__warehouse_id")), "credit_amount", "purchase_order_id"),
             ).annotate(order_due=F("received_sum") - F("paid_sum") - F("credit_sum"))
-        ctx.update(page=Paginator(orders, 20).get_page(request.GET.get("page")), q=term)
+            filters.append(choice_filter(request, "balance", "All balances", [
+                ("due", "Payment due"), ("settled", "Settled"), ("credit", "Credit balance")]))
+            lookup = {"due": "order_due__gt", "settled": "order_due", "credit": "order_due__lt"}
+            balance = request.GET.get("balance")
+            if balance:
+                orders = orders.filter(**{lookup[balance]: 0}) if balance in lookup else orders.none()
+        params = request.GET.copy()
+        params.pop("page", None)
+        ctx.update(page=Paginator(orders.order_by("-order_date", "-pk"), 20).get_page(request.GET.get("page")),
+                   q=term, filters=filters, querystring=params.urlencode(), **dates)
         return None
     key = request.GET.get("order", "")
     if not key.isascii() or not key.isdecimal() or len(key) > 18:

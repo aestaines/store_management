@@ -276,3 +276,78 @@ class PurchasingTests(TestCase):
         services.submit(po, self.staff)
         self.enter(self.owner)
         self.assertContains(self.client.get(detail), "Approve order")
+
+
+    def test_supplier_terms_and_document_filters_are_scoped(self):
+        from django.utils import timezone
+        po = self.received()
+        self.allow("directory")
+        self.allow("receipts")
+        self.allow("payments")
+        self.allow("returns")
+        self.allow("returns", "create")
+        url = reverse("suppliers:supplier_list")
+        self.assertContains(self.client.get(url, {"terms": self.vendor.payment_terms}), self.vendor.name)
+        self.assertNotContains(self.client.get(url, {"terms": "missing"}), self.vendor.name)
+        queue = reverse("purchases:payment_create")
+        self.assertContains(self.client.get(queue, {"balance": "due", "from": po.order_date}), po.number)
+        self.assertNotContains(self.client.get(queue, {"balance": "settled"}), po.number)
+        self.assertNotContains(self.client.get(queue, {"to": "2000-01-01"}), po.number)
+        send = reverse("purchases:return_create")
+        self.assertContains(self.client.get(send, {"location": self.warehouse.pk}), po.number)
+        target = send + f"?order={po.pk}"
+        body = dict(self.tokens(target), line=f"{po.items.get().pk}-0", quantity="1", reason="Damaged")
+        self.assertEqual(self.client.post(target, body).status_code, 302)
+        ret = po.returns.get()
+        receipt = po.receipts.get()
+        for url in (queue, send, reverse("purchases:receipt_list"), reverse("purchases:return_list"),
+                    reverse("purchases:order_list")):
+            self.assertEqual(self.client.get(url, {"supplier": self.foreign.pk}).status_code, 403)
+            self.assertEqual(self.client.get(url, {"location": self.sibling_warehouse.pk}).status_code, 403)
+            self.assertEqual(self.client.get(url + "?location=1&location=").status_code, 403)
+        for route, number, day in (
+            ("order_list", po.number, po.order_date),
+            ("receipt_list", receipt.number, timezone.localdate(receipt.received_at)),
+            ("return_list", ret.number, timezone.localdate(ret.created_at)),
+        ):
+            url = reverse("purchases:" + route)
+            params = {"q": self.variant.sku, "supplier": self.vendor.pk, "location": self.warehouse.pk,
+                      "from": day, "to": day}
+            self.assertContains(self.client.get(url, params), number)
+            self.assertNotContains(self.client.get(url, dict(params, to="invalid")), number)
+            self.assertNotContains(self.client.get(url, dict(params, q="unmatched")), number)
+
+    @override_settings(ERP_INVENTORY_OVERVIEW_PILOT_ENABLED=True, ERP_STORE_INVENTORY_ENABLED=True)
+    def test_document_postings_require_movement_access_and_never_repair_stock(self):
+        from apps.inventory.models import StockMovement
+        from .store_inventory import operation
+        po = self.received()
+        self.allow("receipts")
+        self.allow("returns")
+        self.allow("returns", "create")
+        send = reverse("purchases:return_create") + f"?order={po.pk}"
+        body = dict(self.tokens(send), line=f"{po.items.get().pk}-0", quantity="1", reason="Damaged")
+        self.assertEqual(self.client.post(send, body).status_code, 302)
+        urls = [reverse("purchases:receipt_detail", args=[po.receipts.get().pk]),
+                reverse("purchases:return_detail", args=[po.returns.get().pk])]
+        for url in urls:
+            self.assertNotContains(self.client.get(url), "Inventory posting")
+        definition, contracts = operation("inventory:movement_list", "GET")
+        page, _ = RegisteredPage.objects.update_or_create(
+            key=definition.key, defaults={"module": self.module, "label": definition.label, "is_active": True})
+        for name in definition.routes:
+            PageRoute.objects.update_or_create(route_name=name, slug="", defaults={"page": page})
+        resource, _ = ModuleResource.objects.get_or_create(
+            module=self.module, code=contracts[0].resource, defaults={"name": "Movements"})
+        cap, _ = ResourceCapability.objects.update_or_create(
+            resource=resource, action=CapabilityAction.objects.get(code="view"), defaults={"is_active": True})
+        JobPositionPageAccess.objects.create(position=self.position, page=page, is_allowed=True)
+        grant = JobPositionCapability.objects.create(position=self.position, capability=cap)
+        for url in urls:
+            self.assertContains(self.client.get(url), "Stock movements match")
+        StockMovement.objects.filter(warehouse=self.warehouse, reference_type="receipt").update(quantity=1)
+        self.assertContains(self.client.get(urls[0]), "Review the stock movements")
+        self.assertContains(self.client.get(urls[1]), "Stock movements match")
+        self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 6)
+        grant.delete()
+        self.assertNotContains(self.client.get(urls[0]), "Inventory posting")

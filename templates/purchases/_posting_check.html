@@ -1,0 +1,15 @@
+{% if posting %}
+<div class="card card-body my-3">
+  <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+    <div>
+      <h6 class="mb-1">Inventory posting</h6>
+      {% if posting.matched %}
+        <span class="text-success-emphasis">Stock movements match the quantities for each product variant.</span>
+      {% else %}
+        <span class="text-warning-emphasis">Review the stock movements. Recorded quantities are missing or differ from this document.</span>
+      {% endif %}
+    </div>
+    <a class="btn btn-sm btn-outline-primary" href="{% url 'inventory:movement_list' %}?warehouse={{ posting.location }}&amp;q={{ posting.number|urlencode }}">Find stock movements</a>
+  </div>
+</div>
+{% endif %}
