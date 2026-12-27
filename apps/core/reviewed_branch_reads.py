@@ -17,4 +17,7 @@ def reviewed_branch_reads():
     from . import store_sales
     if store_sales.enabled():
         routes["sales"] = ("sales:sale_list", "Transactions", store_sales.transactions_visible)
+    from . import store_expenses
+    if store_expenses.enabled():
+        routes["expenses"] = ("expenses:expense_list", "Expenses", store_expenses.records_visible)
     return routes

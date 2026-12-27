@@ -136,7 +136,9 @@ def app_context(request):
                         if store_pos.ready():
                             allowed.add(reverse("sales:pos"))
                         from . import store_sales, store_purchasing
-                        from . import store_customers
+                        from . import store_customers, store_expenses
+                        if store_expenses.enabled():
+                            allowed.update(reverse(name) for name in store_expenses.TOOLS)
                         if store_customers.enabled():
                             allowed.update(reverse(name) for name in store_customers.TOOLS)
                         if store_purchasing.enabled():

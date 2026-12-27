@@ -24,7 +24,7 @@ _SENSITIVE = frozenset({
     "sales.returns", "sales.payment_verification", "purchases.approvals",
     "purchases.receiving", "purchases.payments", "purchases.returns",
     "inventory.adjustments", "inventory.transfers", "inventory.counts",
-    "business.promotions", "business.expenses", "reports.promotions",
+    "business.promotions", "business.expenses", "settings.expense_categories", "reports.promotions",
     "administration.audit",
 })
 _OWNER_CONTROLLED = frozenset({

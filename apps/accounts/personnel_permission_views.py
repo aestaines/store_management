@@ -229,6 +229,9 @@ def branch_records(request, module):
 @never_cache
 @require_http_methods(["GET", "POST"])
 def staff_expense(request, pk=None):
+    from apps.core import store_expenses
+    if store_expenses.enabled():
+        raise PermissionDenied("Use the expense page in your selected branch.")
     from .branch_operations import expense
     context = summary(request, validated_personnel_membership(request.user))
     if not request.GET.get("branch") or "expenses" not in context["reads"]:

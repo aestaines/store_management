@@ -12,13 +12,15 @@ from .action_registry import (
     INVENTORY,
     SALES,
     POS,
-    PURCHASES, SUPPLIERS, CUSTOMERS,
+    PURCHASES, SUPPLIERS, CUSTOMERS, EXPENSES,
 )
 
 from .page_registry import BY_KEY as PAGES
 
 
 PAGE_ACTION_BINDINGS = (
+    ("business.expenses", EXPENSES, "records", ("view", "create", "update", "delete", "receipt")),
+    ("settings.expense_categories", EXPENSES, "categories", ("view", "create", "update")),
     ("settings.catalog.categories", CATALOG, "categories", ("view", "create", "update", "status", "delete")),
     ("settings.catalog.subcategories", CATALOG, "subcategories", ("view", "create", "update", "status", "delete")),
     ("settings.catalog.brands", CATALOG, "brands", ("view", "create", "update", "status", "delete")),

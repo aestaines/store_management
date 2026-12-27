@@ -146,13 +146,15 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
 
     from . import store_inventory, store_sales, store_pos, store_purchasing
 
-    from . import store_customers
+    from . import store_customers, store_expenses
 
     from . import catalog_config
 
     def visible(item):
         if item["url"] in catalog_config.TOOLS and catalog_config.enabled():
             return catalog_config.visible(user, operational_workspace, item["url"])
+        if item["url"] in store_expenses.TOOLS and store_expenses.enabled():
+            return store_expenses.visible(user, operational_workspace, item["url"])
         if item["url"] in store_customers.TOOLS and store_customers.enabled():
             return store_customers.visible(user, operational_workspace)
         if item["url"].startswith(("purchases:", "suppliers:")) and store_purchasing.enabled():
@@ -196,6 +198,11 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
                          for i in items]
                 items.append({"label": "Supplier payments", "url": "purchases:payment_create",
                               "match": ["purchases:payment"], "icon": "fa-wallet"})
+            if entry.get("menu_code") == "group-business" and store_expenses.enabled():
+                items = [dict(i, match=["expenses:expense"]) if i["url"] == "expenses:expense_list" else i
+                         for i in items]
+                items.append({"label": "Expense categories", "url": "expenses:category_list",
+                              "match": ["expenses:category"], "icon": "fa-tags"})
             links = [_link(i, current) for i in items if visible(i)]
             if links:
                 nav.append({"type": "section", "label": entry["section"]})

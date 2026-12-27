@@ -12,7 +12,7 @@ from . import test_inventory_overview_pilot as fixtures
 from .entitlements import deployment_catalog, required_modules
 
 
-@override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=True, OTP_LOGIN_INTEGRATION_ENABLED=False)
+@override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=True, ERP_STORE_EXPENSES_ENABLED=False, OTP_LOGIN_INTEGRATION_ENABLED=False)
 class ExpenseWorkspaceTests(TestCase):
     MODULE = "aes.retail.inventory"
 

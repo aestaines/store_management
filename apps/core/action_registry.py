@@ -187,7 +187,19 @@ CUSTOMER_ACTIONS = (
     ActionContract(CUSTOMERS, "directory", "status", "Activate or deactivate customers"),
 )
 
-ACTION_CONTRACTS = CUSTOMER_ACTIONS + INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
+EXPENSES = "aes.retail.expenses"
+EXPENSE_ACTIONS = (
+    ActionContract(EXPENSES, "records", "view", "View branch expenses"),
+    ActionContract(EXPENSES, "records", "create", "Add expenses"),
+    ActionContract(EXPENSES, "records", "update", "Edit branch expenses"),
+    ActionContract(EXPENSES, "records", "delete", "Delete expenses"),
+    ActionContract(EXPENSES, "records", "receipt", "View expense receipts"),
+    ActionContract(EXPENSES, "categories", "view", "View expense categories"),
+    ActionContract(EXPENSES, "categories", "create", "Add expense categories"),
+    ActionContract(EXPENSES, "categories", "update", "Edit expense categories and status"),
+)
+
+ACTION_CONTRACTS = EXPENSE_ACTIONS + CUSTOMER_ACTIONS + INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
 
 BY_KEY = build_action_index(ACTION_CONTRACTS)
 

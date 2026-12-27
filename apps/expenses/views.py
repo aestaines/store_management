@@ -6,8 +6,8 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from apps.core.crud import apply_search, delete_with_audit, render_list, save_form_with_audit
-from apps.core.decorators import access_required
-from .scope import available_categories, expense_workspace, expenses
+from apps.core import store_expenses
+from .scope import available_categories, expenses
 from django.core.exceptions import PermissionDenied
 from apps.core.tables import Column, choice_filter
 from apps.core.utils import parse_date
@@ -16,11 +16,13 @@ from apps.stores.selectors import get_active_store
 from .forms import EXPENSE_FIELDS, ExpenseCategoryForm, ExpenseForm
 from .models import Expense, ExpenseCategory
 
-MANAGE = "accounts.manage_expenses"
+
+def _allows(request, route):
+    scope = getattr(request, "expense_scope", None)
+    return scope is None or store_expenses.visible(request.user, scope, "expenses:" + route)
 
 
-@access_required(MANAGE)
-@expense_workspace
+@store_expenses.access
 def expense_list(request):
     qs = expenses(request).select_related("category", "store", "created_by")
     branch = getattr(request, "expense_branch", None)
@@ -44,18 +46,18 @@ def expense_list(request):
         request, qs, title="Expenses", icon="fa-wallet", search_placeholder="Search payee, description or category",
         date_filters=True, date_from=request.GET.get("from", ""), date_to=request.GET.get("to", ""),
         summary=[("Total in this view", f"{symbol}{total:,.2f}")],
-        create_url=reverse("expenses:expense_create"), create_label="Add expense",
-        toolbar=[{"url": "expenses:category_list", "icon": "fa-tags", "label": "Categories"}],
+        create_url=reverse("expenses:expense_create") if _allows(request, "expense_create") else None, create_label="Add expense",
+        toolbar=[{"url": "expenses:category_list", "icon": "fa-tags", "label": "Categories"}] if _allows(request, "category_list") else [],
         filters=[choice_filter(request, "category", "All categories", available_categories(branch).values_list("pk", "name"))],
         columns=[Column("Date", "expense_date", "date"), Column("Category", "category.name", "badge"),
                  Column("Payee", "payee"), Column("Description", "description"), Column("Store", "store.name"),
                  Column("Amount", "amount", "money", "end")],
-        actions=[{"label": "Receipt", "url": "expenses:expense_receipt", "icon": "fa-paperclip", "when": "receipt",
+        actions=[item for item in [{"label": "Receipt", "url": "expenses:expense_receipt", "icon": "fa-paperclip", "when": "receipt",
                   "class": "btn-outline-secondary"},
                  {"label": "Edit", "url": "expenses:expense_edit", "icon": "fa-pen"},
                  {"label": "Delete", "url": "expenses:expense_delete", "icon": "fa-trash", "post": True,
                   "workspace_revision": getattr(request, "expense_revision", None),
-                  "class": "btn-outline-danger", "confirm": "Delete this expense record?"}],
+                  "class": "btn-outline-danger", "confirm": "Delete this expense record?"}] if _allows(request, item["url"].split(":")[1])],
         empty_text="No expenses recorded.",
     )
 
@@ -78,20 +80,17 @@ def _save_expense(request, expense):
         "form": form, "title": "Edit expense" if expense else "Add expense", "back_url": reverse("expenses:expense_list")})
 
 
-@access_required(MANAGE)
-@expense_workspace
+@store_expenses.access
 def expense_create(request):
     return _save_expense(request, None)
 
 
-@access_required(MANAGE)
-@expense_workspace
+@store_expenses.access
 def expense_edit(request, pk):
     return _save_expense(request, get_object_or_404(expenses(request), pk=pk))
 
 
-@access_required(MANAGE)
-@expense_workspace
+@store_expenses.access
 @require_POST
 def expense_delete(request, pk):
     expense = get_object_or_404(expenses(request), pk=pk)
@@ -99,8 +98,7 @@ def expense_delete(request, pk):
     return redirect("expenses:expense_list")
 
 
-@access_required(MANAGE)
-@expense_workspace
+@store_expenses.access
 def expense_receipt(request, pk):
     expense = get_object_or_404(expenses(request), pk=pk)
     if not expense.receipt:
@@ -108,7 +106,9 @@ def expense_receipt(request, pk):
     return FileResponse(expense.receipt.open("rb"), as_attachment=False)
 
 
-def _can_manage_categories(request):
+def _can_manage_categories(request, route):
+    if hasattr(request, "expense_scope"):
+        return _allows(request, route)
     from apps.accounts.business_access import business_administration_role
     branch = getattr(request, "expense_branch", None)
     return branch is None or business_administration_role(request.user, branch.business_entity_id) in {
@@ -116,17 +116,17 @@ def _can_manage_categories(request):
     }
 
 
-@access_required(MANAGE)
-@expense_workspace
+@store_expenses.access
 def category_list(request):
     categories = available_categories(getattr(request, "expense_branch", None))
-    manage = _can_manage_categories(request)
+    create = _can_manage_categories(request, "category_create")
+    edit = _can_manage_categories(request, "category_edit")
     return render_list(
         request, apply_search(categories, request.GET.get("q"), ["name"]),
         title="Expense categories", icon="fa-tags", search_placeholder="Search categories",
-        create_url=reverse("expenses:category_create") if manage else None, create_label="Add category",
+        create_url=reverse("expenses:category_create") if create else None, create_label="Add category",
         columns=[Column("Category", "name"), Column("Status", "is_active", "bool")],
-        actions=[{"label": "Edit", "url": "expenses:category_edit", "icon": "fa-pen"}] if manage else [],
+        actions=[{"label": "Edit", "url": "expenses:category_edit", "icon": "fa-pen"}] if edit else [],
         empty_text="No expense categories found.",
     )
 
@@ -135,7 +135,7 @@ def _category_form(request, pk=None):
     from django.db import IntegrityError, transaction
     from apps.audit_logs import services as audit
 
-    if not _can_manage_categories(request):
+    if not _can_manage_categories(request, "category_edit" if pk is not None else "category_create"):
         raise PermissionDenied
     branch = getattr(request, "expense_branch", None)
     obj = (get_object_or_404(available_categories(branch), pk=pk) if pk is not None
@@ -162,13 +162,11 @@ def _category_form(request, pk=None):
     })
 
 
-@access_required(MANAGE)
-@expense_workspace
+@store_expenses.access
 def category_create(request):
     return _category_form(request)
 
 
-@access_required(MANAGE)
-@expense_workspace
+@store_expenses.access
 def category_edit(request, pk):
     return _category_form(request, pk)

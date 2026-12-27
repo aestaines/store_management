@@ -6,7 +6,7 @@ or replace existing runtime authorization.
 
 from types import MappingProxyType
 
-from .action_registry import CATALOG, INVENTORY, SALES, PURCHASES, SUPPLIERS, CUSTOMERS, action_for
+from .action_registry import CATALOG, INVENTORY, SALES, PURCHASES, SUPPLIERS, CUSTOMERS, EXPENSES, action_for
 
 
 def build_route_index(entries):
@@ -155,8 +155,19 @@ PURCHASING_ROUTES = (
     ("purchases:receipt_detail", READ, PURCHASES, "receipts", "view"),
 )
 
+EXPENSE_ROUTES = (
+    ("expenses:expense_list", READ, EXPENSES, "records", "view"),
+    ("expenses:expense_create", FORM, EXPENSES, "records", "create"),
+    ("expenses:expense_edit", FORM, EXPENSES, "records", "update"),
+    ("expenses:expense_delete", POST, EXPENSES, "records", "delete"),
+    ("expenses:expense_receipt", READ, EXPENSES, "records", "receipt"),
+    ("expenses:category_list", READ, EXPENSES, "categories", "view"),
+    ("expenses:category_create", FORM, EXPENSES, "categories", "create"),
+    ("expenses:category_edit", FORM, EXPENSES, "categories", "update"),
+)
+
 ROUTE_ACTIONS = build_route_index(
-    INVENTORY_ROUTES + CATALOG_ROUTES + SALES_ROUTES + PURCHASING_ROUTES + CUSTOMER_ROUTES
+    INVENTORY_ROUTES + CATALOG_ROUTES + SALES_ROUTES + PURCHASING_ROUTES + CUSTOMER_ROUTES + EXPENSE_ROUTES
 )
 
 

@@ -22,6 +22,9 @@ class ExpenseForm(BootstrapFormMixin, forms.ModelForm):
     def __init__(self, *args, user, branch=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.user = user
+        if branch is not None:
+            # Never render a raw media URL for an existing receipt.
+            self.fields["receipt"].widget = forms.FileInput(attrs={"class": "form-control"})
         stores = Store.objects.filter(is_active=True)
         stores = stores.filter(pk=branch.pk) if branch is not None else scope_store(stores, user, "pk")
         self.fields["store"].queryset = stores
