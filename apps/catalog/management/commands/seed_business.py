@@ -37,7 +37,7 @@ class Command(BaseCommand):
                 self.stdout.write(f"Products to create {len(pending)} / already seeded {limit - len(pending)}")
                 self.stdout.write(f"Opening movements {len(pending)} / expiry batches {sum(bool(i.row[-1]) for i in pending)}")
                 self.stdout.write(f"Suppliers {suppliers} / customers {len(contacts) - suppliers}")
-                self.stdout.write(f"New shared categories, subcategories, brands and units combined {len(missing)}")
+                self.stdout.write(f"New business categories, subcategories, brands and units combined {len(missing)}")
                 if pending:
                     self.stdout.write(f"SKU range {pending[0].sku} to {pending[-1].sku}")
                 if write:

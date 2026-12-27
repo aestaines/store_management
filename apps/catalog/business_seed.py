@@ -17,7 +17,7 @@ from apps.suppliers.models import Supplier
 from .ean import check_digit
 from .models import Brand, Category, Product, ProductBarcode, ProductVariant, Subcategory, UnitConversion, UnitOfMeasurement
 from .seed_data.products import PRODUCTS
-from .seed_data.taxonomy import CATEGORIES, UNITS
+from .seed_data.taxonomy import BRANDS, CATEGORIES, UNITS
 from .seeding import EXEMPT_CATEGORIES, EXEMPT_SUBCATEGORIES, _purchase_rule
 
 
@@ -72,12 +72,12 @@ def samples(limit):
         yield Item(f"DEMO-{n:04d}", prefix + check_digit(prefix), 4 if n % 17 == 0 else 24, row)
 
 
-def references(items):
-    # Use existing shared reference data only if its meaning matches the sample.
+def references(items, business, *, full=False):
+    # Reference keys use the source taxonomy, while demo labels have a separate namespace.
     units = {abbr: (name, decimal) for name, abbr, decimal in UNITS}
     categories = {name: code for name, code, _ in CATEGORIES}
     specs = {}
-    for item in items:
+    for item in (() if full else items):
         category, sub, brand, _, unit, _, _ = item.row
         purchase, _ = _purchase_rule(category, sub, unit)
         for abbr in (unit, purchase):
@@ -89,11 +89,24 @@ def references(items):
         if brand:
             specs["brand", brand] = (Brand, dict(name=brand))
 
+    if full:
+        specs = {}
+        for name, abbr, decimal in UNITS:
+            specs["unit", abbr] = (UnitOfMeasurement, dict(
+                name="Demo " + name, abbreviation="sm" + abbr, allow_decimal=decimal))
+        for name, code, children in CATEGORIES:
+            specs["category", name] = (Category, dict(name="Demo " + name, code="SM" + code))
+            for child in children:
+                specs["sub", name, child] = (Subcategory, dict(name=child, category__name="Demo " + name))
+        for name in sorted(set(BRANDS) | {r[2] for r in PRODUCTS if r[2]}):
+            specs["brand", name] = (Brand, dict(name="Demo " + name))
+
     existing = {}
     for model in (UnitOfMeasurement, Category, Subcategory, Brand):
-        rows = model.objects.all()
         if model is Subcategory:
-            rows = rows.select_related("category")
+            rows = model.objects.filter(category__business_entity=business).select_related("category")
+        else:
+            rows = model.objects.filter(business_entity=business)
         for obj in rows:
             if model is Subcategory:
                 keys = [("sub", obj.category.name, obj.name)]
@@ -108,7 +121,11 @@ def references(items):
 
     refs, missing = {}, {}
     for key, (model, fields) in specs.items():
-        obj = existing.get(tuple(s.casefold() for s in key))
+        if model is Subcategory:
+            lookup = ("sub", fields["category__name"], fields["name"])
+        else:
+            lookup = (key[0], fields.get("abbreviation", fields["name"]))
+        obj = existing.get(tuple(s.casefold() for s in lookup))
         if model is Category:
             obj = obj or existing.get(("code", fields["code"].casefold()))
         if model is UnitOfMeasurement:
@@ -116,14 +133,14 @@ def references(items):
         if obj is None:
             missing[key] = (model, fields)
         elif not obj.is_active or any(getattr(obj, k) != value for k, value in fields.items() if "__" not in k):
-            raise CommandError(f"Inactive or conflicting shared reference {key}. No changes made.")
+            raise CommandError(f"Inactive or conflicting business reference {key}. No changes made.")
         else:
             refs[key] = obj
     return refs, missing
 
 
-def plan(business, warehouse, limit):
-    items = list(samples(limit))
+def plan(business, warehouse, limit, *, store_items=None):
+    items = list(samples(limit) if store_items is None else store_items)
     skus = [i.sku for i in items]
     codes = [i.barcode for i in items]
     variants = ProductVariant.objects.filter(product__business_entity=business)
@@ -154,7 +171,7 @@ def plan(business, warehouse, limit):
                                             movement_type=StockMovement.Type.OPENING, variant_id__in=[v.pk for v in existing.values()]).values("variant_id").distinct().order_by()
     if previous.count() != len(existing):
         raise CommandError("Existing sample products lack matching opening entries at this location.")
-    refs, missing = references(pending)
+    refs, missing = references(pending, business, full=store_items is not None)
     contacts = []
     for model, names in ((Supplier, SUPPLIERS), (Customer, CUSTOMERS)):
         for name in names:
@@ -172,6 +189,8 @@ def apply_plan(business, warehouse, pending, refs, missing, contacts):
     for key, (model, fields) in missing.items():
         if model is Subcategory:
             fields = dict(name=key[2], category=refs["category", key[1]])
+        else:
+            fields = dict(fields, business_entity=business)
         refs[key] = model.objects.create(**fields)
     for model, name in contacts:
         model.objects.create(name=name, business_entity=business, notes=MARK)
