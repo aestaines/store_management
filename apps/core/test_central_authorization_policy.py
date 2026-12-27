@@ -13,6 +13,7 @@ from . import test_action_authorization as fixtures
 from .action_registry import CATALOG
 from .authorization_scope import valid_scope_id
 from .page_authorization import resolve_page_access
+from .page_registry import BY_KEY, Page
 from .models import (
     RegisteredModule,
     RegisteredPage,
@@ -64,10 +65,15 @@ class CentralAuthorizationPolicyTests(TestCase):
             key="aes.retail.expenses",
             defaults=dict(plugin="aes.retail", definition={}, available=True, enabled=True),
         )
+        # Use a registered but unclassified fixture that cannot graduate into a live feature.
+        probe = Page("settings.review_probe", expenses.pk, "Review probe", ("expenses:review_probe",))
+        definitions = {**BY_KEY, probe.key: probe}
+        for target in ("apps.core.page_authorization.BY_KEY", "apps.core.page_security_policy.BY_KEY"):
+            self.enterContext(patch(target, definitions))
         self.unreviewed_page = RegisteredPage.objects.create(
-            key="settings.expense_categories",
+            key=probe.key,
             module=expenses,
-            label="Expense categories",
+            label=probe.label,
             is_active=True,
         )
 
@@ -172,9 +178,9 @@ class CentralAuthorizationPolicyTests(TestCase):
             page=self.unreviewed_page,
             is_allowed=True,
         )
-        self.assertFalse(
-            self.page(page_key=self.unreviewed_page.pk).granted
-        )
+        decision = self.page(page_key=self.unreviewed_page.pk)
+        self.assertFalse(decision.granted)
+        self.assertEqual(decision.reason, "page_requires_review")
 
     def test_invalid_business_identifiers_denied(self):
         for value in (True, -1, "1", 2**63):

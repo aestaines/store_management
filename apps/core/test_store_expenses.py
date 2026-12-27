@@ -103,6 +103,15 @@ class StoreExpenseTests(TestCase):
         self.assertTrue(ExpenseCategory.objects.filter(business_entity=self.business, name=self.foreign.name).exists())
         self.assertEqual(self.client.get(reverse("expenses:category_edit", args=[self.local.pk])).status_code, 403)
 
+    def test_old_cashier_links_require_reviewed_access_and_current_branch(self):
+        alias = reverse("accounts:branch_records", args=["expenses"])
+        create = reverse("accounts:staff_expense")
+        self.assertEqual(self.client.get(alias, {"branch": self.branch.pk}).status_code, 403)
+        self.allow("records")
+        self.assertRedirects(self.client.get(alias, {"branch": self.branch.pk}), reverse("expenses:expense_list"))
+        self.assertEqual(self.client.get(alias, {"branch": self.sibling.pk}).status_code, 403)
+        self.assertEqual(self.client.get(create, {"branch": self.branch.pk}).status_code, 403)
+
     def test_expense_setup_does_not_grant_access(self):
         out = StringIO()
         call_command("prepare_store_expenses", stdout=out)
