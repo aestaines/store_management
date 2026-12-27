@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=2">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=3">{% endblock %}
 {% block topbar_extra %}
   <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
@@ -164,24 +164,45 @@
     <strong id="mobileCartToggleTotal">₱0.00</strong>
   </button>
 </div>
-<dialog id="saleComplete" class="rounded-4 shadow border bg-body text-body p-0" aria-labelledby="saleHeading">
-  <div class="p-3">
-    <div class="d-flex align-items-center justify-content-between">
-      <h2 id="saleHeading" class="h5 mb-0"><i class="fa-solid fa-circle-check text-success me-2"></i>Sale complete</h2>
-      <button type="button" class="btn-close" aria-label="Close receipt" id="closeReceipt"></button>
+<dialog id="saleComplete" aria-labelledby="saleHeading" aria-describedby="drawerReminder"
+        class="rounded-4 shadow border bg-body text-body p-0">
+  <div class="drawer-summary">
+    <div class="drawer-meta">
+      <span class="badge rounded-pill text-success-emphasis bg-success-subtle px-3 py-2"><i class="fa-solid fa-check me-1"></i>Sale complete</span>
+      <span id="saleNumber" class="small text-body-secondary"></span>
     </div>
-    <div id="saleNumber" class="small text-body-secondary mt-1"></div>
-    <div class="d-flex justify-content-between mt-3 rounded-3 bg-body-tertiary p-2">
-      <div>Total<strong class="d-block fs-5" id="paidTotal"></strong></div>
-      <div class="text-end">Change due<strong class="d-block fs-4 text-success-emphasis" id="paidChange"></strong></div>
+    <svg id="drawerArt" viewBox="0 0 200 104" aria-hidden="true" focusable="false">
+      <ellipse cx="100" cy="93" rx="86" ry="9" fill="currentColor" opacity=".09"/>
+      <rect x="35" y="10" width="130" height="55" rx="9" fill="#475976"/>
+      <rect x="40" y="15" width="120" height="33" rx="5" fill="#19283e"/>
+      <rect x="48" y="21" width="44" height="20" rx="3" fill="#99f6d1"/>
+      <path d="m62 31 5 5 11-11" stroke="#08624c" fill="none" stroke-width="3" stroke-linecap="round"/>
+      <path d="M103 25h8m6 0h8m6 0h8m-36 11h8m6 0h8m6 0h8" stroke="#b5c5dd" stroke-width="5" stroke-linecap="round"/>
+      <rect x="145" y="22" width="8" height="17" rx="2" fill="#35d494"/>
+      <path d="M35 49h130l21 27v13q0 6-6 6H20q-6 0-6-6V76Z" fill="#425877"/>
+      <path d="M39 52h122l17 23H22Z" fill="#122137"/>
+      <path d="M41 55h26l-5 17H30Zm30 0h26v17H66Zm30 0h26l5 17h-31Z" fill="#56d5a0"/>
+      <path d="M46 56h14l-4 15H38Zm31 0h13v15H74Zm31 0h12l4 15h-16Z" fill="#b1f5ce"/>
+      <g fill="#ffce63" stroke="#d88b22" stroke-width="1.5">
+        <ellipse cx="145" cy="60" rx="8" ry="5"/><ellipse cx="157" cy="67" rx="9" ry="5"/><ellipse cx="142" cy="69" rx="7" ry="4"/>
+      </g>
+      <rect x="14" y="77" width="172" height="18" rx="5" fill="#647e9e"/>
+      <rect x="79" y="81" width="42" height="7" rx="3.5" fill="#203249"/>
+      <path d="M18 22v14m-7-7h14m155-19v12m-6-6h12" stroke="#22bc89" stroke-width="4" stroke-linecap="round"/>
+    </svg>
+    <h2 id="saleHeading" class="h4 fw-bold mb-1" tabindex="-1" autofocus></h2>
+    <p id="drawerReminder" class="text-body-secondary small mb-3"></p>
+    <div class="drawer-amounts rounded-3 bg-body-tertiary">
+      <div>Sale total<strong id="paidTotal"></strong></div>
+      <div id="cashRow">Cash received<strong id="cashReceived"></strong></div>
+      <div id="changeRow" class="border-top">Change due<strong id="paidChange" class="text-success-emphasis"></strong></div>
     </div>
-    <div id="drawerReminder" class="small mt-2">Give any change and close the cash drawer before the next sale.</div>
-    <div id="receiptStatus" role="status" class="small mt-2 text-body-secondary"></div>
+    <div id="receiptStatus" role="status" class="small text-body-secondary"></div>
   </div>
-  <iframe id="receiptPaper" title="Receipt preview" class="border-0" hidden></iframe>
-  <div class="d-flex gap-2 p-3 border-top">
-    <button type="button" id="printReceipt" class="btn btn-outline-primary flex-fill">Print receipt</button>
-    <button type="button" id="nextSale" class="btn btn-success flex-fill" autofocus>Next sale <i class="fa-solid fa-arrow-right ms-1"></i></button>
+  <iframe id="receiptPaper" title="Receipt for printing" aria-hidden="true" tabindex="-1" hidden></iframe>
+  <div class="drawer-actions bg-body">
+    <button type="button" id="nextSale" class="btn btn-primary fw-semibold">Start new sale <i class="fa-solid fa-arrow-right ms-2"></i></button>
+    <button type="button" id="printReceipt" class="btn btn-outline-secondary">Print receipt</button>
   </div>
 </dialog>
 <dialog id="posLineInfo" aria-labelledby="posLineTitle" class="rounded-3 border p-3 bg-body text-body">
@@ -215,5 +236,5 @@
 {{ config|json_script:"pos-config" }}
 {% endblock %}
 {% block extra_js %}
-<script src="{% static 'js/pos.js' %}?v=30"></script>
+<script src="{% static 'js/pos.js' %}?v=31"></script>
 {% endblock %}

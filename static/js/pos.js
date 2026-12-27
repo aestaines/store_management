@@ -37,7 +37,7 @@
     }
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !document.fullscreenElement && !$('posLineInfo').open) setFocusMode(false);
+    if (event.key === 'Escape' && !document.fullscreenElement && !$('posLineInfo').open && !$('saleComplete').open) setFocusMode(false);
   });
 
   let activeTerminal = null;
@@ -1213,9 +1213,9 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     if (paper.hidden) loadPaper(completedSale);
     else printPaper();
   });
-  for (const id of ['nextSale', 'closeReceipt']) {
-    $(id).addEventListener('click', () => complete.close());
-  }
+  // A scanner can send Enter or Escape while the cashier is counting change.
+  complete.addEventListener('cancel', event => event.preventDefault());
+  $('nextSale').addEventListener('click', () => complete.close());
   complete.addEventListener('close', () => {
     completedSale = null;
     paper.hidden = true;
@@ -1223,7 +1223,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     if (activeTerminal) $('scan').focus();
   });
 
-  function finishSale(sale, cash) {
+  function finishSale(sale) {
     const resumed = !!holdId;
     clearTimeout(st);
     clearTimeout(ct);
@@ -1246,7 +1246,14 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     $('saleNumber').textContent = 'Receipt ' + sale.number;
     $('paidTotal').textContent = money(Number(sale.total));
     $('paidChange').textContent = money(Number(sale.change));
-    $('drawerReminder').hidden = !cash;
+    const cash = Number(sale.cash_received);
+    $('drawerArt').toggleAttribute('hidden', !cash);
+    $('cashRow').hidden = $('changeRow').hidden = !cash;
+    $('cashReceived').textContent = money(cash);
+    $('saleHeading').textContent = cash ? 'Cash drawer open' : 'Payment complete';
+    $('drawerReminder').textContent = !cash ? 'You can start the next sale when ready.'
+      : Number(sale.change) > 0 ? 'Put the cash away and give the customer their change.'
+      : 'Exact cash received. Put the payment away before starting the next sale.';
     complete.showModal();
     loadPaper(sale);
   }
@@ -1289,7 +1296,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
       const r = await post(cfg.urls.checkout, payload());
 
       if (r.ok && r.data.ok) {
-        saved = {sale: r.data, cash: activePayments.some(p => p.method === 'cash')};
+        saved = r.data;
       } else {
         showError(r.data.error || 'The sale could not be confirmed.');
       }
@@ -1299,7 +1306,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     $('posWorkspace').inert = false;
     busy = false;
     $('chargeBtn').innerHTML = '<i class="fa-solid fa-print me-1"></i>Charge &amp; print receipt';
-    if (saved) finishSale(saved.sale, saved.cash);
+    if (saved) finishSale(saved);
     else render();
   });
   $('holdBtn').addEventListener('click', async function () {

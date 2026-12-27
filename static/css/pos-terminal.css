@@ -71,7 +71,25 @@ body.pos-expanded .main { margin-left:0 !important; }
   #posCheckoutPanel :is(.pos-checkout-actions,.pos-totals) { position:static; }
 }
 
-#saleComplete { width:min(26rem,96vw); max-height:94dvh; overflow:auto; }
-#saleComplete::backdrop { background:rgb(0 0 0 / .56); }
-#receiptPaper { width:100%; height:clamp(8rem, 94dvh - 19rem, 26rem); background:#eee; }
-#saleComplete > :last-child { position:sticky; bottom:0; background:var(--bs-body-bg); }
+#saleComplete { width:min(28rem,94vw); max-height:94dvh; overflow:auto; text-align:center; }
+#saleComplete::backdrop { background:rgb(8 14 26 / .72); backdrop-filter:blur(4px); }
+.drawer-summary { padding:1.25rem 1.4rem 0; }
+.drawer-meta, .drawer-amounts > div { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; }
+#saleNumber { overflow-wrap:anywhere; }
+#drawerArt { display:block; width:10rem; margin:.9rem auto; }
+#drawerArt[hidden] { display:none; }
+#drawerArt[hidden] + h2 { margin-top:1.5rem; }
+#saleHeading { outline:none; }
+.drawer-amounts { padding:.75rem 1rem; font-variant-numeric:tabular-nums; }
+.drawer-amounts > div { padding:.2rem 0; }
+.drawer-amounts strong { overflow-wrap:anywhere; }
+#changeRow { margin-top:.45rem; padding-top:.55rem; font-weight:600; }
+#paidChange { font-size:clamp(1.55rem,6vw,2rem); line-height:1.2; }
+#receiptStatus:not(:empty) { margin-top:.65rem; }
+#receiptPaper { position:absolute; width:1px; height:1px; clip-path:inset(50%); border:0; pointer-events:none; }
+.drawer-actions { position:sticky; bottom:0; padding:1rem 1.4rem 1.25rem; display:grid; gap:.6rem; }
+.drawer-actions .btn { min-height:2.7rem; }
+@media(max-height:580px) {
+  #drawerArt { width:6rem; margin:.35rem auto; }
+  .drawer-actions { position:static; }
+}

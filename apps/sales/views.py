@@ -547,7 +547,12 @@ def api_checkout(request):
             terminal_token=request.session.get("pos_terminal_token"))
     except (SaleError, StockError, InvalidOperation) as exc:
         return JsonResponse({"error": str(exc)}, status=400)
+    cash_received = sum(
+        (payment.tendered if payment.tendered is not None else payment.amount)
+        for payment in sale.payments.filter(method=Payment.Method.CASH)
+    )
     return JsonResponse({"ok": True, "number": sale.number, "duplicate": not created,
+                         "cash_received": str(cash_received),
                          "total": str(sale.total), "change": str(sale.change_given or 0),
                          "receipt_url": reverse("sales:receipt", args=[sale.pk]) + "?print=1"})
 

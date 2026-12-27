@@ -587,7 +587,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         if (url === 'charge') {
                             window.sales.push(JSON.parse(options.body));
                             return {ok:true, json:async () => ({ok:true, number:'TEST-001',
-                                receipt_url:'/test-paper?print=1', total:'997.50', change:'2.50'})};
+                                receipt_url:'/test-paper?print=1', total:'997.50', cash_received:'1000', change:'2.50'})};
                         }
                         if (url === location.origin + '/test-paper') {
                             if (window.failPaper) return {ok:false};
@@ -644,6 +644,15 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.locator("#chargeBtn").click()
                 expect(page.locator("#saleComplete")).to_be_visible()
                 expect(page.locator("#paidChange")).to_have_text("₱2.50")
+                expect(page.locator("#cashReceived")).to_have_text("₱1,000.00")
+                expect(page.locator("#saleHeading")).to_have_text("Cash drawer open")
+                expect(page.locator("#drawerArt")).to_be_visible()
+                page.keyboard.press("Enter")
+                page.keyboard.press("Escape")
+                page.mouse.click(8, 8)
+                expect(page.locator("#saleComplete")).to_be_visible()
+                page.locator("#scan").evaluate("el => el.focus()")
+                expect(page.locator("#scan")).not_to_be_focused()
                 expect(page.frame_locator("#receiptPaper").locator(".receipt")).to_contain_text("TEST-001")
                 expect(page.locator("#printReceipt")).to_have_text("Print again")
                 page.locator("#printReceipt").click()
@@ -664,7 +673,11 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.locator("#printReceipt").click()
                 expect(page.locator("#printReceipt")).to_have_text("Print again")
                 page.keyboard.press("Escape")
-                expect(page.locator("#scan")).to_be_focused()
+                expect(page.locator("#saleComplete")).to_be_visible()
+                page.set_viewport_size({"width": 390, "height": 800})
+                expect(page.locator("#nextSale")).to_be_in_viewport()
+                page.locator("#nextSale").click()
+                expect(page.locator("#saleComplete")).not_to_be_visible()
                 expect(page).to_have_url(pos)
                 self.assertEqual(page.evaluate("window.acquires"), 1)
                 self.assertEqual(page.evaluate("window.prints"), 3)
