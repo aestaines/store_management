@@ -24,6 +24,9 @@ INVENTORY = "aes.retail.inventory"
 
 INVENTORY_ACTIONS = (
     ActionContract(INVENTORY, "stock", "view", "View stock"),
+    ActionContract(INVENTORY, "stock", "view_cost", "View stock valuation"),
+    ActionContract(INVENTORY, "stock", "export", "Export stock overview"),
+    ActionContract(INVENTORY, "movements", "export", "Export stock movements"),
     ActionContract(INVENTORY, "stock", "adjust", "Adjust stock"),
     ActionContract(INVENTORY, "movements", "view", "View stock movements"),
     ActionContract(INVENTORY, "transfers", "view", "View stock transfers"),

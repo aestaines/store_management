@@ -41,7 +41,7 @@ PAGE_ACTION_BINDINGS = (
         "inventory.overview",
         INVENTORY,
         "stock",
-        ("view",),
+        ("view", "view_cost", "export"),
     ),
     (
         "inventory.adjustments",
@@ -53,7 +53,7 @@ PAGE_ACTION_BINDINGS = (
         "inventory.movements",
         INVENTORY,
         "movements",
-        ("view",),
+        ("view", "export"),
     ),
     (
         "inventory.transfers",

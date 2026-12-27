@@ -212,3 +212,77 @@ class StoreInventoryTests(TestCase):
         local.refresh_from_db()
         self.assertEqual(local.status, "cancelled")
         self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 3)
+
+
+    def grant_report(self, resource, code):
+        action, _ = CapabilityAction.objects.get_or_create(code=code, defaults={"name": code})
+        cap, _ = ResourceCapability.objects.update_or_create(
+            resource=ModuleResource.objects.get(module=self.module, code=resource),
+            action=action, defaults={"is_active": True})
+        return JobPositionCapability.objects.create(position=self.position, capability=cap)
+
+    def test_reporting_is_filtered_and_cost_requires_its_own_grant(self):
+        self.assertEqual(self.client.get(self.url, {"format": "csv"}).status_code, 403)
+        self.grant_report("stock", "export")
+        response = self.client.get(self.url, {"format": "csv"})
+        self.assertContains(response, "PIL-LOCAL")
+        self.assertNotContains(response, "PIL-FOREIGN")
+        self.assertNotContains(response, "Value (cost)")
+        self.assertNotContains(self.client.get(self.url, {"format": "csv", "q": "absent"}), "PIL-LOCAL")
+        grant = self.grant_report("stock", "view_cost")
+        self.assertContains(self.client.get(self.url), "15.00")
+        self.assertContains(self.client.get(self.url, {"format": "csv"}), "Value (cost)")
+        grant.delete()
+        self.assertNotContains(self.client.get(self.url), "Value (cost)")
+        self.assertEqual(self.client.get(self.url, {"format": "xlsx", "warehouse": self.sibling_warehouse.pk}).status_code, 403)
+
+    def test_balance_history_and_exports_respect_independent_grants(self):
+        from apps.inventory.models import StockMovement
+        params = {"detail": self.variant.pk}
+        response = self.client.get(self.url, params)
+        self.assertNotContains(response, "Ledger check")
+        self.assertEqual(len(response.context["rows"]), 1)
+        foreign = StockLevel.objects.exclude(variant=self.variant).get(warehouse=self.warehouse)
+        self.assertEqual(self.client.get(self.url, {"detail": foreign.variant_id}).status_code, 403)
+        route = "inventory:movement_list"
+        self.grant_tool(route)
+        self.assertContains(self.client.get(self.url, params), "No history")
+        for wh, qty in ((self.warehouse, 3), (self.sibling_warehouse, 91)):
+            StockMovement.objects.create(warehouse=wh, variant=self.variant, movement_type="opening",
+                                         quantity=qty, balance_after=qty, reference_label=wh.code)
+        self.assertContains(self.client.get(self.url, params), "Matched")
+        StockMovement.objects.filter(warehouse=self.warehouse).update(balance_after=7)
+        self.assertEqual(self.client.get(self.url, params).context["rows"][0]["status"], "Review")
+        self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 3)
+        url = reverse(route)
+        self.assertEqual(self.client.get(url, {"format": "csv"}).status_code, 403)
+        self.grant_report("movements", "export")
+        self.assertNotContains(self.client.get(url, {"format": "csv"}), self.sibling_warehouse.code)
+        self.assertTrue(self.client.get(url, {"format": "xlsx"}).content.startswith(b"PK"))
+
+    def test_location_codes_are_branch_local(self):
+        from apps.stores.forms import WarehouseForm
+        data = {"name": "Overflow", "code": " ovf ", "kind": "warehouse", "is_active": True}
+        for store in (self.branch, self.sibling):
+            form = WarehouseForm({**data, "store": store.pk})
+            self.assertTrue(form.is_valid(), form.errors)
+            self.assertEqual(form.save().code, "OVF")
+        duplicate = WarehouseForm({**data, "name": "Another", "code": "OVF", "store": self.branch.pk})
+        self.assertIn("code", duplicate.errors)
+
+    def test_count_filter_and_expiry_search(self):
+        from datetime import date, timedelta
+        from apps.inventory.models import Batch
+        self.grant_tool("inventory:count_list")
+        self.grant_tool("inventory:expiry")
+        StockCount.objects.create(warehouse=self.warehouse, number="CNT-A", note="aisle")
+        StockCount.objects.create(warehouse=self.warehouse, number="CNT-B", note="aisle", status="cancelled")
+        response = self.client.get(reverse("inventory:count_list"), {"q": "aisle", "status": "open"})
+        self.assertContains(response, "CNT-A")
+        self.assertNotContains(response, "CNT-B")
+        batch = Batch.objects.create(variant=self.variant, batch_number="FIND-LOT",
+                                     expiry_date=date.today() + timedelta(days=3))
+        StockLevel.objects.create(variant=self.variant, warehouse=self.warehouse, batch=batch, quantity=1)
+        url = reverse("inventory:expiry")
+        self.assertContains(self.client.get(url, {"q": "FIND"}), "FIND-LOT")
+        self.assertNotContains(self.client.get(url, {"q": "absent"}), "FIND-LOT")

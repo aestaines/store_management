@@ -40,6 +40,10 @@
 <div class="card mb-4">
   <div class="card-body">
     <form method="get" class="row g-2 align-items-end">
+      <div class="col-12">
+        <label class="form-label small fw-semibold" for="expirySearch">Product, SKU or batch</label>
+        <input type="search" class="form-control" id="expirySearch" name="q" value="{{ q }}" placeholder="Search expiry records">
+      </div>
       <div class="col-12 col-md-4 col-xl-3">
         <label class="form-label small fw-semibold" for="expiryStore">Store</label>
         <select class="form-select" id="expiryStore" name="store" onchange="document.getElementById('expiryCategory').value=''; document.getElementById('expiryWarehouse').value=''; this.form.submit();">

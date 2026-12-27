@@ -41,8 +41,30 @@ def count_contracts(action):
     return tuple(action_for(INVENTORY, "counts", code) for code in COUNT_ACTIONS[action])
 
 
+def reporting_contracts():
+    return tuple(action_for(INVENTORY, resource, code) for resource, code in (
+        ("stock", "view_cost"), ("stock", "export"), ("movements", "export"),
+    ))
+
+
+def report_allowed(request, resource, code):
+    # Called inside the overview or movements runtime transaction.
+    workspace = getattr(request, "inventory_overview_workspace", None)
+    if not workspace or not enabled():
+        return False
+    contract = action_for(INVENTORY, resource, code)
+    if contract not in reporting_contracts():
+        return False
+    return resolve_combined_actions(
+        actor=request.user, business_id=workspace.business_id, branch_id=workspace.branch_id,
+        page_key="inventory.overview" if resource == "stock" else "inventory.movements",
+        contracts=(action_for(INVENTORY, resource, "view"), contract),
+    ).granted
+
+
 def reviewed_keys():
     keys = {c.key for route in ROUTES for c in operation(route, "GET")[1]}
+    keys.update(c.key for c in reporting_contracts())
     return keys | {c.key for action in COUNT_ACTIONS for c in count_contracts(action)}
 
 

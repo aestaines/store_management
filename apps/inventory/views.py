@@ -4,14 +4,14 @@ from decimal import Decimal
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Case, Count, DecimalField, ExpressionWrapper, F, Q, Value, When, CharField
+from django.db.models import Case, Count, Sum, DecimalField, ExpressionWrapper, F, Q, Value, When, CharField
 from django.shortcuts import get_object_or_404, redirect, render
 from django.http import HttpResponse
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from apps.accounts.tenant_access import tenant_stores, tenant_warehouses
-from apps.catalog.models import Category, ProductBarcode, ProductVariant
+from apps.catalog.models import Brand, Subcategory, Category, ProductBarcode, ProductVariant
 from apps.core.authorization_scope import valid_scope_id
 from apps.core import store_inventory
 from apps.core.crud import render_list
@@ -21,7 +21,7 @@ from apps.core.tables import Column, choice_filter
 from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines, paginate
 from apps.core.exporting import export_response
 
-from . import services
+from . import reporting, services
 from .forms import AdjustForm, CountForm, TransferForm
 from .models import StockCount, StockCountItem, StockMovement, StockTransfer, StockTransferItem
 from .selectors import expiring_levels, inventory_valuation, matching_stock, variant_stock_total
@@ -48,7 +48,7 @@ def _inventory_filters(request):
     if workspace is not None:
         # Neither querystring identifiers nor primary/POS assignments can
         # widen the selected operational branch.
-        if any(len(request.GET.getlist(key)) > 1 for key in ("store", "warehouse", "category")):
+        if any(len(request.GET.getlist(key)) > 1 for key in ("store", "warehouse", "category", "subcategory", "brand", "variant", "detail")):
             raise PermissionDenied("Ambiguous inventory scope.")
         stores = stores.filter(pk=workspace.branch_id, business_entity_id=workspace.business_id)
         _selected(request, "store", stores)
@@ -104,6 +104,27 @@ def overview(request):
         qs = qs.filter(qty__lte=0)
     elif level == "in":
         qs = qs.filter(qty__gt=0)
+    workspace = getattr(request, "inventory_overview_workspace", None)
+    full = pilot and store_inventory.enabled()
+    extra_filters = []
+    if full:
+        brands = Brand.objects.filter(business_entity_id=workspace.business_id,
+                                      pk__in=variants.order_by().values("product__brand_id"))
+        subs = Subcategory.objects.filter(category__in=categories, pk__in=variants.filter(
+            product__subcategory__category_id=F("product__category_id"),
+        ).order_by().values("product__subcategory_id")).select_related("category")
+        if request.GET.get("category"):
+            subs = subs.filter(category_id=request.GET["category"])
+        if _selected(request, "brand", brands):
+            qs = qs.filter(product__brand_id=request.GET["brand"])
+        if _selected(request, "subcategory", subs):
+            qs = qs.filter(product__subcategory_id=request.GET["subcategory"],
+                           product__subcategory__category_id=F("product__category_id"))
+        extra_filters = [
+            choice_filter(request, "subcategory", "All subcategories",
+                          [(s.pk, f"{s.category.name} / {s.name}") for s in subs]),
+            choice_filter(request, "brand", "All brands", brands.values_list("pk", "name")),
+        ]
     columns = [
         Column("SKU", "sku", "badge"), 
         Column("Product", "display_name"), Column("Category", "product.category.name"),
@@ -112,18 +133,38 @@ def overview(request):
         Column("Level", "state", "badge")
     ]
     summary = []
-    if pilot:
+    cost = (store_inventory.report_allowed(request, "stock", "view_cost") if pilot
+            else request.user.has_perm("accounts.view_cost_price"))
+    if pilot and not cost:
         qs = qs.defer("cost_price")
-    if not pilot and request.user.has_perm("accounts.view_cost_price"):
+    if cost:
         qs = qs.annotate(value=ExpressionWrapper(
             F("qty") * F("cost_price"), output_field=DecimalField(max_digits=26, decimal_places=7),
         ))
         columns.insert(5, Column("Value (cost)", "value", "money", "end"))
         store = allowed_stores.filter(pk=store_id).first() if store_id else None
         symbol = store.currency_symbol if store else "₱"
-        total = inventory_valuation(warehouses=scope)
+        total = (qs.aggregate(total=Sum("value"))["total"] or 0) if pilot else inventory_valuation(warehouses=scope)
         summary.append(("Stock value at cost", f"{symbol}{total:,.2f}"))
     
+    qs = qs.order_by("product__name", "name", "pk")
+    toolbar = reporting.downloads(request, "stock")
+    if request.GET.get("format"):
+        return reporting.stock_file(request.GET["format"], qs, cost)
+    adjust = store_inventory.visible(request.user, workspace, "inventory:adjust") if full else False
+    if full:
+        review = store_inventory.visible(request.user, workspace, "inventory:movement_list")
+        if _selected(request, "detail", qs):
+            return reporting.balances(request, get_object_or_404(qs, pk=request.GET["detail"]),
+                                      scope, review, adjust)
+        for permitted, route, label, icon in (
+            (review, "inventory:movement_list", "Movements", "fa-arrow-right-arrow-left"),
+            (store_inventory.visible(request.user, workspace, "inventory:expiry"),
+             "inventory:expiry", "Expiry", "fa-hourglass-half"),
+        ):
+            if permitted:
+                toolbar.append({"url": route, "label": label, "icon": icon,
+                                "query": f"?warehouse={wh_id}" if wh_id else ""})
     filters = [
             {
                 "name": "store",
@@ -157,15 +198,19 @@ def overview(request):
             }
     ]
 
+    if full:
+        filters[2].update(auto_submit=True, clear_field="subcategory")
+        filters[3:3] = extra_filters
     return render_list(
-        request, 
-        qs.order_by("product__name", "name"), 
+        request,
+        qs,
+        stock_details=full,
         title="Stock overview (pilot)" if pilot else "Stock overview",
         icon="fa-boxes-stacked", 
         per_page=30,
         search_placeholder="Search name, SKU or barcode", 
         summary=summary,
-        toolbar=[] if pilot else [
+        toolbar=toolbar if pilot else [
             {
                 "url": "inventory:movement_list", 
                 "icon": "fa-arrow-right-arrow-left", 
@@ -177,7 +222,7 @@ def overview(request):
                 "label": "Expiry"
             }
         ],
-        create_url=reverse("inventory:adjust") if not pilot and request.user.has_perm(MANAGE) else None, create_label="Adjust stock",
+        create_url=reverse("inventory:adjust") if adjust or (not pilot and request.user.has_perm(MANAGE)) else None, create_label="Adjust stock",
         filters=filters,
         # filters=[choice_filter(request, "store", "All Store", Store.objects.values_list("pk", "name")),
         #          choice_filter(request, "warehouse", "All locations", filtered_warehouses),
@@ -203,6 +248,9 @@ def movement_list(request):
         "created_by",
     )
     qs = qs.filter(matching_stock(), warehouse__store__in=stores)
+    if getattr(request, "inventory_overview_workspace", None):
+        qs = qs.filter(warehouse__in=warehouses)
+    qs = qs.select_related("batch").defer("unit_cost", "variant__cost_price")
     # qs = scope_store(StockMovement.objects.select_related(
     #     "warehouse", "variant", "variant__product", "variant__product__base_unit", "created_by"), request.user, "warehouse__store")
     
@@ -215,7 +263,7 @@ def movement_list(request):
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(Q(variant__product__name__icontains=q) | Q(variant__sku__icontains=q)
-                       | Q(reference_label__icontains=q) | Q(note__icontains=q))
+                       | Q(batch__batch_number__icontains=q) | Q(reference_label__icontains=q) | Q(note__icontains=q))
         
     movement_type = request.GET.get("type")
     if movement_type:
@@ -227,21 +275,22 @@ def movement_list(request):
         if not (value.isascii() and value.isdecimal() and len(value) <= 19 and valid_scope_id(int(value))):
             raise PermissionDenied
         qs = qs.filter(variant_id=value)
-    start, end = parse_date(request.GET.get("from", "")), parse_date(request.GET.get("to", ""))
-    if start:
-        qs = qs.filter(created_at__gte=day_start(start))
-    if end:
-        qs = qs.filter(created_at__lt=next_day_start(end))
+    qs = _created_dates(request, qs)
+    toolbar = reporting.downloads(request, "movements")
+    if request.GET.get("format"):
+        return reporting.movement_file(request.GET["format"], qs)
     return render_list(
-        request, 
-        qs, 
-        title="Stock movements", 
+        request,
+        qs,
+        toolbar=toolbar,
+        movement_variant=request.GET.get("variant"),
+        title="Stock movements",
         icon="fa-arrow-right-arrow-left", 
         per_page=40, 
         date_filters=True,
         date_from=request.GET.get("from", ""), 
         date_to=request.GET.get("to", ""),
-        search_placeholder="Search product, SKU, reference or note",
+        search_placeholder="Search product, SKU, batch, reference or note",
         # filters=[choice_filter(request, "type", "All types", StockMovement.Type.choices),
         #          choice_filter(request, "warehouse", "All locations", allowed_warehouses(request.user).values_list("pk", "name"))],
         filters=[
@@ -269,6 +318,7 @@ def movement_list(request):
         columns=[Column("When", "created_at", "datetime"), 
                  Column("Location", "warehouse.name"),
                  Column("Product", "variant.display_name"), 
+                 Column("Batch", "batch.batch_number"),
                  Column("Type", "get_movement_type_display", "badge"),
                  Column("Change", "quantity", "qty", "end", suffix="variant.product.base_unit.abbreviation"),
                  Column("Balance", "balance_after", "qty", "end"), 
@@ -300,6 +350,11 @@ def adjust(request):
         field.queryset = field.queryset.filter(
             product__business_entity_id=workspace.business_id, product__is_active=True, is_active=True,
         ).order_by("product__name", "sku")
+        if request.method == "GET":
+            for key in ("variant", "warehouse"):
+                selected = _selected(request, key, form.fields[key].queryset)
+                if selected:
+                    form.initial[key] = selected
 
     if request.method == "POST" and form.is_valid():
         cd = form.cleaned_data
@@ -342,6 +397,18 @@ def _visible_transfers(user):
     ).select_related("from_warehouse__store", "to_warehouse__store", "created_by")
 
 
+def _created_dates(request, qs):
+    for key in ("from", "to"):
+        raw = request.GET.get(key)
+        if raw:
+            day = parse_date(raw)
+            if not day or day == dt.date.max or len(request.GET.getlist(key)) != 1:
+                return qs.none()
+            qs = (qs.filter(created_at__gte=day_start(day)) if key == "from"
+                  else qs.filter(created_at__lt=next_day_start(day)))
+    return qs
+
+
 @store_inventory.inventory_access("inventory:transfer_list", MANAGE)
 def transfer_list(request):
     workspace = getattr(request, "inventory_overview_workspace", None)
@@ -371,10 +438,11 @@ def transfer_list(request):
     can_create = can_open and (not workspace or store_inventory.visible(request.user, workspace, "inventory:transfer_create"))
     return render_list(
         request,
-        qs,
+        _created_dates(request, qs),
         title="Stock transfers",
+        date_filters=True, date_from=request.GET.get("from", ""), date_to=request.GET.get("to", ""),
         icon="fa-truck-ramp-box",
-        search_placeholder="Search transfer number",
+        search_placeholder="Search transfer number or note",
 
         create_url=None if not can_create else reverse("inventory:transfer_create"),
         create_label="New transfer",
@@ -520,6 +588,12 @@ def count_list(request):
     if warehouse_id:
         qs = qs.filter(warehouse_id=warehouse_id)
 
+    qs = _created_dates(request, qs)
+    q = request.GET.get("q", "").strip()
+    if q:
+        qs = qs.filter(Q(number__icontains=q) | Q(note__icontains=q))
+    if request.GET.get("status"):
+        qs = qs.filter(status=request.GET["status"])
     can_open = not workspace or store_inventory.visible(request.user, workspace, "inventory:count_detail")
     can_create = can_open and (not workspace or store_inventory.visible(request.user, workspace, "inventory:count_create"))
     return render_list(
@@ -527,7 +601,8 @@ def count_list(request):
         qs,
         title="Stock counts",
         icon="fa-clipboard-check",
-        searchable=False,
+        search_placeholder="Search count number or note",
+        date_filters=True, date_from=request.GET.get("from", ""), date_to=request.GET.get("to", ""),
 
         create_url=None if not can_create else reverse("inventory:count_create"),
         create_label="Start a count",
@@ -546,7 +621,8 @@ def count_list(request):
                 "label": "All warehouses",
                 "selected": warehouse_id or "",
                 "options": warehouses.values_list("pk", "name"),
-            }
+            },
+            choice_filter(request, "status", "All statuses", StockCount.Status.choices),
         ],
 
         columns=[
@@ -704,6 +780,10 @@ def _expiry_report_data(request):
     category_id = _selected(request, "category", categories)
     if category_id:
         levels = levels.filter(variant__product__category_id=category_id)
+    q = request.GET.get("q", "").strip()
+    if q:
+        levels = levels.filter(Q(variant__product__name__icontains=q)
+                               | Q(variant__sku__icontains=q) | Q(batch__batch_number__icontains=q))
     rows = []
     for level in levels:
         days_left = (level.batch.expiry_date - today).days
@@ -744,7 +824,7 @@ def _expiry_report_data(request):
         "warehouse_id": warehouse_id,
         "status": status,
         "rows": filtered,
-        "categories": categories, "category_id": category_id,
+        "categories": categories, "category_id": category_id, "q": q,
         "summary": summary,
     }
 

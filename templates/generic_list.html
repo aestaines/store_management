@@ -53,6 +53,7 @@
 {% if subtitle %}<p class="text-muted px-4">{{ subtitle }}</p>{% endif %}
 
   <form class="org-toolbar" method="get">
+    {% if movement_variant %}<input type="hidden" name="variant" value="{{ movement_variant }}">{% endif %}
     <input type="hidden" name="per_page" value="{{ per_page }}">
   {% if searchable %}<div class="org-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
     <input aria-label="{{ search_placeholder|default:'Search' }}" name="q" value="{{ q }}" class="form-control" placeholder="{{ search_placeholder }}"></div>{% endif %}
@@ -114,7 +115,11 @@
             {% if selectable %}<td><input class="form-check-input catalog-check" form="catalog-status" type="checkbox" aria-label="Select {{ obj.name }}" name="product_ids" value="{{ obj.pk }}"></td>{% endif %}
             {% for c in columns %}
               <td class="text-{{ c.align }}">
-                {% render_cell obj c %}
+                {% if stock_details and forloop.first %}
+                  <a href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.number }}&amp;detail={{ obj.pk }}" aria-label="Stock balances for {{ obj.sku }}">{{ obj.sku }}</a>
+                {% else %}
+                  {% render_cell obj c %}
+                {% endif %}
               </td>
             {% endfor %}
 
