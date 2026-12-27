@@ -85,6 +85,8 @@ def sales_view(route, legacy):
                 or set(kwargs) != ({"pk"} if route in PARENTS else set())
                 or ("pk" in kwargs and not valid_scope_id(kwargs["pk"]))):
             raise PermissionDenied
+        if any(len(request.GET.getlist(key)) != 1 for key in request.GET):
+            raise PermissionDenied
         if set(request.GET).intersection({
             "business", "business_id", "branch", "branch_id", "store", "store_id",
             "warehouse", "warehouse_id", "cashier_id", "user_id",

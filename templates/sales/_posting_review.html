@@ -1,0 +1,15 @@
+<div class="mx-4 mb-3 p-3 border rounded-3 d-flex align-items-center flex-wrap gap-3">
+  <div class="me-auto">
+    <strong class="d-block">Inventory posting</strong>
+    {% if not sales_posting.matched %}
+      <span class="text-warning-emphasis">Review the stock movements. Some quantities are missing or differ from this document.</span>
+    {% elif sales_posting.restock_skipped %}
+      <span class="text-body-secondary">No stock was returned to inventory.</span>
+    {% else %}
+      <span class="text-success-emphasis">Posted quantities match each product variant.</span>
+    {% endif %}
+  </div>
+  {% if sales_posting.number %}
+    <a class="btn btn-sm btn-outline-primary" href="{% url 'inventory:movement_list' %}?warehouse={{ sales_posting.location }}&amp;q={{ sales_posting.number|urlencode }}">Find stock movements</a>
+  {% endif %}
+</div>

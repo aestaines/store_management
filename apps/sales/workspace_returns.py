@@ -49,7 +49,8 @@ def dispatch_return(request, route, args, kwargs):
             or not request.resolver_match or request.resolver_match.view_name != route
             or set(kwargs) != ({"pk"} if create else set())
             or (create and not valid_scope_id(kwargs["pk"]))
-            or set(request.GET) - (set() if create or post else {"number", "page"})
+            or set(request.GET) - (set() if create or post else {"number", "page", "q", "status", "from", "to"})
+            or any(len(request.GET.getlist(key)) != 1 for key in request.GET)
             or (post and request.POST.getlist("workspace_revision") != [scope.revision])):
         raise PermissionDenied
     with authorized_runtime_transaction(
@@ -99,8 +100,26 @@ def queue(request, sales, scope, receipts, can_request):
         rows = rows.filter(requester=request.user)
     elif review and not allowed(request.user, scope, "view_branch"):
         rows = rows.filter(Q(requester=request.user) | Q(reviewer=request.user) | Q(decided=None))
+    from .workspace_reporting import local_dates
+    term = request.GET.get("q", "").strip()[:100]
+    if term:
+        rows = rows.filter(sale__number__icontains=term)
+    status = request.GET.get("status", "")
+    if status == "pending":
+        rows = rows.filter(decided=None, result=None)
+    elif status == "approved":
+        rows = rows.filter(result__isnull=False)
+    elif status == "rejected":
+        rows = rows.filter(decided__isnull=False, result=None)
+    elif status:
+        rows = rows.none()
+    rows, dates = local_dates(request, rows, "submitted")
     rows = rows.order_by("decided", "-pk")
+    query = request.GET.copy()
+    query.pop("page", None)
+    query.pop("number", None)
     return render(request, "sales/return_requests.html", {
+        "q": term, "status": status, "querystring": query.urlencode(), **dates,
         "requests": Paginator(rows, 20).get_page(request.GET.get("page")),
         "revision": scope.revision, "can_request": can_request, "review": review, "number": number,
     })

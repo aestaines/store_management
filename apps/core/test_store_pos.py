@@ -429,3 +429,23 @@ class StorePosTests(TestCase):
         self.client.post(self.switch, {"branch": primary.pk})
         self.assertEqual(self.post("checkout", self.data).status_code, 403)
         self.assertEqual(Sale.objects.count(), 1)
+
+
+    def test_receipt_shortcut_requires_checkout_and_original_cashier(self):
+        self.sales_access("transactions", "view_branch")
+        self.open_pos()
+        sale = Sale.objects.create(store=self.branch, warehouse=self.warehouse, cashier=self.staff,
+                                   subtotal=25, total=25, number="REPRINT-001")
+        detail = reverse("sales:sale_detail", args=[sale.pk])
+        receipt = reverse("sales:receipt", args=[sale.pk])
+        self.assertNotContains(self.client.get(detail), "View receipt")
+        grant = self.allow("checkout")
+        self.assertContains(self.client.get(detail), f'href="{receipt}"')
+        sale.cashier = self.owner
+        sale.save(update_fields=["cashier"])
+        self.assertNotContains(self.client.get(detail), "View receipt")
+        sale.cashier = self.staff
+        sale.save(update_fields=["cashier"])
+        grant.delete()
+        self.assertNotContains(self.client.get(detail), "View receipt")
+        self.assertEqual(self.client.get(receipt).status_code, 403)

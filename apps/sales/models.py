@@ -168,6 +168,10 @@ class InvoiceSeries(TimeStampedModel):
             ),
         ]
 
+    @property
+    def numbers_left(self):
+        return max(0, self.number_end - self.next_number + 1)
+
     @staticmethod
     def _scopes_overlap(left, right):
         if left.scope == InvoiceSeries.Scope.TAXPAYER or right.scope == InvoiceSeries.Scope.TAXPAYER:

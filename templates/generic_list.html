@@ -10,6 +10,9 @@
   <div class="org-heading">
     <h2>{{ title }} <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
   <div class="d-flex gap-2 flex-wrap">
+    {% if sales_receipt %}
+      <a href="{{ sales_receipt }}" class="btn btn-outline-primary"><i class="fa-solid fa-receipt me-2"></i>View receipt</a>
+    {% endif %}
     {% for t in toolbar %}
       {% if t.dropdown %}
         <div class="dropdown">
@@ -52,6 +55,7 @@
 </div>
 {% if subtitle %}<p class="text-muted px-4">{{ subtitle }}</p>{% endif %}
 
+  {% if sales_posting %}{% include "sales/_posting_review.html" %}{% endif %}
   <form class="org-toolbar" method="get">
     {% if movement_variant %}<input type="hidden" name="variant" value="{{ movement_variant }}">{% endif %}
     <input type="hidden" name="per_page" value="{{ per_page }}">

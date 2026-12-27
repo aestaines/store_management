@@ -158,6 +158,10 @@ class StoreSalesTests(TestCase):
         self.assertEqual(self.client.post(url, data).status_code, 302)
         row = InvoiceSeries.objects.get(business_entity=self.business)
         self.assertEqual((row.status, row.next_number), ("draft", 100))
+        self.assertEqual(row.numbers_left, 100)
+        row.next_number = 200
+        self.assertEqual(row.numbers_left, 0)
+        self.assertContains(self.client.get(reverse("sales:invoice_series_list")), "Remaining")
         self.assertNotContains(self.client.get(reverse("sales:invoice_series_list"), {"scope": "terminal"}), "sales_invoice")
 
     def test_prepare_preview(self):
@@ -337,3 +341,94 @@ class StoreSalesTests(TestCase):
         self.client.post(self.switch, {"branch": self.sibling.pk})
         self.assertEqual(self.client.get(self.image).status_code, 404)
         self.assertEqual(self.client.get(self.detail).status_code, 404)
+
+
+    def test_transaction_product_terminal_and_local_day_filters(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.stores.models import POSTerminal
+        self.return_cart()
+        terminal = POSTerminal.objects.create(store=self.branch, name="Local till", code="LT")
+        other = POSTerminal.objects.create(store=self.sibling, name="Outside till", code="OT")
+        self.sale.terminal = terminal
+        self.sale.save(update_fields=["terminal"])
+        day = timezone.localdate(self.sale.created_at)
+        url = reverse("sales:sale_list")
+        for q in ("Rice", "PIL-LOCAL"):
+            response = self.client.get(url, {"q": q, "terminal": terminal.pk, "from": day,
+                                             "to": day, "price_type": "retail"})
+            self.assertContains(response, "OWN-001")
+            self.assertNotContains(response, "Outside till")
+        for params in ({"to": day - timedelta(days=1)}, {"from": "wrong"}, {"price_type": "wholesale"}):
+            self.assertNotContains(self.client.get(url, params), "OWN-001")
+        self.assertEqual(self.client.get(url, {"terminal": other.pk}).status_code, 403)
+        self.assertEqual(self.client.get(url + "?terminal=1&terminal=").status_code, 403)
+
+    def test_held_and_proof_filters_do_not_expose_sensitive_data(self):
+        self.allow("held")
+        SuspendedSale.objects.create(store=self.branch, warehouse=self.warehouse, cashier=self.staff,
+                                     label="HOLD-SEVEN", cart=["PRIVATE-CART"])
+        url = reverse("sales:hold_list")
+        response = self.client.get(url, {"location": self.warehouse.pk, "price_type": "retail"})
+        self.assertContains(response, "HOLD-SEVEN")
+        self.assertNotContains(response, "PRIVATE-CART")
+        self.assertNotContains(self.client.get(url, {"price_type": "wholesale"}), "HOLD-SEVEN")
+        self.assertEqual(self.client.get(url, {"held_by": self.owner.pk}).status_code, 403)
+        self.assertEqual(self.client.get(url, {"location": self.sibling_warehouse.pk}).status_code, 403)
+        self.allow("payment_proofs")
+        payment = Payment.objects.create(sale=self.sale, amount=25, method="maya")
+        PaymentProof.objects.create(store=self.branch, payment=payment, uploaded_by=self.staff,
+                                    method="maya", amount=25, checkout_key=uuid4(), payment_key=uuid4(),
+                                    image="private.jpg", reference="PRIVATE-PAYMENT")
+        url = reverse("sales:payment_proof_list")
+        result = self.client.get(url, {"method": "maya"})
+        self.assertContains(result, "OWN-001")
+        self.assertNotContains(result, "PRIVATE-PAYMENT")
+        self.assertNotContains(result, "private.jpg")
+        self.assertNotContains(self.client.get(url, {"method": "cash"}), "OWN-001")
+        self.assertNotContains(self.client.get(url, {"to": "2000-01-01"}), "OWN-001")
+
+    def test_return_request_and_posted_filters(self):
+        data = self.return_cart()
+        self.assertEqual(self.client.post(self.form, data).status_code, 302)
+        result = self.client.get(self.queue, {"q": "OWN", "status": "pending"})
+        self.assertContains(result, "OWN-001")
+        self.assertNotContains(self.client.get(self.queue, {"status": "approved"}), "OWN-001")
+        self.assertNotContains(self.client.get(self.queue, {"to": "2000-01-01"}), "OWN-001")
+        SaleReturn.objects.create(sale=self.sale, number="RET-FILTER", created_by=self.staff,
+                                  reason="Test", refund_method="card")
+        url = reverse("sales:return_list")
+        self.assertContains(self.client.get(url, {"refund_method": "card"}), "RET-FILTER")
+        self.assertNotContains(self.client.get(url, {"refund_method": "cash"}), "RET-FILTER")
+
+    @override_settings(ERP_STORE_INVENTORY_ENABLED=True, ERP_INVENTORY_OVERVIEW_PILOT_ENABLED=True)
+    def test_posting_check_requires_access_and_handles_no_restock(self):
+        from apps.inventory.models import StockMovement
+        from apps.sales.models import SaleReturnItem
+        from .store_inventory import operation
+        self.return_cart()
+        detail = reverse("sales:sale_detail", args=[self.sale.pk])
+        self.assertNotContains(self.client.get(detail), "Inventory posting")
+        definition, contracts = operation("inventory:movement_list", "GET")
+        page, _ = RegisteredPage.objects.update_or_create(
+            key=definition.key, defaults={"module": self.module, "label": definition.label, "is_active": True})
+        for name in definition.routes:
+            PageRoute.objects.update_or_create(route_name=name, slug="", defaults={"page": page})
+        resource, _ = ModuleResource.objects.get_or_create(
+            module=self.module, code=contracts[0].resource, defaults={"name": "Movements"})
+        cap, _ = ResourceCapability.objects.update_or_create(
+            resource=resource, action=CapabilityAction.objects.get(code="view"), defaults={"is_active": True})
+        JobPositionPageAccess.objects.create(position=self.position, page=page, is_allowed=True)
+        grant = JobPositionCapability.objects.create(position=self.position, capability=cap)
+        self.assertContains(self.client.get(detail), "Review the stock movements")
+        StockMovement.objects.create(warehouse=self.warehouse, variant=self.variant, quantity=-2,
+                                     balance_after=1, movement_type="pos_sale", reference_type="sale",
+                                     reference_id=str(self.sale.pk))
+        self.assertContains(self.client.get(detail), "Posted quantities match")
+        record = SaleReturn.objects.create(sale=self.sale, number="RET-BROKEN", created_by=self.staff, reason="Broken")
+        SaleReturnItem.objects.create(sale_return=record, sale_item=self.item, quantity=1, condition="damaged",
+                                      restocked_base_quantity=0, refund_amount="12.50", net_amount="12.50", tax_amount=0)
+        url = reverse("sales:return_detail", args=[record.pk])
+        self.assertContains(self.client.get(url), "No stock was returned")
+        grant.delete()
+        self.assertNotContains(self.client.get(url), "Inventory posting")

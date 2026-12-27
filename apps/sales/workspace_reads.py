@@ -6,7 +6,7 @@ from django.urls import reverse
 from apps.core.crud import render_list
 from apps.core.store_sales import synchronized
 from apps.core.tables import Column, choice_filter
-from apps.core.workspace_filters import date_range, selected_id
+from .workspace_reporting import local_dates, related_filter, receipt_link, stock_check
 from .models import Payment, InvoiceSeries, PaymentProof, Sale, SaleReturn, SuspendedSale
 
 
@@ -39,28 +39,33 @@ def sales_page(request, workspace, route, wide, pk=None):
                 Column("SKU", "sku"), Column("Product", "product_name"), Column("Quantity", "quantity", "qty"),
                 Column("Unit", "unit"), Column("Price", "unit_price", "money"),
                 Column("Line total", "line_total", "money"),
-            ], search=None)
+            ], search=None, sales_receipt=receipt_link(request, workspace, sale),
+               sales_posting=stock_check(request, workspace, sale, items))
         filters = [choice_filter(request, "status", "All statuses", Sale.Status.choices),
                    choice_filter(request, "method", "All payment methods", Payment.Method.choices)]
-        people = list(sales.exclude(cashier=None).order_by("cashier__username").values_list(
-            "cashier_id", "cashier__username").distinct()) if wide else []
-        if wide:
-            filters.append(choice_filter(request, "cashier", "All branch cashiers", people))
-        cashier = selected_id(request, "cashier", people)
-        if cashier:
-            sales = sales.filter(cashier_id=cashier)
+        sales = related_filter(request, sales, filters, "cashier", "All branch cashiers",
+                               "cashier", "username", enabled=wide)
+        sales = related_filter(request, sales, filters, "terminal", "All terminals", "terminal")
+        filters.append(choice_filter(request, "price_type", "All price types", Sale.PriceType.choices))
+        if request.GET.get("price_type"):
+            sales = sales.filter(price_type=request.GET["price_type"])
         if request.GET.get("method"):
             sales = sales.filter(pk__in=Payment.objects.filter(method=request.GET["method"]).values("sale_id"))
-        sales, dates = date_range(request, sales, "created_at__date")
+        sales, dates = local_dates(request, sales)
         if q:
-            sales = sales.filter(Q(number__icontains=q) | Q(customer__business_entity_id=business, customer__name__icontains=q))
+            sales = sales.filter(
+                Q(number__icontains=q) | Q(customer__business_entity_id=business, customer__name__icontains=q)
+                | Q(items__variant__product__business_entity_id=business, items__sku__icontains=q)
+                | Q(items__variant__product__business_entity_id=business, items__product_name__icontains=q)
+            ).distinct()
         status = request.GET.get("status")
         if status:
             sales = sales.filter(status=status)
-        return listing(sales.select_related("cashier"), "Sales transactions", [
+        return listing(sales.select_related("cashier", "terminal"), "Sales transactions", [
             Column("Receipt", "number"), when, Column("Cashier", "cashier.username"),
+            Column("Terminal", "terminal.name"), Column("Price type", "get_price_type_display"),
             Column("Total", "total", "money"), Column("Status", "get_status_display"),
-        ], detail="sales:sale_detail", filters=filters, search="Search receipt or customer", **dates)
+        ], detail="sales:sale_detail", filters=filters, search="Receipt, customer, SKU or product", **dates)
 
     if route == "sales:hold_list":
         rows = SuspendedSale.objects.filter(store_id=branch, warehouse__store_id=branch,
@@ -69,6 +74,12 @@ def sales_page(request, workspace, route, wide, pk=None):
             rows = rows.filter(cashier=request.user)
         if q:
             rows = rows.filter(label__icontains=q)
+        filters = [choice_filter(request, "price_type", "All price types", Sale.PriceType.choices)]
+        rows = related_filter(request, rows, filters, "location", "All locations", "warehouse")
+        rows = related_filter(request, rows, filters, "held_by", "All cashiers", "cashier", "username", enabled=wide)
+        if request.GET.get("price_type"):
+            rows = rows.filter(price_type=request.GET["price_type"])
+        rows, dates = local_dates(request, rows)
         from apps.core import store_pos
         actions = []
         if store_pos.visible(request.user, workspace):
@@ -92,7 +103,7 @@ def sales_page(request, workspace, route, wide, pk=None):
         return listing(rows.select_related("cashier", "warehouse"), "Held sales", [
             Column("Label", "label"), when, Column("Cashier", "cashier.username"),
             Column("Location", "warehouse.name"),
-        ], search="Search held sale label", actions=actions)
+        ], search="Search held sale label", actions=actions, filters=filters, **dates)
 
     if route in {"sales:return_list", "sales:return_detail"}:
         rows = SaleReturn.objects.filter(sale__in=sales).select_related("sale", "created_by")
@@ -107,7 +118,13 @@ def sales_page(request, workspace, route, wide, pk=None):
                 Column("SKU", "sale_item.sku"), Column("Product", "sale_item.product_name"),
                 Column("Quantity", "quantity", "qty"), Column("Condition", "get_condition_display"),
                 Column("Refund", "refund_amount", "money"),
-            ], search=None)
+            ], search=None, sales_posting=stock_check(request, workspace, record.sale, items, record))
+        filters = [choice_filter(request, "refund_method", "All refund methods", SaleReturn.RefundMethod.choices)]
+        rows = related_filter(request, rows, filters, "processed_by", "All processors",
+                              "created_by", "username", enabled=wide)
+        if request.GET.get("refund_method"):
+            rows = rows.filter(refund_method=request.GET["refund_method"])
+        rows, dates = local_dates(request, rows)
         if q:
             rows = rows.filter(Q(number__icontains=q) | Q(sale__number__icontains=q))
         from .workspace_returns import ready
@@ -117,7 +134,7 @@ def sales_page(request, workspace, route, wide, pk=None):
             Column("Processed by", "created_by.username"), Column("Refund", "refund_amount", "money"),
             Column("Method", "get_refund_method_display"),
         ], detail="sales:return_detail", search="Search return or receipt number",
-           create_url=queue, create_label="Return requests")
+           create_url=queue, create_label="Return requests", filters=filters, **dates)
 
     if route == "sales:payment_proof_list":
         from apps.core.store_sales import visible
@@ -131,11 +148,15 @@ def sales_page(request, workspace, route, wide, pk=None):
         status = request.GET.get("status")
         if status:
             rows = rows.filter(status=status)
+        if request.GET.get("method"):
+            rows = rows.filter(method=request.GET["method"])
+        rows, dates = local_dates(request, rows)
         return listing(rows, "Payment proofs", [
             Column("Receipt", "payment.sale.number"), when, Column("Method", "get_method_display"),
             Column("Amount", "amount", "money"), Column("Status", "get_status_display"),
         ], detail=detail if visible(request.user, workspace, detail) else None,
-           filters=[choice_filter(request, "status", "All statuses", PaymentProof.Status.choices)])
+           filters=[choice_filter(request, "status", "All statuses", PaymentProof.Status.choices),
+                    choice_filter(request, "method", "All payment methods", Payment.Method.choices)], **dates)
 
     if route == "sales:invoice_series_list":
         from .workspace_invoice import can_create
@@ -147,16 +168,17 @@ def sales_page(request, workspace, route, wide, pk=None):
         )
         if q:
             rows = rows.filter(Q(prefix__icontains=q) | Q(document_type__icontains=q))
+        filters = [choice_filter(request, "status", "All statuses", InvoiceSeries.Status.choices),
+                   choice_filter(request, "scope", "All scopes", InvoiceSeries.Scope.choices)]
+        rows = related_filter(request, rows, filters, "terminal", "All terminals", "terminal")
         for key in ("status", "scope"):
             if request.GET.get(key):
                 rows = rows.filter(**{key: request.GET[key]})
-        return listing(rows, "Invoice series", [
+        return listing(rows.select_related("terminal"), "Invoice series", [
             Column("Scope", "get_scope_display"), Column("Document", "document_type"),
-            Column("Prefix", "prefix"), Column("Start", "number_start"), Column("End", "number_end"),
-            Column("Next", "next_number"), Column("Status", "get_status_display"),
+            Column("Terminal", "terminal.name"), Column("Prefix", "prefix"), Column("Start", "number_start"), Column("End", "number_end"),
+            Column("Next", "next_number"), Column("Remaining", "numbers_left"), Column("Status", "get_status_display"),
         ], search="Search document type or prefix",
            create_url=reverse("sales:invoice_series_create") if can_create(request.user, workspace) else None,
-           create_label="Set up invoice series", filters=[
-            choice_filter(request, "status", "All statuses", InvoiceSeries.Status.choices),
-            choice_filter(request, "scope", "All scopes", InvoiceSeries.Scope.choices)])
+           create_label="Set up invoice series", filters=filters)
     raise ValueError("Unknown sales route")
