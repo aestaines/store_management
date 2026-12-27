@@ -440,3 +440,60 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 parent.select_option(["2"])
                 expect(child).to_have_values(["4"])
             browser.close()
+
+    def test_shared_confirmation_desktop_and_mobile(self):
+        root = Path(settings.BASE_DIR)
+        modal = (root / "templates/partials/_confirm_modal.html").read_text(encoding="utf-8")
+        selection = (root / "templates/catalog/_selection.html").read_text(encoding="utf-8")
+        script = selection.split("<script>")[1].split("</script>")[0]
+        controls = """
+            <input type="checkbox" id="catalog-select-page">
+            <input type="checkbox" form="catalog-status" class="catalog-check" name="product_ids" value="81">
+            <span id="catalog-summary"></span>
+            <form id="catalog-status">
+              <button name="operation" value="deactivate">Archive selected</button>
+              <button name="operation" value="activate">Restore selected</button>
+            </form>
+            <form data-confirm="Remove &lt;item&gt;?"><button id="remove">Remove</button></form>
+        """
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            for width in (360, 1280):
+                with self.traced_page(browser, "confirm", width, 720) as page:
+                    page.set_content(controls + modal + "<script>" + script + "</script>")
+                    page.add_style_tag(path=str(root / "static/css/confirm.css"))
+                    for name in ("confirm", "app"):
+                        page.add_script_tag(path=str(root / "static/js" / (name + ".js")))
+                    page.evaluate("""() => {
+                      window.sent = [];
+                      document.addEventListener('submit', e => {
+                        e.preventDefault();
+                        sent.push(Object.fromEntries(new FormData(e.target, e.submitter)));
+                      });
+                    }""")
+                    page.locator("#catalog-select-page").check()
+                    archive = page.locator('[value="deactivate"]')
+                    modal_box = page.locator("#confirmModal")
+                    archive.click()
+                    expect(modal_box).to_be_visible()
+                    expect(page.get_by_role("button", name="Cancel")).to_be_focused()
+                    page.keyboard.press("Escape")
+                    expect(archive).to_be_focused()
+                    archive.click()
+                    page.mouse.click(2, 2)
+                    expect(modal_box).not_to_be_visible()
+                    page.locator("#remove").click()
+                    expect(page.locator("#confirmMessage")).to_have_text("Remove <item>?")
+                    page.get_by_role("button", name="Cancel").click()
+                    self.assertEqual(page.evaluate("sent"), [])
+                    for operation in ("activate", "deactivate"):
+                        page.locator(f'[value="{operation}"]').click()
+                        expect(modal_box).to_be_visible()
+                        self.assertLessEqual(modal_box.bounding_box()["width"], width)
+                        page.locator("#confirmOk").click()
+                        expect(modal_box).not_to_be_visible()
+                    self.assertEqual(page.evaluate("sent"), [
+                        {"product_ids": "81", "operation": "activate"},
+                        {"product_ids": "81", "operation": "deactivate"},
+                    ])
+            browser.close()

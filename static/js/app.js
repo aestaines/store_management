@@ -84,33 +84,37 @@
 
   // ---- toast notifications (Django messages)
   document.querySelectorAll('.js-toast').forEach(function (el) {
-    new bootstrap.Toast(el).show();
+    if (window.bootstrap) new bootstrap.Toast(el).show();
   });
 
-  // ---- confirmation dialog for forms with data-confirm
-  const modalEl = document.getElementById('confirmModal');
-  const modal = modalEl ? new bootstrap.Modal(modalEl) : null;
-  let pendingForm = null;
-
-  if (modal) {
-    document.getElementById('confirmOk').addEventListener('click', function () {
-      if (pendingForm) {
-        const f = pendingForm;
-        pendingForm = null;
-        modal.hide();
-        f.submit();
-      }
-    });
-  }
-
+  // Replay exactly one accepted submission, including its named submit button.
+  const approved = new WeakSet();
   document.addEventListener('submit', function (e) {
     const form = e.target;
-
-    if (form.dataset.confirm && modal) {
+    const submitter = e.submitter;
+    const message = submitter?.dataset.confirm || form.dataset.confirm;
+    if (message && !approved.has(form)) {
       e.preventDefault();
-      pendingForm = form;
-      document.getElementById('confirmMessage').textContent = form.dataset.confirm;
-      modal.show();
+      e.stopImmediatePropagation();
+      const danger = submitter?.matches('.btn-danger,.btn-outline-danger,.text-danger') ||
+        /^(delete|remove|archive|disable|deactivate|cancel|revoke|sign out|reject)\b/i.test(message);
+      const label = submitter?.dataset.confirmLabel || submitter?.textContent.trim() ||
+        submitter?.title || submitter?.getAttribute('aria-label') || 'Continue';
+      window.aesConfirm?.({
+        title: submitter?.dataset.confirmTitle || form.dataset.confirmTitle || 'Confirm action',
+        message, label, danger: Boolean(danger), trigger: submitter
+      }).then(accepted => {
+        if (!accepted || !form.isConnected ||
+            (submitter && (submitter.form !== form || submitter.disabled)) ||
+            message !== (submitter?.dataset.confirm || form.dataset.confirm)) return;
+        approved.add(form);
+        try {
+          if (submitter) form.requestSubmit(submitter);
+          else form.requestSubmit();
+        } finally {
+          approved.delete(form);
+        }
+      });
       return;
     }
 
@@ -121,6 +125,7 @@
 
     if (btn && !form.hasAttribute('data-no-loading')) {
       setTimeout(function () {
+        if (e.defaultPrevented) return;
         btn.dataset.html = btn.innerHTML;
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Please wait...';

@@ -8,6 +8,7 @@
   <script src="{% static 'js/appearance.js' %}?v=3"></script>
   {% include "partials/_assets_css.html" %}
   <link rel="stylesheet" href="{% static 'css/workspace.css' %}">
+  <link rel="stylesheet" href="{% static 'css/confirm.css' %}">
   {% block page_styles %}{% endblock %}
 </head>
 <body>
@@ -113,6 +114,7 @@
 </div>
 
 {% include "partials/_confirm_modal.html" %}
+<script src="{% static 'js/confirm.js' %}"></script>
 {% include "partials/_assets_js.html" %}
 <script src="{% static 'js/workspace.js' %}"></script>
 {% block extra_js %}{% endblock %}

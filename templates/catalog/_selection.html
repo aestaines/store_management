@@ -22,7 +22,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const ids = boxes.filter(b => b.checked).map(b => b.value);
     all.checked = ids.length > 0 && ids.length === boxes.length;
     all.indeterminate = ids.length > 0 && !all.checked;
-    form.querySelectorAll('button').forEach(b => b.disabled = !ids.length);
+    form.querySelectorAll('button').forEach(button => {
+      button.disabled = !ids.length;
+      const archive = button.value === 'deactivate';
+      const count = ids.length + (ids.length === 1 ? ' product' : ' products');
+      button.dataset.confirmTitle = (archive ? 'Archive ' : 'Restore ') + count + '?';
+      button.dataset.confirm = count + (archive
+        ? ' will be unavailable for sales across this business.'
+        : ' will be active again across this business.');
+    });
     document.getElementById('catalog-summary').textContent = ids.length ? ids.length + ' selected' :
       (links.length ? 'Exports include all filtered products' : 'Select products on this page');
     for (const link of links) {
@@ -36,10 +44,6 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   all.addEventListener('change', () => { boxes.forEach(b => b.checked = all.checked); update(); });
   boxes.forEach(b => b.addEventListener('change', update));
-  form.addEventListener('submit', event => {
-    const action = event.submitter?.value === 'activate' ? 'Restore' : 'Archive';
-    if (!confirm(action + ' ' + boxes.filter(b => b.checked).length + ' selected products across this business?')) event.preventDefault();
-  });
   update();
 });
 </script>

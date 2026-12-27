@@ -184,32 +184,24 @@
     $('terminalConnect').disabled = !this.value || this.selectedOptions[0].disabled;
   });
   $('terminalConnect').addEventListener('click', acquireSelectedTerminal);
-  $('terminalRelease').addEventListener('click', function () {
-    if (!activeTerminal) return;
-    const modalElement = document.getElementById('confirmModal');
-    const confirmButton = document.getElementById('confirmOk');
-    const messageElement = document.getElementById('confirmMessage');
-    if (!modalElement || !confirmButton || !messageElement || !window.bootstrap) return;
-    messageElement.textContent = 'Release this POS terminal? The cart will remain in this browser, but checkout will be disabled.';
-    confirmButton.textContent = 'Switch terminal';
-    confirmButton.classList.remove('btn-danger');
-    confirmButton.classList.add('btn-primary');
-    const modal = bootstrap.Modal.getOrCreateInstance(modalElement);
-    const confirmRelease = async function () {
-      confirmButton.removeEventListener('click', confirmRelease);
-      confirmButton.textContent = 'Yes, continue';
-      confirmButton.classList.remove('btn-primary');
-      confirmButton.classList.add('btn-danger');
+  $('terminalRelease').addEventListener('click', async function () {
+    if (!activeTerminal || busy || this.disabled) return;
+    const terminal = activeTerminal;
+    if (!await window.aesConfirm({
+      title: 'Switch POS terminal?', label: 'Switch terminal', icon: 'fa-desktop',
+      message: 'Your cart will stay in this browser. Checkout will pause until you connect another terminal.',
+      trigger: this
+    }) || activeTerminal !== terminal || busy) return;
+    this.disabled = true;
+    try {
       const released = await post(cfg.urls.terminalRelease, {
-        terminal_id: activeTerminal.id,
-        token: activeTerminal.token
+        terminal_id: terminal.id, token: terminal.token
       });
+      if (activeTerminal !== terminal) return;
       if (!released.ok || !released.data.ok) {
         showTerminalMessage(released.data.error || 'The terminal could not be released.', true);
-        modal.hide();
         return;
       }
-      modal.hide();
       stopTerminalHeartbeat();
       activeTerminal = null;
       setWorkspaceEnabled(false);
@@ -219,16 +211,11 @@
       $('terminalSelect').disabled = false;
       $('terminalConnect').classList.remove('d-none');
       await refreshTerminalOptions(false);
-    };
-    confirmButton.addEventListener('click', confirmRelease);
-    modalElement.addEventListener('hidden.bs.modal', function cleanup() {
-      confirmButton.removeEventListener('click', confirmRelease);
-      confirmButton.textContent = 'Yes, continue';
-      confirmButton.classList.remove('btn-primary');
-      confirmButton.classList.add('btn-danger');
-      modalElement.removeEventListener('hidden.bs.modal', cleanup);
-    }, { once: true });
-    modal.show();
+    } catch {
+      showTerminalMessage('Check your connection and terminal status before continuing.', true);
+    } finally {
+      this.disabled = false;
+    }
   });
 
   let key = uuid();                 // one key per sale: sending it twice can never charge twice
@@ -1161,15 +1148,23 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     busy = false;
     render();
   });
-  $('clearBtn').addEventListener('click', function () {
+  $('clearBtn').addEventListener('click', async function () {
     if (busy) return;
     if (holdId && cfg.workspaceRevision) {
-      if (confirm('Leave this cart on hold and start a new sale? Stock will stay reserved.')) {
+      if (await window.aesConfirm({
+        title: 'Start a new sale?', message: 'This sale will stay on hold and its stock will remain reserved.',
+        label: 'Start new sale', icon: 'fa-pause', trigger: this
+      }) && !busy) {
         window.location.replace(window.location.pathname);
       }
       return;
     }
-    if (cart.length && !confirm('Clear the whole cart?')) return;
+    if (cart.length && !await window.aesConfirm({
+      title: 'Clear this cart?', danger: true, label: 'Clear cart', icon: 'fa-cart-shopping',
+      message: 'All items, discounts, customer details and payments will be removed from this sale.',
+      trigger: this
+    })) return;
+    if (busy) return;
     cart = []; customer = null;
     pays.forEach(resetPaymentProof);
     pays = [{

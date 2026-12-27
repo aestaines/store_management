@@ -243,8 +243,12 @@
     $("form").hidden = false;
   };
   $("form").onsubmit = () => {saving=true;};
-  $("reset").onclick = () => {
-    if (confirm("Discard all unsaved changes?")) {
+  $("reset").onclick = async () => {
+    if (await window.aesConfirm({
+      title: "Discard permission changes?", label: "Discard changes", danger: true,
+      message: "All unsaved page and action changes will be lost. Saved permissions will stay the same.",
+      icon: "fa-rotate-left", trigger: $("reset")
+    })) {
       for (const r of rows) for (const a of items(r)) values.set(a.key,a.value);
       draw();
     }
