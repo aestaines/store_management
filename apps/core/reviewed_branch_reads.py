@@ -23,4 +23,7 @@ def reviewed_branch_reads():
     from . import store_promotions
     if store_promotions.enabled():
         routes["promotions"] = ("promotions:list", "Promotions", store_promotions.offers_visible)
+    from . import store_reports
+    if store_reports.enabled():
+        routes["reports"] = ("reports:index", "Reports", store_reports.visible)
     return routes

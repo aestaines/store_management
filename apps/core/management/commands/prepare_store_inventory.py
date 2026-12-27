@@ -55,7 +55,7 @@ class Command(BaseCommand):
         for key, definition in sorted(pages.items()):
             rows = RegisteredPage.objects.filter(pk=key, module_id=self.module_key)
             page = (rows.select_for_update() if apply else rows).first()
-            if not page or set(page.routes.values_list("route_name", "slug")) != {(r, "") for r in definition.routes}:
+            if not page or set(page.routes.values_list("route_name", "slug")) != {(r, definition.slug or "") for r in definition.routes}:
                 raise CommandError(f"Synchronize page registry before activation: {key}")
             if not page.is_active:
                 if (AdministratorPageGrant.objects.filter(page=page).exists()

@@ -12,13 +12,15 @@ from .action_registry import (
     INVENTORY,
     SALES,
     POS,
-    PURCHASES, SUPPLIERS, CUSTOMERS, EXPENSES, PROMOTIONS,
+    PURCHASES, SUPPLIERS, CUSTOMERS, EXPENSES, PROMOTIONS, REPORTS, SALES_REPORTS,
 )
 
 from .page_registry import BY_KEY as PAGES
 
 
 PAGE_ACTION_BINDINGS = (
+    *(("reports." + slug, REPORTS, slug.replace("-", "_"), ("view", "export"))
+      for slug, _ in SALES_REPORTS),
     ("business.promotions", PROMOTIONS, "offers", ("view", "create", "update", "status", "delete")),
     ("reports.promotions", PROMOTIONS, "performance", ("view", "export")),
     ("business.expenses", EXPENSES, "records", ("view", "create", "update", "delete", "receipt")),

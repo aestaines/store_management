@@ -150,7 +150,11 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
 
     from . import catalog_config
 
+    from . import store_reports
+
     def visible(item):
+        if item["url"] == "reports:index" and store_reports.enabled():
+            return store_reports.visible(user, operational_workspace)
         if item["url"] in catalog_config.TOOLS and catalog_config.enabled():
             return catalog_config.visible(user, operational_workspace, item["url"])
         if item["url"] in store_promotions.TOOLS and store_promotions.enabled():

@@ -81,6 +81,9 @@ def reviewed_actions():
         keys.update(c.key for c in catalog_config.variant_contracts())
         keys.update(c.key for c in catalog_config.tool_contracts())
         keys.update(c.key for c in catalog_config.CONFIG_ACTIONS)
+    from apps.core import store_reports
+    if store_reports.enabled():
+        keys.update(contract.key for contract in store_reports.REPORT_ACTIONS)
     if store_promotions.enabled():
         keys.update(contract.key for contract in store_promotions.PROMOTION_ACTIONS)
     if store_expenses.enabled():

@@ -4,7 +4,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum, Count
+from django.db.models import Case, CharField, Value, When, DecimalField, ExpressionWrapper, F, Q, Sum, Count
 from django.utils import timezone
 
 from apps.catalog.models import ProductVariant
@@ -119,10 +119,18 @@ def sales_by_product(scope, start, end, params):
 
 
 def sales_by_category(scope, start, end, params):
-    rows_qs = (SaleItem.objects.filter(sale__in=_sales(scope, start, end))
-               .values("variant__product__category__name")
+    items = SaleItem.objects.filter(sale__in=_sales(scope, start, end))
+    if getattr(scope, "reviewed_reports", False):
+        items = items.annotate(report_category=Case(
+            When(variant__product__category__business_entity_id=scope.business_id,
+                 then=F("variant__product__category__name")),
+            default=Value("Unassigned"), output_field=CharField(),
+        ))
+    else:
+        items = items.annotate(report_category=F("variant__product__category__name"))
+    rows_qs = (items.values("report_category")
                .annotate(qty=Count("id"), net=Sum("net_amount"), refunded=Sum("refunded_net")).order_by("-net"))
-    rows = [[r["variant__product__category__name"], r["qty"], r2(r["net"]), r2((r["net"] or ZERO) - (r["refunded"] or ZERO))] for r in rows_qs]
+    rows = [[r["report_category"], r["qty"], r2(r["net"]), r2((r["net"] or ZERO) - (r["refunded"] or ZERO))] for r in rows_qs]
     return ReportData(["Category", "Lines sold", "Net sales (excl. tax)", "Net after returns"], rows,
                       chart={"labels": [r[0] for r in rows], "values": [float(r[3]) for r in rows], "label": "Net after returns"})
 

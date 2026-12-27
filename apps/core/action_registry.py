@@ -210,7 +210,20 @@ PROMOTION_ACTIONS = (
     ActionContract(PROMOTIONS, "performance", "export", "Export promotion reports"),
 )
 
-ACTION_CONTRACTS = PROMOTION_ACTIONS + EXPENSE_ACTIONS + CUSTOMER_ACTIONS + INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
+REPORTS = "aes.retail.reports"
+SALES_REPORTS = (
+    ("sales-summary", "sales summary"),
+    ("sales-by-product", "sales by product"),
+    ("sales-by-category", "sales by category"),
+    ("sales-by-cashier", "sales by cashier"),
+    ("sales-by-payment", "sales by payment method"),
+)
+REPORT_ACTIONS = tuple(
+    ActionContract(REPORTS, slug.replace("-", "_"), action, f"{action.title()} {label}")
+    for slug, label in SALES_REPORTS for action in ("view", "export")
+)
+
+ACTION_CONTRACTS = REPORT_ACTIONS + PROMOTION_ACTIONS + EXPENSE_ACTIONS + CUSTOMER_ACTIONS + INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
 
 BY_KEY = build_action_index(ACTION_CONTRACTS)
 
