@@ -405,3 +405,38 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     expect(page).to_have_url(pos)
             finally:
                 browser.close()
+
+    def test_catalog_category_and_expiry_controls(self):
+        from django.template.loader import render_to_string
+
+        script = render_to_string("catalog/_dependent_subcategories.html", {
+            "category_map": {"3": "1", "4": "2"}, "expiry_categories": ["2"],
+        })
+        controls = """
+        <select id="id_category"><option value="">Choose</option>
+          <option value="1">Dry goods</option><option value="2">Dairy</option></select>
+        <select id="id_subcategory"><option value="">Choose</option>
+          <option value="3">Rice</option><option value="4">Milk</option></select>
+        <input type="checkbox" id="id_track_expiry"><input type="checkbox" id="id_track_batches">
+        """
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            with self.traced_page(browser, "category-selector", 390, 820) as page:
+                page.set_content(controls + script)
+                parent = page.locator("#id_category")
+                child = page.locator("#id_subcategory")
+                expect(child).to_be_disabled()
+                parent.select_option("1")
+                expect(child.locator("option")).to_have_text(["Choose", "Rice"])
+                child.select_option("3")
+                parent.select_option("2")
+                expect(child).to_have_value("")
+                expect(child.locator("option")).to_have_text(["Choose", "Milk"])
+                expect(page.locator("#id_track_expiry")).to_be_checked()
+                expect(page.locator("#id_track_batches")).to_be_checked()
+                page.set_content(controls.replace("<select id", "<select multiple id") + script)
+                parent.select_option(["1", "2"])
+                child.select_option(["3", "4"])
+                parent.select_option(["2"])
+                expect(child).to_have_values(["4"])
+            browser.close()
