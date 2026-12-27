@@ -62,10 +62,12 @@ class StoreManagementSeedTests(TestCase):
         with self.assertRaises(CommandError):
             self.seed("--apply", branch="REMOTE")
         self.seed("--apply", branch="REMOTE", code="OTHER")
-        ExpenseCategory.objects.create(name="Delivery")
+        ExpenseCategory.objects.create(name="Delivery", business_entity=self.other)
+        ExpenseCategory.objects.create(name="Delivery", business_entity=self.business)
         for _ in range(2):
             self.seed("--apply", "--expense-category", "Delivery")
         self.assertEqual(Expense.objects.get().store, self.branch)
+        self.assertEqual(Expense.objects.get().category.business_entity, self.business)
         self.assertEqual(Category.objects.filter(code="SMRICE").count(), 2)
         for p in Product.objects.all():
             self.assertEqual(p.category.business_entity, p.business_entity)

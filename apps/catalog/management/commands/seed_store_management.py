@@ -121,7 +121,7 @@ class Command(BaseCommand):
             raise CommandError("Demo promotion already exists or demo supplier is inactive.")
         expense = None
         if opts["expense_category"]:
-            expense = ExpenseCategory.objects.filter(name=opts["expense_category"], is_active=True).first()
+            expense = ExpenseCategory.objects.filter(business_entity=business, name=opts["expense_category"], is_active=True).first()
             if not expense:
                 raise CommandError("Specify an existing active expense category.")
             if Expense.objects.filter(store=branch, description="[SM] Demo delivery expense").exists():

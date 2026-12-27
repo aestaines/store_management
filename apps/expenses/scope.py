@@ -2,7 +2,6 @@
 from functools import wraps
 
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q
 from django.utils.cache import add_never_cache_headers
 
 from apps.core.entitlements import module_status
@@ -11,7 +10,7 @@ from apps.stores.business_workspace_entry import applies_to
 from apps.stores.business_workspace_session import current_workspace
 from apps.stores.workspace import current
 
-from .models import DEFAULT_CATEGORIES, Expense, ExpenseCategory
+from .models import Expense, ExpenseCategory
 
 
 def expense_workspace(view):
@@ -43,14 +42,8 @@ def expenses(request):
     branch = getattr(request, "expense_branch", None)
     if branch is None:
         return scope_store(Expense.objects.all(), request.user, "store")
-    return Expense.objects.filter(store=branch)
+    return Expense.objects.filter(store=branch, category__business_entity_id=branch.business_entity_id)
 
 
 def available_categories(branch):
-    rows = ExpenseCategory.objects.all()
-    if branch is None:
-        return rows
-    # Definitions predate tenant ownership. Only standard categories and
-    # definitions already used by this business can be selected.
-    used = Expense.objects.filter(store__business_entity_id=branch.business_entity_id)
-    return rows.filter(Q(name__in=DEFAULT_CATEGORIES) | Q(pk__in=used.values("category_id")))
+    return ExpenseCategory.objects.filter(business_entity_id=getattr(branch, "business_entity_id", None))

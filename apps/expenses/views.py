@@ -1,11 +1,11 @@
 from django.contrib import messages
 from django.db.models import Sum
 from django.http import FileResponse, Http404
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from apps.core.crud import apply_search, delete_with_audit, model_form_view, render_list
+from apps.core.crud import apply_search, delete_with_audit, render_list, save_form_with_audit
 from apps.core.decorators import access_required
 from .scope import available_categories, expense_workspace, expenses
 from django.core.exceptions import PermissionDenied
@@ -61,7 +61,6 @@ def expense_list(request):
 
 
 def _save_expense(request, expense):
-    from apps.core.crud import save_form_with_audit
     from apps.audit_logs import services as audit
 
     old = audit.snapshot(expense, EXPENSE_FIELDS) if expense else {}
@@ -73,7 +72,6 @@ def _save_expense(request, expense):
         obj = save_form_with_audit(request, form, module="expenses", fields=EXPENSE_FIELDS, old=old, label="Expense")
         messages.success(request, "Expense saved.")
         return redirect("expenses:expense_list")
-    from django.shortcuts import render
 
     return render(request, "form_page.html", {
         "expense_revision": getattr(request, "expense_revision", None),
@@ -110,34 +108,67 @@ def expense_receipt(request, pk):
     return FileResponse(expense.receipt.open("rb"), as_attachment=False)
 
 
+def _can_manage_categories(request):
+    from apps.accounts.business_access import business_administration_role
+    branch = getattr(request, "expense_branch", None)
+    return branch is None or business_administration_role(request.user, branch.business_entity_id) in {
+        "owner", "administrator",
+    }
+
+
 @access_required(MANAGE)
 @expense_workspace
 def category_list(request):
+    categories = available_categories(getattr(request, "expense_branch", None))
+    manage = _can_manage_categories(request)
     return render_list(
-        request, available_categories(getattr(request, "expense_branch", None)), title="Expense categories", icon="fa-tags", searchable=False,
-        create_url=None if hasattr(request, "expense_branch") else reverse("expenses:category_create"), create_label="Add category",
+        request, apply_search(categories, request.GET.get("q"), ["name"]),
+        title="Expense categories", icon="fa-tags", search_placeholder="Search categories",
+        create_url=reverse("expenses:category_create") if manage else None, create_label="Add category",
         columns=[Column("Category", "name"), Column("Status", "is_active", "bool")],
-        actions=[] if hasattr(request, "expense_branch") else [{"label": "Edit", "url": "expenses:category_edit", "icon": "fa-pen"}],
-        empty_text="No categories. Run: python manage.py seed_expense_categories",
+        actions=[{"label": "Edit", "url": "expenses:category_edit", "icon": "fa-pen"}] if manage else [],
+        empty_text="No expense categories found.",
     )
+
+
+def _category_form(request, pk=None):
+    from django.db import IntegrityError, transaction
+    from apps.audit_logs import services as audit
+
+    if not _can_manage_categories(request):
+        raise PermissionDenied
+    branch = getattr(request, "expense_branch", None)
+    obj = (get_object_or_404(available_categories(branch), pk=pk) if pk is not None
+           else ExpenseCategory(business_entity_id=getattr(branch, "business_entity_id", None)))
+    fields = ["name", "is_active", "business_entity_id"]
+    old = audit.snapshot(obj, fields) if obj.pk else {}
+    form = ExpenseCategoryForm(request.POST if request.method == "POST" else None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        try:
+            with transaction.atomic():
+                save_form_with_audit(request, form, module="expenses", fields=fields, old=old,
+                                     label="Expense category")
+        except IntegrityError:
+            if not available_categories(branch).filter(name__iexact=obj.name).exclude(pk=pk).exists():
+                raise
+            form.add_error("name", "This business already has a category with that name.")
+        else:
+            messages.success(request, "Expense category saved.")
+            return redirect("expenses:category_list")
+    return render(request, "form_page.html", {
+        "expense_revision": getattr(request, "expense_revision", None), "form": form,
+        "title": "Edit expense category" if pk is not None else "Add expense category",
+        "back_url": reverse("expenses:category_list"),
+    })
 
 
 @access_required(MANAGE)
 @expense_workspace
 def category_create(request):
-    if hasattr(request, "expense_branch"):
-        raise PermissionDenied("Shared category definitions cannot be changed here.")
-    return model_form_view(request, ExpenseCategoryForm, None, module="expenses", fields=["name", "is_active"],
-                           label="Expense category", success_url=reverse("expenses:category_list"),
-                           title="Add expense category", back_url=reverse("expenses:category_list"))
+    return _category_form(request)
 
 
 @access_required(MANAGE)
 @expense_workspace
 def category_edit(request, pk):
-    if hasattr(request, "expense_branch"):
-        raise PermissionDenied("Shared category definitions cannot be changed here.")
-    obj = get_object_or_404(ExpenseCategory, pk=pk)
-    return model_form_view(request, ExpenseCategoryForm, obj, module="expenses", fields=["name", "is_active"],
-                           label="Expense category", success_url=reverse("expenses:category_list"),
-                           title=f"Edit category: {obj.name}", back_url=reverse("expenses:category_list"))
+    return _category_form(request, pk)

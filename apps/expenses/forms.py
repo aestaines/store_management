@@ -39,6 +39,21 @@ class ExpenseForm(BootstrapFormMixin, forms.ModelForm):
 
 
 class ExpenseCategoryForm(BootstrapFormMixin, forms.ModelForm):
+    def clean_name(self):
+        name = self.cleaned_data["name"].strip()
+        taken = ExpenseCategory.objects.filter(
+            business_entity_id=self.instance.business_entity_id, name__iexact=name,
+        ).exclude(pk=self.instance.pk)
+        if taken.exists():
+            raise forms.ValidationError("This business already has a category with that name.")
+        return name
+
+    def clean_is_active(self):
+        active = self.cleaned_data["is_active"]
+        if not active and self.instance.pk and self.instance.is_active and self.instance.expenses.exists():
+            raise forms.ValidationError("This category is already used by expenses.")
+        return active
+
     class Meta:
         model = ExpenseCategory
         fields = ["name", "is_active"]
