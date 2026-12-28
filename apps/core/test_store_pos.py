@@ -96,6 +96,22 @@ class StorePosTests(TestCase):
             number_start=start, number_end=end, next_number=start, status="active",
             activated_at=timezone.now(), activated_by=self.owner)
 
+    def test_invoice_number_format_on_receipts(self):
+        from apps.sales.models import InvoiceSeries, SaleInvoice
+
+        for sequence, prefix, suffix, expected in (
+            (1, "", "", "00000001"),
+            (123, "", "", "00000123"),
+            (123, "POS1-", "-A2", "POS1-00000123-A2"),
+            (123456789, "", "", "123456789"),
+        ):
+            with self.subTest(expected=expected):
+                invoice = SaleInvoice(series=InvoiceSeries(prefix=prefix, suffix=suffix),
+                                      sequence=sequence, number=f"{prefix}{sequence}{suffix}")
+                self.assertEqual(invoice.receipt_number, expected)
+                invoice.series.prefix = "CHANGED-"
+                self.assertEqual(invoice.receipt_number, invoice.number)
+
     def test_invoice_terminal_precedence_retry_exhaustion_and_reprint(self):
         from apps.sales.models import SaleInvoice
         self.allow("checkout")
@@ -117,7 +133,7 @@ class StorePosTests(TestCase):
         self.assertEqual((selected.status, selected.next_number, broader.next_number), ("exhausted", 301, 100))
         self.assertEqual(SaleInvoice.objects.get().sequence, 300)
         self.assertEqual(Sale.objects.count(), 1)
-        self.assertContains(self.client.get(response.json()["receipt_url"]), "Invoice no. T-300")
+        self.assertContains(self.client.get(response.json()["receipt_url"]), "Invoice no. T-00000300")
         self.sales_access("transactions")
         sale = Sale.objects.get()
         found = self.client.get(reverse("sales:sale_list"), {"q": "T-300"})
@@ -127,7 +143,7 @@ class StorePosTests(TestCase):
         self.assertContains(detail, "Invoice T-300")
         receipt_url = reverse("sales:receipt", args=[sale.pk])
         self.assertContains(detail, f'href="{receipt_url}"')
-        self.assertContains(self.client.get(receipt_url), "Invoice no. T-300")
+        self.assertContains(self.client.get(receipt_url), "Invoice no. T-00000300")
         selected.refresh_from_db()
         self.assertEqual((SaleInvoice.objects.count(), selected.next_number), (1, 301))
 

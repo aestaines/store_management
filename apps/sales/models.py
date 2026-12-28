@@ -576,6 +576,14 @@ class SaleInvoice(models.Model):
     number = models.CharField(max_length=100)
     issued_at = models.DateTimeField(auto_now_add=True)
 
+    @property
+    def receipt_number(self):
+        """Pad only the sequence, preserving the captured identifier if the series changed."""
+        prefix, suffix = self.series.prefix, self.series.suffix
+        if self.number != f"{prefix}{self.sequence}{suffix}":
+            return self.number
+        return f"{prefix}{self.sequence:08d}{suffix}"
+
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["series", "sequence"], name="uniq_invoice_series_sequence"),
