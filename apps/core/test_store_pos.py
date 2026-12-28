@@ -448,6 +448,37 @@ class StorePosTests(TestCase):
         self.start_count(close)
         self.assertEqual(self.post("shift", close).json()["handover"]["balance"], "0")
 
+    def test_owner_recovery_release_restores_original_cashier_shift(self):
+        from apps.sales.models import CashierShift, ShiftPolicy
+        from apps.stores.business_workspace_session import KEY
+        self.open_pos()
+        self.allow("shift_open")
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
+        other = POSTerminal.objects.create(store=self.branch, code="03", name="Other till")
+        shift = CashierShift.objects.create(store=self.branch, terminal=self.terminal, cashier=self.staff, opening=500)
+        owner, revision, _ = self.pickup_owner()
+        owner.post(self.switch, {"branch": self.branch.pk, "revision": revision})
+        headers = {"HTTP_X_POS_WORKSPACE": owner.session[KEY]["revision"]}
+        data = {"terminal_id": self.terminal.pk}
+        acquired = owner.post(reverse("sales:api_terminal_acquire"), data, content_type="application/json", **headers)
+        self.assertEqual(acquired.status_code, 200)
+        options = reverse("sales:api_terminal_options")
+        cards = {t["id"]: t for t in self.client.get(options).json()["terminals"]}
+        self.assertTrue(cards[self.terminal.pk]["owner_recovery"])
+        self.assertTrue(cards[self.terminal.pk]["in_use"])
+        self.assertTrue(cards[other.pk]["in_use"])
+        self.assertEqual(self.post("terminal_acquire", {"terminal_id": other.pk}).status_code, 409)
+        release = dict(data, token=acquired.json()["token"])
+        result = owner.post(reverse("sales:api_terminal_release"), release, content_type="application/json", **headers)
+        self.assertTrue(result.json()["ok"])
+        cards = {t["id"]: t for t in self.client.get(options).json()["terminals"]}
+        self.assertEqual(cards[self.terminal.pk]["state"], "Resume your shift")
+        self.assertFalse(cards[self.terminal.pk]["in_use"])
+        self.assertTrue(cards[other.pk]["in_use"])
+        self.acquire()
+        self.assertEqual(self.post("shift", {"action": "status"}).json()["shift"], shift.pk)
+        self.assertEqual(CashierShift.objects.get().opening, 500)
+
     def test_shift_isolation_and_policy(self):
         from apps.sales.models import CashierShift, ShiftPolicy
         self.open_pos()

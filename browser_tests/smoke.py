@@ -589,7 +589,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             "store": {"name": "Main store", "currency_symbol": "₱"}, "warehouse": {"name": "Floor"},
             "config": {"initial": {"items": items}, "currency": "₱", "methods": [["cash", "Cash"]],
                        "canDiscount": True, "includeTax": True, "canCheckout": True,
-                       "urls": {"terminals": "terminals", "terminalAcquire": "acquire", "terminalHeartbeat": "heartbeat",
+                       "urls": {"terminals": "terminals", "terminalAcquire": "acquire", "terminalHeartbeat": "heartbeat", "terminalRelease": "release",
                                 "shift": "shift", "preview": "preview",
                                 "checkout": "charge", "lookup": "lookup"}},
         }))
@@ -644,7 +644,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             if (op === 'shift_close') return {ok:true,json:async () => ({
                                 closed:{id:2,personal:true,recipient:'Test',terminal:'01',branch:'Main',cashier:'Test',time:'12:00'},report:summary
                             })};
-                            return {ok:true, json:async () => ({enabled:true, mine:true, shift:2, cashier:'Test',
+                            return {ok:true, json:async () => ({enabled:true, mine:!window.recovery, owner:!!window.recovery, shift:2, cashier:'Test',
                                 closing:!!window.counting, recipients:[{id:'7',name:'Test',personal:true},{id:'8',name:'Collector'}], rights:['shift_read','shift_close','cash_in','cash_out','cash_refund','handover_cash'], report, pickup:window.pickup,
                                 refunds:window.payout ? [] : [{id:21,number:'RET-21',sale:'POS-13',amount:'12.50'}], history:[{id:1, cashier:'Test', closed:'12:00',
                                     summary:{...summary, 'Counted cash':'2050.25', Variance:'-50.00'}}]})};
@@ -881,6 +881,27 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 panel.locator('[data-op="return"]').click()
                 expect(page.locator("#terminalCards button")).to_be_visible()
                 expect(page.locator("#posWorkspace")).not_to_be_visible()
+                page.evaluate("window.counting = false; window.recovery = true")
+                page.locator("#terminalCards button").click()
+                expect(page.locator("#stageTitle")).to_have_text("Shift recovery")
+                panel.locator('[data-op="shift_close"]').click()
+                expect(dialog).not_to_be_visible()
+                expect(panel).to_contain_text("Close shift #2?")
+                panel.locator('[data-op="continue"]').click()
+                panel.locator('[data-op="shift_close"]').click()
+                panel.locator('[data-op="begin_close"]').click()
+                expect(page.locator("#shiftAmount")).to_be_visible()
+                page.locator("#stageExit").click()
+                expect(page.locator("#stageExit")).to_have_text("Release terminal to cashier")
+                page.locator("#stageExit").click()
+                expect(page.locator("#terminalCards button")).to_be_visible()
+                page.evaluate("""() => {
+                    window.fetch = async () => ({ok:true, json:async () => ({terminals:[
+                        {id:1, code:'POS1', name:'Main', owner_recovery:true, in_use:true, invoice:''}
+                    ]})});
+                    document.dispatchEvent(new Event('visibilitychange'));
+                }""")
+                expect(page.locator("#terminalMessage")).to_contain_text("Your shift is still open on POS1")
                 page.evaluate("""() => {
                     window.fetch = async () => ({ok:true, json:async () => ({terminals:[
                         {id:1, name:'Main', state:'In use', occupied_by:'Clerk', in_use:true, invoice:''},

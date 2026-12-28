@@ -123,8 +123,13 @@ def api_terminal_options(request):
         job = pickups.live(terminal)
         issue = readiness(store, terminal)
         recovery = state in ("Resume reconciliation", "Resume your shift", "Owner recovery")
+        owner_recovery = bool(in_use and state in ("Resume reconciliation", "Resume your shift")
+                              and lease.user_id == store.business_entity.primary_owner_id
+                              and lease.user_id != request.user.pk)
         if job:
             state = "Collection in progress" if job.accepted_at else "Collection requested"
+        elif owner_recovery:
+            state = "Your shift · Owner recovery"
         elif in_use:
             state = "In use"
         elif issue and not recovery and not blocked:
@@ -132,7 +137,7 @@ def api_terminal_options(request):
         elif state == "Available":
             state = "Ready"
         results.append({
-            "state": state, "invoice": issue,
+            "state": state, "invoice": issue, "owner_recovery": owner_recovery,
             "collection_url": reverse("sales:drawer_pickup", args=[terminal.pk]) if collect else None,
             "collecting": bool(job),
             "id": terminal.pk,

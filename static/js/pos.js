@@ -138,6 +138,11 @@
   const shiftBody = $('shiftContent').parentElement;
   let finalRequest = null;
 
+  function openShiftDialog() {
+    // Recovery and reconciliation use the same form inline on the stage.
+    if (stage.hidden && drawer.contains(shiftBody) && !drawer.open) drawer.showModal();
+  }
+
   function showStage(title, subtitle) {
     $('shiftToast').hidden = true;
     if (drawer.open) drawer.close();
@@ -154,7 +159,8 @@
     stage.hidden = false;
     stage.scrollTop = 0;
     $('stageTools').hidden = !activeTerminal;
-    $('stageExit').textContent = shift?.closing ? 'Cancel reconciliation' : 'Back to terminals';
+    $('stageExit').textContent = shift?.closing ? 'Cancel reconciliation' :
+      shift?.shift && !shift.mine ? 'Release terminal to cashier' : 'Back to terminals';
   }
 
   function hideStage() {
@@ -190,7 +196,7 @@
       $('shiftError').textContent = 'Complete, hold or clear this cart before closing the shift.';
       return;
     }
-    if (!drawer.open) drawer.showModal();
+    openShiftDialog();
     $('shiftError').textContent = '';
     $('shiftContent').innerHTML = '<h4>Close shift #' + shift.shift + '?</h4>' +
       '<p>' + esc(activeTerminal.name) + ' · ' + esc(shift.cashier) + '</p>' +
@@ -333,7 +339,7 @@
           if (s.handover?.pending) html += '<p class="alert alert-warning">Count sent to the owner. Refresh after review to accept the drawer.</p>';
           else if (s.handover?.balance != null) html += '<p>Ready for handover · <strong>' + esc(shiftMoney(s.handover.balance)) + '</strong></p>';
           if (!s.shift && !s.rights.includes('shift_open')) html += '<p>Ask your administrator for permission to open a shift.</p>';
-          if (s.shift && !s.mine) html += '<p>Another cashier has an open shift. Checkout is paused.</p>';
+          if (s.shift && !s.mine) html += '<p>The cashier cannot resume while you hold this terminal. Release it to leave their shift open, or close the shift after counting the drawer.</p>';
           // The selling toolbar is hidden during shift opening and owner recovery.
           if (!s.mine && !s.handover?.pending) {
             const actions = s.shift ? ['shift_read', 'shift_close'] : ['shift_open'];
@@ -350,7 +356,7 @@
     }
     panel.innerHTML = html;
     $('shiftError').textContent = '';
-    if (stage.hidden && !drawer.open) drawer.showModal();
+    openShiftDialog();
     if (action === 'shift_close') panel.querySelector('[data-op=back]').remove();
     if ($('shiftForm')) {
       const key = uuid();
@@ -458,7 +464,7 @@
       sendShift('pickup_request', false, {...shiftSnapshot(), key, recipient:$('pickupRecipient').value,
         amount:$('pickupAmount').value});
     };
-    if (!drawer.open) drawer.showModal();
+    openShiftDialog();
     $('pickupAmount').focus();
   }
   function pickupPanel() {
@@ -475,7 +481,7 @@
       (job.waiting ? '' : allowed ? '<button class="btn btn-primary" data-op="' + (job.paused ? 'pickup_release' : 'pickup_accept') +
         '">' + prompt + '</button>' : '<p>Cash handover permission is required.</p>') +
       '<button class="btn btn-outline-danger" data-op="pickup_cancel">' + (job.paused ? 'Cash still in drawer · Cancel' : 'Cancel request') + '</button></div>';
-    if (!job.paused && !drawer.open) drawer.showModal();
+    if (!job.paused) openShiftDialog();
   }
   $('pickupNotice').onclick = pickupPanel;
   const menu = $('shiftMenu');
@@ -820,7 +826,10 @@
 
       select.disabled = available.length === 0;
       connect.disabled = available.length === 0 || !select.value;
-      if (!available.length) {
+      const recovery = terminals.find(t => t.owner_recovery);
+      if (recovery) {
+        showTerminalMessage('Your shift is still open on ' + recovery.code + '. Ask the owner to release the terminal so you can resume. This list updates automatically.', false);
+      } else if (!available.length) {
         showTerminalMessage('No terminals available. Check shift and handover status.', true);
       } else {
         showTerminalMessage('Choose an available terminal to continue.', false);
