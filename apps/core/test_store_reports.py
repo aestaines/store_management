@@ -277,6 +277,7 @@ class StoreReportsTests(TestCase):
         grant = self.allow("records")
         for period in ("daily", "weekly", "monthly"):
             response = self.client.get(url, {"period": period, "category": rent.pk})
+            self.assertContains(response, "Incomplete totals")
             self.assertNotContains(response, "Foreign rent")
             self.assertEqual(response.context["data"].rows[0][1:], [1, 3])
         self.assertEqual(self.client.get(categories).context["data"].rows, [["Local rent", 1, 3, 100]])
@@ -312,7 +313,9 @@ class StoreReportsTests(TestCase):
         self.allow("profit_and_loss", "export")
         self.assertEqual(self.client.get(url, {"export": "csv"}).status_code, 403)
         self.allow("stock", "export")
-        self.assertContains(self.client.get(url, {"export": "csv"}), "NET OPERATING PROFIT")
+        download = self.client.get(url, {"export": "csv"})
+        self.assertContains(download, "NET OPERATING PROFIT")
+        self.assertContains(download, "Incomplete totals")
         with self.settings(ERP_STORE_SALES_READ_ENABLED=False):
             self.assertEqual(self.client.get(url).status_code, 403)
         self.plan.modules.remove(EXPENSES)

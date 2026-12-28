@@ -27,6 +27,7 @@
   <div class="col-auto"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-filter me-1"></i>Run report</button></div>
 </form>
 {% if report.dates %}<p class="text-muted small">Period: {{ date_from }} to {{ date_to }}</p>{% endif %}
+{% if report_warning %}<div class="alert alert-warning" role="alert">{{ report_warning }}</div>{% endif %}
 {% if data.summary %}<div class="row g-3 mb-3">{% for label, value in data.summary %}
   <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body py-2"><div class="text-muted small">{{ label }}</div><div class="fs-5 fw-bold">{{ value|cellfmt }}</div></div></div></div>{% endfor %}</div>{% endif %}
 {% if data.chart and data.chart.labels %}<div class="card mb-3"><div class="card-body"><canvas id="reportChart" height="90"></canvas></div></div>

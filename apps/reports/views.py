@@ -5,7 +5,7 @@ from django.http import Http404
 from django.shortcuts import render
 from django.utils import timezone
 
-from apps.core.store_reports import EXPENSE_SLUGS, INVENTORY_SLUGS, PURCHASE_SOURCES, access
+from apps.core.store_reports import EXPENSE_SLUGS, INVENTORY_SLUGS, PROFIT, PURCHASE_SOURCES, access
 from apps.purchases.models import PurchaseOrder
 from apps.core.exporting import export_response
 from apps.core.utils import parse_date
@@ -100,12 +100,22 @@ def report_view(request, slug):
             rows = rows.filter(warehouse__in=scope.warehouses)
             scope.purchase_records = rows.filter(**{relation + "_id": supplier}) if supplier else rows
     data = report.func(scope, start, end, params)
+    warning = ""
+    if scope.business_id is not None and (slug in EXPENSE_SLUGS or slug == PROFIT):
+        from apps.expenses.models import Expense
+        if Expense.objects.filter(store__in=scope.stores, expense_date__range=(start, end)).exclude(
+                category__business_entity_id=scope.business_id).exists():
+            warning = ("Incomplete totals. Some expenses in this period have no matching business category. "
+                       "Review the category assignments before relying on these figures.")
     fmt = request.GET.get("export")
     if fmt in ("csv", "xlsx"):
         stamp = f"{start:%Y%m%d}-{end:%Y%m%d}" if report.dates else f"{today:%Y%m%d}"
+        if warning:
+            data.rows.append([warning] + [""] * (len(data.headers) - 1))
         return export_response(fmt, f"{slug}-{stamp}", data.headers, data.rows, sheet_title=report.title)
     shown = data.rows[:1000]
     return render(request, "reports/report.html", {
+        "report_warning": warning,
         "locations": locations, "location": request.GET.get("location"),
         "can_export": getattr(request, "report_export", True),
         "report": report, "data": data, "rows": shown, "truncated": len(data.rows) > len(shown),

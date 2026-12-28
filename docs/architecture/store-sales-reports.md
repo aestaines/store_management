@@ -48,4 +48,6 @@ Enable ERP_STORE_EXPENSES_ENABLED and include Expenses in the plan. Both expense
 - Expenses by category shows counts, spending and percentage of the filtered total. The category filter includes historical categories used at this branch.
 - Profit and loss uses all categories. Also enable ERP_STORE_SALES_READ_ENABLED, ERP_STORE_INVENTORY_ENABLED and ERP_INVENTORY_OVERVIEW_PILOT_ENABLED with Sales and Inventory in the plan. Grant branch-wide Transactions and Sales returns (View and Include others), Stock overview with cost visibility and the report itself. Downloads also require stock export.
 
+An incomplete totals warning on screen or in the last export row means some branch expenses lack a matching business category. Resolve those assignments before using the totals.
+
 For reconciliation, sell two units costing 5 each for 25 including 1 tax after discounts. Return and restock one for 12.50 including 0.50 tax. Record 3 of expenses. Expect 12 net sales, 5 cost, 7 gross profit and 4 operating profit. A damaged return without restocking leaves cost at 10. Refunds affect the return date. A second branch's expenses must leave these results unchanged.
