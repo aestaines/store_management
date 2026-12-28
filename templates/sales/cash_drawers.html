@@ -30,6 +30,8 @@
       <div class="fs-3 fw-bold">{% if row.balance != None %}{{ row.terminal.store.currency_symbol }}{{ row.balance|floatformat:"2g" }}{% else %}—{% endif %}</div>
       {% if row.last %}<p class="small">{% if row.last.active %}Current cashier{% else %}Last cashier{% endif %} · {{ row.last.cashier.username }} · Shift #{{ row.last.pk }}</p>{% endif %}
       <a class="btn btn-outline-primary btn-sm mb-3" href="{% url 'sales:terminal_readings' row.terminal.pk %}"><i class="fa-solid fa-receipt me-1"></i> X / Z readings</a>
+      <a class="btn btn-outline-secondary btn-sm mb-3" href="{% url 'sales:drawer_history' row.terminal.pk %}">Reconciliation history</a>
+      {% if row.variance %}<p class="small fw-semibold text-warning-emphasis">Last close · {% if row.variance < 0 %}Short{% else %}Over{% endif %} {{ row.variance|floatformat:"2g" }}</p>{% endif %}
       {% if row.pending %}
         <details class="p-3 border rounded mb-3"><summary class="fw-semibold">Review reported count · {{ row.pending.amount|floatformat:"2g" }}</summary>
           <p class="small mt-2">{{ row.pending.actor.username }} · {{ row.pending.note }}</p>

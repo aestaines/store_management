@@ -21,6 +21,7 @@ def sales_path(pattern, view, *, name):
 
 
 urlpatterns = [
+    path("cash-drawers/<int:pk>/history/", drawers.history, name="drawer_history"),
     path("cash-drawers/<int:pk>/readings/", readings.terminal, name="terminal_readings"),
     path("cash-drawers/readings/<int:pk>/", readings.copy, name="reading_copy"),
     path("cash-drawers/", drawers.monitor, name="cash_drawers"),

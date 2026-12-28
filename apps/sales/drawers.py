@@ -2,6 +2,7 @@
 from decimal import Decimal
 from uuid import uuid4
 
+from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
@@ -64,6 +65,7 @@ def monitor(request):
             totals = reading(last)
             row.update(state="Reconciling" if reconciling(last) else "Open", balance=totals["Expected cash"], totals=totals)
         elif last:
+            row["variance"] = variance(last)
             transfer = handover(last)
             row.update(state="Awaiting handover" if transfer["balance"] is not None else "Count required",
                        balance=transfer["balance"])
@@ -112,3 +114,56 @@ def review(request):
     audit.record(audit.Action.OTHER, "pos_shifts", request=request, instance=entry,
                  message="Drawer count reviewed", new={"report": event.pk, "decision": request.POST["decision"]})
     return redirect("sales:cash_drawers")
+
+
+def variance(shift):
+    value = shift.summary.get("Variance")
+    return Decimal(value) if value is not None else None
+
+
+class HistoryFilters(forms.Form):
+    cashier = forms.CharField(required=False, max_length=150, widget=forms.TextInput(attrs={"class": "form-control"}))
+    start = forms.DateField(required=False, label="Closed from", widget=forms.DateInput(
+        attrs={"class": "form-control", "type": "date"}, format="%Y-%m-%d"))
+    end = forms.DateField(required=False, label="Closed through", widget=forms.DateInput(
+        attrs={"class": "form-control", "type": "date"}, format="%Y-%m-%d"))
+
+    def clean(self):
+        values = super().clean()
+        if values.get("start") and values.get("end") and values["start"] > values["end"]:
+            raise forms.ValidationError("The end date must be on or after the start date.")
+        return values
+
+
+@login_required
+@never_cache
+@require_GET
+def history(request, pk):
+    _, business = context(request)
+    terminal = get_object_or_404(POSTerminal.objects.select_related("store"), pk=pk,
+                                 store__business_entity=business)
+    form = HistoryFilters(request.GET)
+    if set(request.GET) - set(form.fields) - {"page"} or any(len(v) != 1 for _, v in request.GET.lists()):
+        raise PermissionDenied
+    page = None
+    if form.is_valid():
+        values = form.cleaned_data
+        shifts = CashierShift.objects.filter(terminal=terminal, store=terminal.store, active=None,
+                                              closed_at__isnull=False)
+        if values["cashier"]:
+            shifts = shifts.filter(cashier__username__icontains=values["cashier"])
+        if values["start"]:
+            shifts = shifts.filter(closed_at__date__gte=values["start"])
+        if values["end"]:
+            shifts = shifts.filter(closed_at__date__lte=values["end"])
+        shifts = shifts.select_related("cashier", "closed_by").order_by("-closed_at", "-pk")
+        page = Paginator(shifts, 20).get_page(request.GET.get("page"))
+        for shift in page:
+            shift.expected = shift.summary.get("Expected cash")
+            shift.variance = variance(shift)
+            if shift.counted is not None and shift.retained is not None:
+                shift.collected = shift.counted - shift.retained
+    return render(request, "sales/drawer_history.html", {
+        "title": "Reconciliation history", "terminal": terminal, "business": business,
+        "form": form, "page": page,
+    })

@@ -351,6 +351,10 @@ class StorePosTests(TestCase):
         lease = POSTerminalLease.objects.values().get(terminal=self.terminal)
         self.assertContains(observer.get(reverse("stores:business_workspace_home")), url)
         dashboard = observer.get(url)
+        history = reverse("sales:drawer_history", args=[self.terminal.pk])
+        self.assertContains(dashboard, history)
+        self.assertEqual(self.client.get(history).status_code, 403)
+        self.assertContains(observer.get(history), "1 closed shift")
         self.assertContains(dashboard, "Main till")
         self.assertContains(dashboard, "Second till")
         self.assertNotContains(observer.get(url, {"branch": self.branch.pk}), "Second till")
@@ -1030,3 +1034,62 @@ class TerminalSnapshotTests(TestCase):
         self.assertFalse(result["block"])
         self.assertEqual(result["count"], 2)
         self.assertEqual(Decimal(result["payments"]["Credit card"]), Decimal("10.01"))
+
+
+@override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=True, ERP_STORE_SALES_READ_ENABLED=True,
+                   ERP_STORE_POS_ENABLED=True, OTP_LOGIN_INTEGRATION_ENABLED=False)
+class DrawerHistoryTests(TestCase):
+    def test_closed_history_filters_pagination_and_tenant_scope(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from django.utils import timezone
+        from apps.accounts.models import User
+        from apps.sales.models import CashierShift
+        from apps.stores.business_workspace_session import Workspace
+        from apps.stores.models import BusinessEntity, Store
+
+        owner = User.objects.create(username="operator")
+        business = BusinessEntity.objects.create(code="SHOP", business_name="Shop", primary_owner=owner)
+        store = Store.objects.create(business_entity=business, code="S", name="Shop")
+        terminal = POSTerminal.objects.create(store=store, code="01", name="Main")
+        other = BusinessEntity.objects.create(code="OTHER", business_name="Other")
+        foreign = Store.objects.create(business_entity=other, code="F", name="Foreign")
+        outside = POSTerminal.objects.create(store=foreign, code="02", name="Other till")
+        now = timezone.now()
+        today = timezone.localdate(now).isoformat()
+        fields = dict(terminal=terminal, store=store, cashier=owner, opening=50)
+        fields.update(active=None, closed_at=now)
+        CashierShift.objects.create(**dict(fields, closed_at=now - timedelta(days=2)), recipient="Earlier")
+        CashierShift.objects.bulk_create([CashierShift(**fields) for _ in range(20)])
+        CashierShift.objects.create(**fields, counted=98, retained=50, recipient="Supervisor",
+                                    summary={"Expected cash": "100.00", "Variance": "-2.00"})
+        CashierShift.objects.create(**dict(fields, store=foreign), recipient="Wrong branch")
+        self.client.force_login(owner)
+        url = reverse("sales:drawer_history", args=[terminal.pk])
+        query = dict(start=today, end=today, cashier="OPER")
+        with patch("apps.sales.drawers.current_workspace", return_value=Workspace(business.pk, None, "test")), \
+                patch("apps.sales.drawers.module_status") as status:
+            status.return_value.entitled = True
+            dashboard = self.client.get(reverse("sales:cash_drawers"))
+            self.assertContains(dashboard, "Last close · Short -2.00")
+            self.assertContains(dashboard, url)
+            CashierShift.objects.create(**dict(fields, active=True, closed_at=None))
+            response = self.client.get(url, query)
+            self.assertContains(response, "21 closed shifts")
+            self.assertContains(response, "Short -2.00")
+            self.assertContains(response, "48.00")
+            self.assertContains(response, "Supervisor")
+            self.assertContains(response, "cashier=OPER")
+            self.assertNotContains(response, "Wrong branch")
+            self.assertNotContains(response, "Balanced")
+            self.assertContains(self.client.get(url, dict(query, page=2)), "Page 2 of 2")
+            self.assertContains(self.client.get(url), "22 closed shifts")
+            self.assertContains(self.client.get(url, {"cashier": "absent"}), "No closed shifts")
+            self.assertContains(self.client.get(url, {"start": today, "end": "2000-01-01"}), "end date must")
+            self.assertEqual(self.client.get(reverse("sales:drawer_history", args=[outside.pk])).status_code, 404)
+            self.assertEqual(self.client.post(url).status_code, 405)
+            status.return_value.entitled = False
+            self.assertEqual(self.client.get(url).status_code, 403)
+            status.return_value.entitled = True
+            self.client.force_login(User.objects.create(username="personnel", email="personnel@example.org"))
+            self.assertEqual(self.client.get(url).status_code, 403)

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Reconciliation history · {{ terminal.code }}{% endblock %}
+{% block heading %}Reconciliation history{% endblock %}
+{% block heading_detail %}<p class="mb-0">{{ business.business_name }} · {{ terminal.store.name }} · {{ terminal.name }} ({{ terminal.code }})</p>{% endblock %}
+{% block heading_actions %}<a class="btn btn-light btn-sm" href="{% url 'sales:cash_drawers' %}">Cash Drawers</a>{% endblock %}
+{% block content %}
+<form class="card card-body mb-3" method="get">
+  <div class="row g-2 align-items-end">
+    {% for field in form %}<div class="col-md-3"><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}</div>{% endfor %}
+    <div class="col-md-3"><button class="btn btn-primary">Filter</button>
+      <a class="btn btn-link" href="{% url 'sales:drawer_history' terminal.pk %}">Reset</a></div>
+  </div>
+  {% if form.errors %}<div class="text-danger mt-2">{{ form.non_field_errors }}</div>{% endif %}
+</form>
+{% if page != None %}
+<div class="card card-body">
+  <h2 class="h5">{{ page.paginator.count }} closed shift{{ page.paginator.count|pluralize }}</h2>
+  <p class="small text-body-secondary">Amounts in {{ terminal.store.currency_symbol }} at close. Later handover reviews do not change these figures. A dash means no amount was recorded.</p>
+  <div class="table-responsive">
+    <table class="table align-middle text-end text-nowrap" style="font-variant-numeric:tabular-nums">
+      <thead><tr><th class="text-start">Shift / Cashier</th><th>Opening</th><th>Expected</th><th>Counted</th><th>Variance</th><th>Collected</th><th>Left in drawer</th></tr></thead>
+      <tbody>
+      {% for shift in page %}
+        <tr><td class="text-start">
+          <details><summary>#{{ shift.pk }} · {{ shift.cashier.username }}</summary>
+            <div class="small text-wrap py-2">
+              Opened {{ shift.opened_at|date:"M j, Y H:i" }}<br>
+              Closed by {{ shift.closed_by.username|default:"—" }}<br>
+              {% if shift.received != None %}Accepted {{ shift.received|floatformat:"2g" }}<br>{% endif %}
+              {% if shift.recipient %}Collected by {{ shift.recipient }}<br>{% endif %}
+              {% for label, value in shift.summary.items %}{{ label }} · {{ value|floatformat:"2g" }}<br>{% endfor %}
+            </div>
+          </details>
+          <small class="text-body-secondary">Closed {{ shift.closed_at|date:"M j, Y H:i" }}</small>
+        </td>
+        <td>{{ shift.opening|floatformat:"2g" }}</td>
+        <td>{{ shift.expected|floatformat:"2g"|default:"—" }}</td>
+        <td>{{ shift.counted|floatformat:"2g"|default:"—" }}</td>
+        <td>{% if shift.variance == None %}—{% elif shift.variance < 0 %}<span class="text-danger fw-semibold">Short {{ shift.variance|floatformat:"2g" }}</span>{% elif shift.variance > 0 %}<span class="text-warning-emphasis fw-semibold">Over {{ shift.variance|floatformat:"2g" }}</span>{% else %}Balanced{% endif %}</td>
+        <td>{{ shift.collected|floatformat:"2g"|default:"—" }}</td>
+        <td>{{ shift.retained|floatformat:"2g"|default:"—" }}</td></tr>
+      {% empty %}<tr><td colspan="7" class="text-center py-4">No closed shifts match these filters.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.has_other_pages %}<nav aria-label="Shift history" class="d-flex justify-content-center align-items-center gap-3">
+    {% if page.has_previous %}<a class="btn btn-outline-secondary btn-sm" href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %}
+    Page {{ page.number }} of {{ page.paginator.num_pages }}
+    {% if page.has_next %}<a class="btn btn-outline-secondary btn-sm" href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}
+  </nav>{% endif %}
+</div>
+{% endif %}
+{% endblock %}
