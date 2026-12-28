@@ -352,3 +352,12 @@ The totals cover all terminals in the selection, including inactive terminals. E
 Cash sales and expected cash cover each open shift, including overnight shifts. Expected cash starts with opening cash, adds cash sales and cash in, then subtracts cash out, refunds and completed pickups. A dash means there is no open shift. Check **Cash Drawers** for retained balances. Select the terminal for shift history or the shift number for its drawer events.
 
 The visible page checks for changes every 15 seconds. Check the update time if a connection fails. Use **Refresh** to retry immediately. Reload after switching workspaces.
+
+## Sales & alerts
+
+The primary owner can open **All Applications → Live POS → Sales & alerts** without starting a shift. Select a branch and choose **Apply**, then group by branch, terminal or cashier. The selection applies to the whole report. The visible tab refreshes every 15 seconds.
+
+- **Transactions** counts each POS sale once, including sales later returned. The report uses the configured local day (default Asia/Manila) across shifts. Payments show the amounts applied at checkout before returns, excluding change.
+- **Net sales** subtracts returns recorded today from today's sales after discounts. A return against an older sale can make today's net negative. It is assigned to the original cashier and terminal. Separate currency symbols have separate totals.
+- **Operational alerts** include shifts open for at least 12 hours, today's nonzero closing variances, active collection requests and pickups, pending receipts and unresolved collection differences. The collection queue links cover the business. Alerts are advisory and do not pause checkout.
+- For businesses using invoice allocation, the report shows sales invoice ranges reaching their configured thresholds and exhausted ranges without a current active replacement at that scope. Business-wide series are shared across branches. These alerts track number supply. The terminal's checkout preflight still checks invoice eligibility.

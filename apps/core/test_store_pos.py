@@ -135,6 +135,90 @@ class StorePosTests(TestCase):
         self.start_count(retry)
         self.assertEqual(self.post("shift", retry).status_code, 400)
 
+    def test_owner_daily_sales_and_alerts(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.sales.models import CashierShift, DrawerPickup, Payment, SaleReturn, CashCollection
+
+        owner, revision, _ = self.pickup_owner()
+        url = reverse("sales:live_pos")
+        params = {"view": "sales", "branch": self.branch.pk}
+        now = timezone.now()
+        start = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
+
+        def sale(total, other=False):
+            return Sale.objects.create(store=self.sibling if other else self.branch,
+                                       warehouse=self.sibling_warehouse if other else self.warehouse,
+                                       terminal=self.other_till if other else self.terminal,
+                                       cashier=self.staff, subtotal=total, total=total)
+
+        earlier = sale(55)
+        current = sale(100)
+        sale(900, other=True)
+        Sale.objects.filter(pk=earlier.pk).update(created_at=start - timedelta(microseconds=1))
+        Sale.objects.filter(pk=current.pk).update(created_at=start)
+        Payment.objects.create(sale=current, method="cash", amount=60, tendered=100)
+        Payment.objects.create(sale=current, method="gcash", amount=40)
+        SaleReturn.objects.create(sale=earlier, refund_amount=20, reason="test")
+        closed = CashierShift.objects.create(terminal=self.terminal, store=self.branch, cashier=self.staff,
+                                            opening=5, active=None, closed_at=now, summary={"Variance": "-5.00"})
+        collection = CashCollection.objects.create(business=self.business, shift=closed, expected=5, recipient=self.owner)
+        active = CashierShift.objects.create(terminal=self.terminal, store=self.branch, cashier=self.staff, opening=10)
+        CashierShift.objects.filter(pk=active.pk).update(opened_at=now - timedelta(hours=12))
+        DrawerPickup.objects.create(terminal=self.terminal, source=active, collector=self.owner, standalone=False)
+        series = self.invoice_range("branch", 1, 100)
+        series.next_number = 86
+        series.save()
+        with self.settings(ERP_INVOICE_BUSINESS_IDS={self.business.pk}):
+            result = owner.get(url, params)
+            self.assertContains(result, "15 left")
+            self.assertContains(result, "85% used")
+            self.assertContains(result, "12+ hours")
+            self.assertContains(result, "Short")
+            self.assertContains(result, "Collection requested")
+            self.assertContains(result, "1 awaiting receipt")
+            self.assertEqual(result.context["totals"][0][1], dict(count=1, gross=100, refunds=20, net=80,
+                                                                   methods=[("Cash", 60), ("GCash", 40)]))
+            series.refresh_from_db()
+            self.assertEqual(series.next_number, 86)
+        collection.received, collection.acknowledged_at = 4, now
+        collection.save()
+        partial = owner.get(url, dict(params, group="terminal"), HTTP_X_POS_WORKSPACE=revision)
+        self.assertContains(partial, "1 to investigate")
+        self.assertNotContains(partial, "pos-panel")
+        self.assertEqual(partial.context["performance"][0]["net"], 80)
+        all_stores = owner.get(url, {"view": "sales", "group": "cashier"})
+        self.assertEqual(all_stores.context["performance"][0]["net"], 980)
+        self.assertEqual(owner.get(url, dict(params, group="bogus")).status_code, 403)
+        self.assertEqual(owner.get(url, dict(params, branch=999999)).status_code, 403)
+        JobPositionPageAccess.objects.create(position=self.position, page=self.pos_page, is_allowed=True)
+        self.allow("branch_history")
+        self.assertEqual(self.client.get(url, params).status_code, 403)
+
+    def test_daily_invoice_thresholds_and_empty_sales(self):
+        owner, revision, _ = self.pickup_owner()
+        url = reverse("sales:live_pos")
+        params = {"view": "sales", "branch": self.branch.pk}
+        with self.settings(ERP_INVOICE_BUSINESS_IDS={self.business.pk}):
+            series = self.invoice_range("taxpayer", 501, 600)
+            series.warning_threshold_1 = 60
+            series.next_number = 560
+            series.save()
+            fresh = owner.get(url, params)
+            self.assertContains(fresh, "No POS sales or returns today")
+            self.assertEqual(fresh.context["alert_count"], 0)
+            for number, level in ((561, 60), (596, 95)):
+                series.next_number = number
+                series.save()
+                result = owner.get(url, params, HTTP_X_POS_WORKSPACE=revision)
+                self.assertContains(result, f"{level}% used")
+                self.assertContains(result, "Business-wide")
+            series.next_number, series.status = 601, "exhausted"
+            series.save()
+            self.assertContains(owner.get(url, params), "Exhausted")
+            self.invoice_range("taxpayer", 601, 700)
+            self.assertEqual(owner.get(url, params).context["alert_count"], 0)
+
     def test_live_pos_access_refresh_and_cash(self):
         from apps.sales.models import CashierShift, DrawerPickup
         from apps.stores.models import POSTerminalLease

@@ -13,7 +13,7 @@ from django.views.decorators.http import require_GET
 
 from apps.stores.business_workspace_session import current_workspace
 from apps.stores.models import BusinessEntity, POSTerminal, Store
-from . import drawer_activity, drawers
+from . import drawer_activity, drawers, pos_today
 from .models import CashierShift, DrawerPickup, Payment, ShiftEvent, ShiftPolicy
 from .shifts import cash_summary
 
@@ -65,7 +65,9 @@ def snapshot(terminals, request):
 @require_GET
 def dashboard(request):
     scope = current_workspace(request.user, request.session)
-    if not scope or any(k not in ("branch", "page") or len(v) != 1 for k, v in request.GET.lists()):
+    sales = request.GET.get("view") == "sales"
+    keys = {"branch", "page", "view", "group", "alerts"} if sales else {"branch", "page"}
+    if not scope or any(k not in keys or len(v) != 1 for k, v in request.GET.lists()):
         raise PermissionDenied
     business = get_object_or_404(BusinessEntity, pk=scope.business_id, is_active=True)
     owner = drawers.can_monitor(request.user, business)
@@ -82,11 +84,18 @@ def dashboard(request):
     revision = request.headers.get("X-POS-Workspace")
     if revision is not None and revision != scope.revision:
         raise PermissionDenied
-    terminals = POSTerminal.objects.filter(store__business_entity=business, store_id__in=[selected] if selected else allowed)
-    template = "sales/_live_pos.html" if revision is not None else "sales/live_pos.html"
-    return render(request, template, {
+    stores = [selected] if selected else allowed
+    if sales:
+        if not owner or request.GET.get("group", "branch") not in pos_today.GROUPS:
+            raise PermissionDenied
+        data = pos_today.report(business, stores, request.GET)
+        partial = "sales/_pos_today.html"
+    else:
+        terminals = POSTerminal.objects.filter(store__business_entity=business, store_id__in=stores)
+        data = snapshot(terminals, request)
+        data["tracking"] = ShiftPolicy.objects.filter(business=business, enabled=True).exists()
+        partial = "sales/_live_pos.html"
+    return render(request, partial if revision is not None else "sales/live_pos.html", {
         "title": "Live POS", "business": business, "owner": owner, "branches": branches,
-        "selected": selected, "revision": scope.revision,
-        "tracking": ShiftPolicy.objects.filter(business=business, enabled=True).exists(),
-        **snapshot(terminals, request),
+        "selected": selected, "revision": scope.revision, "sales_view": sales, "partial": partial, **data,
     })

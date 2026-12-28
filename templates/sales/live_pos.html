@@ -7,8 +7,15 @@
 <a class="btn btn-light btn-sm" href="{% url 'sales:drawer_activity' %}?branch={{ selected }}">Shift &amp; drawer history</a>
 {% endblock %}
 {% block content %}
+{% if owner %}
+<nav class="nav nav-pills gap-2 mb-3" aria-label="Live POS">
+  <a class="nav-link {% if not sales_view %}active{% endif %}" href="?branch={{ selected }}">Terminals</a>
+  <a class="nav-link {% if sales_view %}active{% endif %}" href="?view=sales&amp;branch={{ selected }}">Sales &amp; alerts</a>
+</nav>
+{% endif %}
 <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
   {% if owner %}<form class="d-flex gap-2" method="get">
+    {% if sales_view %}<input type="hidden" name="view" value="sales"><input type="hidden" name="group" value="{{ group }}">{% endif %}
     <select name="branch" class="form-select" aria-label="Branch">
       <option value="">All branches</option>
       {% for b in branches %}<option value="{{ b.pk }}" {% if b.pk|stringformat:"s" == selected %}selected{% endif %}>{{ b.name }} · {{ b.code }}</option>{% endfor %}
@@ -17,7 +24,7 @@
   <span id="live-status" role="status" class="ms-auto small">Auto-refresh every 15 seconds</span>
   <a class="btn btn-outline-primary btn-sm" href="{% querystring %}" id="refresh-pos">Refresh</a>
 </div>
-<div id="pos-panel" data-revision="{{ revision }}">{% include "sales/_live_pos.html" %}</div>
+<div id="pos-panel" data-revision="{{ revision }}">{% include partial %}</div>
 {% endblock %}
 {% block extra_js %}
 <script>
