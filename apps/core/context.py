@@ -182,6 +182,11 @@ def app_context(request):
             if (current in ("stores:business_workspace_home", STORE_HOME, "inventory:overview", "dashboard:index")
                     or current.startswith(("catalog:", "inventory:", "sales:", "suppliers:", "purchases:", "customers:"))) and not getattr(request, "business_only_personnel", False):
                 ctx["launcher"] = business_launcher(user, ctx)
+            business = ctx.get("workspace_business")
+            if (current == "stores:settings" and business and business.primary_owner_id == user.pk
+                    and not getattr(request, "business_only_personnel", False)):
+                from apps.sales.workspace_invoice import access_status
+                ctx["invoice_visible"], ctx["invoice_status"] = access_status(user, operational_workspace)
             application_navigation(ctx, current)
         ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)
         ctx["workspace"]["page"] = current.split(":")[-1].replace("_", " ").capitalize()

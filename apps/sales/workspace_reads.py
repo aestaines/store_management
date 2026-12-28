@@ -159,10 +159,12 @@ def sales_page(request, workspace, route, wide, pk=None):
                     choice_filter(request, "method", "All payment methods", Payment.Method.choices)], **dates)
 
     if route == "sales:invoice_series_list":
-        from .workspace_invoice import can_create, scoped_series, DETAIL
+        from .workspace_invoice import access_status, can_create, scoped_series, DETAIL
         subtitle = "Business-wide series and series assigned to this branch or its terminals"
         rows = scoped_series(workspace)
         manager = can_create(request.user, workspace)
+        if not manager:
+            _, subtitle = access_status(request.user, workspace)
         if q:
             rows = rows.filter(Q(prefix__icontains=q) | Q(document_type__icontains=q))
         filters = [choice_filter(request, "status", "All statuses", InvoiceSeries.Status.choices),

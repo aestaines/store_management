@@ -22,6 +22,34 @@ LIST = "sales:invoice_series_list"
 CREATE = "sales:invoice_series_create"
 
 
+def access_status(user, workspace):
+    """Explain the same list, draft and lifecycle gates used by the workspace."""
+    from apps.core.store_sales import enabled
+    from apps.core.combined_authorization import resolve_combined_actions
+
+    if not enabled():
+        return False, "Enable ERP_BUSINESS_WORKSPACE_ENABLED and ERP_STORE_SALES_READ_ENABLED."
+    if not workspace or not workspace.branch_id:
+        return False, "Choose an operational branch in the top bar to check invoice access."
+    if not synchronized(LIST):
+        return False, "Invoice series is inactive or its page registration is missing. Review prepare_store_sales."
+    decision = resolve_combined_actions(
+        actor=user, business_id=workspace.business_id, branch_id=workspace.branch_id,
+        page_key="settings.invoice_series", contracts=(action_for_route(LIST, "GET"),),
+    )
+    if not decision.granted:
+        return False, "Sales access unavailable · " + decision.reason.replace("_", " ")
+    if not synchronized(CREATE):
+        return True, "Read only. The invoice setup route needs synchronization."
+    if not user.has_perm("accounts.manage_invoice_series"):
+        return True, "Read only. Your account needs the Manage invoice series permission (accounts.manage_invoice_series)."
+    if not can_create(user, workspace):
+        return True, "Read only. Only the primary business owner can manage invoice series."
+    if not synchronized(DETAIL) or not synchronized(ACTION):
+        return True, "Draft setup available. Synchronize the invoice review and status routes."
+    return True, "Management available"
+
+
 def can_create(user, workspace):
     return (synchronized(LIST) and synchronized(CREATE)
             and user.has_perm("accounts.manage_invoice_series")

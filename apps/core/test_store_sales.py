@@ -133,7 +133,11 @@ class StoreSalesTests(TestCase):
         self.allow("invoice_series")
         self.assertEqual(self.client.get(url).status_code, 403)
         self.enter(self.owner)
-        self.assertContains(self.client.get(url), "Invoice series")
+        self.assertContains(self.client.get(reverse("stores:store_management")), url)
+        self.assertContains(self.client.get(url), "accounts.manage_invoice_series")
+        settings_page = self.client.get(reverse("stores:settings"))
+        self.assertContains(settings_page, "Open invoice series")
+        self.assertContains(settings_page, "Read only.")
         self.assertEqual(self.client.get(reverse("sales:invoice_series_create")).status_code, 403)
 
     def test_owner_invoice_manager_can_only_draft_for_current_business(self):
@@ -236,6 +240,20 @@ class StoreSalesTests(TestCase):
         self.enter(self.staff)
         self.assertEqual(self.client.get(detail).status_code, 403)
         self.assertEqual(self.client.post(url, data).status_code, 403)
+
+    def test_owner_invoice_diagnostic_read_only_and_disabled(self):
+        def check():
+            out = StringIO()
+            call_command("check_invoice_access", self.owner.username, self.business.code, stdout=out)
+            return out.getvalue()
+
+        self.assertIn("accounts.manage_invoice_series", check())
+        with self.settings(ERP_STORE_SALES_READ_ENABLED=False):
+            self.assertIn("Invoice series hidden", check())
+        self.invoice_review_fixture()
+        self.assertIn("Management available", check())
+        self.plan.modules.remove(SALES)
+        self.assertIn("Invoice series hidden", check())
 
     def test_prepare_preview(self):
         out = StringIO()
