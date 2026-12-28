@@ -8,7 +8,6 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import F
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -45,8 +44,6 @@ def context(request, lock=False):
 @require_GET
 def monitor(request):
     scope, business = context(request)
-    if set(request.GET) - {"branch", "page"} or any(len(request.GET.getlist(k)) != 1 for k in request.GET):
-        raise PermissionDenied
     branches = list(Store.objects.filter(business_entity=business).order_by("name", "pk"))
     selected = request.GET.get("branch", "")
     if selected and selected not in {str(row.pk) for row in branches}:
@@ -59,7 +56,7 @@ def monitor(request):
     rows = []
     for terminal in page:
         recent = list(CashierShift.objects.filter(terminal=terminal, store_id=terminal.store_id)
-                      .select_related("cashier", "closed_by").order_by("-pk")[:5])
+                      .select_related("cashier", "closed_by").order_by("-pk")[:3])
         last = recent[0] if recent else None
         row = {"terminal": terminal, "history": recent, "last": last, "state": "No shift yet"}
         if last and last.active:
@@ -77,19 +74,13 @@ def monitor(request):
         if job:
             row["state"] = "Collection in progress" if job.accepted_at else "Collection requested"
         rows.append(row)
-    events = ShiftEvent.objects.filter(shift__store__business_entity=business,
-                                       shift__terminal__store_id=F("shift__store_id"))
-    if selected:
-        events = events.filter(shift__store_id=selected)
-    events = list(events.select_related("actor", "shift__terminal", "shift__store").order_by("-pk")[:25])
-    for event in events:
-        event.display = event.operation.replace("_", " ").capitalize()
+    from .drawer_activity import listing
     from .drawer_limits import alerts
     return render(request, "sales/cash_drawers.html", {
         "drawer_alerts": alerts(business, selected),
         "title": "Cash Drawers", "business": business, "revision": scope.revision, "tracking": enabled,
-        "branches": branches, "selected": selected, "rows": rows, "page": page, "as_of": timezone.now(),
-        "events": events,
+        "rows": rows, "page": page, "as_of": timezone.now(),
+        **listing(request, business, branches, selected, "owner", events=True, embedded=True),
     })
 
 

@@ -347,6 +347,9 @@
               button(op, op === 'shift_open' ? 'primary' : op === 'shift_close' ? 'outline-danger' : 'outline-primary'));
             if (controls.length) html += '<div class="d-grid gap-2 mb-3">' + controls.join('') + '</div>';
           }
+          if (!s.report && s.mine) html += '<p>Completed sales · ' + esc(s.sales_count || 0) + '</p>';
+          if (!s.report && s.history_url) html += '<a class="btn btn-outline-primary w-100 mb-3" target="_blank" rel="noopener" id="fullShiftHistory" href="' +
+            esc(s.history_url) + '?terminal=' + encodeURIComponent(activeTerminal.id) + '">View shift &amp; drawer history ↗</a>';
           if (!s.report && s.history.length) html += '<h6>Recent shifts at this terminal</h6>' + s.history.map(row =>
             '<details class="mb-2 small"><summary>#' + row.id + ' · ' + esc(row.cashier) + ' · ' + esc(row.closed) +
             '</summary>' + statement(row.summary) + '</details>').join('');
@@ -493,7 +496,7 @@
     menu.style.top = (rect.bottom + 5) + 'px';
     menu.style.left = Math.max(6, Math.min(rect.left, innerWidth - 244)) + 'px';
     const actions = ['cash_in', 'cash_out', 'cash_refund', 'shift_read'].filter(op => shift.rights.includes(op));
-    const labels = {...shiftActions, history:'Shift details & history', pickup:'Review collection'};
+    const labels = {...shiftActions, history:'Shift details', pickup:'Review collection'};
     if (shift.pickup) actions.unshift('pickup');
     else if (shift.rights.includes('handover_cash')) {
       actions.push('pickup_options');

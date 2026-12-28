@@ -135,6 +135,70 @@ class StorePosTests(TestCase):
         self.start_count(retry)
         self.assertEqual(self.post("shift", retry).status_code, 400)
 
+    def test_activity_history_filters_and_read_only_branch_access(self):
+        from django.utils import timezone
+        from apps.sales.models import CashierShift, ShiftEvent, ShiftPolicy
+        from apps.stores.models import POSTerminalLease
+        from apps.stores.business_workspace_session import KEY
+
+        url = reverse("sales:drawer_activity")
+        monitor = reverse("sales:cash_drawers")
+        owner, _, _ = self.pickup_owner()
+        now = timezone.now()
+
+        def closed(till, cashier):
+            return CashierShift.objects.create(terminal=till, store=till.store, cashier=cashier,
+                                               active=None, opening=200, closed_at=now, closed_by=cashier,
+                                               summary={"Variance": "-1.00"})
+
+        for _ in range(11):
+            closed(self.terminal, self.staff)
+        last = closed(self.terminal, self.owner)
+        sibling = closed(self.other_till, self.owner)
+        for i in range(12):
+            last.events.create(actor=self.owner, operation="cash_in", key=uuid4(), amount=i+1, note=f"entry-{i}")
+        ShiftEvent.objects.filter(shift=last).update(created_at=now)
+        sibling.events.create(actor=self.owner, operation="cash_out", key=uuid4(), amount=5, note="Other branch")
+        dashboard = owner.get(monitor, {"branch": self.branch.pk, "activity": "cash_in"})
+        self.assertEqual(len(dashboard.context["rows"][0]["history"]), 3)
+        self.assertEqual(dashboard.context["records"][0].note, "entry-11")
+        self.assertContains(dashboard, "event_page=2")
+        self.assertNotContains(dashboard, "Other branch")
+        self.assertContains(owner.get(monitor, {"branch": self.branch.pk, "event_page": 2}), "entry-0")
+        events = dict(tab="events", activity="cash_in", operator=self.owner.username, shift=last.pk,
+                      start=timezone.localdate(now), end=timezone.localdate(now), size=25)
+        self.assertEqual(owner.get(url, events).context["records"].paginator.count, 12)
+        self.assertContains(owner.get(url, {"start": "2026-11-01", "end": "2026-10-01"}), "end date")
+        self.assertEqual(owner.get(url, {"branch": self.sibling.pk}).context["records"][0].pk, sibling.pk)
+        self.assertEqual(owner.get(url, {"status": "closed", "terminal": self.terminal.pk,
+                                        "cashier": self.staff.username}).context["records"].paginator.count, 11)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        JobPositionPageAccess.objects.create(position=self.position, page=self.pos_page, is_allowed=True)
+        grant = self.allow("branch_history")
+        self.assertContains(self.client.get(reverse("stores:business_workspace_home")), url)
+        self.assertEqual(self.client.get(self.pos).status_code, 403)
+        self.assertEqual(self.client.get(monitor).status_code, 403)
+        self.assertEqual(self.client.get(url, events).context["records"].paginator.count, 12)
+        self.assertEqual(self.client.get(url, {"branch": self.sibling.pk}).status_code, 403)
+        self.assertNotContains(self.client.get(url, {"tab": "events"}), "Other branch")
+        self.assertEqual(self.client.post(url).status_code, 405)
+        self.assertFalse(POSTerminalLease.objects.exists())
+        grant.delete()
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.allow("view")
+        self.allow("shift_read")
+        self.assertEqual(self.client.get(url).context["records"].paginator.count, 11)
+        self.assertEqual(self.client.get(url, {"tab": "events", "shift": last.pk}).context["records"].paginator.count, 0)
+        self.assertEqual(self.client.get(url, {"cashier": self.owner.username}).status_code, 403)
+        self.assertEqual(self.client.session[KEY]["branch_id"], self.branch.pk)
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
+        self.headers["HTTP_X_POS_WORKSPACE"] = self.client.session[KEY]["revision"]
+        self.acquire()
+        state = self.post("shift", {"action": "status"}).json()
+        self.assertEqual(state["history_url"], url)
+        self.assertEqual(len(state["history"]), 3)
+        self.assertTrue(all(row["cashier"] == self.staff.username for row in state["history"]))
+
     def test_shift_permissions_and_cash_cycle(self):
         from decimal import Decimal
         from apps.sales.models import CashierShift, ShiftEvent, ShiftPolicy
@@ -684,7 +748,7 @@ class StorePosTests(TestCase):
     def test_preparation_does_not_grant(self):
         output = StringIO()
         call_command("prepare_store_pos", stdout=output)
-        self.assertIn("1 pages, 14 actions, 0 changes. No grants assigned.", output.getvalue())
+        self.assertIn("1 pages, 15 actions, 0 changes. No grants assigned.", output.getvalue())
         self.assertEqual(self.client.get(self.pos).status_code, 403)
 
     def sales_access(self, resource_code, *codes):
@@ -976,6 +1040,7 @@ class StorePosTests(TestCase):
         receive = f"{POS}.terminal.receive_cash"
         collect = f"{POS}.terminal.collect_cash"
         self.assertFalse(actions[view]["base"])
+        self.assertFalse(actions[f"{POS}.terminal.branch_history"]["requires"])
         self.assertEqual(actions[collect]["requires"], receive)
         self.assertEqual(actions[f"{POS}.terminal.checkout"]["requires"], view)
         values = {name: "allow" if name in (receive, collect) else "deny" for name in actions}

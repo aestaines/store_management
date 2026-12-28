@@ -8,6 +8,7 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import F, Sum
 from django.http import JsonResponse
 from django.utils import timezone
+from django.urls import reverse
 
 from apps.audit_logs import services as audit
 from apps.core import store_pos
@@ -95,7 +96,7 @@ def payable(scope):
 
 
 def dispatch(request):
-    from . import collections, pickups
+    from . import collections, pickups, drawer_activity
     # The POS guard supplies workspace, page authorization and transaction.
     scope = getattr(request, "shift_workspace", None)
     if not scope or request.method != "POST" or request.GET:
@@ -118,8 +119,9 @@ def dispatch(request):
         return failure
     terminal = POSTerminal.objects.select_for_update().get(pk=terminal.pk, store=store)
     enabled = ShiftPolicy.objects.filter(business_id=scope.business_id, enabled=True).exists()
+    separate = (collections.RECEIVE, pickups.COLLECT, pickups.HANDOVER, drawer_activity.BRANCH)
     rights = {c.action for c in store_pos.POS_ACTIONS[5:]
-              if c not in (collections.RECEIVE, pickups.COLLECT, pickups.HANDOVER) and store_pos.permitted(actor, scope, (store_pos.OPEN, c))}
+              if c not in separate and store_pos.permitted(actor, scope, (store_pos.OPEN, c))}
     rows = CashierShift.objects.filter(terminal=terminal, store=store)
     shift = rows.select_for_update().filter(active=True).first()
     previous = rows.filter(closed_at__isnull=False).order_by("-pk").first()
@@ -315,13 +317,14 @@ def dispatch(request):
     if shift and not mine:
         rights = rights.intersection({"shift_close", "shift_read"}) if owner else set()
     history = []
+    can_browse = "shift_read" in rights or (mine and store_pos.permitted(actor, scope, (drawer_activity.BRANCH,)))
     if enabled and "shift_read" in rights:
         closed = rows.filter(closed_at__isnull=False).select_related("cashier")
         if not owner:
             closed = closed.filter(cashier=actor)
         history = [{"id": row.pk, "cashier": row.cashier.username, "summary": row.summary,
                     "closed": timezone.localtime(row.closed_at).strftime("%Y-%m-%d %H:%M")}
-                   for row in closed.order_by("-pk")[:10]]
+                   for row in closed.order_by("-closed_at", "-pk")[:3]]
     refunds = []
     if mine and enabled and not closing and "cash_refund" in rights:
         refunds = [{"id": row.pk, "number": row.returned.number, "sale": row.returned.sale.number,
@@ -342,4 +345,5 @@ def dispatch(request):
                          "owner": owner, "enabled": enabled, "mine": mine, "rights": sorted(rights),
                          "shift": shift.pk if shift else None, "version": version(shift) if shift else "",
                          "cashier": shift.cashier.username if shift and (mine or owner) else "",
+                         "history_url": reverse("sales:drawer_activity") if can_browse else None,
                          "history": history, "report": report})

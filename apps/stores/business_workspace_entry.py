@@ -80,6 +80,7 @@ def home(request):
     if business is None:
         raise PermissionDenied("Business workspace is unavailable.")
     from apps.sales.drawers import can_monitor
+    from apps.sales.drawer_activity import access
     from apps.sales.drawer_limits import alerts
     from apps.sales.collections import notification
     from apps.sales.pickups import assignments
@@ -87,6 +88,7 @@ def home(request):
     owner = can_monitor(request.user, business)
     return render(request, "stores/business_workspace_home.html", {
         "show_drawers": owner,
+        "show_history": owner or access(request.user, workspace),
         "drawer_alerts": alerts(business) if owner else [],
         "review_count": alert(request.user, business, workspace, owner),
         "assigned_pickups": assignments(request.user, business, workspace),

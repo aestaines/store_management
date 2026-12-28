@@ -181,7 +181,7 @@ def make_rows(business, pages, caps, active, inherited, overrides, personal):
                 # Receiving assigned cash happens in the workspace, without a terminal lease.
                 if contract.action == "collect_cash":
                     requires = f"{store_pos.POS}.terminal.receive_cash"
-                elif contract != store_pos.OPEN and contract.action != "receive_cash":
+                elif contract != store_pos.OPEN and contract.action not in ("receive_cash", "branch_history"):
                     requires = store_pos.OPEN.key
             actions.append(dict(key=name, label=label, base=contract.action == "view" and key != store_pos.PAGE,
                                 sensitive=risk == ac.ActionSecurity.SENSITIVE, available=selectable,

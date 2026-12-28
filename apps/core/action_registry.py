@@ -167,6 +167,7 @@ POS_ACTIONS = (
     ActionContract(POS, "terminal", "shift_close", "Count cash and close own shift"),
     ActionContract(POS, "terminal", "receive_cash", "Receive cash collections"),
     ActionContract(POS, "terminal", "collect_cash", "Collect retained cash and request mid-shift collections"),
+    ActionContract(POS, "terminal", "branch_history", "View all shifts and drawer events in the selected branch"),
     ActionContract(POS, "terminal", "handover_cash", "Hand cash to a collector during a shift"),
 )
 

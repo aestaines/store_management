@@ -69,7 +69,7 @@ Give cashiers **Hand cash to a collector during a shift**. They can then choose 
 2. The cashier finishes or holds the current sale, reviews the collection, pauses selling and confirms the physical handover.
 3. Selling resumes. The recipient counts the cash and confirms receipt in **Cash collections**. The owner can still choose personal custody on their own shift.
 
-Cash in, cash out and successful refund payouts close the dialog and show a brief confirmation. Only give a refund to the customer after the payout is recorded. Open **Shift details & history** separately to review earlier shifts.
+Cash in, cash out and successful refund payouts close the dialog and show a brief confirmation. Only give a refund to the customer after the payout is recorded. Open **Shift details** for a quick review during checkout.
 
 Use **Shift #** for authorized cash movements, pending cash refunds, X-reading and history. Keep approved refund payouts separate from cash out. Use **Close shift** for reconciliation. X/Z reports list pickups separately from closing collections. A pickup after a Z-reading goes into the next period.
 
@@ -329,3 +329,16 @@ The primary owner can open **Cash Drawers → Cash limits** on each terminal. A 
 The owner’s business workspace shows alerts across branches. **Cash Drawers** respects the selected branch. While either page is visible, the alert list checks every 30 seconds. Refresh the page to update the underlying terminal cards. Alerts are in-app only. They show the highest threshold reached, including exact matches, and clear below the first threshold.
 
 Open drawers use expected cash from the shift reading. Closed drawers use the latest retained or verified balance. Use **Request collection** during an open shift or **Collect cash** for retained funds. **View collection** opens an existing request. The collection page checks eligibility again. An alert alone never blocks checkout or reserves a drawer.
+
+
+## Shift and drawer history
+
+Use **Shift # → Shift details** during checkout for the current shift and up to three recent closed shifts. **View shift & drawer history** opens a separate tab filtered to the terminal. Keeping the sales tab open preserves the cart. Normal terminal lease and session rules still apply.
+
+**All Applications → Shift & drawer history** is available without acquiring a terminal. Owners can also open it from **Cash Drawers**. Each drawer card previews the latest three shifts, including any open shift. Use **View all shifts** to see older entries.
+
+- **Shifts** uses opening dates. Filter by status, terminal and shift number. Expand a closed shift's summary or follow **Events** to see the activity for that shift across all dates.
+- **Drawer events** uses event dates. Filter by activity, terminal or shift number. Select a shift number to open the corresponding shift. The embedded table on Cash Drawers follows the branch selector. Its pagination is independent of the terminal cards.
+- Both tables show newest first and offer 10, 25, 50 or 100 rows. Date ranges include both endpoints in local time. The original **Reconciliation history** still filters by closing date.
+
+The primary owner can filter across the selected business. In the POS Terminal permission editor, **View all shifts and drawer events in the selected branch** gives reviewers read-only access, including operator and cashier filters. It can be granted without reserving a terminal. Cashiers with POS access and **View X-reading and shift history** see their own shifts and only their own actions on those shifts unless granted branch review access.

@@ -645,7 +645,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                                 closed:{id:2,personal:true,recipient:'Test',terminal:'01',branch:'Main',cashier:'Test',time:'12:00'},report:summary
                             })};
                             return {ok:true, json:async () => ({enabled:true, mine:!window.recovery, owner:!!window.recovery, shift:2, cashier:'Test',
-                                closing:!!window.counting, recipients:[{id:'7',name:'Test',personal:true},{id:'8',name:'Collector'}], rights:['shift_read','shift_close','cash_in','cash_out','cash_refund','handover_cash'], report, pickup:window.pickup,
+                                closing:!!window.counting, recipients:[{id:'7',name:'Test',personal:true},{id:'8',name:'Collector'}], rights:['shift_read','shift_close','cash_in','cash_out','cash_refund','handover_cash'], report, pickup:window.pickup, history_url:"/sales/cash-drawers/history/",
                                 refunds:window.payout ? [] : [{id:21,number:'RET-21',sale:'POS-13',amount:'12.50'}], history:[{id:1, cashier:'Test', closed:'12:00',
                                     summary:{...summary, 'Counted cash':'2050.25', Variance:'-50.00'}}]})};
                         }
@@ -726,6 +726,9 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.locator("#shiftDismiss").click()
                 page.locator("#shiftButton").click()
                 page.locator('#shiftMenu [data-action="history"]').click()
+                history_link = panel.locator("#fullShiftHistory")
+                expect(history_link).to_have_attribute("target", "_blank")
+                expect(history_link).to_have_attribute("href", "/sales/cash-drawers/history/?terminal=1")
                 panel.locator("summary").click()
                 history = panel.locator("details")
                 for value in ("₱2,000.00", "₱0.00", "₱200.25", "₱100.00", "₱2,100.25", "₱2,050.25", "₱-50.00"):

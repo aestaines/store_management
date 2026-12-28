@@ -3,7 +3,7 @@ from django.urls import path
 from apps.core.page_registry import page_for_route
 from apps.core.store_sales import PAGES, sales_view
 
-from . import views
+from . import views, drawer_activity
 from . import terminal_views, shifts, drawers, readings, collections, collection_reviews, deposits, pickups, outstanding, drawer_limits
 from . import invoice_series_views, workspace_approvals, workspace_receipts
 
@@ -21,6 +21,7 @@ def sales_path(pattern, view, *, name):
 
 
 urlpatterns = [
+    path("cash-drawers/history/", drawer_activity.archive, name="drawer_activity"),
     path("cash-drawers/<int:pk>/limits/", drawer_limits.configure, name="drawer_limits"),
     path("cash-drawers/alerts/", drawer_limits.refresh, name="drawer_alerts"),
     path("cash-drawers/<int:pk>/collect/", pickups.page, name="drawer_pickup"),

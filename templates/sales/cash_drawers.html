@@ -8,6 +8,7 @@
   <div class="me-auto"><h2 class="h5 mb-1">Terminal balances</h2>
     <div class="small text-body-secondary">Updated {{ as_of|date:"M j, Y · H:i:s" }} · Open amounts are expected cash. Closed amounts show cash left for handover.</div>
   </div>
+  <a class="btn btn-outline-primary" href="{% url 'sales:drawer_activity' %}?branch={{ selected }}">Shift &amp; drawer history</a>
   <form method="get" class="d-flex gap-2">
     <select class="form-select" name="branch" aria-label="Filter drawers by branch">
       <option value="">All branches</option>
@@ -48,27 +49,25 @@
         </details>
       {% endif %}
       {% for label, amount in row.totals.items %}<div class="d-flex justify-content-between small py-1 border-top"><span>{{ label }}</span><strong>{{ amount|floatformat:"2g" }}</strong></div>{% endfor %}
-      {% if row.history %}<details class="mt-2"><summary>Recent shifts</summary>
-        {% for shift in row.history %}<div class="small py-2 border-top">
-          <strong>#{{ shift.pk }} · {{ shift.cashier.username }}</strong> · {{ shift.opened_at|date:"M j H:i" }}
-          {% if shift.received != None %}<div>Accepted {{ shift.received|floatformat:"2g" }} · Opening {{ shift.opening|floatformat:"2g" }}</div>{% endif %}
-          {% if shift.closed_at %}<div>Closed {{ shift.closed_at|date:"M j H:i" }} by {{ shift.closed_by.username }}</div>
+      {% if row.history %}
+      <div class="d-flex justify-content-between align-items-center mb-2 mt-3"><strong>Recent shifts</strong>
+        <a class="small" href="{% url 'sales:drawer_activity' %}?branch={{ row.terminal.store_id }}&amp;terminal={{ row.terminal.pk }}">View all shifts</a></div>
+      {% for shift in row.history %}
+        <details class="border-top py-2 small">
+          <summary>#{{ shift.pk }} · {{ shift.cashier.username }} · {{ shift.opened_at|date:"M j H:i" }} · {% if shift.active %}Open{% else %}Closed{% endif %}</summary>
+          <div>Opening {{ shift.opening|floatformat:"2g" }}{% if shift.received != None %} · Accepted {{ shift.received|floatformat:"2g" }}{% endif %}</div>
+          {% if shift.closed_at %}<div>Closed {{ shift.closed_at|date:"M j H:i" }} by {{ shift.closed_by.username }}</div>{% endif %}
           {% for label, amount in shift.summary.items %}<div class="d-flex justify-content-between"><span>{{ label }}</span><span>{{ amount|floatformat:"2g" }}</span></div>{% endfor %}
-          {% if shift.recipient %}<div>Collection recipient · {{ shift.recipient }}</div>{% endif %}{% endif %}
-        </div>{% endfor %}
-      </details>{% endif %}
+          {% if shift.recipient %}<div>Collection recipient · {{ shift.recipient }}</div>{% endif %}
+          <a href="{% url 'sales:drawer_activity' %}?tab=events&amp;shift={{ shift.pk }}">View drawer events</a>
+        </details>
+      {% endfor %}{% endif %}
     </div></article>
   </div>
 {% empty %}<p>No terminals in this selection.</p>{% endfor %}
 </div>
-{% if page.has_previous %}<a href="?branch={{ selected }}&amp;page={{ page.previous_page_number }}">Previous terminals</a>{% endif %}
-{% if page.has_next %}<a href="?branch={{ selected }}&amp;page={{ page.next_page_number }}">Next terminals</a>{% endif %}
-<h2 class="h5 mt-4">Latest drawer events</h2>
-<div class="card table-responsive"><table class="table mb-0 align-middle">
-  <thead><tr><th>Time</th><th>Branch / Terminal</th><th>Operator</th><th>Activity</th><th class="text-end">Amount</th><th>Remarks</th></tr></thead>
-  <tbody>{% for event in events %}<tr><td>{{ event.created_at|date:"M j H:i" }}</td><td>{{ event.shift.store.name }} · {{ event.shift.terminal.code }}</td>
-  <td>{{ event.actor.username }}</td><td>{{ event.display }} · #{{ event.shift_id }}</td>
-  <td class="text-end">{{ event.shift.store.currency_symbol }}{{ event.amount|floatformat:"2g" }}</td><td>{{ event.note|default:"—" }}</td></tr>
-  {% empty %}<tr><td colspan="6">No drawer events recorded.</td></tr>{% endfor %}</tbody>
-</table></div>
+{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous terminals</a>{% endif %}
+{% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Next terminals</a>{% endif %}
+<h2 class="h5 mt-4">Drawer events</h2>
+{% include "sales/_drawer_activity.html" %}
 {% endblock %}
