@@ -121,6 +121,7 @@ def series_form(request, scope, branch, row):
     form.fields["scope"].choices = [(k, v) for k, v in InvoiceSeries.Scope.choices
                                      if k == "terminal" or (k == "branch" and row.scope != "terminal")]
     form.initial.update(scope=row.scope, terminal=row.terminal_id, document_type="sales_invoice")
+    form.fields["document_type"].help_text = "Only sales_invoice ranges are used at POS checkout."
     terminals = POSTerminal.objects.filter(store=branch, is_active=True)
     form.fields["terminal"].queryset = terminals.filter(pk=row.terminal_id) if row.terminal_id else terminals
     return form

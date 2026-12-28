@@ -118,6 +118,18 @@ class StorePosTests(TestCase):
         self.assertEqual(SaleInvoice.objects.get().sequence, 300)
         self.assertEqual(Sale.objects.count(), 1)
         self.assertContains(self.client.get(response.json()["receipt_url"]), "Invoice no. T-300")
+        self.sales_access("transactions")
+        sale = Sale.objects.get()
+        found = self.client.get(reverse("sales:sale_list"), {"q": "T-300"})
+        self.assertContains(found, sale.number)
+        self.assertContains(found, "T-300")
+        detail = self.client.get(reverse("sales:sale_detail", args=[sale.pk]))
+        self.assertContains(detail, "Invoice T-300")
+        receipt_url = reverse("sales:receipt", args=[sale.pk])
+        self.assertContains(detail, f'href="{receipt_url}"')
+        self.assertContains(self.client.get(receipt_url), "Invoice no. T-300")
+        selected.refresh_from_db()
+        self.assertEqual((SaleInvoice.objects.count(), selected.next_number), (1, 301))
 
     def test_invoice_failures_roll_back_checkout(self):
         from datetime import timedelta
@@ -535,6 +547,7 @@ class StorePosTests(TestCase):
                                    subtotal=25, total=25, number="REPRINT-001")
         detail = reverse("sales:sale_detail", args=[sale.pk])
         receipt = reverse("sales:receipt", args=[sale.pk])
+        self.assertContains(self.client.get(detail), "No invoice issued")
         self.assertNotContains(self.client.get(detail), "View receipt")
         grant = self.allow("checkout")
         self.assertContains(self.client.get(detail), f'href="{receipt}"')

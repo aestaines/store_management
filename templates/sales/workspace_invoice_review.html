@@ -33,6 +33,9 @@
   <div class="col-lg-4">
     <section class="card card-body p-4">
       <h2 class="h5">Manage series</h2>
+      {% if series.document_type|lower != "sales_invoice" %}
+      <p class="alert alert-warning">POS checkout does not use this document type. Only sales_invoice ranges can issue numbers at checkout.</p>
+      {% endif %}
       {% if allocation_enabled %}
       <p class="alert alert-info">POS invoice numbering is on for this business. Checkout requires an active sales_invoice range. Suspending or closing a range can stop sales.</p>
       {% else %}

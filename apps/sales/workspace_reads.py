@@ -1,5 +1,6 @@
 """Read-only projections. Never expose proof files, private carts or item costs."""
-from django.db.models import Q, BooleanField, Case, Value, When
+from django.conf import settings
+from django.db.models import Q, BooleanField, Case, CharField, F, Value, When
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 
@@ -29,17 +30,25 @@ def sales_page(request, workspace, route, wide, pk=None):
                            searchable=bool(search), per_page=25, **options)
 
     if route in {"sales:sale_list", "sales:sale_detail"}:
+        sales = sales.annotate(issued_number=Case(
+            When(invoice__business_entity_id=business, invoice__series__business_entity_id=business,
+                 then=F("invoice__number")), output_field=CharField(),
+        ))
         if not wide:
             sales = sales.filter(cashier=request.user)
         if pk:
             sale = get_object_or_404(sales, pk=pk)
             items = sale.items.filter(variant__product__business_entity_id=business).defer("unit_cost")
-            subtitle = f"{sale.get_status_display()} · Total {sale.total:,.2f}"
+            invoice = f"Invoice {sale.issued_number}" if sale.issued_number else "No invoice issued"
+            subtitle = f"{sale.get_status_display()} · Total {sale.total:,.2f} · {invoice}"
+            receipt = receipt_link(request, workspace, sale)
+            if not receipt:
+                subtitle += " · Receipt printing requires the original cashier and current POS access."
             return listing(items, f"Transaction {sale.number or sale.pk}", [
                 Column("SKU", "sku"), Column("Product", "product_name"), Column("Quantity", "quantity", "qty"),
                 Column("Unit", "unit"), Column("Price", "unit_price", "money"),
                 Column("Line total", "line_total", "money"),
-            ], search=None, sales_receipt=receipt_link(request, workspace, sale),
+            ], search=None, sales_receipt=receipt,
                sales_posting=stock_check(request, workspace, sale, items))
         filters = [choice_filter(request, "status", "All statuses", Sale.Status.choices),
                    choice_filter(request, "method", "All payment methods", Payment.Method.choices)]
@@ -54,7 +63,8 @@ def sales_page(request, workspace, route, wide, pk=None):
         sales, dates = local_dates(request, sales)
         if q:
             sales = sales.filter(
-                Q(number__icontains=q) | Q(customer__business_entity_id=business, customer__name__icontains=q)
+                Q(number__icontains=q) | Q(issued_number__icontains=q)
+                | Q(customer__business_entity_id=business, customer__name__icontains=q)
                 | Q(items__variant__product__business_entity_id=business, items__sku__icontains=q)
                 | Q(items__variant__product__business_entity_id=business, items__product_name__icontains=q)
             ).distinct()
@@ -62,10 +72,10 @@ def sales_page(request, workspace, route, wide, pk=None):
         if status:
             sales = sales.filter(status=status)
         return listing(sales.select_related("cashier", "terminal"), "Sales transactions", [
-            Column("Receipt", "number"), when, Column("Cashier", "cashier.username"),
+            Column("Receipt", "number"), Column("Invoice", "issued_number"), when, Column("Cashier", "cashier.username"),
             Column("Terminal", "terminal.name"), Column("Price type", "get_price_type_display"),
             Column("Total", "total", "money"), Column("Status", "get_status_display"),
-        ], detail="sales:sale_detail", filters=filters, search="Receipt, customer, SKU or product", **dates)
+        ], detail="sales:sale_detail", filters=filters, search="Receipt, invoice, customer, SKU or product", **dates)
 
     if route == "sales:hold_list":
         rows = SuspendedSale.objects.filter(store_id=branch, warehouse__store_id=branch,
@@ -160,8 +170,13 @@ def sales_page(request, workspace, route, wide, pk=None):
 
     if route == "sales:invoice_series_list":
         from .workspace_invoice import access_status, can_create, scoped_series, DETAIL
-        subtitle = "Business-wide series and series assigned to this branch or its terminals"
-        rows = scoped_series(workspace)
+        allocation = business in settings.ERP_INVOICE_BUSINESS_IDS
+        subtitle = ("POS invoice numbering is on for this business." if allocation else
+                    "POS invoice numbering is off. Checkout issues receipts without using invoice numbers.")
+        rows = scoped_series(workspace).annotate(pos_document=Case(
+            When(document_type="sales_invoice", then=Value("Sales invoice")),
+            default=Value("Not used by POS"), output_field=CharField(),
+        ))
         manager = can_create(request.user, workspace)
         if not manager:
             _, subtitle = access_status(request.user, workspace)
@@ -174,7 +189,7 @@ def sales_page(request, workspace, route, wide, pk=None):
             if request.GET.get(key):
                 rows = rows.filter(**{key: request.GET[key]})
         return listing(rows.select_related("terminal"), "Invoice series", [
-            Column("Scope", "get_scope_display"), Column("Document", "document_type"),
+            Column("Scope", "get_scope_display"), Column("Document", "document_type"), Column("POS usage", "pos_document"),
             Column("Terminal", "terminal.name"), Column("Prefix", "prefix"), Column("Start", "number_start"), Column("End", "number_end"),
             Column("Next", "next_number"), Column("Remaining", "numbers_left"), Column("Status", "get_status_display"),
         ], search="Search document type or prefix",

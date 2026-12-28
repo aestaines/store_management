@@ -72,6 +72,8 @@ def draft(request):
                      or request.POST.get("store", "") not in ("", str(branch))):
             raise PermissionDenied
         form = InvoiceSeriesForm(request.POST if post else None, user=request.user)
+        form.initial["document_type"] = "sales_invoice"
+        form.fields["document_type"].help_text = "POS checkout uses sales_invoice only. Other document codes do not consume this range at checkout."
         entity = form.fields["business_entity"]
         entity.queryset = BusinessEntity.objects.filter(pk=business)
         entity.disabled = True

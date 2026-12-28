@@ -188,6 +188,21 @@ class StoreSalesTests(TestCase):
         detail = reverse("sales:invoice_series_detail", args=[row.pk])
         return row, detail
 
+    def test_unrelated_document_does_not_supply_pos_numbers(self):
+        row, detail = self.invoice_review_fixture()
+        row.document_type = "abc"
+        row.save()
+        index = reverse("sales:invoice_series_list")
+        with self.settings(ERP_INVOICE_BUSINESS_IDS=set()):
+            response = self.client.get(index)
+            self.assertContains(response, "POS invoice numbering is off")
+            self.assertContains(response, "Not used by POS")
+        with self.settings(ERP_INVOICE_BUSINESS_IDS={self.business.pk}):
+            self.assertContains(self.client.get(index), "POS invoice numbering is on")
+            self.assertContains(self.client.get(detail), "POS checkout does not use this document type")
+        form = self.client.get(reverse("sales:invoice_series_create")).context["form"]
+        self.assertEqual(form.initial["document_type"], "sales_invoice")
+
     def test_invoice_lifecycle_preserves_numbers_and_requires_current_review(self):
         from apps.stores.models import POSTerminal
 
