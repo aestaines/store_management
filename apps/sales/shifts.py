@@ -100,7 +100,7 @@ def dispatch(request):
     mine = bool(shift and shift.cashier_id == actor.pk)
     report = None
     closing = reconciling(shift)
-    closed = None
+    closing_receipt = None
     version = lambda row: f"{row.events.count()}-{row.sale_set.count()}"
     if op in ("enable", "disable"):
         if not owner:
@@ -222,7 +222,7 @@ def dispatch(request):
                 report.update({"Counted cash": str(amount), "Variance": str(amount - Decimal(report["Expected cash"]))})
                 if op == "review_close":
                     return JsonResponse({"preview": report})
-                closed = {"id": shift.pk, "cashier": shift.cashier.username,
+                closing_receipt = {"id": shift.pk, "cashier": shift.cashier.username,
                           "recipient": shift.recipient, "terminal": terminal.code, "branch": store.name,
                           "time": timezone.localtime().strftime("%Y-%m-%d %H:%M")}
                 shift.summary, shift.counted = report, amount
@@ -254,7 +254,7 @@ def dispatch(request):
         history = [{"id": row.pk, "cashier": row.cashier.username, "summary": row.summary,
                     "closed": timezone.localtime(row.closed_at).strftime("%Y-%m-%d %H:%M")}
                    for row in closed.order_by("-pk")[:10]]
-    return JsonResponse({"closing": closing, "closed": closed,
+    return JsonResponse({"closing": closing, "closed": closing_receipt,
                          "sales_count": shift.sale_set.count() if mine or (owner and shift) else 0,
                          "handover": transfer if enabled and not shift and "shift_open" in rights else None,
                          "owner": owner, "enabled": enabled, "mine": mine, "rights": sorted(rights),

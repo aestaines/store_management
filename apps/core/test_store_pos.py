@@ -142,6 +142,7 @@ class StorePosTests(TestCase):
         self.assertTrue(CashierShift.objects.get().active)
         state = self.post("shift", close).json()
         self.assertIsNone(state["shift"])
+        self.assertEqual(state["closed"]["id"], sale.shift_id)
         self.assertEqual(Decimal(state["history"][0]["summary"]["Variance"]), -5)
         self.assertIsNotNone(CashierShift.objects.get().closed_at)
         from apps.stores.models import POSTerminalLease
