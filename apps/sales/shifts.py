@@ -130,9 +130,19 @@ def dispatch(request):
     closing_receipt = None
     version = lambda row: f"{row.events.count()}-{row.sale_set.count()}"
     job = pickups.live(terminal)
-    if job and mine and (owner or store_pos.permitted(actor, scope, (store_pos.OPEN, pickups.HANDOVER))):
+    if enabled and (mine or op == "shift_open") and (owner or store_pos.permitted(actor, scope, (store_pos.OPEN, pickups.HANDOVER))):
         rights.add("handover_cash")
-    if op in ("pickup_accept", "pickup_cancel", "pickup_release"):
+    if op in ("pickup_options", "pickup_request"):
+        if (not mine or closing or "handover_cash" not in rights or data.get("shift") != shift.pk
+                or request.headers.get("X-POS-Shift") != str(shift.pk)):
+            raise PermissionDenied
+        if job:
+            return error("This drawer already has a collection request. Refresh to see its status.")
+        response = pickups.request_from_shift(request, scope, shift, data)
+        if response is not None:
+            return response
+        job = pickups.live(terminal)
+    elif op in ("pickup_accept", "pickup_cancel", "pickup_release"):
         failure = pickups.cashier_action(request, scope, shift, job, data, rights)
         if failure is not None:
             return failure
@@ -324,7 +334,7 @@ def dispatch(request):
     pickup = None
     if mine and job:
         pickup = {"id": job.pk, "collector": job.collector.username, "amount": str(job.amount),
-                  "paused": bool(job.accepted_at), "personal": job.collector_id == actor.pk}
+                  "waiting": job.waiting_for_collector, "paused": bool(job.accepted_at), "personal": job.collector_id == actor.pk}
     return JsonResponse({"pickup": pickup, "recipients": recipients, "read_at": timezone.localtime().strftime("%Y-%m-%d %H:%M:%S"),
                          "branch": store.name, "refunds": refunds, "closing": closing, "closed": closing_receipt,
                          "sales_count": shift.sale_set.count() if mine or (owner and shift) else 0,

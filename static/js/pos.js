@@ -44,6 +44,16 @@
   const drawer = $('shiftPanel');
   let shift = null;
   let shiftPending = false;
+  let toastTimer;
+  $('dismissShiftToast').onclick = () => $('shiftToast').hidden = true;
+  function shiftSuccess(message) {
+    drawer.close();
+    $('shiftToastText').textContent = message;
+    $('shiftToast').hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $('shiftToast').hidden = true, 5500);
+    if (!shiftBlocked() && window.matchMedia('(pointer: fine)').matches) $('scan').focus();
+  }
   const shiftBlocked = () => cfg.urls.shift && (!shift || (shift.enabled && (!shift.mine || shift.closing || shift.pickup?.paused)));
   const shiftActions = {
     shift_open: 'Open shift', cash_in: 'Cash in', cash_out: 'Cash out',
@@ -129,6 +139,7 @@
   let finalRequest = null;
 
   function showStage(title, subtitle) {
+    $('shiftToast').hidden = true;
     if (drawer.open) drawer.close();
     $('pickupNotice').hidden = true;
     $('stageExit').hidden = !!shift?.pickup?.paused;
@@ -158,7 +169,7 @@
     $('activeTerminalNav').classList.remove('d-none');
     $('activeTerminalNav').classList.add('d-flex');
     $('pickupNotice').hidden = !shift?.pickup;
-    if (shift?.pickup) $('pickupNotice').textContent = 'Review collection · ' + shift.pickup.collector + ' · ' + shiftMoney(shift.pickup.amount);
+    if (shift?.pickup) $('pickupNotice').textContent = (shift.pickup.waiting ? 'Waiting for ' : 'Review collection · ') + shift.pickup.collector + ' · ' + shiftMoney(shift.pickup.amount);
     $('terminalRelease').hidden = !!shift?.mine;
     $('closeShift').hidden = !(shift?.mine && shift.rights.includes('shift_close'));
     if ($('posWorkspace').classList.contains('d-none')) {
@@ -267,7 +278,7 @@
     $('shiftError').textContent = '';
     const rows = shift.refunds || [];
     const row = rows.find(item => item.id === id);
-    const back = '<button class="btn btn-outline-secondary" type="button" data-op="back">Back to shift</button>';
+    const back = '<button class="btn btn-outline-secondary" type="button" data-op="back">Cancel</button>';
     if (!row) {
       panel.innerHTML = '<h5>Approved cash refunds</h5><p class="small">Match the return and receipt numbers before paying.</p>' +
         '<div class="d-grid gap-2 mb-3">' + (rows.map(item =>
@@ -330,7 +341,7 @@
               button(op, op === 'shift_open' ? 'primary' : op === 'shift_close' ? 'outline-danger' : 'outline-primary'));
             if (controls.length) html += '<div class="d-grid gap-2 mb-3">' + controls.join('') + '</div>';
           }
-          if (s.history.length) html += '<h6>Recent shifts at this terminal</h6>' + s.history.map(row =>
+          if (!s.report && s.history.length) html += '<h6>Recent shifts at this terminal</h6>' + s.history.map(row =>
             '<details class="mb-2 small"><summary>#' + row.id + ' · ' + esc(row.cashier) + ' · ' + esc(row.closed) +
             '</summary>' + statement(row.summary) + '</details>').join('');
         }
@@ -366,7 +377,10 @@
     try {
       const result = await post(cfg.urls.shift, {action, ...fields});
       if (terminal !== activeTerminal) return;
-      if (!result.ok) throw Error(result.data.error || 'Check your permissions and refresh the shift.');
+      if (!result.ok) throw Error(result.data.error === 'Unexpected response from the server.' ?
+        'This action is unavailable. Check your shift and permissions, then refresh.' :
+        result.data.error || 'Check your permissions and refresh the shift.');
+      if (action === 'pickup_options') return requestPickup(result.data.collectors);
       if (result.data.preview) return reviewClose(result.data.preview, fields, result.data.recipient, result.data.personal);
       if (result.data.closed) return closedScreen(result.data);
       if (result.data.review) {
@@ -375,6 +389,7 @@
         return;
       }
       const paid = action === 'cash_refund' && shift.refunds.find(item => item.id === fields.refund);
+      const previousPickup = shift?.pickup;
       shift = result.data;
       $('shiftButton').hidden = !shift.owner && !shift.enabled;
       $('shiftButton').textContent = (shift.mine ? 'Shift #' + shift.shift : 'Shift') + ' ▾';
@@ -390,41 +405,76 @@
         drawShift(open ? 'shift_open' : null);
       } else {
         sell();
-        if (action.startsWith('pickup_')) {
-          drawer.close();
-          if (action === 'pickup_release') $('scanMsg').textContent = 'Collection recorded. Selling resumed.';
-        } else if (action === 'shift_open' || action === 'cancel_close') drawer.close();
-        else if (display === 'confirm') {
+        if (action === 'pickup_request') {
+          shiftSuccess(shift.pickup.waiting ? 'Pickup requested · ' + shift.pickup.collector + ' · ' + shiftMoney(shift.pickup.amount) :
+            'Collection ready. Review the handover when you finish the current sale.');
+        } else if (action === 'pickup_cancel') shiftSuccess('Collection cancelled. Cash remains in the drawer.');
+        else if (action === 'pickup_release') shiftSuccess('Cash handover recorded. Selling resumed.');
+        else if (action === 'cash_in' || action === 'cash_out') shiftSuccess(shiftActions[action] + ' recorded · ' + shiftMoney(fields.amount));
+        else if (action === 'shift_open' || action === 'cancel_close') drawer.close();
+        else if (action === 'status' && !display && $('pickupReview') && drawer.open) {
+          if (shift.pickup) pickupPanel();
+          else shiftSuccess('Collection request closed.');
+        } else if (action === 'status' && !display && previousPickup?.waiting && !shift.pickup?.waiting && !drawer.open) {
+          shiftSuccess(shift.pickup ? shift.pickup.collector + ' is ready to collect.' : 'Collection request closed.');
+        } else if (display === 'confirm') {
           shiftPending = false;
           confirmClose();
-        } else if (paid) drawShift(null, 'Payout recorded for ' + paid.number + '. Give ' + shiftMoney(paid.amount) + ' to the customer.');
-        else if (display) drawShift(null, action === 'status' ? '' : action === 'shift_read' ? 'X-reading · Shift remains open' : 'Saved successfully');
+        } else if (paid) shiftSuccess('Payout recorded for ' + paid.number + '. Give ' + shiftMoney(paid.amount) + ' to the customer.');
+        else if (action === 'shift_read') drawShift(null, 'X-reading · Shift remains open');
+        else if (display) drawShift();
       }
     } catch (error) {
       if (terminal !== activeTerminal) return;
       if (!shift) showStage('Check shift status', activeTerminal.name);
       if (!drawer.open && stage.hidden) drawShift();
       $('shiftButton').hidden = false;
-      $('shiftError').textContent = error.message + ' Use Refresh to check the latest status.';
+      $('shiftError').textContent = error.message;
     } finally {
       shiftPending = false;
       $('shiftContent').inert = false;
       update();
     }
   }
+  function requestPickup(collectors) {
+    $('shiftError').textContent = '';
+    const panel = $('shiftContent');
+    panel.innerHTML = '<h5>Request collection</h5><p class="small text-body-secondary">Keep selling until the collector arrives. Pause sales only when you are ready to hand over cash.</p>' +
+      '<form id="pickupRequest" data-no-loading><label for="pickupRecipient" class="form-label">Collector</label>' +
+      '<select id="pickupRecipient" class="form-select mb-3" required></select>' +
+      '<label for="pickupAmount" class="form-label">Amount (' + esc(cfg.currency) + ')</label>' +
+      '<input id="pickupAmount" type="number" min="0.01" step="0.01" inputmode="decimal" class="form-control form-control-lg mb-3" required>' +
+      '<button type="submit" class="btn btn-primary w-100">Send request</button></form>';
+    if (!collectors.length) {
+      $('pickupRequest').hidden = true;
+      $('shiftError').textContent = 'No collector is available. Ask the owner to check branch permissions.';
+    }
+    for (const person of collectors) {
+      $('pickupRecipient').add(new Option(person.name + (person.owner ? ' · Owner' : ''), person.id));
+    }
+    const key = uuid();
+    $('pickupRequest').onsubmit = event => {
+      event.preventDefault();
+      sendShift('pickup_request', false, {...shiftSnapshot(), key, recipient:$('pickupRecipient').value,
+        amount:$('pickupAmount').value});
+    };
+    if (!drawer.open) drawer.showModal();
+    $('pickupAmount').focus();
+  }
   function pickupPanel() {
     const job = shift?.pickup;
     if (!job) return;
+    $('shiftError').textContent = '';
     const allowed = shift.rights.includes('handover_cash');
     const prompt = job.paused ? (job.personal ? 'Confirm personal custody' : 'Confirm cash handover') : 'Accept and pause sales';
-    $('shiftContent').innerHTML = '<h5>Collection #' + job.id + '</h5><p>' + esc(job.collector) +
+    $('shiftContent').innerHTML = '<h5 id="pickupReview">Collection #' + job.id + '</h5><p>' + esc(job.collector) +
       ' · <strong>' + esc(shiftMoney(job.amount)) + '</strong></p><p>' +
-      (job.paused ? 'Verify the amount before confirming. Cancel only if the cash remains in the drawer.' :
+      (job.waiting ? 'Waiting for the collector to confirm. You can keep selling.' : job.paused ? 'Verify the amount before confirming. Cancel only if the cash remains in the drawer.' :
        'Finish the current sale first. Accepting pauses this terminal until you release the cash or cancel.') +
       '</p><div class="d-grid gap-2">' +
-      (allowed ? '<button class="btn btn-primary" data-op="' + (job.paused ? 'pickup_release' : 'pickup_accept') +
+      (job.waiting ? '' : allowed ? '<button class="btn btn-primary" data-op="' + (job.paused ? 'pickup_release' : 'pickup_accept') +
         '">' + prompt + '</button>' : '<p>Cash handover permission is required.</p>') +
-      '<button class="btn btn-outline-danger" data-op="pickup_cancel">' + (job.paused ? 'Cash still in drawer · Cancel' : 'Decline request') + '</button></div>';
+      '<button class="btn btn-outline-danger" data-op="pickup_cancel">' + (job.paused ? 'Cash still in drawer · Cancel' : 'Cancel request') + '</button></div>';
     if (!job.paused && !drawer.open) drawer.showModal();
   }
   $('pickupNotice').onclick = pickupPanel;
@@ -439,20 +489,15 @@
     const actions = ['cash_in', 'cash_out', 'cash_refund', 'shift_read'].filter(op => shift.rights.includes(op));
     const labels = {...shiftActions, history:'Shift details & history', pickup:'Review collection'};
     if (shift.pickup) actions.unshift('pickup');
+    else if (shift.rights.includes('handover_cash')) {
+      actions.push('pickup_options');
+      labels.pickup_options = 'Request collection';
+    }
     actions.push('history');
     const icons = {cash_in:'arrow-down', cash_out:'arrow-up', cash_refund:'rotate-left', shift_read:'receipt',
-                   history:'clock-rotate-left', pickup:'cash-register'};
+                   history:'clock-rotate-left', pickup:'cash-register', pickup_options:'hand-holding-dollar'};
     menu.innerHTML = actions.map(op => '<button type="button" class="dropdown-item rounded-2 py-2 px-3" data-action="' +
       op + '"><i class="fa-solid fa-' + icons[op] + ' me-2"></i>' + labels[op] + '</button>').join('');
-    if (activeTerminal.collectionUrl && !shift.pickup) {
-      const link = document.createElement('a');
-      link.className = 'dropdown-item rounded-2 py-2 px-3';
-      link.href = activeTerminal.collectionUrl;
-      link.target = '_blank';
-      link.rel = 'noopener';
-      link.textContent = 'Request collection ↗';
-      menu.append(link);
-    }
     menu.showPopover();
     menu.querySelector('button')?.focus();
   };
@@ -460,6 +505,7 @@
     const op = event.target.closest('button')?.dataset.action;
     menu.hidePopover();
     if (!op || shiftPending || busy || !shift?.mine) return;
+    if (op === 'pickup_options') return sendShift(op, false, shiftSnapshot());
     if (op === 'pickup') return pickupPanel();
     if (op === 'history') return sendShift('status', true);
     if (op === 'shift_read') return sendShift(op, true, shiftSnapshot());
@@ -468,7 +514,12 @@
       if (drawer.open && shift?.mine && !$('shiftError').textContent) chooseRefund();
     } else drawShift(op);
   };
-  $('shiftRefresh').onclick = () => sendShift('status', true);
+  $('shiftRefresh').onclick = () => {
+    if ($('pickupReview')) return sendShift('status', false);
+    if ($('pickupRequest')) return sendShift('pickup_options', false, shiftSnapshot());
+    if ($('shiftReading')) return sendShift('shift_read', true, shiftSnapshot());
+    return sendShift('status', true);
+  };
   $('shiftDismiss').onclick = () => drawer.close();
   $('shiftContent').onclick = event => {
     const op = event.target.dataset.op;
@@ -479,6 +530,7 @@
       }
       return sendShift(op, false, {...shiftSnapshot(), pickup:shift.pickup.id, ack:true});
     }
+    if (op === 'back' && stage.hidden && shift?.mine) return drawer.close();
     if (op === 'cash_refund') return chooseRefund();
     if (event.target.closest('[data-refund]')) return chooseRefund(Number(event.target.closest('[data-refund]').dataset.refund));
     if (op === 'shift_close') return confirmClose();
@@ -671,6 +723,7 @@
         if (heartbeat.ok && shift && !shiftPending && !busy && 'closing' in heartbeat.data &&
             (heartbeat.data.closing !== shift.closing || heartbeat.data.shift !== shift.shift ||
              (heartbeat.data.pickup || null) !== (shift.pickup?.id || null) ||
+             !!heartbeat.data.waiting !== !!shift.pickup?.waiting ||
              !!heartbeat.data.paused !== !!shift.pickup?.paused)) {
           await sendShift('status', false);
         }

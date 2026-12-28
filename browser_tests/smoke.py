@@ -589,7 +589,8 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             "store": {"name": "Main store", "currency_symbol": "₱"}, "warehouse": {"name": "Floor"},
             "config": {"initial": {"items": items}, "currency": "₱", "methods": [["cash", "Cash"]],
                        "canDiscount": True, "includeTax": True, "canCheckout": True,
-                       "urls": {"terminals": "terminals", "terminalAcquire": "acquire", "shift": "shift", "preview": "preview",
+                       "urls": {"terminals": "terminals", "terminalAcquire": "acquire", "terminalHeartbeat": "heartbeat",
+                                "shift": "shift", "preview": "preview",
                                 "checkout": "charge", "lookup": "lookup"}},
         }))
         from django.template.loader import render_to_string
@@ -627,6 +628,14 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             const op = JSON.parse(options.body).action;
                             const report = op === 'shift_read' ? summary : null;
                             if (op === 'cash_refund') window.payout = JSON.parse(options.body);
+                            if (op === 'pickup_options') return {ok:true, json:async () => ({
+                                collectors:[{id:'8', name:'Collector'}]})};
+                            if (op === 'pickup_request') {
+                                const fields = JSON.parse(options.body);
+                                if (fields.amount === '9999') return {ok:false,json:async () => ({error:'Amount too high'})};
+                                window.pickup = {id:11, amount:fields.amount, collector:'Collector', waiting:true};
+                            }
+                            if (op === 'pickup_cancel') window.pickup = null;
                             if (op === 'pickup_accept') window.pickup.paused = true;
                             if (op === 'pickup_release') window.pickup = null;
                             if (op === 'begin_close') window.counting = true;
@@ -636,7 +645,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                                 closed:{id:2,personal:true,recipient:'Test',terminal:'01',branch:'Main',cashier:'Test',time:'12:00'},report:summary
                             })};
                             return {ok:true, json:async () => ({enabled:true, mine:true, shift:2, cashier:'Test',
-                                closing:!!window.counting, recipients:[{id:'7',name:'Test',personal:true},{id:'8',name:'Collector'}], rights:['shift_read','shift_close','cash_out','cash_refund','handover_cash'], report, pickup:window.pickup,
+                                closing:!!window.counting, recipients:[{id:'7',name:'Test',personal:true},{id:'8',name:'Collector'}], rights:['shift_read','shift_close','cash_in','cash_out','cash_refund','handover_cash'], report, pickup:window.pickup,
                                 refunds:window.payout ? [] : [{id:21,number:'RET-21',sale:'POS-13',amount:'12.50'}], history:[{id:1, cashier:'Test', closed:'12:00',
                                     summary:{...summary, 'Counted cash':'2050.25', Variance:'-50.00'}}]})};
                         }
@@ -678,26 +687,51 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(panel).to_contain_text("POS-13")
                 expect(panel).to_contain_text("₱12.50")
                 page.locator("#payRefund").click()
-                expect(panel).to_contain_text("Payout recorded for RET-21")
+                toast = page.locator("#shiftToast")
+                dialog = page.locator("#shiftPanel")
+                expect(toast).to_contain_text("Payout recorded for RET-21")
+                expect(dialog).not_to_be_visible()
                 self.assertEqual(page.evaluate("window.payout.refund"), 21)
-                expect(panel.locator("button[data-op]")).to_have_count(0)
-                page.locator("#shiftDismiss").click()
+                for action, label in [("cash_in", "Cash in"), ("cash_out", "Cash out")]:
+                    page.locator("#shiftButton").click()
+                    page.locator(f'#shiftMenu [data-action="{action}"]').click()
+                    if action == "cash_out":
+                        expect(panel).to_contain_text("Use Cash refunds for pending payouts")
+                    page.locator("#shiftAmount").fill("45")
+                    page.locator("#shiftNote").fill("Float adjustment")
+                    page.locator("#shiftForm [type=submit]").click()
+                    expect(dialog).not_to_be_visible()
+                    expect(toast).to_contain_text(label + " recorded · ₱45.00")
                 page.locator("#shiftButton").click()
-                page.locator('#shiftMenu [data-action="cash_out"]').click()
-                expect(panel).to_contain_text("Use Cash refunds for pending payouts")
-                page.locator("#shiftDismiss").click()
+                page.locator('#shiftMenu [data-action="pickup_options"]').click()
+                page.locator("#pickupAmount").fill("9999")
+                page.locator("#pickupRequest button").click()
+                expect(page.locator("#shiftError")).to_have_text("Amount too high")
+                page.locator("#pickupAmount").fill("100")
+                page.locator("#pickupRequest button").click()
+                expect(toast).to_contain_text("Pickup requested · Collector · ₱100.00")
+                expect(dialog).not_to_be_visible()
+                page.locator("#pickupNotice").click()
+                expect(panel.locator('[data-op="pickup_accept"]')).to_have_count(0)
+                panel.locator('[data-op="pickup_cancel"]').click()
+                expect(dialog).not_to_be_visible()
+                expect(toast).to_contain_text("Collection cancelled")
                 page.locator("#shiftButton").click()
                 page.locator('#shiftMenu [data-action="shift_read"]').click()
                 expect(panel).to_contain_text("Shift remains open")
                 expect(page.locator("#shiftReading")).to_contain_text("Shift X-reading #2")
                 expect(panel.locator('[data-op="print_x"]')).to_be_enabled()
                 expect(panel.locator(":scope > div.mb-3").filter(has_text="Expected cash")).to_contain_text("₱2,100.25")
+                expect(panel.locator("summary")).to_have_count(0)
+                page.locator("#shiftDismiss").click()
+                page.locator("#shiftButton").click()
+                page.locator('#shiftMenu [data-action="history"]').click()
                 panel.locator("summary").click()
                 history = panel.locator("details")
                 for value in ("₱2,000.00", "₱0.00", "₱200.25", "₱100.00", "₱2,100.25", "₱2,050.25", "₱-50.00"):
                     expect(history).to_contain_text(value)
                 expect(panel).not_to_contain_text("NaN")
-                expect(panel.locator("button[data-op]")).to_have_count(1)
+                expect(panel.locator("button[data-op]")).to_have_count(0)
                 page.locator("#shiftDismiss").click()
                 page.locator("#closeShift").click()
                 expect(page.locator("#shiftError")).to_contain_text("Complete, hold or clear")

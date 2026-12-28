@@ -12,13 +12,27 @@
   <div class="d-flex justify-content-between"><h2 class="h5">{% if source.active %}Shift #{{ source.pk }} · {{ source.cashier.username }}{% else %}Retained drawer cash{% endif %}</h2><a href="">Refresh</a></div>
   {% if balance != None %}<p class="text-body-secondary mb-0">Expected cash</p><strong class="fs-3 mb-3">{{ terminal.store.currency_symbol }}{{ balance|floatformat:"2g" }}</strong>{% endif %}
   {% if job %}<div class="alert alert-warning">
-    {% if job.accepted_at %}Collection in progress. Selling is paused.{% else %}Waiting for the cashier to accept. Selling can continue.{% endif %}
+    {% if job.waiting_for_collector %}The cashier requested a pickup. Sales can continue until handover.{% elif job.accepted_at %}Collection in progress. Selling is paused.{% else %}Waiting for the cashier to accept. Selling can continue.{% endif %}
     <div>{{ job.collector.username }} · #{{ job.pk }} {% if job.amount %}· {{ job.amount|floatformat:"2g" }}{% endif %}</div>
   </div>{% endif %}
   {% if reason %}<p>{{ reason }}</p>
+  {% elif job.waiting_for_collector %}
+    {% if mine %}
+    <form method="post">{% csrf_token %}
+      <input type="hidden" name="action" value="ready">
+      <input type="hidden" name="revision" value="{{ revision }}">
+      <input type="hidden" name="job" value="{{ job.pk }}">
+      <input type="hidden" name="source" value="{{ source.pk }}">
+      <p>Confirm when you are at the drawer. The cashier will pause sales and hand over the money. Confirm the count separately in Cash collections.</p>
+      <button class="btn btn-primary" name="confirm" value="yes">Ready to collect {{ terminal.store.currency_symbol }}{{ job.amount|floatformat:"2g" }}</button>
+    </form>
+    {% else %}<p>Waiting for {{ job.collector.username }} to confirm availability.</p>{% endif %}
   {% elif job and not job.standalone %}<p>The cashier accepts or declines in the Shift menu. After release, {{ job.collector.username }} confirms the amount in <a href="{% url 'sales:cash_collections' %}">Cash collections</a>.</p>
   {% elif job and not mine %}<p>{{ job.collector.username }} must open the assigned count in their branch workspace and confirm custody.</p>
   {% elif not balance %}<p>No cash is available to collect.</p>
+  {% elif not job and source.active and source.cashier_id == request.user.pk and not owner %}
+    <p class="alert alert-info">To request a pickup for your own shift, return to POS and choose <strong>Shift # → Request collection</strong>. You need cash handover permission.</p>
+    <a class="btn btn-primary" href="{% url 'sales:pos' %}">Return to POS</a>
   {% elif not job or mine %}
   <form method="post" id="collectForm">{% csrf_token %}
     <input type="hidden" name="source" value="{{ source.pk }}">

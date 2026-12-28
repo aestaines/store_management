@@ -258,6 +258,10 @@
     </div>
   </div>
 </div>
+<div id="shiftToast" class="position-fixed top-0 start-50 translate-middle-x mt-3 shadow rounded-3 bg-success text-white p-3" style="position:fixed;z-index:1090;width:max-content;max-width:92vw;pointer-events:none" role="status" aria-live="polite" hidden>
+  <i class="fa-solid fa-circle-check me-2" aria-hidden="true"></i><span id="shiftToastText"></span>
+  <button type="button" class="btn-close btn-close-white ms-2" style="pointer-events:auto" aria-label="Dismiss confirmation" id="dismissShiftToast"></button>
+</div>
 <dialog id="shiftPanel" aria-labelledby="shiftTitle" class="bg-body text-body border rounded-4 p-0 shadow" style="width:min(430px,95vw);max-height:90dvh">
   <div class="d-flex align-items-center gap-2 p-3 border-bottom">
     <i class="fa-solid fa-cash-register text-primary fs-4"></i>
@@ -274,5 +278,5 @@
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=1"></script>
-<script src="{% static 'js/pos.js' %}?v=42"></script>
+<script src="{% static 'js/pos.js' %}?v=43"></script>
 {% endblock %}

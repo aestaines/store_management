@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Review collection{% endblock %}
+{% block heading %}Review collection{% endblock %}
+{% block content %}
+<section class="card mx-auto" style="max-width:34rem"><div class="card-body">
+  <h2 class="h5">Collection unchanged</h2>
+  <p role="alert">{{ message }}</p>
+  <a href="{{ request.path }}" class="btn btn-primary">Review drawer</a>
+  <a href="{% url 'stores:business_workspace_home' %}" class="btn btn-outline-secondary">Workspace</a>
+</div></section>
+{% endblock %}

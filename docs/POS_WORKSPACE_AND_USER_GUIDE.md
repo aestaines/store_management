@@ -61,6 +61,16 @@ The employee selects the assigned branch and opens the task in **All Application
 - **Open shift** — Request an amount. Sales continue until the cashier finishes the current sale and accepts the request. Only that terminal pauses. Verify the amount, hand over the cash and confirm the release. Selling resumes on the same shift. A separate collector confirms receipt in **Cash collections**.
 - **Interrupted collection** — If the cash is still in the drawer, the collector or owner can reopen the collection and cancel with a reason. The cashier can decline a request or cancel before release. Closing a tab alone does not cancel a reservation.
 
+### Cashier-requested pickup
+
+Give cashiers **Hand cash to a collector during a shift**. They can then choose **Shift # → Request collection**, select the primary owner or a different eligible branch collector and enter an amount. They do not need permission to receive collections. Submitting the request leaves the balance and current cart unchanged. A pending request must be completed or cancelled before closing.
+
+1. The collector opens **All Applications** in the business workspace (staff select their assigned branch), opens **Review cashier request** and chooses **Ready to collect** at the drawer.
+2. The cashier finishes or holds the current sale, reviews the collection, pauses selling and confirms the physical handover.
+3. Selling resumes. The recipient counts the cash and confirms receipt in **Cash collections**. The owner can still choose personal custody on their own shift.
+
+Cash in, cash out and successful refund payouts close the dialog and show a brief confirmation. Only give a refund to the customer after the payout is recorded. Open **Shift details & history** separately to review earlier shifts.
+
 Use **Shift #** for authorized cash movements, pending cash refunds, X-reading and history. Keep approved refund payouts separate from cash out. Use **Close shift** for reconciliation. X/Z reports list pickups separately from closing collections. A pickup after a Z-reading goes into the next period.
 
 ### Terminal occupancy and security rules

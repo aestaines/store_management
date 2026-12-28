@@ -1,12 +1,13 @@
 """Cash collection independent of opening or closing a cashier shift."""
 from dataclasses import replace
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.http import HttpResponse
+from django.db.models import F
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -46,6 +47,11 @@ def delegates(scope, till, source, selected=None):
 
 
 def assignments(user, business, scope):
+    if user.pk == business.primary_owner_id and collections.can_monitor(user, business):
+        return DrawerPickup.objects.filter(
+            active=True, collector=user, cashier_request__isnull=False,
+            terminal__store__business_entity=business, source__store=F("terminal__store"),
+        ).select_related("terminal", "terminal__store").order_by("pk")
     if not scope.branch_id or not store_pos.ready():
         return []
     rows = DrawerPickup.objects.filter(
@@ -102,6 +108,41 @@ def complete(request, job, count, amount, note):
     log(request, job, "Cash collected" if confirmed else "Cash released for receipt")
 
 
+def request_from_shift(request, scope, shift, data):
+    business = shift.store.business_entity
+    selected = data.get("recipient") if data["action"] == "pickup_request" else None
+    if data["action"] == "pickup_request" and not isinstance(selected, str):
+        return shifts.error("Choose a collector.")
+    choices = delegates(scope, shift.terminal, shift, selected)
+    owner = business.primary_owner
+    if owner and selected in (None, str(owner.pk)) and can_process(owner, business, scope):
+        choices.insert(0, owner)
+    if data["action"] == "pickup_options":
+        return JsonResponse({"collectors": [
+            {"id": str(u.pk), "name": u.username, "owner": u == owner} for u in choices]})
+    if len(choices) != 1:
+        return shifts.error("This collector is unavailable. Reopen Request collection to choose another person.")
+    amount = shifts.cash(data.get("amount"))
+    if not amount:
+        return shifts.error("Enter an amount greater than zero with up to two decimal places.")
+    total = Decimal(shifts.reading(shift)["Expected cash"])
+    if amount > total:
+        return shifts.error("The requested amount exceeds the expected drawer cash. Enter a smaller amount.")
+    try:
+        key = UUID(str(data.get("key")))
+    except ValueError:
+        return shifts.error("Reopen Request collection to try again.")
+    if DrawerPickup.objects.filter(cashier_request=key).exists():
+        return shifts.error("This request was already submitted. Refresh the shift.")
+    collector = choices[0]
+    job = DrawerPickup.objects.create(
+        terminal=shift.terminal, source=shift, collector=collector, standalone=False, expected=total,
+        amount=amount, cashier_request=key,
+        collector_ready_at=timezone.now() if collector == request.user else None)
+    log(request, job, "Cashier requested collection")
+    return None
+
+
 def cashier_action(request, scope, shift, job, data, rights):
     if (not job or job.standalone or not shift or job.source_id != shift.pk
             or request.user.pk != shift.cashier_id or data.get("shift") != shift.pk
@@ -110,6 +151,8 @@ def cashier_action(request, scope, shift, job, data, rights):
     if data["action"] == "pickup_cancel":
         cancel(request, job, "Cancelled by cashier before transfer")
         return None
+    if job.waiting_for_collector:
+        return shifts.error("Wait for the collector to confirm they are ready. Selling can continue.")
     business = shift.store.business_entity
     if (request.user.pk != business.primary_owner_id and "handover_cash" not in rights
             or not can_process(job.collector, business, scope)):
@@ -145,8 +188,8 @@ def state(terminal):
     return source, Decimal(transfer["balance"]), ""
 
 
-def conflict(message):
-    return HttpResponse(message, status=409)
+def conflict(request, message):
+    return render(request, "sales/pickup_notice.html", {"message": message}, status=409)
 
 
 def write(request, scope, pk):
@@ -168,7 +211,7 @@ def write(request, scope, pk):
         if "collector" in data and (request.user.pk != business.primary_owner_id or action not in ("start", "request")):
             raise PermissionDenied
         if data.get("job") != str(job.pk if job else 0):
-            return conflict("This request changed. Refresh the drawer.")
+            return conflict(request, "This request changed. Refresh the drawer.")
         if action == "cancel" and job:
             if request.user.pk not in (job.collector_id, business.primary_owner_id) or not note:
                 raise PermissionDenied
@@ -176,12 +219,24 @@ def write(request, scope, pk):
         else:
             source, balance, reason = state(till)
             if reason or not source or data.get("source") != str(source.pk) or balance <= 0:
-                return conflict(reason or "Balance or shift changed. Refresh the drawer.")
+                return conflict(request, reason or "Balance or shift changed. Refresh the drawer.")
             amount = shifts.cash(data.get("amount"))
-            if not job and action == ("request" if source.active else "start"):
-                if source.active and (not amount or amount > balance or
-                                      (source.cashier_id == request.user.pk != business.primary_owner_id)):
-                    return conflict("Check the amount and choose a different collector for your own shift.")
+            if action == "ready":
+                if (not job or not job.waiting_for_collector or job.collector_id != request.user.pk
+                        or job.source_id != source.pk or not source.active or job.standalone):
+                    raise PermissionDenied
+                if job.amount > balance:
+                    return conflict(request, "This amount is no longer available. Cancel and request a smaller amount.")
+                job.collector_ready_at = timezone.now()
+                job.save(update_fields=["collector_ready_at"])
+                log(request, job, "Collector ready for handover")
+                messages.success(request, "Ready for handover. The cashier can now pause sales.")
+                return redirect("sales:drawer_pickup", pk=pk)
+            elif not job and action == ("request" if source.active else "start"):
+                if source.active and source.cashier_id == request.user.pk != business.primary_owner_id:
+                    return conflict(request, "Use Shift # → Request collection in POS to choose another collector.")
+                if source.active and (not amount or amount > balance):
+                    return conflict(request, "Enter a positive amount within the expected drawer balance.")
                 collector = request.user
                 selected = data.get("collector", "self")
                 if selected != "self":
@@ -200,7 +255,7 @@ def write(request, scope, pk):
                   and job.source_id == source.pk and job.collector_id == request.user.pk and job.expected == balance):
                 count = shifts.cash(data.get("count"))
                 if not amount or count is None or amount > count or (count != balance and not note):
-                    return conflict("Check the count and collection amount. Explain any difference.")
+                    return conflict(request, "Check the count and collection amount. Explain any difference.")
                 complete(request, job, count, amount, note)
                 messages.success(request, "Cash collected. The new balance is ready for handover.")
             else:

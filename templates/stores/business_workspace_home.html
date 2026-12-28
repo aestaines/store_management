@@ -7,7 +7,7 @@
 {% if show_drawers %}{% include "sales/_drawer_alerts.html" with revision=selected_workspace.revision selected="" %}{% endif %}
 {% for pickup in assigned_pickups %}
 <a class="alert alert-warning d-block" href="{% url 'sales:drawer_pickup' pickup.terminal_id %}">
-  Collection #{{ pickup.pk }} assigned to you · {{ pickup.terminal.name }} ({{ pickup.terminal.code }}) · {% if pickup.standalone %}Count drawer{% else %}View handover{% endif %}
+  Collection #{{ pickup.pk }} assigned to you · {{ pickup.terminal.store.name }} · {{ pickup.terminal.name }} ({{ pickup.terminal.code }}) · {% if pickup.waiting_for_collector %}Review cashier request{% elif pickup.standalone %}Count drawer{% else %}View handover{% endif %}
 </a>
 {% endfor %}
 {% if review_count %}

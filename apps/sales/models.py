@@ -797,6 +797,13 @@ class DrawerPickup(models.Model):
     source = models.ForeignKey(CashierShift, on_delete=models.PROTECT)
     collector = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="+")
     standalone = models.BooleanField()
+    cashier_request = models.UUIDField(null=True, unique=True)
+    collector_ready_at = models.DateTimeField(null=True)
+
+    @property
+    def waiting_for_collector(self):
+        return self.cashier_request is not None and self.collector_ready_at is None
+
     active = models.BooleanField(null=True, default=True)
     started_at = models.DateTimeField(auto_now_add=True)
     accepted_at = models.DateTimeField(null=True)

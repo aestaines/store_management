@@ -1139,6 +1139,43 @@ class StorePosTests(TestCase):
         self.assertEqual(self.post("shift", dict(opening, reference=handover(last)["reference"])).status_code, 200)
         self.assertEqual(CashierShift.objects.get(active=True).opening, 150)
 
+    def test_cashier_requests_owner_pickup_and_waits_for_collector(self):
+        from apps.sales.models import CashCollection, CashierShift, DrawerPickup, ShiftPolicy
+        from apps.sales.shifts import reading
+        self.open_pos()
+        self.allow("checkout")
+        self.acquire()
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
+        shift = CashierShift.objects.create(terminal=self.terminal, store=self.branch, cashier=self.staff, opening=500)
+        self.headers["HTTP_X_POS_SHIFT"] = str(shift.pk)
+        owner, revision, url = self.pickup_owner()
+        request = dict(action="pickup_request", shift=shift.pk, amount="300", recipient=str(self.owner.pk), key=str(uuid4()))
+        self.assertEqual(self.post("shift", request).status_code, 403)
+        self.allow("handover_cash")
+        options = self.post("shift", dict(action="pickup_options", shift=shift.pk)).json()["collectors"]
+        self.assertEqual([u["id"] for u in options], [str(self.owner.pk)])
+        for bad in (dict(amount="0"), dict(amount="501"), dict(recipient=str(self.staff.pk)),
+                    dict(recipient="999999")):
+            self.assertEqual(self.post("shift", dict(request, **bad)).status_code, 400)
+        self.assertFalse(DrawerPickup.objects.exists())
+        self.assertTrue(self.post("shift", request).json()["pickup"]["waiting"])
+        self.assertEqual(self.post("shift", request).status_code, 400)
+        job = DrawerPickup.objects.get()
+        self.assertContains(owner.get(reverse("stores:business_workspace_home")), "Review cashier request")
+        self.assertContains(owner.get(url), "Ready to collect")
+        accept = dict(action="pickup_accept", pickup=job.pk, shift=shift.pk, ack=True)
+        self.assertEqual(self.post("shift", accept).status_code, 400)
+        self.assertEqual(self.post("checkout", self.data).status_code, 200)
+        ready = dict(action="ready", job=job.pk, source=shift.pk, revision=revision, confirm="yes")
+        self.assertEqual(owner.post(url, ready).status_code, 302)
+        self.assertFalse(self.post("shift", dict(action="status")).json()["pickup"]["waiting"])
+        self.assertTrue(self.post("shift", accept).json()["pickup"]["paused"])
+        self.assertEqual(self.post("shift", dict(accept, action="pickup_release")).status_code, 200)
+        self.assertEqual(self.post("shift", request).status_code, 400)
+        self.assertEqual(CashCollection.objects.get().recipient, self.owner)
+        self.assertIsNone(CashCollection.objects.get().received)
+        self.assertEqual(float(reading(shift)["Expected cash"]), 210)
+
     def test_midshift_pickup_locks_only_after_acceptance(self):
         from decimal import Decimal
         from apps.sales.models import CashCollection, CashierShift, DrawerPickup, ShiftPolicy

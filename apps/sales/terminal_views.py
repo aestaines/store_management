@@ -233,7 +233,8 @@ def api_terminal_heartbeat(request):
         row = CashierShift.objects.filter(store=store, terminal=terminal, active=True).first()
         from .pickups import live
         job = live(terminal)
-        response.update(pickup=job.pk if job else None, paused=bool(job and job.accepted_at))
+        response.update(pickup=job.pk if job else None, waiting=bool(job and job.waiting_for_collector),
+                        paused=bool(job and job.accepted_at))
         response.update(shift=row.pk if row else None, closing=reconciling(row))
     return JsonResponse(response)
 
