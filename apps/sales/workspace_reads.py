@@ -159,13 +159,10 @@ def sales_page(request, workspace, route, wide, pk=None):
                     choice_filter(request, "method", "All payment methods", Payment.Method.choices)], **dates)
 
     if route == "sales:invoice_series_list":
-        from .workspace_invoice import can_create
+        from .workspace_invoice import can_create, scoped_series, DETAIL
         subtitle = "Business-wide series and series assigned to this branch or its terminals"
-        rows = InvoiceSeries.objects.filter(business_entity_id=business, regulatory_approval__business_entity_id=business).filter(
-            Q(scope="taxpayer", store__isnull=True, terminal__isnull=True)
-            | Q(scope="branch", store_id=branch, terminal__isnull=True)
-            | Q(scope="terminal", store_id=branch, terminal__store_id=branch)
-        )
+        rows = scoped_series(workspace)
+        manager = can_create(request.user, workspace)
         if q:
             rows = rows.filter(Q(prefix__icontains=q) | Q(document_type__icontains=q))
         filters = [choice_filter(request, "status", "All statuses", InvoiceSeries.Status.choices),
@@ -179,6 +176,7 @@ def sales_page(request, workspace, route, wide, pk=None):
             Column("Terminal", "terminal.name"), Column("Prefix", "prefix"), Column("Start", "number_start"), Column("End", "number_end"),
             Column("Next", "next_number"), Column("Remaining", "numbers_left"), Column("Status", "get_status_display"),
         ], search="Search document type or prefix",
-           create_url=reverse("sales:invoice_series_create") if can_create(request.user, workspace) else None,
+           detail=DETAIL if manager else None,
+           create_url=reverse("sales:invoice_series_create") if manager else None,
            create_label="Set up invoice series", filters=filters)
     raise ValueError("Unknown sales route")

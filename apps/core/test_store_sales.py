@@ -164,6 +164,79 @@ class StoreSalesTests(TestCase):
         self.assertContains(self.client.get(reverse("sales:invoice_series_list")), "Remaining")
         self.assertNotContains(self.client.get(reverse("sales:invoice_series_list"), {"scope": "terminal"}), "sales_invoice")
 
+    def invoice_review_fixture(self):
+        from django.contrib.auth.models import Permission
+        from django.utils import timezone
+        from apps.stores.models import RegulatoryApproval
+        from apps.sales.models import InvoiceSeries
+
+        self.owner.user_permissions.add(Permission.objects.get(
+            content_type__app_label="accounts", codename="manage_invoice_series"))
+        self.enter(self.owner)
+        approval = RegulatoryApproval.objects.create(
+            business_entity=self.business, scope="taxpayer", approval_type="sample_authorization",
+            reference_number="REVIEW-TEST", document_reference="private://review-test",
+            status="verified", is_active=True, verified_at=timezone.now(), verified_by=self.owner)
+        row = InvoiceSeries.objects.create(
+            business_entity=self.business, scope="branch", store=self.branch, regulatory_approval=approval,
+            document_type="sales_invoice", number_start=100, number_end=199, next_number=100)
+        detail = reverse("sales:invoice_series_detail", args=[row.pk])
+        return row, detail
+
+    def test_invoice_lifecycle_preserves_numbers_and_requires_current_review(self):
+        from apps.stores.models import POSTerminal
+
+        row, detail = self.invoice_review_fixture()
+        POSTerminal.objects.create(store=self.branch, code="A", name="Local desk")
+        POSTerminal.objects.create(store=self.sibling, code="B", name="Sibling desk")
+        self.assertContains(self.client.get(reverse("sales:invoice_series_list")), detail)
+        response = self.client.get(detail)
+        self.assertContains(response, "Local desk")
+        self.assertNotContains(response, "Sibling desk")
+        self.assertNotContains(response, "private://")
+        for action, expected in (("activate", "active"), ("suspend", "suspended"), ("close", "closed")):
+            url = reverse("sales:invoice_series_action", args=[row.pk, action])
+            data = dict(workspace_revision=response.context["revision"], version=response.context["version"])
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.assertEqual(self.client.post(url, dict(data, version="stale")).status_code, 403)
+            self.assertEqual(self.client.post(url, dict(data, workspace_revision="old")).status_code, 403)
+            if action != "activate":
+                self.assertEqual(self.client.post(url, data).status_code, 302)
+                row.refresh_from_db()
+                self.assertNotEqual(row.status, expected)
+                data["reason"] = "Configuration review"
+            self.assertRedirects(self.client.post(url, data), detail, fetch_redirect_response=False)
+            row.refresh_from_db()
+            self.assertEqual((row.status, row.next_number), (expected, 100))
+            self.assertEqual(self.client.post(url, data).status_code, 403)
+            response = self.client.get(detail)
+        self.assertContains(response, "No status changes available")
+
+    def test_invoice_review_denies_wrong_scope_expired_approval_and_staff(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        row, detail = self.invoice_review_fixture()
+        url = reverse("sales:invoice_series_action", args=[row.pk, "activate"])
+        approval = row.regulatory_approval
+        approval.valid_until = timezone.localdate() - timedelta(days=1)
+        approval.save()
+        response = self.client.get(detail)
+        data = dict(workspace_revision=response.context["revision"], version=response.context["version"])
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        row.refresh_from_db()
+        self.assertEqual(row.status, "draft")
+        row.store = self.sibling
+        row.save()
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        self.assertEqual(self.client.post(url, data).status_code, 404)
+        row.store = self.branch
+        row.save()
+        self.allow("invoice_series")
+        self.enter(self.staff)
+        self.assertEqual(self.client.get(detail).status_code, 403)
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+
     def test_prepare_preview(self):
         out = StringIO()
         call_command("prepare_store_sales", stdout=out)

@@ -69,6 +69,12 @@ def sales_view(route, legacy):
     def dispatch(request, *args, **kwargs):
         if not enabled():
             return legacy(request, *args, **kwargs)
+        if route in {"sales:invoice_series_detail", "sales:invoice_series_action"}:
+            from apps.sales.workspace_invoice import review
+            if (args or not request.resolver_match or request.resolver_match.view_name != route
+                    or not valid_scope_id(kwargs.get("pk"))):
+                raise PermissionDenied
+            return review(request, route, **kwargs)
         if route == "sales:invoice_series_create":
             from apps.sales.workspace_invoice import draft
             if args or kwargs or request.method not in {"GET", "HEAD", "POST"} or request.resolver_match.view_name != route:
