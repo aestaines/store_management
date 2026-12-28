@@ -672,3 +672,28 @@ class ReturnRequest(models.Model):
     decided = models.DateTimeField(null=True)
     rejection = models.CharField(max_length=255, blank=True)
     result = models.OneToOneField(SaleReturn, null=True, on_delete=models.PROTECT, related_name="proposal")
+
+
+class CashCollection(models.Model):
+    """One physical handoff per closing shift. A missing count means pending."""
+    shift = models.OneToOneField(CashierShift, on_delete=models.PROTECT, related_name="collection")
+    business = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
+    recipient = models.ForeignKey(USER, on_delete=models.PROTECT)
+    expected = models.DecimalField(max_digits=14, decimal_places=2)
+    received = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    acknowledged_at = models.DateTimeField(null=True)
+    note = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(expected__gt=0), name="positive_collection"),
+            models.CheckConstraint(
+                condition=(models.Q(received__isnull=True, acknowledged_at__isnull=True) |
+                           models.Q(received__isnull=False, received__gte=0, acknowledged_at__isnull=False)),
+                name="collection_count_state"),
+        ]
+        indexes = [models.Index(fields=["business", "recipient", "acknowledged_at"], name="collection_inbox_idx")]
+
+    @property
+    def difference(self):
+        return None if self.received is None else self.received - self.expected

@@ -388,7 +388,8 @@ class StorePosTests(TestCase):
         self.assertEqual(self.post("shift", close).status_code, 403)
         self.allow("cash_out")
         self.assertEqual(self.post("shift", close).status_code, 400)
-        close["recipient"] = "Owner"
+        self.assertEqual(self.post("shift", dict(close, recipient=str(self.staff.pk))).status_code, 400)
+        close["recipient"] = str(self.owner.pk)
         self.assertEqual(self.post("shift", dict(close, portion="191")).status_code, 400)
         self.assertEqual(self.post("shift", dict(close, ack=False)).status_code, 400)
         state = self.post("shift", close).json()
@@ -398,6 +399,20 @@ class StorePosTests(TestCase):
         self.acquire()
         self.assertEqual(self.post("shift", dict(opening, reference=state["handover"]["reference"],
                                                 key=str(uuid4()), amount="20")).status_code, 200)
+        self.assertEqual(CashierShift.objects.get(active=True).opening, 70)
+        from apps.sales.models import CashCollection
+        collection = CashCollection.objects.get(shift=shift)
+        self.assertEqual(collection.expected, 140)
+        self.assertIsNone(collection.received)
+        inbox = reverse("sales:cash_collections")
+        self.assertContains(observer.get(reverse("stores:business_workspace_home")), "awaiting your count")
+        self.assertContains(observer.get(inbox), "140.00")
+        payload = dict(collection=collection.pk, revision=workspace["revision"], received="139", confirm="yes")
+        self.assertEqual(observer.post(inbox, payload).status_code, 400)
+        payload["note"] = "Counted twice"
+        self.assertEqual(observer.post(inbox, payload).status_code, 302)
+        self.assertEqual(observer.post(inbox, payload).status_code, 409)
+        self.assertContains(observer.get(inbox, {"status": "difference"}), "Counted twice")
         self.assertEqual(CashierShift.objects.get(active=True).opening, 70)
 
     def test_legacy_shift_requires_physical_count(self):
@@ -418,7 +433,7 @@ class StorePosTests(TestCase):
         current = self.post("shift", dict(opening, received="25")).json()
         self.assertEqual(CashierShift.objects.get(active=True).opening, 25)
         close = dict(action="shift_close", key=str(uuid4()), amount="25", shift=current["shift"],
-                     version=current["version"], mode="all", recipient="Owner", ack=True)
+                     version=current["version"], mode="all", recipient=str(self.owner.pk), ack=True)
         self.start_count(close)
         self.assertEqual(self.post("shift", close).json()["handover"]["balance"], "0")
 
@@ -627,7 +642,7 @@ class StorePosTests(TestCase):
     def test_preparation_does_not_grant(self):
         output = StringIO()
         call_command("prepare_store_pos", stdout=output)
-        self.assertIn("1 pages, 11 actions, 0 changes. No grants assigned.", output.getvalue())
+        self.assertIn("1 pages, 12 actions, 0 changes. No grants assigned.", output.getvalue())
         self.assertEqual(self.client.get(self.pos).status_code, 403)
 
     def sales_access(self, resource_code, *codes):
@@ -1093,3 +1108,40 @@ class DrawerHistoryTests(TestCase):
             status.return_value.entitled = True
             self.client.force_login(User.objects.create(username="personnel", email="personnel@example.org"))
             self.assertEqual(self.client.get(url).status_code, 403)
+
+
+@override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=True, ERP_STORE_SALES_READ_ENABLED=True,
+                   ERP_STORE_POS_ENABLED=True, OTP_LOGIN_INTEGRATION_ENABLED=False)
+class CollectionPermissionTests(TestCase):
+    MODULE = "aes.retail.inventory"
+
+    def test_position_grant_and_revocation_control_recipient_choices(self):
+        from apps.sales import collections
+        from apps.sales.models import CashierShift
+        from apps.stores.business_workspace_session import Workspace
+        from . import test_combined_authorization_integration as combined
+        combined.CombinedAuthorizationIntegrationTests.setUp(self)
+        self.plan.modules.add(*required_modules(POS, deployment_catalog()))
+        terminal = POSTerminal.objects.create(store=self.branch, code="01", name="Main")
+        shift = CashierShift.objects.create(store=self.branch, terminal=terminal, cashier=self.owner, opening=100)
+        scope = Workspace(self.business.pk, self.branch.pk, "revision")
+        page, _ = RegisteredPage.objects.update_or_create(
+            key=PAGE, defaults={"module_id": POS, "label": "POS Terminal", "is_active": True})
+        for name in BY_KEY[PAGE].routes:
+            PageRoute.objects.update_or_create(route_name=name, slug="", defaults={"page": page})
+        JobPositionPageAccess.objects.create(position=self.position, page=page, is_allowed=True)
+        resource, _ = ModuleResource.objects.get_or_create(module_id=POS, code="terminal", defaults={"name": "Terminal"})
+
+        def grant(code):
+            action, _ = CapabilityAction.objects.get_or_create(code=code, defaults={"name": code})
+            cap, _ = ResourceCapability.objects.update_or_create(
+                resource=resource, action=action, defaults={"is_active": True})
+            return JobPositionCapability.objects.create(position=self.position, capability=cap)
+
+        grant("view")
+        self.assertFalse(collections.recipients(scope, self.branch, shift, self.owner))
+        permission = grant("receive_cash")
+        self.assertEqual(collections.recipients(scope, self.branch, shift, self.owner), [self.staff])
+        permission.is_active = False
+        permission.save()
+        self.assertFalse(collections.recipients(scope, self.branch, shift, self.owner))

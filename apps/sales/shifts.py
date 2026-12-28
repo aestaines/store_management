@@ -83,6 +83,7 @@ def payable(scope):
 
 
 def dispatch(request):
+    from . import collections
     # The POS guard supplies workspace, page authorization and transaction.
     scope = getattr(request, "shift_workspace", None)
     if not scope or request.method != "POST" or request.GET:
@@ -106,7 +107,7 @@ def dispatch(request):
     terminal = POSTerminal.objects.select_for_update().get(pk=terminal.pk, store=store)
     enabled = ShiftPolicy.objects.filter(business_id=scope.business_id, enabled=True).exists()
     rights = {c.action for c in store_pos.POS_ACTIONS[5:]
-              if store_pos.permitted(actor, scope, (store_pos.OPEN, c))}
+              if c != collections.RECEIVE and store_pos.permitted(actor, scope, (store_pos.OPEN, c))}
     rows = CashierShift.objects.filter(terminal=terminal, store=store)
     shift = rows.select_for_update().filter(active=True).first()
     previous = rows.filter(closed_at__isnull=False).order_by("-pk").first()
@@ -239,22 +240,26 @@ def dispatch(request):
                 if collected:
                     if not owner and "cash_out" not in rights:
                         raise PermissionDenied
-                    recipient = data.get("recipient")
-                    if not isinstance(recipient, str) or not recipient.strip() or len(recipient) > 120:
-                        return error("Enter the name of the person receiving the collection.")
-                    shift.recipient = recipient.strip()
+                    selected = data.get("recipient")
+                    choices = collections.recipients(scope, store, shift, actor, selected) if selected else []
+                    if not choices:
+                        return error("Choose an authorized recipient other than the cashier or closer.")
+                    recipient = choices[0]
+                    shift.recipient = recipient.username[:120]
                 shift.retained = retained
                 report = reading(shift)
                 report.update({"Collected at close": str(collected), "Left in drawer": str(retained)})
                 report.update({"Counted cash": str(amount), "Variance": str(amount - Decimal(report["Expected cash"]))})
                 if op == "review_close":
-                    return JsonResponse({"preview": report})
+                    return JsonResponse({"preview": report, "recipient": shift.recipient})
                 closing_receipt = {"id": shift.pk, "cashier": shift.cashier.username,
                           "recipient": shift.recipient, "terminal": terminal.code, "branch": store.name,
                           "time": timezone.localtime().strftime("%Y-%m-%d %H:%M")}
                 shift.summary, shift.counted = report, amount
                 shift.closed_at, shift.closed_by, shift.active = timezone.now(), actor, None
                 shift.save()
+                if collected:
+                    collections.assign(request, shift, recipient, collected)
             else:
                 raise PermissionDenied
             event = ShiftEvent.objects.create(shift=shift, actor=actor, operation=op, key=key, amount=amount, note=note)
@@ -289,7 +294,11 @@ def dispatch(request):
         refunds = [{"id": row.pk, "number": row.returned.number, "sale": row.returned.sale.number,
                     "amount": str(row.returned.refund_amount)}
                    for row in payable(scope).select_related("returned__sale").order_by("pk")]
-    return JsonResponse({"read_at": timezone.localtime().strftime("%Y-%m-%d %H:%M:%S"),
+    recipients = []
+    if closing and shift and "shift_close" in rights and (owner or "cash_out" in rights):
+        recipients = [{"id": str(user.pk), "name": user.username}
+                      for user in collections.recipients(scope, store, shift, actor)]
+    return JsonResponse({"recipients": recipients, "read_at": timezone.localtime().strftime("%Y-%m-%d %H:%M:%S"),
                          "branch": store.name, "refunds": refunds, "closing": closing, "closed": closing_receipt,
                          "sales_count": shift.sale_set.count() if mine or (owner and shift) else 0,
                          "handover": transfer if enabled and not shift and "shift_open" in rights else None,

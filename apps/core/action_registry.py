@@ -165,6 +165,7 @@ POS_ACTIONS = (
     ActionContract(POS, "terminal", "shift_read", "View X-reading and shift history"),
     ActionContract(POS, "terminal", "cash_refund", "Pay approved cash refunds from own shift"),
     ActionContract(POS, "terminal", "shift_close", "Count cash and close own shift"),
+    ActionContract(POS, "terminal", "receive_cash", "Receive cash collections"),
 )
 
 SUPPLIERS = "aes.retail.suppliers"

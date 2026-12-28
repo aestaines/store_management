@@ -27,7 +27,7 @@
               Opened {{ shift.opened_at|date:"M j, Y H:i" }}<br>
               Closed by {{ shift.closed_by.username|default:"—" }}<br>
               {% if shift.received != None %}Accepted {{ shift.received|floatformat:"2g" }}<br>{% endif %}
-              {% if shift.recipient %}Collected by {{ shift.recipient }}<br>{% endif %}
+              {% if shift.recipient %}Assigned to {{ shift.recipient }}<br>{% endif %}
               {% for label, value in shift.summary.items %}{{ label }} · {{ value|floatformat:"2g" }}<br>{% endfor %}
             </div>
           </details>

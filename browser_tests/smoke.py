@@ -634,7 +634,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                                 closed:{id:2,terminal:'01',branch:'Main',cashier:'Test',time:'12:00'},report:summary
                             })};
                             return {ok:true, json:async () => ({enabled:true, mine:true, shift:2, cashier:'Test',
-                                closing:!!window.counting, rights:['shift_read','shift_close','cash_out','cash_refund'], report,
+                                closing:!!window.counting, recipients:[{id:'7',name:'Owner'}], rights:['shift_read','shift_close','cash_out','cash_refund'], report,
                                 refunds:window.payout ? [] : [{id:21,number:'RET-21',sale:'POS-13',amount:'12.50'}], history:[{id:1, cashier:'Test', closed:'12:00',
                                     summary:{...summary, 'Counted cash':'2050.25', Variance:'-50.00'}}]})};
                         }
@@ -809,7 +809,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(page.locator("#drawerTotals")).to_contain_text("Collect ₱1,100.25 · Leave ₱1,000.00")
                 expect(page.locator("#drawerRecipient")).to_be_visible()
                 expect(page.locator("#drawerAck")).not_to_be_checked()
-                page.locator("#drawerRecipient").fill("Owner")
+                page.locator("#drawerRecipient").select_option("7")
                 page.locator("#drawerAck").check()
                 page.locator("#shiftForm [type=submit]").click()
                 panel.locator('[data-op="finalize"]').click()
