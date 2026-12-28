@@ -626,6 +626,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                                 'Cash out':'100.00', 'Expected cash':'2100.25'};
                             const op = JSON.parse(options.body).action;
                             const report = op === 'shift_read' ? summary : null;
+                            if (op === 'cash_refund') window.payout = JSON.parse(options.body);
                             if (op === 'begin_close') window.counting = true;
                             if (op === 'cancel_close') window.counting = false;
                             if (op === 'review_close') return {ok:true,json:async () => ({preview:summary})};
@@ -633,7 +634,8 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                                 closed:{id:2,terminal:'01',branch:'Main',cashier:'Test',time:'12:00'},report:summary
                             })};
                             return {ok:true, json:async () => ({enabled:true, mine:true, shift:2, cashier:'Test',
-                                closing:!!window.counting, rights:['shift_read','shift_close','cash_out'], report, history:[{id:1, cashier:'Test', closed:'12:00',
+                                closing:!!window.counting, rights:['shift_read','shift_close','cash_out','cash_refund'], report,
+                                refunds:window.payout ? [] : [{id:21,number:'RET-21',sale:'POS-13',amount:'12.50'}], history:[{id:1, cashier:'Test', closed:'12:00',
                                     summary:{...summary, 'Counted cash':'2050.25', Variance:'-50.00'}}]})};
                         }
                         if (url === 'acquire') window.acquires++;
@@ -668,6 +670,14 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.add_script_tag(path=str(root / "static/js/pos.js"))
                 page.locator("#shiftButton").click()
                 panel = page.locator("#shiftContent")
+                panel.locator('[data-op="cash_refund"]').click()
+                panel.locator('[data-refund="21"]').click()
+                expect(panel).to_contain_text("RET-21")
+                expect(panel).to_contain_text("POS-13")
+                expect(panel).to_contain_text("₱12.50")
+                page.locator("#payRefund").click()
+                expect(panel).to_contain_text("Payout recorded for RET-21")
+                self.assertEqual(page.evaluate("window.payout.refund"), 21)
                 panel.locator('[data-op="shift_read"]').click()
                 expect(panel).to_contain_text("Shift remains open")
                 expect(panel.locator(":scope > div.mb-3").filter(has_text="Expected cash")).to_contain_text("₱2,100.25")

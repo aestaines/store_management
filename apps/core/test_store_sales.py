@@ -507,7 +507,8 @@ class StoreSalesTests(TestCase):
 
     def test_independent_return_and_single_posting(self):
         from apps.inventory.models import StockLevel
-        from apps.sales.models import ReturnRequest
+        from apps.sales.models import CashRefund, ReturnRequest, ShiftPolicy
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
         cart = self.return_cart()
         stock = StockLevel.objects.get(variant=self.variant, warehouse=self.warehouse)
         self.assertEqual(self.client.post(self.form, cart).status_code, 302)
@@ -530,6 +531,10 @@ class StoreSalesTests(TestCase):
         row.refresh_from_db()
         self.assertEqual(row.reviewer, self.owner)
         self.assertEqual(row.result.refund_amount, row.amount)
+        payout = CashRefund.objects.get(returned=row.result)
+        self.assertEqual(payout.store, self.branch)
+        self.assertIsNone(payout.event_id)
+        self.assertContains(self.client.get(response.url), "Awaiting cash payout")
         self.sale.refresh_from_db()
         self.assertEqual(self.sale.status, Sale.Status.PARTIAL)
         self.assertEqual(self.client.post(self.queue, decision).status_code, 403)

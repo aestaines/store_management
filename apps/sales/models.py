@@ -524,6 +524,13 @@ class SaleReturn(TimeStampedModel):
         MAYA = "maya", "Maya"
         BANK = "bank_transfer", "Bank transfer"
 
+    @property
+    def payout_status(self):
+        payout = getattr(self, "cash_payout", None)
+        if not payout:
+            return "—"
+        return "Paid from drawer" if payout.event_id else "Awaiting cash payout"
+
     number = models.CharField(max_length=24, unique=True, null=True, blank=True)
     sale = models.ForeignKey(Sale, on_delete=models.PROTECT, related_name="returns")
     reason = models.CharField(max_length=255)
@@ -538,6 +545,13 @@ class SaleReturn(TimeStampedModel):
 
     def __str__(self):
         return self.number or f"Return {self.pk}"
+
+
+class CashRefund(models.Model):
+    """A posted cash return is payable once, independently of its original sale shift."""
+    returned = models.OneToOneField(SaleReturn, related_name="cash_payout", on_delete=models.PROTECT)
+    store = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
+    event = models.OneToOneField(ShiftEvent, null=True, on_delete=models.PROTECT)
 
 
 class SaleReturnItem(models.Model):

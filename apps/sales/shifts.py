@@ -5,7 +5,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from django.core.exceptions import PermissionDenied
-from django.db.models import Sum
+from django.db.models import F, Sum
 from django.http import JsonResponse
 from django.utils import timezone
 
@@ -13,7 +13,7 @@ from apps.audit_logs import services as audit
 from apps.core import store_pos
 from apps.stores.models import POSTerminal
 from apps.stores.terminal_services import release_terminal
-from .models import CashierShift, Payment, ShiftEvent, ShiftPolicy
+from .models import CashierShift, CashRefund, Payment, ShiftEvent, ShiftPolicy
 from .terminal_views import get_owned_terminal
 
 
@@ -42,9 +42,11 @@ def reading(shift):
     movements = dict(shift.events.values("operation").annotate(value=Sum("amount")).values_list("operation", "value"))
     incoming = movements.get("cash_in", Decimal("0"))
     outgoing = movements.get("cash_out", Decimal("0"))
+    refunds = movements.get("cash_refund", Decimal("0"))
     cash = totals.pop("cash", Decimal("0"))
     return {"Opening cash": str(shift.opening), "Cash sales": str(cash), "Cash in": str(incoming),
-            "Cash out": str(outgoing), "Expected cash": str(shift.opening + cash + incoming - outgoing),
+            "Cash out": str(outgoing), "Cash refunds": str(refunds),
+            "Expected cash": str(shift.opening + cash + incoming - outgoing - refunds),
             **{Payment.Method(method).label: str(value) for method, value in totals.items()}}
 
 
@@ -68,6 +70,18 @@ def handover(previous):
             "pending": bool(event and event.operation == "recount")}
 
 
+def payable(scope):
+    return CashRefund.objects.filter(
+        store_id=scope.branch_id, store__business_entity_id=scope.business_id, event__isnull=True,
+        returned__sale__store_id=scope.branch_id, returned__sale__warehouse__store_id=scope.branch_id,
+        returned__refund_method="cash", returned__refund_amount__gt=0,
+        returned__proposal__method="cash", returned__proposal__reviewer__isnull=False,
+        returned__proposal__decided__isnull=False, returned__proposal__rejection="",
+        returned__proposal__sale_id=F("returned__sale_id"),
+        returned__proposal__amount=F("returned__refund_amount"),
+    ).exclude(returned__proposal__reviewer_id=F("returned__proposal__requester_id"))
+
+
 def dispatch(request):
     # The POS guard supplies workspace, page authorization and transaction.
     scope = getattr(request, "shift_workspace", None)
@@ -78,7 +92,7 @@ def dispatch(request):
     except (ValueError, RecursionError):
         return error("Invalid shift request.")
     if not isinstance(data, dict) or set(data) - {"action", "key", "amount", "note", "shift", "version",
-                                                 "ack", "reference", "received", "mode", "portion", "recipient"}:
+                                                 "ack", "reference", "received", "mode", "portion", "recipient", "refund"}:
         return error("Invalid shift fields.")
     op = data.get("action")
     if not isinstance(op, str):
@@ -109,6 +123,8 @@ def dispatch(request):
                                                            active=True).exists():
             return error("Close every active shift in this business before disabling shifts.")
         if op == "disable":
+            if CashRefund.objects.filter(store__business_entity_id=scope.business_id, event__isnull=True).exists():
+                return error("Complete outstanding cash refunds before disabling shifts.")
             for terminal_id in CashierShift.objects.filter(store__business_entity_id=scope.business_id).values_list(
                     "terminal_id", flat=True).distinct():
                 last = CashierShift.objects.filter(terminal_id=terminal_id, store__business_entity_id=scope.business_id).latest("pk")
@@ -161,7 +177,18 @@ def dispatch(request):
                 return error("Invalid request reference.")
             if ShiftEvent.objects.filter(key=key).exists():
                 return error("Already recorded. Refresh the shift.")
-            if op in ("cash_in", "cash_out"):
+            if op == "cash_refund":
+                if not mine or request.headers.get("X-POS-Shift") != str(shift.pk):
+                    raise PermissionDenied
+                if type(data.get("refund")) is not int or not 0 < data["refund"] < 2**63 or data.get("ack") is not True:
+                    return error("Confirm the approved refund before paying.")
+                payout = payable(scope).select_for_update().select_related("returned").filter(pk=data["refund"]).first()
+                if not payout or payout.returned.refund_amount != amount:
+                    return error("Refund unavailable, changed or already paid. Refresh before handing over cash.")
+                if amount > Decimal(reading(shift)["Expected cash"]):
+                    return error("Insufficient drawer cash. Use another funded drawer at this branch.")
+                note = payout.returned.number
+            elif op in ("cash_in", "cash_out"):
                 if not mine or not note or not amount:
                     return error("Record a positive amount and reason on your own shift.")
                 if op == "cash_out" and amount > Decimal(reading(shift)["Expected cash"]):
@@ -231,6 +258,9 @@ def dispatch(request):
             else:
                 raise PermissionDenied
             event = ShiftEvent.objects.create(shift=shift, actor=actor, operation=op, key=key, amount=amount, note=note)
+            if op == "cash_refund":
+                payout.event = event
+                payout.save(update_fields=["event"])
             audit.record(audit.Action.OTHER, "pos_shifts", request=request, instance=event, message=op,
                          new={"shift": shift.pk, "amount": str(amount), "branch": store.pk})
             if op == "shift_close":
@@ -254,7 +284,12 @@ def dispatch(request):
         history = [{"id": row.pk, "cashier": row.cashier.username, "summary": row.summary,
                     "closed": timezone.localtime(row.closed_at).strftime("%Y-%m-%d %H:%M")}
                    for row in closed.order_by("-pk")[:10]]
-    return JsonResponse({"closing": closing, "closed": closing_receipt,
+    refunds = []
+    if mine and enabled and not closing and "cash_refund" in rights:
+        refunds = [{"id": row.pk, "number": row.returned.number, "sale": row.returned.sale.number,
+                    "amount": str(row.returned.refund_amount)}
+                   for row in payable(scope).select_related("returned__sale").order_by("pk")]
+    return JsonResponse({"refunds": refunds, "closing": closing, "closed": closing_receipt,
                          "sales_count": shift.sale_set.count() if mine or (owner and shift) else 0,
                          "handover": transfer if enabled and not shift and "shift_open" in rights else None,
                          "owner": owner, "enabled": enabled, "mine": mine, "rights": sorted(rights),

@@ -47,7 +47,7 @@
   const shiftBlocked = () => cfg.urls.shift && (!shift || (shift.enabled && (!shift.mine || shift.closing)));
   const shiftActions = {
     shift_open: 'Open shift', cash_in: 'Cash in', cash_out: 'Cash out',
-    shift_read: 'X-reading', shift_close: 'Close shift', enable: 'Enable shifts', disable: 'Disable shifts'
+    cash_refund: 'Cash refunds', shift_read: 'X-reading', shift_close: 'Close shift', enable: 'Enable shifts', disable: 'Disable shifts'
   };
   // Shift summaries contain exact decimal strings, including archived readings.
   const shiftFormat = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -253,6 +253,33 @@
   window.addEventListener('pageshow', event => {
     if (event.persisted) window.location.reload();
   });
+  function chooseRefund(id) {
+    const panel = $('shiftContent');
+    $('shiftError').textContent = '';
+    const rows = shift.refunds || [];
+    const row = rows.find(item => item.id === id);
+    const back = '<button class="btn btn-outline-secondary" type="button" data-op="back">Back to shift</button>';
+    if (!row) {
+      panel.innerHTML = '<h5>Approved cash refunds</h5><p class="small">Match the return and receipt numbers before paying.</p>' +
+        '<div class="d-grid gap-2 mb-3">' + (rows.map(item =>
+          '<button class="btn btn-outline-primary text-start" data-refund="' + item.id + '">' +
+          '<strong>' + esc(item.number) + '</strong><span class="float-end">' + esc(shiftMoney(item.amount)) +
+          '</span><br><small>Receipt ' + esc(item.sale) + '</small></button>').join('') ||
+          '<p>No pending cash refunds at this branch.</p>') + '</div>' + back;
+      return;
+    }
+    panel.innerHTML = '<h5>Confirm cash refund</h5><p>' + esc(row.number) + ' · Receipt ' + esc(row.sale) +
+      '</p><div class="rounded bg-body-tertiary p-3 mb-3"><strong class="fs-3">' + esc(shiftMoney(row.amount)) +
+      '</strong><br>' + esc(activeTerminal.name) + ' · Shift #' + shift.shift +
+      '</div><p>Confirm first. Hand over cash only after the payment is recorded. Do not enter a separate cash out.</p>' +
+      '<div class="d-grid gap-2"><button class="btn btn-primary" id="payRefund">Record payout of ' +
+      esc(shiftMoney(row.amount)) + '</button>' + back + '</div>';
+    const key = uuid();
+    $('payRefund').onclick = () => sendShift('cash_refund', true, {
+      ...shiftSnapshot(), key, refund: row.id, amount: row.amount, ack: true
+    });
+  }
+
   function drawShift(action, notice) {
     const panel = $('shiftContent');
     const s = shift;
@@ -284,12 +311,13 @@
           if (!s.shift && !s.rights.includes('shift_open')) html += '<p>Ask your administrator for permission to open a shift.</p>';
           if (s.shift && !s.mine) html += '<p>Another cashier has an open shift. Checkout is paused.</p>';
           html += '<div class="d-grid gap-2 mb-3">';
-          for (const op of s.shift ? ['cash_in', 'cash_out', 'shift_read', 'shift_close'] : ['shift_open']) {
+          for (const op of s.shift ? ['cash_in', 'cash_out', 'cash_refund', 'shift_read', 'shift_close'] : ['shift_open']) {
             if (!s.handover?.pending && s.rights.includes(op) && (s.mine || !op.startsWith('cash_'))) {
               html += button(op, op === 'shift_open' ? 'primary' : op === 'shift_close' ? 'outline-danger' : 'outline-primary');
             }
           }
-          html += '</div><p class="small text-body-secondary">Record cash refunds paid from this drawer once as Cash out. Include the return number.</p>';
+          html += '</div>';
+          if (s.mine) html += '<p class="small text-body-secondary">Use Cash refunds for pending payouts. Do not record them as Cash out.</p>';
           if (s.history.length) html += '<h6>Recent shifts at this terminal</h6>' + s.history.map(row =>
             '<details class="mb-2 small"><summary>#' + row.id + ' · ' + esc(row.cashier) + ' · ' + esc(row.closed) +
             '</summary>' + statement(row.summary) + '</details>').join('');
@@ -334,6 +362,7 @@
         drawShift();
         return;
       }
+      const paid = action === 'cash_refund' && shift.refunds.find(item => item.id === fields.refund);
       shift = result.data;
       $('shiftButton').hidden = !shift.owner && !shift.enabled;
       $('shiftButton').textContent = shift.mine ? 'Shift #' + shift.shift : 'Shift';
@@ -350,7 +379,8 @@
         else if (display === 'confirm') {
           shiftPending = false;
           confirmClose();
-        } else if (display) drawShift(null, action === 'status' ? '' : action === 'shift_read' ? 'X-reading · Shift remains open' : 'Saved successfully');
+        } else if (paid) drawShift(null, 'Payout recorded for ' + paid.number + '. Give ' + shiftMoney(paid.amount) + ' to the customer.');
+        else if (display) drawShift(null, action === 'status' ? '' : action === 'shift_read' ? 'X-reading · Shift remains open' : 'Saved successfully');
       }
     } catch (error) {
       if (terminal !== activeTerminal) return;
@@ -369,6 +399,8 @@
   $('shiftDismiss').onclick = () => drawer.close();
   $('shiftContent').onclick = event => {
     const op = event.target.dataset.op;
+    if (op === 'cash_refund') return chooseRefund();
+    if (event.target.closest('[data-refund]')) return chooseRefund(Number(event.target.closest('[data-refund]').dataset.refund));
     if (op === 'shift_close') return confirmClose();
     if (op === 'continue') return stage.hidden ? drawer.close() : drawShift();
     if (op === 'begin_close') {

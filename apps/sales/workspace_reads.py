@@ -116,7 +116,7 @@ def sales_page(request, workspace, route, wide, pk=None):
         ], search="Search held sale label", actions=actions, filters=filters, **dates)
 
     if route in {"sales:return_list", "sales:return_detail"}:
-        rows = SaleReturn.objects.filter(sale__in=sales).select_related("sale", "created_by")
+        rows = SaleReturn.objects.filter(sale__in=sales).select_related("sale", "created_by", "cash_payout")
         if not wide:
             rows = rows.filter(Q(created_by=request.user) | Q(proposal__requester=request.user))
         if pk:
@@ -124,6 +124,12 @@ def sales_page(request, workspace, route, wide, pk=None):
             items = record.items.filter(sale_item__sale_id=record.sale_id,
                                         sale_item__variant__product__business_entity_id=business).select_related("sale_item")
             subtitle = f"Receipt {record.sale.number} · Refund {record.refund_amount:,.2f}"
+            if hasattr(record, "cash_payout"):
+                subtitle += " · " + record.payout_status
+                if record.cash_payout.event_id:
+                    subtitle += f" · Shift #{record.cash_payout.event.shift_id}"
+                else:
+                    subtitle += " · POS → Shift → Cash refunds"
             return listing(items, f"Return {record.number or record.pk}", [
                 Column("SKU", "sale_item.sku"), Column("Product", "sale_item.product_name"),
                 Column("Quantity", "quantity", "qty"), Column("Condition", "get_condition_display"),
@@ -142,7 +148,7 @@ def sales_page(request, workspace, route, wide, pk=None):
         return listing(rows, "Sales returns", [
             Column("Return", "number"), Column("Receipt", "sale.number"), when,
             Column("Processed by", "created_by.username"), Column("Refund", "refund_amount", "money"),
-            Column("Method", "get_refund_method_display"),
+            Column("Method", "get_refund_method_display"), Column("Drawer payout", "payout_status"),
         ], detail="sales:return_detail", search="Search return or receipt number",
            create_url=queue, create_label="Return requests", filters=filters, **dates)
 

@@ -81,6 +81,7 @@ _SENSITIVE = frozenset({
     f"{POS}.terminal.cash_in",
     f"{POS}.terminal.cash_out",
     f"{POS}.terminal.shift_read",
+    f"{POS}.terminal.cash_refund",
     f"{POS}.terminal.shift_close",
     f"{SALES}.transactions.view_branch",
     f"{SALES}.transactions.receipt_view",

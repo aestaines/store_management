@@ -22,7 +22,7 @@ from apps.core.runtime_authorization import authorized_runtime_transaction
 from apps.core.store_sales import synchronized, visible
 from apps.inventory.services import StockError, q3
 from apps.stores.business_workspace_session import current_workspace
-from .models import ReturnRequest, Sale, SaleReturn, SaleReturnItem
+from .models import CashRefund, ReturnRequest, Sale, SaleReturn, SaleReturnItem, ShiftPolicy
 from .services import SaleError, money, process_return
 
 PAGE = "sales.returns"
@@ -227,7 +227,12 @@ def decide(request, sales, scope):
             messages.error(request, str(exc))
             return redirect("sales:return_start")
         row.result = result
-        messages.success(request, f"{result.number} recorded. Issue the {result.refund_amount:,.2f} refund separately.")
+        if (result.refund_method == SaleReturn.RefundMethod.CASH and result.refund_amount > 0
+                and ShiftPolicy.objects.filter(business_id=scope.business_id, enabled=True).exists()):
+            CashRefund.objects.create(returned=result, store_id=scope.branch_id)
+            messages.success(request, f"{result.number} approved. Pay {result.refund_amount:,.2f} through POS → Shift → Cash refunds.")
+        else:
+            messages.success(request, f"{result.number} recorded. Issue the {result.refund_amount:,.2f} refund separately.")
     else:
         raise PermissionDenied
     row.reviewer = request.user

@@ -72,6 +72,69 @@ class StorePosTests(TestCase):
         self.assertTrue(result.json()["closing"])
         close["version"] = result.json()["version"]
 
+    def test_cash_payout_requires_approval_and_current_drawer(self):
+        from decimal import Decimal
+        from django.utils import timezone
+        from apps.sales.models import CashierShift, CashRefund, ReturnRequest, SaleReturn, ShiftEvent, ShiftPolicy
+        from apps.sales.shifts import reading
+
+        self.open_pos()
+        self.acquire()
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
+        prior = CashierShift.objects.create(store=self.branch, terminal=self.terminal, cashier=self.owner,
+                                             opening=100, active=None, closed_at=timezone.now(),
+                                             summary={"Expected cash": "100.00"})
+        current = CashierShift.objects.create(store=self.branch, terminal=self.terminal, cashier=self.staff, opening=50)
+        self.headers["HTTP_X_POS_SHIFT"] = str(current.pk)
+
+        def create(number, amount, other=False, method="cash"):
+            store = self.sibling if other else self.branch
+            sale = Sale.objects.create(store=store, warehouse=self.sibling_warehouse if other else self.warehouse,
+                                       cashier=self.owner, shift=None if other else prior,
+                                       subtotal=amount, total=amount, number=number)
+            result = SaleReturn.objects.create(sale=sale, number="R-" + number, reason="Exchange",
+                                               refund_method=method, refund_amount=amount, created_by=self.owner)
+            ReturnRequest.objects.create(sale=sale, requester=self.staff, method=method, amount=amount,
+                                         reviewer=self.owner, decided=timezone.now(), lines=[], result=result)
+            return CashRefund.objects.create(returned=result, store=store)
+
+        target = create("LOCAL", "12.50")
+        outside = create("OTHER", "12.50", other=True)
+        digital = create("DIGITAL", "12.50", method="gcash")
+        state = self.post("shift", {"action": "status"}).json()
+        self.assertEqual(state["refunds"], [])
+        data = dict(action="cash_refund", refund=target.pk, shift=current.pk, key=str(uuid4()),
+                    version=state["version"], amount="12.50", ack=True)
+        self.assertEqual(self.post("shift", data).status_code, 403)
+        self.allow("cash_refund")
+        rows = self.post("shift", {"action": "status"}).json()["refunds"]
+        self.assertEqual([r["number"] for r in rows], ["R-LOCAL"])
+        insufficient = create("LARGE", "65.00")
+        for change in [dict(amount="11.00"), dict(ack=False), dict(refund=outside.pk), dict(refund=digital.pk),
+                       dict(refund=insufficient.pk, amount="65.00")]:
+            self.assertEqual(self.post("shift", dict(data, **change)).status_code, 400)
+        self.assertFalse(ShiftEvent.objects.exists())
+        self.headers["HTTP_X_POS_SHIFT"] = str(prior.pk)
+        self.assertEqual(self.post("shift", data).status_code, 403)
+        self.headers["HTTP_X_POS_SHIFT"] = str(current.pk)
+        result = self.post("shift", data)
+        self.assertEqual(result.status_code, 200, result.content[:200])
+        target.refresh_from_db()
+        self.assertEqual(target.event.shift, current)
+        self.assertEqual(target.event.actor, self.staff)
+        self.assertEqual(target.returned.payout_status, "Paid from drawer")
+        self.assertEqual(Decimal(reading(current)["Expected cash"]), Decimal("37.50"))
+        self.assertEqual(Decimal(reading(current)["Cash refunds"]), Decimal("12.50"))
+        self.assertEqual(Decimal(reading(current)["Cash out"]), 0)
+        prior.refresh_from_db()
+        self.assertEqual(prior.summary, {"Expected cash": "100.00"})
+        retry = dict(data, version=result.json()["version"], key=str(uuid4()))
+        self.assertEqual(self.post("shift", retry).status_code, 400)
+        self.assertEqual(ShiftEvent.objects.count(), 1)
+        self.allow("shift_close")
+        self.start_count(retry)
+        self.assertEqual(self.post("shift", retry).status_code, 400)
+
     def test_shift_permissions_and_cash_cycle(self):
         from decimal import Decimal
         from apps.sales.models import CashierShift, ShiftEvent, ShiftPolicy
@@ -450,7 +513,7 @@ class StorePosTests(TestCase):
     def test_preparation_does_not_grant(self):
         output = StringIO()
         call_command("prepare_store_pos", stdout=output)
-        self.assertIn("1 pages, 10 actions, 0 changes. No grants assigned.", output.getvalue())
+        self.assertIn("1 pages, 11 actions, 0 changes. No grants assigned.", output.getvalue())
         self.assertEqual(self.client.get(self.pos).status_code, 403)
 
     def sales_access(self, resource_code, *codes):

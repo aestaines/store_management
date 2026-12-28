@@ -71,7 +71,7 @@
     {% elif review %}
       <details>
         <summary class="fw-semibold text-primary">Review decision</summary>
-        <p class="small mt-2">Approval records this refund and restocks the marked items. Issue payment separately. This decision is final.</p>
+        <p class="small mt-2">Approval records this refund and restocks the marked items. For cash with shift tracking enabled, confirm the payout at POS → Shift → Cash refunds. Issue other payments separately. This decision is final.</p>
         <form method="post" action="{% url 'sales:return_start' %}" class="d-flex flex-wrap gap-2 align-items-center mb-3">{% csrf_token %}
           <input type="hidden" name="workspace_revision" value="{{ revision }}">
           <input type="hidden" name="proposal" value="{{ row.pk }}">
