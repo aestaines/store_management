@@ -47,6 +47,7 @@
       <dt>Cash in</dt><dd>{{ data.cash_in|floatformat:"2g" }}</dd>
       <dt>Cash out</dt><dd>{{ data.cash_out|floatformat:"2g" }}</dd>
       <dt>Recorded collections at close</dt><dd>{{ data.collected|floatformat:"2g" }}</dd>
+      {% if data.pickups %}<dt>Standalone and mid-shift collections</dt><dd>{{ data.pickup_total|floatformat:"2g" }}</dd>{% endif %}
       <dt>Shortages</dt><dd>{{ data.short|floatformat:"2g" }}</dd>
       <dt>Overages</dt><dd>{{ data.over|floatformat:"2g" }}</dd>
       <dt>Net variance</dt><dd>{{ data.variance|floatformat:"2g" }}</dd>
@@ -58,7 +59,8 @@
       <td class="text-end">{{ row.opening|floatformat:"2g" }}</td><td class="text-end">{{ row.sales|floatformat:"2g" }}</td>
       <td class="text-end">{{ row.variance|floatformat:"2g"|default:"—" }}</td><td class="text-end">{{ row.retained|floatformat:"2g"|default:"—" }}</td></tr>{% endfor %}</tbody>
   </table></div>
-  <p class="small mb-0">Includes shift-linked sales and drawer payouts only. Opening balances can include cash carried from earlier shifts. Digital refunds are handled separately.</p>
+  {% for pickup in data.pickups %}<p class="small border-top pt-2">{{ pickup.kind }} #{{ pickup.id }} · {{ pickup.time }} · {{ pickup.collector }} · Collected {{ pickup.amount|floatformat:"2g" }} · Left {{ pickup.remaining|floatformat:"2g" }} · Variance {{ pickup.variance|floatformat:"2g" }}</p>{% endfor %}
+  <p class="small mb-0">Includes shift-linked sales and drawer activity. Opening balances can include cash carried from earlier shifts. Digital refunds are handled separately.</p>
   {% if report and data.discrepancies %}<p class="alert alert-warning mt-2">{{ data.block }}</p>{% endif %}
   {% if data.legacy %}<p class="small mt-2">Some older shifts have no recorded collection or retained balance. Collection totals cover recorded amounts only.</p>{% endif %}
 </div></article>

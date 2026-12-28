@@ -178,7 +178,11 @@ def guard(route, legacy):
             request.pos_revision = scope.revision
             request.pos_checkout = route == "sales:pos" and permitted(request.user, scope, (OPEN, CHECKOUT))
             request.operational_access = {"use_pos"}
-            if route in READ or route in CART or route in HOLD_ROUTES:
+            if route in HOLD_ROUTES and request.session.get("pos_terminal_id"):
+                from apps.sales.pickups import paused
+                if paused(request.session["pos_terminal_id"]):
+                    raise PermissionDenied
+            if route in (READ - {"sales:api_terminal_options"}) or route in CART or route in HOLD_ROUTES:
                 request.pos_options = options(request.user, scope)
                 if "discount" in request.pos_options:
                     request.operational_access.add("apply_discounts")

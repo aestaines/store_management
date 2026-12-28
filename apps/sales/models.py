@@ -675,8 +675,10 @@ class ReturnRequest(models.Model):
 
 
 class CashCollection(models.Model):
-    """One physical handoff per closing shift. A missing count means pending."""
-    shift = models.OneToOneField(CashierShift, on_delete=models.PROTECT, related_name="collection")
+    """The shift is the source of the cash, including retained cash after close."""
+    shift = models.ForeignKey(CashierShift, on_delete=models.PROTECT, related_name="collections")
+    pickup = models.OneToOneField("DrawerPickup", null=True, on_delete=models.PROTECT)
+    close_slot = models.BooleanField(null=True, default=True)
     business = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
     recipient = models.ForeignKey(USER, on_delete=models.PROTECT)
     expected = models.DecimalField(max_digits=14, decimal_places=2)
@@ -686,6 +688,10 @@ class CashCollection(models.Model):
 
     class Meta:
         constraints = [
+            models.UniqueConstraint(fields=["shift", "close_slot"], name="single_closing_collection"),
+            models.CheckConstraint(condition=(
+                models.Q(pickup__isnull=True, close_slot__isnull=False, close_slot=True) |
+                models.Q(pickup__isnull=False, close_slot__isnull=True)), name="collection_source_slot"),
             models.CheckConstraint(condition=models.Q(expected__gt=0), name="positive_collection"),
             models.CheckConstraint(
                 condition=(models.Q(received__isnull=True, acknowledged_at__isnull=True) |
@@ -783,3 +789,26 @@ class StatementCheck(models.Model):
     @property
     def difference(self):
         return self.credited - self.deposit.amount
+
+
+class DrawerPickup(models.Model):
+    """Terminal custody ledger. A request reserves the drawer only after acceptance."""
+    terminal = models.ForeignKey("stores.POSTerminal", on_delete=models.PROTECT)
+    source = models.ForeignKey(CashierShift, on_delete=models.PROTECT)
+    collector = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="+")
+    standalone = models.BooleanField()
+    active = models.BooleanField(null=True, default=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    accepted_at = models.DateTimeField(null=True)
+    completed_at = models.DateTimeField(null=True)
+    cancelled_at = models.DateTimeField(null=True)
+    cancelled_by = models.ForeignKey(USER, null=True, on_delete=models.PROTECT, related_name="+")
+    expected = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    counted = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    amount = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    remaining = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    note = models.CharField(max_length=240, blank=True)
+    z_reading = models.ForeignKey(TerminalReading, null=True, on_delete=models.PROTECT, related_name="pickups")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["terminal", "active"], name="one_live_drawer_pickup")]

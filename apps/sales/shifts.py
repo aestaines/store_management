@@ -26,6 +26,9 @@ def reconciling(shift):
 
 def checkout_shift(store, terminal, user, request):
     from .services import SaleError
+    from .pickups import paused
+    if terminal and paused(terminal):
+        raise SaleError("Cash collection in progress. Wait for release.")
     if not ShiftPolicy.objects.filter(business_id=store.business_entity_id, enabled=True).exists():
         return None
     shift = CashierShift.objects.select_for_update().filter(
@@ -43,10 +46,12 @@ def reading(shift):
     incoming = movements.get("cash_in", Decimal("0"))
     outgoing = movements.get("cash_out", Decimal("0"))
     refunds = movements.get("cash_refund", Decimal("0"))
+    picked = movements.get("pickup", Decimal("0"))
     cash = totals.pop("cash", Decimal("0"))
     return {"Opening cash": str(shift.opening), "Cash sales": str(cash), "Cash in": str(incoming),
             "Cash out": str(outgoing), "Cash refunds": str(refunds),
-            "Expected cash": str(shift.opening + cash + incoming - outgoing - refunds),
+            "Mid-shift collections": str(picked),
+            "Expected cash": str(shift.opening + cash + incoming - outgoing - refunds - picked),
             **{Payment.Method(method).label: str(value) for method, value in totals.items()}}
 
 
@@ -63,8 +68,11 @@ def cash(raw):
 def handover(previous):
     if not previous:
         return {"balance": "0.00", "reference": "first", "pending": False}
-    event = previous.events.filter(operation__in=("recount", "verified")).order_by("-pk").first()
-    amount = event.amount if event and event.operation == "verified" else previous.retained
+    event = previous.events.filter(operation__in=("recount", "verified", "retained")).order_by("-pk").first()
+    last_balance = event
+    if event and event.operation == "recount":
+        last_balance = previous.events.filter(operation__in=("verified", "retained")).order_by("-pk").first()
+    amount = last_balance.amount if last_balance else previous.retained
     return {"balance": str(amount) if amount is not None else None,
             "reference": f"{previous.pk}-{event.pk if event else 0}",
             "pending": bool(event and event.operation == "recount")}
@@ -83,7 +91,7 @@ def payable(scope):
 
 
 def dispatch(request):
-    from . import collections
+    from . import collections, pickups
     # The POS guard supplies workspace, page authorization and transaction.
     scope = getattr(request, "shift_workspace", None)
     if not scope or request.method != "POST" or request.GET:
@@ -93,7 +101,7 @@ def dispatch(request):
     except (ValueError, RecursionError):
         return error("Invalid shift request.")
     if not isinstance(data, dict) or set(data) - {"action", "key", "amount", "note", "shift", "version",
-                                                 "ack", "reference", "received", "mode", "portion", "recipient", "refund"}:
+                                                 "ack", "reference", "received", "mode", "portion", "recipient", "refund", "pickup"}:
         return error("Invalid shift fields.")
     op = data.get("action")
     if not isinstance(op, str):
@@ -107,7 +115,7 @@ def dispatch(request):
     terminal = POSTerminal.objects.select_for_update().get(pk=terminal.pk, store=store)
     enabled = ShiftPolicy.objects.filter(business_id=scope.business_id, enabled=True).exists()
     rights = {c.action for c in store_pos.POS_ACTIONS[5:]
-              if c != collections.RECEIVE and store_pos.permitted(actor, scope, (store_pos.OPEN, c))}
+              if c not in (collections.RECEIVE, pickups.COLLECT, pickups.HANDOVER) and store_pos.permitted(actor, scope, (store_pos.OPEN, c))}
     rows = CashierShift.objects.filter(terminal=terminal, store=store)
     shift = rows.select_for_update().filter(active=True).first()
     previous = rows.filter(closed_at__isnull=False).order_by("-pk").first()
@@ -117,7 +125,17 @@ def dispatch(request):
     closing = reconciling(shift)
     closing_receipt = None
     version = lambda row: f"{row.events.count()}-{row.sale_set.count()}"
-    if op in ("enable", "disable"):
+    job = pickups.live(terminal)
+    if job and mine and (owner or store_pos.permitted(actor, scope, (store_pos.OPEN, pickups.HANDOVER))):
+        rights.add("handover_cash")
+    if op in ("pickup_accept", "pickup_cancel", "pickup_release"):
+        failure = pickups.cashier_action(request, scope, shift, job, data, rights)
+        if failure is not None:
+            return failure
+        job = pickups.live(terminal)
+    elif job and op != "status" and (job.accepted_at or op in ("begin_close", "disable")):
+        return error("Complete or cancel the collection before continuing.")
+    elif op in ("enable", "disable"):
         if not owner:
             raise PermissionDenied
         if op == "disable" and CashierShift.objects.filter(store__business_entity_id=scope.business_id,
@@ -299,7 +317,11 @@ def dispatch(request):
     if closing and shift and "shift_close" in rights and (owner or "cash_out" in rights):
         recipients = [{"id": str(user.pk), "name": user.username, "personal": user.pk == actor.pk}
                       for user in collections.recipients(scope, store, shift, actor)]
-    return JsonResponse({"recipients": recipients, "read_at": timezone.localtime().strftime("%Y-%m-%d %H:%M:%S"),
+    pickup = None
+    if mine and job:
+        pickup = {"id": job.pk, "collector": job.collector.username, "amount": str(job.amount),
+                  "paused": bool(job.accepted_at), "personal": job.collector_id == actor.pk}
+    return JsonResponse({"pickup": pickup, "recipients": recipients, "read_at": timezone.localtime().strftime("%Y-%m-%d %H:%M:%S"),
                          "branch": store.name, "refunds": refunds, "closing": closing, "closed": closing_receipt,
                          "sales_count": shift.sale_set.count() if mine or (owner and shift) else 0,
                          "handover": transfer if enabled and not shift and "shift_open" in rights else None,

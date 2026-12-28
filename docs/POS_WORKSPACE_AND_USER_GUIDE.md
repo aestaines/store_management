@@ -25,13 +25,31 @@ The POS workspace should prioritize:
 3. A dedicated **Select POS Terminal** screen appears before the sales workspace.
 4. The screen lists active terminals belonging to the user's active/authorized store.
 5. Available terminals can be selected. Occupied terminals remain visible but disabled and display **In Use**; where appropriate, show the occupying username.
-6. A sensible available/default terminal may be preselected, but the cashier explicitly confirms with **Start POS**.
+6. Select the terminal card to connect. A browser session with a live lease resumes its terminal automatically.
 7. The server atomically acquires the terminal for that Django browser session.
 8. With shift tracking enabled, open your shift and accept the opening balance before selling. If you resume a shift in reconciliation, finish the count or cancel reconciliation before selling.
 9. The navbar shows the active terminal beside the logged-in user.
 10. Close an active shift before releasing or switching terminals. Finalizing the count releases the terminal. Return to terminal selection from the closing report.
 
 If every terminal is occupied, explain that no terminal is available and do not expose checkout actions. If acquisition fails because another browser wins the race, refresh the availability state and ask the cashier to select an available terminal.
+
+### Terminal readiness and receipt printing
+
+While the selector is visible it checks availability every five seconds. Green cards indicate ready terminals and handovers. Amber indicates occupancy, collection, or a review step. Red indicates an invoice problem. Read the message on the card for the specific reason. The server checks again when connecting.
+
+For businesses with invoice issuance enabled, a missing, expired, invalid or exhausted assignment prevents a new connection. An existing shift can still be recovered for reconciliation. Checking availability does not reserve a number.
+
+**Auto-print** starts with the terminal preference. Change it in the toolbar for your user and terminal in this browser tab. Turning it off leaves **Charge** and manual **Print receipt** available. A charge still records the sale, updates inventory and issues any required invoice. Use test data for trials.
+
+### Collecting cash without opening a shift
+
+Enable shift tracking first. The primary owner can collect from **Cash Drawers** or the POS selector. For assigned staff, grant POS access, **Receive cash collections** and **Collect retained cash and request mid-shift collections**. A cashier releasing cash needs **Hand cash to a collector during a shift**. Staff cannot request money from their own shift. The primary owner can confirm personal custody.
+
+- **Idle terminal** — Choose **Collect cash** for an unleased drawer with a positive retained balance. Reserve it, enter the physical count and the amount to remove, then confirm custody. Explain any difference from the expected count. The next handover uses the remaining cash. No cashier shift is created.
+- **Open shift** — Request an amount. Sales continue until the cashier finishes the current sale and accepts the request. Only that terminal pauses. Verify the amount, hand over the cash and confirm the release. Selling resumes on the same shift. A separate collector confirms receipt in **Cash collections**.
+- **Interrupted collection** — If the cash is still in the drawer, the collector or owner can reopen the collection and cancel with a reason. The cashier can decline a request or cancel before release. Closing a tab alone does not cancel a reservation.
+
+Use **Shift #** for authorized cash movements, pending cash refunds, X-reading and history. Keep approved refund payouts separate from cash out. Use **Close shift** for reconciliation. X/Z reports list pickups separately from closing collections. A pickup after a Z-reading goes into the next period.
 
 ### Terminal occupancy and security rules
 

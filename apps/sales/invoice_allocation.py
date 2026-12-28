@@ -21,9 +21,10 @@ def lock_issuer(store, terminal):
     return issuer
 
 
-def _resolve(issuer, sale):
+def _resolve(issuer, sale, *, lock=True):
     # An established narrower assignment prevents silent fallback after exhaustion.
-    candidates = InvoiceSeries.objects.select_for_update().filter(
+    series = InvoiceSeries.objects.select_for_update() if lock else InvoiceSeries.objects
+    candidates = series.filter(
         business_entity=issuer, document_type="sales_invoice",
     ).exclude(status=InvoiceSeries.Status.DRAFT).filter(
         Q(scope="terminal", terminal_id=sale.terminal_id, store_id=sale.store_id)
@@ -41,10 +42,10 @@ def _resolve(issuer, sale):
     raise AllocationError("No active sales invoice series covers this terminal.")
 
 
-def allocate(issuer, sale):
-    series = _resolve(issuer, sale)
-    approval = RegulatoryApproval.objects.select_for_update().get(
-        pk=series.regulatory_approval_id)
+def _validated(issuer, sale, *, lock):
+    series = _resolve(issuer, sale, lock=lock)
+    approvals = RegulatoryApproval.objects.select_for_update() if lock else RegulatoryApproval.objects
+    approval = approvals.get(pk=series.regulatory_approval_id)
     series.regulatory_approval = approval
     today = timezone.localdate()
     if ((series.effective_from and today < series.effective_from)
@@ -62,6 +63,23 @@ def allocate(issuer, sale):
     number = f"{series.prefix}{sequence}{series.suffix}"
     if SaleInvoice.objects.filter(business_entity=issuer, number=number).exists():
         raise AllocationError("This invoice number has already been issued. Review the series prefix and range.")
+    return series, sequence, number
+
+
+def readiness(store, terminal):
+    from types import SimpleNamespace
+    from django.conf import settings
+    if store.business_entity_id not in settings.ERP_INVOICE_BUSINESS_IDS:
+        return None
+    try:
+        _validated(store.business_entity, SimpleNamespace(store_id=store.pk, terminal_id=terminal.pk), lock=False)
+    except AllocationError as exc:
+        return str(exc)
+    return ""
+
+
+def allocate(issuer, sale):
+    series, sequence, number = _validated(issuer, sale, lock=True)
     invoice = SaleInvoice.objects.create(sale=sale, series=series, business_entity=issuer,
                                          sequence=sequence, number=number)
     series.next_number += 1

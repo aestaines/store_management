@@ -627,6 +627,8 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             const op = JSON.parse(options.body).action;
                             const report = op === 'shift_read' ? summary : null;
                             if (op === 'cash_refund') window.payout = JSON.parse(options.body);
+                            if (op === 'pickup_accept') window.pickup.paused = true;
+                            if (op === 'pickup_release') window.pickup = null;
                             if (op === 'begin_close') window.counting = true;
                             if (op === 'cancel_close') window.counting = false;
                             if (op === 'review_close') return {ok:true,json:async () => ({preview:summary,recipient:'Test',personal:true})};
@@ -634,7 +636,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                                 closed:{id:2,personal:true,recipient:'Test',terminal:'01',branch:'Main',cashier:'Test',time:'12:00'},report:summary
                             })};
                             return {ok:true, json:async () => ({enabled:true, mine:true, shift:2, cashier:'Test',
-                                closing:!!window.counting, recipients:[{id:'7',name:'Test',personal:true},{id:'8',name:'Collector'}], rights:['shift_read','shift_close','cash_out','cash_refund'], report,
+                                closing:!!window.counting, recipients:[{id:'7',name:'Test',personal:true},{id:'8',name:'Collector'}], rights:['shift_read','shift_close','cash_out','cash_refund','handover_cash'], report, pickup:window.pickup,
                                 refunds:window.payout ? [] : [{id:21,number:'RET-21',sale:'POS-13',amount:'12.50'}], history:[{id:1, cashier:'Test', closed:'12:00',
                                     summary:{...summary, 'Counted cash':'2050.25', Variance:'-50.00'}}]})};
                         }
@@ -642,7 +644,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         if (url === 'charge') {
                             window.sales.push(JSON.parse(options.body));
                             return {ok:true, json:async () => ({ok:true, number:'TEST-001',
-                                printer:window.sales.length >= 2 ? {auto_print:false, receipt_preview:true,
+                                printer:window.sales.length >= 2 ? {auto_print:window.sales.length > 2, receipt_preview:true,
                                     receipt_format:'a4_58', receipt_copies:2, simulate_drawer:false} : {},
                                 receipt_url:'/test-paper?print=1', total:'997.50', cash_received:'1000', change:'2.50'})};
                         }
@@ -670,7 +672,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.add_script_tag(path=str(root / "static/js/pos.js"))
                 page.locator("#shiftButton").click()
                 panel = page.locator("#shiftContent")
-                panel.locator('[data-op="cash_refund"]').click()
+                page.locator('#shiftMenu [data-action="cash_refund"]').click()
                 panel.locator('[data-refund="21"]').click()
                 expect(panel).to_contain_text("RET-21")
                 expect(panel).to_contain_text("POS-13")
@@ -774,6 +776,10 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.locator("#scan").press("Enter")
                 expect(page.locator("#cartBody .pos-saving")).to_have_count(1)
                 page.locator(".pay-amount").fill("1000")
+                page.locator("#autoPrint").click()
+                expect(page.locator("#autoPrint")).to_have_text("Auto-print on")
+                page.locator("#autoPrint").click()
+                expect(page.locator("#autoPrint")).to_have_text("Auto-print off")
                 expect(page.locator("#chargeBtn")).to_have_text("Charge")
                 page.locator("#chargeBtn").click()
                 expect(page.locator("#printReceipt")).to_be_enabled()
@@ -793,6 +799,17 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(page.frame_locator("#testReceiptFrame").locator(".receipt").first).to_contain_text("TEST ONLY")
                 self.assertEqual(page.evaluate("window.prints"), 5)
                 self.assertEqual(page.evaluate("window.sales.length"), 3)
+                page.evaluate("window.pickup = {id:12, amount:'40', collector:'Owner', paused:false}")
+                page.locator("#shiftButton").click()
+                page.locator('#shiftMenu [data-action="history"]').click()
+                page.locator("#shiftDismiss").click()
+                page.locator("#pickupNotice").click()
+                panel.locator('[data-op="pickup_accept"]').click()
+                expect(page.locator("#stageTitle")).to_have_text("Collection in progress")
+                expect(page.locator("#posWorkspace")).not_to_be_visible()
+                panel.locator('[data-op="pickup_release"]').click()
+                expect(page.locator("#posWorkspace")).to_be_visible()
+                expect(page.locator("#pickupNotice")).not_to_be_visible()
                 page.locator("#closeShift").click()
                 panel.locator('[data-op="continue"]').click()
                 expect(page.locator("#posWorkspace")).to_be_visible()
@@ -821,4 +838,17 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 panel.locator('[data-op="return"]').click()
                 expect(page.locator("#terminalCards button")).to_be_visible()
                 expect(page.locator("#posWorkspace")).not_to_be_visible()
+                page.evaluate("""() => {
+                    window.fetch = async () => ({ok:true, json:async () => ({terminals:[
+                        {id:1, name:'Main', state:'In use', occupied_by:'Clerk', in_use:true, invoice:''},
+                        {id:2, name:'Side', state:'Invoice unavailable', in_use:true, invoice:'No active series'},
+                        {id:3, name:'Front', state:'Accept handover', in_use:false, invoice:''}
+                    ]})});
+                    document.dispatchEvent(new Event('visibilitychange'));
+                }""")
+                cards = page.locator("#terminalCards")
+                expect(cards).to_contain_text("In use · Clerk")
+                expect(cards.locator("button.btn-outline-danger")).to_be_disabled()
+                expect(cards.locator("button.btn-outline-success")).to_contain_text("Accept handover")
+                expect(cards.locator("button.btn-outline-success")).to_be_enabled()
             browser.close()

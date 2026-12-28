@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=5">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=6">{% endblock %}
 {% block topbar_extra %}
   <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
@@ -9,11 +9,13 @@
       <span class="d-none d-sm-inline">Terminal:</span>
       <strong id="activeTerminalLabel" class="fw-semibold"></strong>
     </span>
-    <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap" id="shiftButton" hidden>Shift</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap" id="shiftButton" aria-expanded="false" aria-controls="shiftMenu" hidden>Shift</button>
+    <div id="shiftMenu" popover class="bg-body text-body border shadow rounded-3 p-1"></div>
     <button type="button" id="closeShift" class="btn btn-outline-danger btn-sm text-nowrap" hidden>Close shift</button>
     <button type="button" class="btn btn-outline-secondary btn-sm" id="posExpand" title="Full screen" aria-label="Full screen" aria-pressed="false">
       <i class="fa-solid fa-expand" aria-hidden="true"></i>
     </button>
+    <button type="button" id="autoPrint" data-user="{{ request.user.pk }}" class="btn btn-outline-secondary btn-sm text-nowrap" title="Automatic receipt printing for this tab">Auto-print</button>
     <button type="button" id="posPrinterTest" class="btn btn-outline-secondary btn-sm" title="Test print" aria-label="Test print">
       <i class="fa-solid fa-print" aria-hidden="true"></i>
     </button>
@@ -42,6 +44,7 @@
               <h3 class="h4 mb-1">Select POS Terminal</h3>
               <p class="text-muted small mb-0">{{ store.name }} &middot; {{ warehouse.name }}</p>
             </div>
+            <div class="small text-body-secondary mb-2 text-end" id="terminalSync">Checking terminals…</div>
             <div id="terminalCards" class="terminal-cards"></div>
             <label class="visually-hidden" for="terminalSelect">Available terminals</label>
             <select id="terminalSelect" hidden class="form-select" aria-label="Select POS terminal" disabled>
@@ -57,6 +60,8 @@
     </div>
   </section>
 
+  <div id="invoiceAlert" class="alert alert-danger py-2" hidden></div>
+  <button type="button" id="pickupNotice" class="btn btn-warning mb-2 w-100" hidden></button>
   <section id="shiftStage" hidden aria-labelledby="stageTitle">
     <div class="card shadow-sm mx-auto my-3" style="max-width:560px">
       <div class="card-header p-3">
@@ -269,5 +274,5 @@
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=1"></script>
-<script src="{% static 'js/pos.js' %}?v=40"></script>
+<script src="{% static 'js/pos.js' %}?v=41"></script>
 {% endblock %}

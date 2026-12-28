@@ -75,7 +75,10 @@ def assign(request, shift, recipient, amount):
 def business_rows(business):
     return CashCollection.objects.filter(
         business=business, shift__store__business_entity=business,
-        shift__terminal__store_id=F("shift__store_id"), shift__closed_at__isnull=False)
+        shift__terminal__store_id=F("shift__store_id")).filter(
+            Q(pickup=None, shift__closed_at__isnull=False) |
+            Q(pickup__source_id=F("shift_id"), pickup__terminal_id=F("shift__terminal_id"),
+              pickup__collector_id=F("recipient_id"), pickup__completed_at__isnull=False))
 
 
 def visible(user, business, scope, owner):
@@ -119,7 +122,7 @@ def acknowledge(request, scope):
             raise PermissionDenied
         rows = visible(request.user, business, scope, owner).filter(recipient=request.user)
         row = get_object_or_404(rows.select_for_update(), pk=data["collection"])
-        if request.user.pk in (row.shift.cashier_id, row.shift.closed_by_id):
+        if request.user.pk == row.shift.cashier_id or (row.close_slot and request.user.pk == row.shift.closed_by_id):
             raise PermissionDenied
         if row.received is not None:
             return HttpResponse("This collection has already been acknowledged.", status=409)
@@ -159,7 +162,7 @@ def inbox(request):
         raise PermissionDenied
     counts = {key: rows.filter(condition).count() for key, condition in filters.items()}
     listing = rows.filter(filters[tab]).select_related(
-        "shift__terminal", "shift__store", "shift__cashier", "recipient").order_by("-pk")
+        "shift__terminal", "shift__store", "shift__cashier", "recipient", "pickup").order_by("-pk")
     return render(request, "sales/collections.html", {
         "title": "Cash collections", "business": business, "owner": owner, "revision": scope.revision,
         "tab": tab, "counts": counts, "page": Paginator(listing, 20).get_page(request.GET.get("page")),

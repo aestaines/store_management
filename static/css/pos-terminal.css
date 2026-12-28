@@ -108,3 +108,14 @@ body.pos-expanded .main { margin-left:0 !important; }
   body:has(#closingSummary) #closingSummary { position:fixed; inset:0; background:white; font-size:11px; }
   body:has(#closingSummary) :is(#shiftStage,.main,.pos-page-content) { overflow:visible!important; max-height:none; }
 }
+
+#shiftMenu { position:fixed; margin:0; inset:auto; width:min(236px,96vw); max-height:70dvh; overflow:auto; }
+#shiftMenu .dropdown-item { display:block; width:100%; text-align:left; color:inherit; background:transparent; border:0; }
+#shiftMenu .dropdown-item:is(:hover,:focus-visible) { background:var(--bs-secondary-bg); }
+.terminal-cards button:disabled { opacity:.88; }
+.terminal-cards button strong { white-space:normal; }
+@media (max-width: 768px) {
+  #activeTerminalNav { flex-wrap:wrap; }
+  #activeTerminalNav #posPrinterTest { display:none; }
+  #activeTerminalNav button { font-size:.74rem; }
+}

@@ -44,7 +44,7 @@
   const drawer = $('shiftPanel');
   let shift = null;
   let shiftPending = false;
-  const shiftBlocked = () => cfg.urls.shift && (!shift || (shift.enabled && (!shift.mine || shift.closing)));
+  const shiftBlocked = () => cfg.urls.shift && (!shift || (shift.enabled && (!shift.mine || shift.closing || shift.pickup?.paused)));
   const shiftActions = {
     shift_open: 'Open shift', cash_in: 'Cash in', cash_out: 'Cash out',
     cash_refund: 'Cash refunds', shift_read: 'X-reading', shift_close: 'Close shift', enable: 'Enable shifts', disable: 'Disable shifts'
@@ -130,6 +130,8 @@
 
   function showStage(title, subtitle) {
     if (drawer.open) drawer.close();
+    $('pickupNotice').hidden = true;
+    $('stageExit').hidden = !!shift?.pickup?.paused;
     $('shiftError').textContent = '';
     setWorkspaceEnabled(false);
     $('terminalGate').classList.add('d-none');
@@ -155,6 +157,8 @@
     hideStage();
     $('activeTerminalNav').classList.remove('d-none');
     $('activeTerminalNav').classList.add('d-flex');
+    $('pickupNotice').hidden = !shift?.pickup;
+    if (shift?.pickup) $('pickupNotice').textContent = 'Review collection · ' + shift.pickup.collector + ' · ' + shiftMoney(shift.pickup.amount);
     $('terminalRelease').hidden = !!shift?.mine;
     $('closeShift').hidden = !(shift?.mine && shift.rights.includes('shift_close'));
     if ($('posWorkspace').classList.contains('d-none')) {
@@ -373,9 +377,12 @@
       const paid = action === 'cash_refund' && shift.refunds.find(item => item.id === fields.refund);
       shift = result.data;
       $('shiftButton').hidden = !shift.owner && !shift.enabled;
-      $('shiftButton').textContent = shift.mine ? 'Shift #' + shift.shift : 'Shift';
+      $('shiftButton').textContent = (shift.mine ? 'Shift #' + shift.shift : 'Shift') + ' ▾';
       $('shiftButton').classList.toggle('btn-warning', Boolean(shiftBlocked()));
-      if (shift.closing) {
+      if (shift.pickup?.paused) {
+        showStage('Collection in progress', activeTerminal.code + ' · Selling paused');
+        pickupPanel();
+      } else if (shift.closing) {
         countScreen();
       } else if (shiftBlocked()) {
         showStage(shift.shift ? 'Shift recovery' : 'Start your shift', activeTerminal.code + ' · ' + activeTerminal.name);
@@ -383,7 +390,10 @@
         drawShift(open ? 'shift_open' : null);
       } else {
         sell();
-        if (action === 'shift_open' || action === 'cancel_close') drawer.close();
+        if (action.startsWith('pickup_')) {
+          drawer.close();
+          if (action === 'pickup_release') $('scanMsg').textContent = 'Collection recorded. Selling resumed.';
+        } else if (action === 'shift_open' || action === 'cancel_close') drawer.close();
         else if (display === 'confirm') {
           shiftPending = false;
           confirmClose();
@@ -402,11 +412,73 @@
       update();
     }
   }
-  $('shiftButton').onclick = () => sendShift('status', true);
+  function pickupPanel() {
+    const job = shift?.pickup;
+    if (!job) return;
+    const allowed = shift.rights.includes('handover_cash');
+    const prompt = job.paused ? (job.personal ? 'Confirm personal custody' : 'Confirm cash handover') : 'Accept and pause sales';
+    $('shiftContent').innerHTML = '<h5>Collection #' + job.id + '</h5><p>' + esc(job.collector) +
+      ' · <strong>' + esc(shiftMoney(job.amount)) + '</strong></p><p>' +
+      (job.paused ? 'Verify the amount before confirming. Cancel only if the cash remains in the drawer.' :
+       'Finish the current sale first. Accepting pauses this terminal until you release the cash or cancel.') +
+      '</p><div class="d-grid gap-2">' +
+      (allowed ? '<button class="btn btn-primary" data-op="' + (job.paused ? 'pickup_release' : 'pickup_accept') +
+        '">' + prompt + '</button>' : '<p>Cash handover permission is required.</p>') +
+      '<button class="btn btn-outline-danger" data-op="pickup_cancel">' + (job.paused ? 'Cash still in drawer · Cancel' : 'Decline request') + '</button></div>';
+    if (!job.paused && !drawer.open) drawer.showModal();
+  }
+  $('pickupNotice').onclick = pickupPanel;
+  const menu = $('shiftMenu');
+  menu.addEventListener('toggle', () => $('shiftButton').setAttribute('aria-expanded', String(menu.matches(':popover-open'))));
+  $('shiftButton').onclick = () => {
+    if (!shift?.mine) return sendShift('status', true);
+    if (menu.matches(':popover-open')) return menu.hidePopover();
+    const rect = $('shiftButton').getBoundingClientRect();
+    menu.style.top = (rect.bottom + 5) + 'px';
+    menu.style.left = Math.max(6, Math.min(rect.left, innerWidth - 244)) + 'px';
+    const actions = ['cash_in', 'cash_out', 'cash_refund', 'shift_read'].filter(op => shift.rights.includes(op));
+    const labels = {...shiftActions, history:'Shift details & history', pickup:'Review collection'};
+    if (shift.pickup) actions.unshift('pickup');
+    actions.push('history');
+    const icons = {cash_in:'arrow-down', cash_out:'arrow-up', cash_refund:'rotate-left', shift_read:'receipt',
+                   history:'clock-rotate-left', pickup:'cash-register'};
+    menu.innerHTML = actions.map(op => '<button type="button" class="dropdown-item rounded-2 py-2 px-3" data-action="' +
+      op + '"><i class="fa-solid fa-' + icons[op] + ' me-2"></i>' + labels[op] + '</button>').join('');
+    if (activeTerminal.collectionUrl && !shift.pickup) {
+      const link = document.createElement('a');
+      link.className = 'dropdown-item rounded-2 py-2 px-3';
+      link.href = activeTerminal.collectionUrl;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = 'Request collection ↗';
+      menu.append(link);
+    }
+    menu.showPopover();
+    menu.querySelector('button')?.focus();
+  };
+  menu.onclick = async event => {
+    const op = event.target.closest('button')?.dataset.action;
+    menu.hidePopover();
+    if (!op || shiftPending || busy || !shift?.mine) return;
+    if (op === 'pickup') return pickupPanel();
+    if (op === 'history') return sendShift('status', true);
+    if (op === 'shift_read') return sendShift(op, true, shiftSnapshot());
+    if (op === 'cash_refund') {
+      await sendShift('status', true);
+      if (drawer.open && shift?.mine && !$('shiftError').textContent) chooseRefund();
+    } else drawShift(op);
+  };
   $('shiftRefresh').onclick = () => sendShift('status', true);
   $('shiftDismiss').onclick = () => drawer.close();
   $('shiftContent').onclick = event => {
     const op = event.target.dataset.op;
+    if (op?.startsWith('pickup_') && shift?.pickup) {
+      if (op === 'pickup_accept' && (cart.length || holdId || busy)) {
+        $('shiftError').textContent = 'Finish, hold or clear the sale before accepting.';
+        return;
+      }
+      return sendShift(op, false, {...shiftSnapshot(), pickup:shift.pickup.id, ack:true});
+    }
     if (op === 'cash_refund') return chooseRefund();
     if (event.target.closest('[data-refund]')) return chooseRefund(Number(event.target.closest('[data-refund]').dataset.refund));
     if (op === 'shift_close') return confirmClose();
@@ -443,8 +515,22 @@
     else if (op) drawShift(op === 'back' ? null : op);
   };
   let printer = {};
+  let printKey = '';
+  $('autoPrint').onclick = () => {
+    if (!activeTerminal || busy) return;
+    const on = printer.auto_print === false;
+    try { sessionStorage.setItem(printKey, on ? 'on' : 'off'); } catch {}
+    setPrinter({...printer, auto_print:on});
+  };
   function setPrinter(settings) {
-    printer = settings || {};
+    printer = {...(settings || {})};
+    try {
+      if (printKey && sessionStorage.getItem(printKey) !== null) printer.auto_print = sessionStorage.getItem(printKey) === 'on';
+    } catch {}
+    const on = printer.auto_print !== false;
+    $('autoPrint').textContent = 'Auto-print ' + (on ? 'on' : 'off');
+    $('autoPrint').setAttribute('aria-pressed', String(on));
+    $('autoPrint').classList.toggle('btn-warning', !on);
     $('chargeBtn').textContent = printer.auto_print === false ? 'Charge' : 'Charge & print receipt';
     $('posPrinterTest').title = 'Test print · ' + (printer.printer_label || 'Browser printer');
   }
@@ -514,6 +600,7 @@
     stopTerminalHeartbeat();
     if (drawer.open) drawer.close();
     activeTerminal = null;
+    $('pickupNotice').hidden = $('invoiceAlert').hidden = true;
     setWorkspaceEnabled(false);
     $('terminalRelease').classList.add('d-none');
     $('activeTerminalNav').classList.add('d-none');
@@ -538,9 +625,13 @@
       return;
     }
 
+    printKey = 'pos-auto-print:' + $('autoPrint').dataset.user + ':' + terminalId;
     setPrinter(result.data.printer);
+    $('invoiceAlert').hidden = !result.data.invoice;
+    $('invoiceAlert').textContent = result.data.invoice || '';
     activeTerminal = {
       id: result.data.terminal.id,
+      collectionUrl: result.data.collection_url,
       code: result.data.terminal.code,
       name: result.data.terminal.name,
       token: result.data.token
@@ -571,8 +662,16 @@
           token: activeTerminal.token
         });
         if (current !== activeTerminal) return;
+        if (heartbeat.ok && !busy && 'invoice' in heartbeat.data &&
+            $('invoiceAlert').textContent !== (heartbeat.data.invoice || '')) {
+          $('invoiceAlert').textContent = heartbeat.data.invoice || '';
+          $('invoiceAlert').hidden = !heartbeat.data.invoice;
+          if (!$('posWorkspace').inert) update();
+        }
         if (heartbeat.ok && shift && !shiftPending && !busy && 'closing' in heartbeat.data &&
-            (heartbeat.data.closing !== shift.closing || heartbeat.data.shift !== shift.shift)) {
+            (heartbeat.data.closing !== shift.closing || heartbeat.data.shift !== shift.shift ||
+             (heartbeat.data.pickup || null) !== (shift.pickup?.id || null) ||
+             !!heartbeat.data.paused !== !!shift.pickup?.paused)) {
           await sendShift('status', false);
         }
         if (!heartbeat.ok) {
@@ -581,10 +680,14 @@
       } catch (error) {
         loseTerminal('The server could not confirm terminal ownership. Sales have been paused; please reconnect.');
       }
-    }, 30000);
+    }, 8000);
   }
 
-  async function refreshTerminalOptions() {
+  let optionsPending = false;
+  let lastOptions = '';
+  async function refreshTerminalOptions(background = false) {
+    if (activeTerminal || (background && (optionsPending || $('terminalCards').inert))) return;
+    optionsPending = true;
     const select = $('terminalSelect');
     const connect = $('terminalConnect');
     try {
@@ -592,7 +695,12 @@
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not load POS terminals.');
 
+      if (activeTerminal || $('terminalCards').inert && background) return;
       const terminals = data.terminals || [];
+      $('terminalSync').textContent = 'Auto-refresh · ' + new Date().toLocaleTimeString();
+      const signature = JSON.stringify(terminals);
+      if (background && signature === lastOptions) return;
+      lastOptions = signature;
       const available = terminals.filter(t => !t.in_use);
       select.innerHTML = '';
       $('terminalCards').replaceChildren();
@@ -613,11 +721,14 @@
         select.add(option);
         const card = document.createElement('button');
         card.type = 'button';
-        card.className = 'btn ' + (t.in_use ? 'btn-outline-secondary' : 'btn-outline-primary');
+        const color = t.invoice ? 'danger' : t.collecting || t.in_use || t.state === 'Owner recovery' ? 'warning' : 'success';
+        card.className = 'btn w-100 btn-outline-' + color;
         card.disabled = t.in_use;
         card.innerHTML = '<i class="fa-solid fa-cash-register"></i><strong>' + esc(t.label || t.name) +
           '</strong><span class="small">' + esc(t.state || (t.in_use ? 'In use' : 'Available')) +
-          (t.occupied_by ? ' · ' + esc(t.occupied_by) : '') + '</span>';
+          (t.occupied_by ? ' · ' + esc(t.occupied_by) : '') + '</span>' +
+          '<span class="d-block small mt-2"><i class="fa-solid fa-' + (t.invoice ? 'triangle-exclamation' : 'circle-check') +
+          ' me-1"></i>' + esc(t.invoice || (t.invoice === '' ? 'Invoice ready' : 'Invoice series not required')) + '</span>';
         card.onclick = async () => {
           select.value = String(t.id);
           $('terminalCards').inert = true;
@@ -625,7 +736,16 @@
           catch { showTerminalMessage('Could not connect. Refresh to retry.', true); }
           finally { $('terminalCards').inert = false; }
         };
-        $('terminalCards').append(card);
+        const group = document.createElement('div');
+        group.append(card);
+        if (t.collection_url) {
+          const link = document.createElement('a');
+          link.className = 'btn btn-sm btn-outline-secondary mt-2 w-100';
+          link.href = t.collection_url;
+          link.textContent = t.collecting ? 'View collection' : 'Collect cash';
+          group.append(link);
+        }
+        $('terminalCards').append(group);
       });
 
       const currentTerminal = available.find(t => t.owned_by_me);
@@ -654,12 +774,20 @@
       }
     } catch (error) {
       select.innerHTML = '';
+      lastOptions = '';
+      $('terminalCards').replaceChildren();
+      $('terminalSync').textContent = 'Connection interrupted · Retrying';
       select.add(new Option('Unable to load terminals', ''));
       select.disabled = true;
       connect.disabled = true;
       showTerminalMessage(error.message || 'Could not load POS terminals.', true);
-    }
+    } finally { optionsPending = false; }
   }
+  function pollTerminals() {
+    if (!document.hidden && !activeTerminal && !$('terminalGate').classList.contains('d-none')) refreshTerminalOptions(true);
+  }
+  window.setInterval(pollTerminals, 5000);
+  document.addEventListener('visibilitychange', pollTerminals);
 
   $('terminalSelect').addEventListener('change', function () {
     $('terminalConnect').disabled = !this.value || this.selectedOptions[0].disabled;
@@ -1279,7 +1407,7 @@
     checkoutPanel.querySelectorAll('input, select, textarea, button').forEach(control => {
       control.disabled = !hasItems || (control.id === 'discType' || control.id === 'discValue') && !cfg.canDiscount;
     });
-    $('chargeBtn').disabled = shiftBlocked() || cfg.canCheckout === false || needsPricing() || !hasItems || busy || !f.valid || pays.some(p => p.proof_uploading);
+    $('chargeBtn').disabled = !$('invoiceAlert').hidden || shiftBlocked() || cfg.canCheckout === false || needsPricing() || !hasItems || busy || !f.valid || pays.some(p => p.proof_uploading);
   }
 
 
@@ -1709,7 +1837,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   }
 
   $('chargeBtn').addEventListener('click', async function () {
-    if (busy || !activeTerminal || !cart.length || shiftBlocked() || cfg.canCheckout === false || needsPricing()) return;
+    if (busy || !activeTerminal || !cart.length || !$('invoiceAlert').hidden || shiftBlocked() || cfg.canCheckout === false || needsPricing()) return;
     if (scanning) return showError('Wait for the barcode lookup to finish.');
     $('posWorkspace').inert = true;
     let saved;

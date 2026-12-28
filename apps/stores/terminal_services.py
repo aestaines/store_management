@@ -32,6 +32,9 @@ def acquire_terminal(*, terminal_id, user, session_key, lease_seconds=DEFAULT_TE
         if terminal is None or not terminal.is_active or not terminal.store.is_active:
             raise TerminalLeaseError("This POS terminal is unavailable or inactive.")
 
+        from apps.sales.models import DrawerPickup
+        if DrawerPickup.objects.filter(terminal=terminal, active=True, standalone=True).exists():
+            raise TerminalLeaseError("Cash collection in progress.")
         lease = POSTerminalLease.objects.select_for_update().filter(terminal=terminal).first()
         if lease and lease.expires_at > now:
             if lease.user_id != user.pk or lease.session_key != session_key:

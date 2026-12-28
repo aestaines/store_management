@@ -72,6 +72,10 @@ def monitor(request):
                        balance=transfer["balance"])
             if transfer["pending"]:
                 row.update(state="Review count", pending=last.events.filter(operation="recount").latest("pk"))
+        from .pickups import live
+        job = live(terminal)
+        if job:
+            row["state"] = "Collection in progress" if job.accepted_at else "Collection requested"
         rows.append(row)
     events = ShiftEvent.objects.filter(shift__store__business_entity=business,
                                        shift__terminal__store_id=F("shift__store_id"))

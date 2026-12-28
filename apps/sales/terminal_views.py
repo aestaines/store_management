@@ -1,5 +1,7 @@
 import json
 from django.http import JsonResponse
+from django.urls import reverse
+from .invoice_allocation import readiness
 from django.db import transaction
 from .models import CashierShift, ShiftPolicy
 from django.utils import timezone
@@ -103,6 +105,10 @@ def api_terminal_options(request):
         "active_lease__user"
     )
     now = timezone.now()
+    from . import pickups
+    scope = getattr(request, "shift_workspace", None)
+    collect = bool(scope and ShiftPolicy.objects.filter(business_id=scope.business_id, enabled=True).exists()
+                   and pickups.allowed(request.user, store.business_entity, scope))
     results = []
     for terminal in terminals:
         lease = getattr(terminal, "active_lease", None)
@@ -114,14 +120,28 @@ def api_terminal_options(request):
         )
         in_use = bool(lease and lease.expires_at > now and not owned_by_me)
         state, blocked = terminal_state(request, store, terminal)
+        job = pickups.live(terminal)
+        issue = readiness(store, terminal)
+        recovery = state in ("Resume reconciliation", "Resume your shift", "Owner recovery")
+        if job:
+            state = "Collection in progress" if job.accepted_at else "Collection requested"
+        elif in_use:
+            state = "In use"
+        elif issue and not recovery and not blocked:
+            state = "Invoice unavailable"
+        elif state == "Available":
+            state = "Ready"
         results.append({
-            "state": "In use" if in_use else state,
+            "state": state, "invoice": issue,
+            "collection_url": reverse("sales:drawer_pickup", args=[terminal.pk]) if collect else None,
+            "collecting": bool(job),
             "id": terminal.pk,
             "code": terminal.code,
             "name": terminal.name,
             "label": f"{terminal.code} — {terminal.name}",
             "is_default": terminal.is_default,
-            "in_use": in_use or (blocked and not owned_by_me),
+            "in_use": bool(in_use or (blocked and not owned_by_me) or (job and job.standalone)
+                           or (issue and not recovery)),
             "owned_by_me": owned_by_me,
             "occupied_by": lease.user.get_username() if in_use else None,
         })
@@ -154,8 +174,11 @@ def api_terminal_acquire(request):
                 )
             request.session.pop("pos_terminal_id", None)
             request.session.pop("pos_terminal_token", None)
-        terminal = POSTerminal.objects.get(pk=terminal_id, store=store, is_active=True)
+        terminal = POSTerminal.objects.select_for_update().get(pk=terminal_id, store=store, is_active=True)
         state, blocked = terminal_state(request, store, terminal)
+        issue = readiness(store, terminal)
+        if issue and not CashierShift.objects.filter(terminal=terminal, store=store, active=True).exists():
+            return JsonResponse({"error": issue}, status=409)
         if blocked and not (current_terminal_id == terminal_id and POSTerminalLease.objects.filter(
                 terminal=terminal, user=request.user, session_key=session_key, expires_at__gt=timezone.now()).exists()):
             return JsonResponse({"error": state}, status=409)
@@ -169,13 +192,17 @@ def api_terminal_acquire(request):
     except TerminalLeaseError as exc:
         return JsonResponse({"error": str(exc)}, status=409)
 
+    from .pickups import allowed
+    scope = getattr(request, "shift_workspace", None)
+    collect = bool(scope and allowed(request.user, store.business_entity, scope))
     request.session["pos_terminal_id"] = terminal.pk
     request.session["pos_terminal_token"] = str(lease.token)
     return JsonResponse({
         "ok": True,
         "acquired": acquired,
         "terminal": {"id": terminal.pk, "code": terminal.code, "name": terminal.name},
-        "printer": terminal.printer_settings(),
+        "collection_url": reverse("sales:drawer_pickup", args=[terminal.pk]) if collect else None,
+        "invoice": issue, "printer": terminal.printer_settings(),
         "token": str(lease.token),
         "expires_at": lease.expires_at.isoformat(),
     })
@@ -200,10 +227,13 @@ def api_terminal_heartbeat(request):
         return JsonResponse({"error": "Invalid terminal session."}, status=400)
     except TerminalLeaseError as exc:
         return JsonResponse({"error": str(exc)}, status=409)
-    response = {"ok": True, "expires_at": lease.expires_at.isoformat()}
+    response = {"ok": True, "expires_at": lease.expires_at.isoformat(), "invoice": readiness(store, terminal)}
     if hasattr(request, "pos_revision"):
         from .shifts import reconciling
         row = CashierShift.objects.filter(store=store, terminal=terminal, active=True).first()
+        from .pickups import live
+        job = live(terminal)
+        response.update(pickup=job.pk if job else None, paused=bool(job and job.accepted_at))
         response.update(shift=row.pk if row else None, closing=reconciling(row))
     return JsonResponse(response)
 

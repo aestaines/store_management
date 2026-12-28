@@ -653,7 +653,7 @@ class StorePosTests(TestCase):
     def test_preparation_does_not_grant(self):
         output = StringIO()
         call_command("prepare_store_pos", stdout=output)
-        self.assertIn("1 pages, 12 actions, 0 changes. No grants assigned.", output.getvalue())
+        self.assertIn("1 pages, 14 actions, 0 changes. No grants assigned.", output.getvalue())
         self.assertEqual(self.client.get(self.pos).status_code, 403)
 
     def sales_access(self, resource_code, *codes):
@@ -922,6 +922,125 @@ class StorePosTests(TestCase):
             moves = StockMovement.objects.filter(warehouse=level.warehouse, variant=self.variant)
             self.assertEqual(sum(move.quantity for move in moves), level.quantity)
 
+
+    def pickup_owner(self):
+        from django.test import Client
+        from apps.stores.business_workspace_session import KEY
+        owner = Client()
+        owner.force_login(self.owner)
+        owner.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        return owner, owner.session[KEY]["revision"], reverse("sales:drawer_pickup", args=[self.terminal.pk])
+
+    def test_standalone_pickup_after_z_and_next_open(self):
+        from decimal import Decimal
+        from django.utils import timezone
+        from apps.sales.models import CashCollection, CashierShift, DrawerPickup, ShiftPolicy, TerminalReading
+        from apps.sales.shifts import handover
+
+        self.open_pos()
+        self.allow("shift_open")
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
+        last = CashierShift.objects.create(terminal=self.terminal, store=self.branch, cashier=self.staff, opening=500,
+                                           active=None, counted=500, retained=500, closed_at=timezone.now())
+        owner, revision, url = self.pickup_owner()
+        reports = reverse("sales:terminal_readings", args=[self.terminal.pk])
+
+        def close_period():
+            preview = owner.get(reports).context
+            response = owner.post(reports, dict(revision=revision, snapshot=preview["signature"], kind="Z", confirm="yes"))
+            self.assertEqual(response.status_code, 302)
+            return TerminalReading.objects.latest("pk")
+
+        first = close_period()
+        old = handover(last)
+        payload = dict(action="start", confirm="yes", source=last.pk, job=0, revision=revision)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertContains(owner.get(url), "Start collection without a shift")
+        self.assertEqual(owner.post(url, payload).status_code, 302)
+        self.assertEqual(owner.post(url, payload).status_code, 409)
+        self.assertContains(owner.get(url), "Cash counted")
+        self.assertEqual(self.post("terminal_acquire", {"terminal_id": self.terminal.pk}).status_code, 409)
+        job = DrawerPickup.objects.get()
+        finish = dict(payload, action="finish", job=job.pk, count="500", amount="350")
+        self.assertEqual(owner.post(url, dict(finish, count="480")).status_code, 409)
+        self.assertEqual(owner.post(url, finish).status_code, 302)
+        self.assertEqual(owner.post(url, finish).status_code, 409)
+        self.assertEqual(CashierShift.objects.count(), 1)
+        self.assertEqual(CashCollection.objects.get().received, 350)
+        self.assertEqual(Decimal(handover(last)["balance"]), 150)
+        second = close_period()
+        self.assertEqual(Decimal(second.snapshot["pickup_total"]), 350)
+        self.assertEqual(second.snapshot["count"], 0)
+        self.assertFalse(second.shifts.exists())
+        first.refresh_from_db()
+        self.assertEqual(first.snapshot["pickups"], [])
+        self.assertContains(owner.get(reports), "No tracked shifts")
+        last.events.create(actor=self.staff, key=uuid4(), operation="recount", amount=145)
+        pending = handover(last)
+        self.assertTrue(pending["pending"])
+        self.assertEqual(Decimal(pending["balance"]), 150)
+        last.events.create(actor=self.owner, key=uuid4(), operation="verified", amount=150)
+        self.acquire()
+        opening = dict(action="shift_open", ack=True, reference=old["reference"], key=str(uuid4()))
+        self.assertEqual(self.post("shift", opening).status_code, 400)
+        self.assertEqual(self.post("shift", dict(opening, reference=handover(last)["reference"])).status_code, 200)
+        self.assertEqual(CashierShift.objects.get(active=True).opening, 150)
+
+    def test_midshift_pickup_locks_only_after_acceptance(self):
+        from decimal import Decimal
+        from apps.sales.models import CashCollection, CashierShift, DrawerPickup, ShiftPolicy
+        from apps.sales.shifts import reading
+        self.open_pos()
+        self.allow("checkout")
+        self.acquire()
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
+        shift = CashierShift.objects.create(terminal=self.terminal, store=self.branch, cashier=self.staff, opening=500)
+        self.headers["HTTP_X_POS_SHIFT"] = str(shift.pk)
+        owner, revision, url = self.pickup_owner()
+        payload = dict(action="request", confirm="yes", source=shift.pk, job=0, revision=revision, amount="310")
+        self.assertEqual(owner.post(url, payload).status_code, 302)
+        job = DrawerPickup.objects.get()
+        self.assertEqual(self.post("checkout", self.data).status_code, 200)
+        data = dict(action="pickup_accept", pickup=job.pk, shift=shift.pk, ack=True)
+        self.assertEqual(self.post("shift", data).status_code, 403)
+        self.allow("handover_cash")
+        self.assertTrue(self.post("shift", data).json()["pickup"]["paused"])
+        charge = dict(self.data, key=str(uuid4()))
+        self.assertEqual(self.post("checkout", charge).status_code, 400)
+        self.assertEqual(self.post("shift", dict(action="cash_in")).status_code, 400)
+        self.assertEqual(self.post("shift", dict(data, action="pickup_release")).status_code, 200)
+        self.assertEqual(self.post("shift", dict(data, action="pickup_release")).status_code, 403)
+        self.assertEqual(Decimal(reading(shift)["Expected cash"]), 200)
+        row = CashCollection.objects.get()
+        self.assertIsNone(row.received)
+        self.assertEqual(owner.post(reverse("sales:cash_collections"), dict(
+            collection=row.pk, received="310", revision=revision, confirm="yes")).status_code, 302)
+        self.assertEqual(self.post("checkout", charge).status_code, 200)
+        self.assertEqual(Decimal(reading(shift)["Expected cash"]), 210)
+        self.assertEqual(owner.post(url, dict(payload, amount="50")).status_code, 302)
+        next_job = DrawerPickup.objects.latest("pk")
+        self.assertEqual(owner.post(url, dict(payload, job=next_job.pk, action="cancel", note="Postponed")).status_code, 302)
+        self.assertEqual(Decimal(reading(shift)["Expected cash"]), 210)
+        self.assertEqual(Sale.objects.count(), 2)
+
+    def test_terminal_invoice_readiness_is_a_nonallocating_preflight(self):
+        self.open_pos()
+        self.allow("checkout")
+        url = reverse("sales:api_terminal_options")
+        with self.settings(ERP_INVOICE_BUSINESS_IDS={self.business.pk}):
+            missing = self.client.get(url).json()["terminals"][0]
+            self.assertTrue(missing["in_use"])
+            self.assertIn("No active", missing["invoice"])
+            self.assertEqual(self.post("terminal_acquire", {"terminal_id": self.terminal.pk}).status_code, 409)
+            series = self.invoice_range("terminal", 101, 101)
+            ready = self.client.get(url).json()["terminals"][0]
+            self.assertFalse(ready["in_use"])
+            self.assertEqual(ready["invoice"], "")
+            self.acquire()
+            series.refresh_from_db()
+            self.assertEqual(series.next_number, 101)
+            self.assertEqual(self.post("checkout", self.data).status_code, 200)
+            self.assertIn("exhausted", self.client.get(url).json()["terminals"][0]["invoice"])
 
     def test_owner_shift_to_personal_collection_and_bank_match(self):
         from decimal import Decimal

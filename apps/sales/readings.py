@@ -19,7 +19,7 @@ from django.views.decorators.http import require_GET, require_http_methods
 from apps.audit_logs import services as audit
 from apps.stores.models import POSTerminal
 from .drawers import context
-from .models import CashierShift, Payment, Sale, ShiftEvent, TerminalReading
+from .models import DrawerPickup, CashierShift, Payment, Sale, ShiftEvent, TerminalReading
 from .shifts import handover, reconciling
 
 SALT = "sales.terminal.readings"
@@ -30,7 +30,7 @@ def local(value):
     return timezone.localtime(value).strftime("%Y-%m-%d %H:%M:%S") if value else ""
 
 
-def snapshot(business, terminal, shifts):
+def snapshot(business, terminal, shifts, pickups=()):
     ids = [s.pk for s in shifts]
     sales = Sale.objects.filter(shift_id__in=ids, store_id=terminal.store_id, terminal=terminal,
                                 warehouse__store_id=terminal.store_id, cashier_id=F("shift__cashier_id"))
@@ -66,12 +66,25 @@ def snapshot(business, terminal, shifts):
                      "end": local(shift.closed_at), "sales": str(sales_by_shift[shift.pk]),
                      "variance": str(variance) if shift.closed_at else None,
                      "opening": str(shift.opening), "retained": str(shift.retained) if shift.retained is not None else None})
-    last = shifts[-1]
+    extra = []
+    for job in pickups:
+        delta = job.counted - job.expected
+        short += max(-delta, ZERO)
+        over += max(delta, ZERO)
+        extra.append({"id": job.pk, "time": local(job.completed_at), "collector": job.collector.username,
+                      "kind": "Standalone" if job.standalone else "Mid-shift", "amount": str(job.amount),
+                      "variance": str(delta), "remaining": str(job.remaining)})
+    start = min([s.opened_at for s in shifts] + [job.completed_at for job in pickups])
+    end = max([s.closed_at for s in shifts if s.closed_at] + [job.completed_at for job in pickups], default=None)
+    last = shifts[-1] if shifts else None
     block = ""
     if any(s.active or not s.closed_at for s in shifts):
+        end = None
         block = "Finish reconciliation before closing the period." if reconciling(last) else "Close all active shifts first."
     elif handover(last)["pending"]:
         block = "Review the pending drawer count before closing the period."
+    if DrawerPickup.objects.filter(terminal=terminal, active=True).exists():
+        block = "Finish or cancel the current cash collection first."
     total = sum(sales_by_shift.values(), ZERO)
     if discrepancies:
         noun = "sale" if discrepancies == 1 else "sales"
@@ -79,7 +92,8 @@ def snapshot(business, terminal, shifts):
     return {
         "business": business.business_name, "code": business.code, "branch": terminal.store.name,
         "terminal": terminal.name, "terminal_code": terminal.code, "currency": terminal.store.currency_symbol,
-        "start": rows[0]["start"], "end": rows[-1]["end"], "count": count, "discrepancies": discrepancies, "rows": rows,
+        "start": local(start), "end": local(end), "pickups": extra,
+        "pickup_total": str(sum((job.amount for job in pickups), ZERO)), "count": count, "discrepancies": discrepancies, "rows": rows,
         "payments": {str(Payment.Method(k).label): str(v) for k, v in sorted(paid.items())},
         "sales": str(total), "cash": str(paid["cash"]), "refunds": str(flows["cash_refund"]),
         "net_cash": str(paid["cash"] - flows["cash_refund"]),
@@ -109,7 +123,12 @@ def terminal(request, pk):
     if write:
         pending = pending.select_for_update()
     shifts = list(pending.select_related("cashier").order_by("pk"))
-    data = snapshot(business, till, shifts) if shifts else None
+    unreported = DrawerPickup.objects.filter(terminal=till, source__store=till.store, source__terminal=till,
+                                             completed_at__isnull=False, z_reading=None)
+    if write:
+        unreported = unreported.select_for_update()
+    pickups = list(unreported.select_related("collector").order_by("pk"))
+    data = snapshot(business, till, shifts, pickups) if shifts or pickups else None
     signature = token(scope, till, data)
     previous = TerminalReading.objects.filter(terminal=till, business=business, store=till.store)
     if write:
@@ -128,6 +147,8 @@ def terminal(request, pk):
         report = TerminalReading.objects.create(terminal=till, business=business, store=till.store,
                                                 operator=request.user, kind=kind, sequence=sequence, snapshot=data)
         if kind == "Z":
+            if unreported.filter(pk__in=[job.pk for job in pickups]).update(z_reading=report) != len(pickups):
+                raise PermissionDenied
             if pending.filter(pk__in=[row.pk for row in shifts]).update(z_reading=report) != len(shifts):
                 raise PermissionDenied
         audit.record(audit.Action.OTHER, "pos_readings", request=request, instance=report,
