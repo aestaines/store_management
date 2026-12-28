@@ -113,6 +113,9 @@ PAGES = (
     Page("sales.transactions", "aes.retail.sales", "Transactions", (
         "sales:sale_list",
         "sales:sale_detail",
+        "sales:receipt_copy",
+        "sales:receipt_reprint",
+        "sales:invoice_pdf",
     )),
     Page("sales.returns", "aes.retail.sales", "Sales returns", (
         "sales:return_list",

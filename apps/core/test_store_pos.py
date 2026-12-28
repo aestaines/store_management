@@ -134,16 +134,25 @@ class StorePosTests(TestCase):
         self.assertEqual(SaleInvoice.objects.get().sequence, 300)
         self.assertEqual(Sale.objects.count(), 1)
         self.assertContains(self.client.get(response.json()["receipt_url"]), "Invoice no. T-00000300")
-        self.sales_access("transactions")
+        self.sales_access("transactions", "receipt_view", "reprint", "invoice_pdf", "print_history")
         sale = Sale.objects.get()
         found = self.client.get(reverse("sales:sale_list"), {"q": "T-300"})
         self.assertContains(found, sale.number)
         self.assertContains(found, "T-300")
         detail = self.client.get(reverse("sales:sale_detail", args=[sale.pk]))
         self.assertContains(detail, "Invoice T-300")
-        receipt_url = reverse("sales:receipt", args=[sale.pk])
+        receipt_url = reverse("sales:receipt_copy", args=[sale.pk])
         self.assertContains(detail, f'href="{receipt_url}"')
-        self.assertContains(self.client.get(receipt_url), "Invoice no. T-00000300")
+        preview = self.client.get(receipt_url)
+        self.assertContains(preview, "Invoice no. T-00000300")
+        data = {"workspace_revision": preview.context["revision"]}
+        printed = self.client.post(reverse("sales:receipt_reprint", args=[sale.pk]), data)
+        self.assertContains(printed, "Invoice no. T-00000300")
+        self.assertContains(printed, "Reprint requested")
+        pdf = self.client.post(reverse("sales:invoice_pdf", args=[sale.pk]), data)
+        self.assertEqual(pdf.status_code, 200)
+        self.assertTrue(pdf.content.startswith(b"%PDF-"))
+        self.assertContains(self.client.get(receipt_url), "Invoice PDF generated")
         selected.refresh_from_db()
         self.assertEqual((SaleInvoice.objects.count(), selected.next_number), (1, 301))
 
@@ -556,16 +565,15 @@ class StorePosTests(TestCase):
         self.assertEqual(Sale.objects.count(), 1)
 
 
-    def test_receipt_shortcut_requires_checkout_and_original_cashier(self):
-        self.sales_access("transactions", "view_branch")
+    def test_receipt_shortcut_independent_of_checkout(self):
+        _, grants = self.sales_access("transactions", "view_branch", "receipt_view")
         self.open_pos()
         sale = Sale.objects.create(store=self.branch, warehouse=self.warehouse, cashier=self.staff,
                                    subtotal=25, total=25, number="REPRINT-001")
         detail = reverse("sales:sale_detail", args=[sale.pk])
-        receipt = reverse("sales:receipt", args=[sale.pk])
+        receipt = reverse("sales:receipt_copy", args=[sale.pk])
         self.assertContains(self.client.get(detail), "No invoice issued")
-        self.assertNotContains(self.client.get(detail), "View receipt")
-        grant = self.allow("checkout")
+        grant = grants["receipt_view"]
         self.assertContains(self.client.get(detail), f'href="{receipt}"')
         sale.cashier = self.owner
         sale.save(update_fields=["cashier"])
@@ -575,6 +583,8 @@ class StorePosTests(TestCase):
         grant.delete()
         self.assertNotContains(self.client.get(detail), "View receipt")
         self.assertEqual(self.client.get(receipt).status_code, 403)
+        self.allow("checkout")
+        self.assertEqual(self.client.get(reverse("sales:receipt", args=[sale.pk])).status_code, 404)
 
 
     def test_foreign_unit_blocks_pos_lookup_search_and_checkout(self):

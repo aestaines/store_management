@@ -5,7 +5,7 @@ from datetime import date
 from django.db.models import Sum
 from django.urls import reverse
 
-from apps.core import store_inventory, store_pos
+from apps.core import store_inventory
 from apps.core.tables import choice_filter
 from apps.core.utils import day_start, next_day_start, parse_date
 from apps.core.workspace_filters import selected_id
@@ -44,12 +44,9 @@ def related_filter(request, rows, filters, key, label, field, display="name", *,
 
 
 def receipt_link(request, scope, sale):
-    if (sale.cashier_id == request.user.pk and store_pos.visible(request.user, scope)
-            and store_pos.permitted(request.user, scope, (store_pos.OPEN, store_pos.CHECKOUT))
-            and (not sale.customer_id or (
-                sale.customer.business_entity_id == scope.business_id
-                and "select_customer" in store_pos.options(request.user, scope)))):
-        return reverse("sales:receipt", args=[sale.pk])
+    from .workspace_receipts import permitted
+    if permitted(request.user, scope, sale):
+        return reverse("sales:receipt_copy", args=[sale.pk])
     return None
 
 

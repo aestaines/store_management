@@ -40,6 +40,10 @@ from .personnel_page_editor import personnel_page_editor
 
 SALT = "organization.permissions.v1"
 DEPENDENCIES = {
+    "aes.retail.sales.transactions.receipt_branch": "aes.retail.sales.transactions.view_branch",
+    "aes.retail.sales.transactions.reprint": "aes.retail.sales.transactions.receipt_view",
+    "aes.retail.sales.transactions.invoice_pdf": "aes.retail.sales.transactions.receipt_view",
+    "aes.retail.sales.transactions.print_history": "aes.retail.sales.transactions.receipt_view",
     "aes.retail.customers.directory.discount": "aes.retail.customers.directory.update",
     "aes.retail.customers.directory.eligibility": "aes.retail.customers.directory.update",
     "aes.retail.suppliers.directory.link": "aes.retail.suppliers.directory.catalogue",

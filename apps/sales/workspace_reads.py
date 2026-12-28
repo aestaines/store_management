@@ -43,7 +43,7 @@ def sales_page(request, workspace, route, wide, pk=None):
             subtitle = f"{sale.get_status_display()} · Total {sale.total:,.2f} · {invoice}"
             receipt = receipt_link(request, workspace, sale)
             if not receipt:
-                subtitle += " · Receipt printing requires the original cashier and current POS access."
+                subtitle += " · Receipt access is unavailable for this transaction."
             return listing(items, f"Transaction {sale.number or sale.pk}", [
                 Column("SKU", "sku"), Column("Product", "product_name"), Column("Quantity", "quantity", "qty"),
                 Column("Unit", "unit"), Column("Price", "unit_price", "money"),

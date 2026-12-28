@@ -25,6 +25,7 @@ TOOLS = {
     "sales:invoice_series_list": "Review invoice ranges for this business and branch.",
 }
 PARENTS = {"sales:sale_detail": "sales:sale_list", "sales:return_detail": "sales:return_list"}
+PARENTS.update(dict.fromkeys(("sales:receipt_copy", "sales:receipt_reprint", "sales:invoice_pdf"), "sales:sale_list"))
 RETURN_ROUTES = {"sales:return_start", "sales:return_create"}
 PROOF_ROUTES = {"sales:payment_proof_" + name for name in ("detail", "image", "approve", "reject")}
 PARENTS.update(dict.fromkeys(PROOF_ROUTES, "sales:payment_proof_list"))

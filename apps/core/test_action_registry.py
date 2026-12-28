@@ -86,7 +86,7 @@ class CatalogActionRegistryTests(SimpleTestCase):
 
     def test_sales_permissions_by_resource(self):
         expected = {
-            "transactions": {"view", "view_branch"},
+            "transactions": {"view", "view_branch", "receipt_view", "receipt_branch", "reprint", "invoice_pdf", "print_history"},
             "returns": {"view", "view_branch", "request", "approve"},
             "held": {"view", "view_branch", "hold", "resume", "discard"},
             "regulatory": {"view", "prepare", "verify", "reject", "draft_series"},

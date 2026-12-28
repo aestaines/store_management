@@ -1,4 +1,5 @@
 import json
+import time
 import uuid
 from decimal import Decimal, InvalidOperation
 from apps.accounts import roles
@@ -547,6 +548,8 @@ def api_checkout(request):
             terminal_token=request.session.get("pos_terminal_token"))
     except (SaleError, StockError, InvalidOperation) as exc:
         return JsonResponse({"error": str(exc)}, status=400)
+    if created and hasattr(request, "pos_revision"):
+        request.session["pos_latest_receipt"] = [sale.pk, str(request.pos_revision), time.time() + 300]
     cash_received = sum(
         (payment.tendered if payment.tendered is not None else payment.amount)
         for payment in sale.payments.filter(method=Payment.Method.CASH)
@@ -1026,6 +1029,10 @@ def sale_detail(request, pk):
 
 @personnel_or_legacy(access_any(VIEW_SALES, USE_POS))
 def receipt(request, pk):
+    if hasattr(request, "pos_revision") and settings.ERP_STORE_SALES_READ_ENABLED:
+        latest = request.session.get("pos_latest_receipt", [])
+        if latest[:2] != [pk, str(request.pos_revision)] or latest[2] < time.time():
+            raise Http404
     selected = getattr(request, "pos_store", None)
     sales = Sale.objects.filter(store=selected, cashier=request.user) if selected else visible_sales(request.user)
     sale = get_object_or_404(sales.select_related("store", "store__business_entity"), pk=pk)
@@ -1037,6 +1044,11 @@ def receipt(request, pk):
                                  or sale.customer.business_entity_id != store.business_entity_id))
     ):
         raise Http404
+    return render(request, "sales/receipt.html", receipt_context(sale))
+
+
+def receipt_context(sale):
+    store = sale.store
     entity = store.business_entity
     items = list(sale.items.select_related("variant__product"))
     total_quantity = sum((item.quantity for item in items), Decimal("0"))
@@ -1096,7 +1108,7 @@ def receipt(request, pk):
         "province": store.province,
         "postal_code": store.postal_code,
     }
-    return render(request, "sales/receipt.html", {
+    return {
         "sale": sale,
         "items": items,
         "total_quantity": total_quantity,
@@ -1109,7 +1121,7 @@ def receipt(request, pk):
             if sale.prices_include_tax is not None
             else store.prices_include_tax
         ),
-    })
+    }
 
 
 # ================================================================== returns

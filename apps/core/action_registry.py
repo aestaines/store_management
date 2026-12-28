@@ -128,6 +128,11 @@ HELD_ACTIONS = (
 SALES_ACTIONS = HELD_ACTIONS + (
     ActionContract(SALES, "transactions", "view", "View own transactions"),
     ActionContract(SALES, "transactions", "view_branch", "Include other cashiers’ transactions"),
+    ActionContract(SALES, "transactions", "receipt_view", "View own receipts"),
+    ActionContract(SALES, "transactions", "receipt_branch", "Include other cashiers’ receipts (requires branch transactions and receipt access)"),
+    ActionContract(SALES, "transactions", "reprint", "Reprint receipts"),
+    ActionContract(SALES, "transactions", "invoice_pdf", "Download invoice copies as PDF"),
+    ActionContract(SALES, "transactions", "print_history", "View receipt print and download history"),
     ActionContract(SALES, "held", "view", "View own held sales"),
     ActionContract(SALES, "held", "view_branch", "Include other cashiers’ held sales"),
     ActionContract(SALES, "returns", "view", "View your returns and requests"),

@@ -56,6 +56,43 @@ class StoreSalesTests(TestCase):
             position=self.position, page=self.pages[key], defaults={"is_allowed": True})
         return JobPositionCapability.objects.create(position=self.position, capability=cap)
 
+    def test_receipt_permissions_branch_and_audit(self):
+        preview = reverse("sales:receipt_copy", args=[self.sale.pk])
+        reprint = reverse("sales:receipt_reprint", args=[self.sale.pk])
+        pdf = reverse("sales:invoice_pdf", args=[self.sale.pk])
+        self.allow("transactions")
+        self.assertEqual(self.client.get(preview).status_code, 403)
+        self.allow("transactions", "receipt_view")
+        page = self.client.get(preview)
+        self.assertContains(page, "RECEIPT COPY")
+        self.assertNotContains(page, "Reprint receipt")
+        self.assertEqual(self.client.get(preview, {"print": 1}).status_code, 403)
+        data = {"workspace_revision": page.context["revision"]}
+        self.assertEqual(self.client.post(reprint, data).status_code, 403)
+        self.assertEqual(self.client.post(pdf, data).status_code, 403)
+        self.allow("transactions", "reprint")
+        self.allow("transactions", "invoice_pdf")
+        self.assertEqual(self.client.post(pdf, data).status_code, 404)
+        self.assertEqual(self.client.get(reprint).status_code, 403)
+        self.assertEqual(self.client.post(reprint, {"workspace_revision": "old"}).status_code, 403)
+        self.assertNotContains(self.client.post(reprint, data), "Reprint requested")
+        self.allow("transactions", "print_history")
+        self.assertContains(self.client.get(preview), "Reprint requested", count=1)
+        peer = Sale.objects.create(store=self.branch, warehouse=self.warehouse, cashier=self.owner,
+                                   number="PEER-COPY", subtotal=25, total=25)
+        other = Sale.objects.create(store=self.sibling, warehouse=self.sibling_warehouse, cashier=self.staff,
+                                    number="OTHER-COPY", subtotal=25, total=25)
+        url = reverse("sales:receipt_copy", args=[peer.pk])
+        grant = self.allow("transactions", "view_branch")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.allow("transactions", "receipt_branch")
+        self.assertContains(self.client.get(url), "PEER-COPY")
+        self.assertEqual(self.client.get(reverse("sales:receipt_copy", args=[other.pk])).status_code, 404)
+        grant.delete()
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.enter(self.owner)
+        self.assertContains(self.client.get(preview), "OWN-001")
+
     def test_page_and_action_are_both_required(self):
         url = reverse("sales:sale_list")
         self.assertEqual(self.client.get(url).status_code, 403)
@@ -422,7 +459,7 @@ class StoreSalesTests(TestCase):
     def test_prepare_preview(self):
         out = StringIO()
         call_command("prepare_store_sales", stdout=out)
-        self.assertIn("6 pages, 22 actions, 0 changes. No grants assigned.", out.getvalue())
+        self.assertIn("6 pages, 27 actions, 0 changes. No grants assigned.", out.getvalue())
 
     def return_cart(self):
         from apps.sales.models import SaleItem, SaleItemAllocation
