@@ -1,4 +1,5 @@
 """Cash collection independent of opening or closing a cashier shift."""
+from dataclasses import replace
 from decimal import Decimal
 from uuid import uuid4
 
@@ -27,6 +28,40 @@ def allowed(actor, business, scope):
         return collections.can_monitor(actor, business)
     return bool(scope.branch_id and store_pos.synchronized() and store_pos.permitted(
         actor, scope, (store_pos.OPEN, collections.RECEIVE, COLLECT)))
+
+
+def can_process(actor, business, scope):
+    if actor.pk == business.primary_owner_id:
+        return collections.can_monitor(actor, business)
+    return bool(scope.branch_id and store_pos.synchronized() and store_pos.permitted(
+        actor, scope, (collections.RECEIVE, COLLECT)))
+
+
+def delegates(scope, till, source, selected=None):
+    branch = replace(scope, branch_id=till.store_id)
+    business = till.store.business_entity
+    excluded = [business.primary_owner_id, source.cashier_id]
+    return [user for user in collections.candidates(branch, till.store, excluded, selected)
+            if can_process(user, business, branch)]
+
+
+def assignments(user, business, scope):
+    if not scope.branch_id or not store_pos.ready():
+        return []
+    rows = DrawerPickup.objects.filter(
+        active=True, collector=user, terminal__store_id=scope.branch_id,
+        terminal__store__business_entity=business, source__store_id=scope.branch_id,
+    ).select_related("terminal").order_by("pk")
+    return rows if rows.exists() and can_process(user, business, scope) else []
+
+
+def check_access(actor, business, scope, job):
+    if job and job.collector_id == actor.pk:
+        if can_process(actor, business, scope):
+            return
+    elif allowed(actor, business, scope):
+        return
+    raise PermissionDenied
 
 
 def live(terminal):
@@ -77,7 +112,7 @@ def cashier_action(request, scope, shift, job, data, rights):
         return None
     business = shift.store.business_entity
     if (request.user.pk != business.primary_owner_id and "handover_cash" not in rights
-            or not allowed(job.collector, business, scope)):
+            or not can_process(job.collector, business, scope)):
         raise PermissionDenied
     total = Decimal(shifts.reading(shift)["Expected cash"])
     if job.amount > total:
@@ -115,7 +150,7 @@ def conflict(message):
 
 
 def write(request, scope, pk):
-    fields = {"csrfmiddlewaretoken", "revision", "action", "source", "job", "amount", "count", "note", "confirm"}
+    fields = {"csrfmiddlewaretoken", "revision", "action", "source", "job", "amount", "count", "note", "confirm", "collector"}
     data = request.POST
     if (request.GET or request.FILES or set(data) - fields or any(len(v) != 1 for _, v in data.lists())
             or data.get("revision") != scope.revision or data.get("confirm") != "yes"):
@@ -125,10 +160,13 @@ def write(request, scope, pk):
     if len(note) > 240:
         raise PermissionDenied
     with collections.coordinated_runtime_transaction(scope.business_id, (store_pos.POS,)) as business:
-        if collections.current_workspace(request.user, request.session) != scope or not allowed(request.user, business, scope):
+        if collections.current_workspace(request.user, request.session) != scope:
             raise PermissionDenied
         till = get_object_or_404(terminals(request, business, scope).select_for_update(), pk=pk)
         job = live(till)
+        check_access(request.user, business, scope, job)
+        if "collector" in data and (request.user.pk != business.primary_owner_id or action not in ("start", "request")):
+            raise PermissionDenied
         if data.get("job") != str(job.pk if job else 0):
             return conflict("This request changed. Refresh the drawer.")
         if action == "cancel" and job:
@@ -144,10 +182,19 @@ def write(request, scope, pk):
                 if source.active and (not amount or amount > balance or
                                       (source.cashier_id == request.user.pk != business.primary_owner_id)):
                     return conflict("Check the amount and choose a different collector for your own shift.")
+                collector = request.user
+                selected = data.get("collector", "self")
+                if selected != "self":
+                    choices = delegates(scope, till, source, selected)
+                    if not choices:
+                        raise PermissionDenied
+                    collector = choices[0]
                 job = DrawerPickup.objects.create(
-                    terminal=till, collector=request.user, source=source, standalone=not source.active,
+                    terminal=till, collector=collector, source=source, standalone=not source.active,
                     amount=amount if source.active else None, expected=balance,
                     accepted_at=None if source.active else timezone.now())
+                if collector != request.user:
+                    messages.success(request, f"Collection assigned to {collector.username}.")
                 log(request, job, "Collection requested" if source.active else "Standalone count started")
             elif (action == "finish" and job and job.standalone and not source.active
                   and job.source_id == source.pk and job.collector_id == request.user.pk and job.expected == balance):
@@ -158,6 +205,8 @@ def write(request, scope, pk):
                 messages.success(request, "Cash collected. The new balance is ready for handover.")
             else:
                 raise PermissionDenied
+    if not allowed(request.user, business, scope):
+        return redirect("sales:cash_collections")
     return redirect("sales:drawer_pickup", pk=pk)
 
 
@@ -178,10 +227,9 @@ def page(request, pk):
     if request.method == "POST":
         return write(request, scope, pk)
     business = get_object_or_404(BusinessEntity, pk=scope.business_id, is_active=True)
-    if not allowed(request.user, business, scope):
-        raise PermissionDenied
     till = get_object_or_404(terminals(request, business, scope), pk=pk)
     job = live(till)
+    check_access(request.user, business, scope, job)
     source, balance, reason = state(till)
     history = DrawerPickup.objects.filter(terminal=till, source__store=till.store).select_related(
         "collector", "cancelled_by").order_by("-pk")
@@ -189,6 +237,7 @@ def page(request, pk):
     if not owner:
         history = history.filter(collector=request.user)
     return render(request, "sales/pickup.html", {
+        "delegates": delegates(scope, till, source) if owner and not job and balance and balance > 0 else [],
         "title": "Collect cash", "terminal": till, "source": source, "balance": balance,
         "reason": reason, "job": job, "revision": scope.revision, "owner": owner,
         "mine": job and job.collector_id == request.user.pk, "history": history[:20],

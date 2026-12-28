@@ -931,6 +931,109 @@ class StorePosTests(TestCase):
         owner.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
         return owner, owner.session[KEY]["revision"], reverse("sales:drawer_pickup", args=[self.terminal.pk])
 
+    @override_settings(ERP_UNIFIED_PERMISSIONS_ENABLED=True)
+    def test_permission_editor_allows_collection_only_position(self):
+        import json
+        owner, _, _ = self.pickup_owner()
+        url = reverse("organization:position_pages", args=[self.business.pk, self.position.pk])
+        response = owner.get(url)
+        self.assertEqual(response.status_code, 200)
+        row = next(r for r in response.context["payload"]["rows"] if r["key"] == PAGE)
+        self.assertFalse(row["reason"])
+        actions = {a["key"]: a for a in row["actions"] if a["available"]}
+        view = f"{POS}.terminal.view"
+        receive = f"{POS}.terminal.receive_cash"
+        collect = f"{POS}.terminal.collect_cash"
+        self.assertFalse(actions[view]["base"])
+        self.assertEqual(actions[collect]["requires"], receive)
+        self.assertEqual(actions[f"{POS}.terminal.checkout"]["requires"], view)
+        values = {name: "allow" if name in (receive, collect) else "deny" for name in actions}
+        values[PAGE] = "allow"
+        data = dict(changes=json.dumps({PAGE: values}), confirm="yes", snapshot=response.context["snapshot"])
+        self.assertEqual(owner.post(url, data).status_code, 302)
+        actual = self.position.capability_grants.filter(is_active=True, capability__in=self.caps.values())
+        self.assertEqual(set(actual.values_list("capability__action__code", flat=True)), {"collect_cash", "receive_cash"})
+        self.assertEqual(self.client.get(self.pos).status_code, 403)
+
+    def test_owner_delegates_to_branch_collector_without_terminal_access(self):
+        from django.utils import timezone
+        from apps.sales.models import CashierShift, CashCollection, DrawerPickup, ShiftPolicy
+        from apps.stores.business_workspace_session import KEY
+
+        JobPositionPageAccess.objects.create(position=self.position, page=self.pos_page, is_allowed=True)
+        self.allow("receive_cash")
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
+        last = CashierShift.objects.create(terminal=self.terminal, store=self.branch, cashier=self.owner,
+                                          opening=500, active=None, retained=500, counted=500, closed_at=timezone.now())
+        owner, revision, url = self.pickup_owner()
+        payload = dict(action="start", revision=revision, source=last.pk, job=0,
+                       collector=self.staff.pk, confirm="yes")
+        self.assertEqual(owner.post(url, payload).status_code, 403)
+        grant = self.allow("collect_cash")
+        self.assertEqual(self.client.get(self.pos).status_code, 403)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertContains(owner.get(url), f'value="{self.staff.pk}"')
+        self.assertEqual(owner.post(url, dict(payload, collector="999999")).status_code, 403)
+        self.assertEqual(owner.post(url, payload).status_code, 302)
+        job = DrawerPickup.objects.get()
+        self.assertEqual(job.collector, self.staff)
+        self.assertContains(self.client.get(reverse("stores:business_workspace_home")), "assigned to you")
+        self.assertContains(self.client.get(url), "Cash counted")
+        finish = dict(action="finish", source=last.pk, job=job.pk, count="500", amount="300", confirm="yes",
+                      revision=self.client.session[KEY]["revision"])
+        self.assertEqual(owner.post(url, dict(finish, revision=revision)).status_code, 403)
+        grant.is_active = False
+        grant.save()
+        self.assertEqual(self.client.post(url, finish).status_code, 403)
+        grant.is_active = True
+        grant.save()
+        self.assertEqual(self.client.post(url, dict(finish, collector=self.owner.pk)).status_code, 403)
+        self.assertRedirects(self.client.post(url, finish), reverse("sales:cash_collections"))
+        self.assertEqual(CashCollection.objects.get().recipient, self.staff)
+        self.assertEqual(CashCollection.objects.get().received, 300)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.get(reverse("sales:cash_deposits")).status_code, 403)
+
+    def test_delegated_midshift_requires_current_grants_and_separate_receipt(self):
+        from apps.sales.models import CashCollection, DrawerPickup
+        from apps.stores.business_workspace_session import KEY
+        JobPositionPageAccess.objects.create(position=self.position, page=self.pos_page, is_allowed=True)
+        self.allow("receive_cash")
+        permission = self.allow("collect_cash")
+        collector = self.client
+        self.client, revision, url = self.pickup_owner()
+        self.client.post(self.switch, {"branch": self.branch.pk, "revision": revision})
+        revision = self.client.get(self.pos).context["config"]["workspaceRevision"]
+        self.headers["HTTP_X_POS_WORKSPACE"] = revision
+        self.acquire()
+        self.post("shift", {"action": "enable"})
+        shift = self.post("shift", dict(action="shift_open", amount="500", key=str(uuid4()),
+                                        ack=True, reference="first")).json()["shift"]
+        self.headers["HTTP_X_POS_SHIFT"] = str(shift)
+        payload = dict(action="request", amount=200, revision=revision, source=shift,
+                       job=0, collector=self.staff.pk, confirm="yes")
+        self.assertEqual(self.client.post(url, payload).status_code, 302)
+        job = DrawerPickup.objects.get()
+        data = dict(action="pickup_accept", pickup=job.pk, shift=shift, ack=True)
+        self.assertEqual(self.post("shift", data).status_code, 200)
+        permission.is_active = False
+        permission.save()
+        data["action"] = "pickup_release"
+        self.assertEqual(self.post("shift", data).status_code, 403)
+        self.assertFalse(CashCollection.objects.exists())
+        permission.is_active = True
+        permission.save()
+        self.assertEqual(self.post("shift", data).status_code, 200)
+        receipt = CashCollection.objects.get()
+        self.assertEqual(receipt.recipient, self.staff)
+        self.assertIsNone(receipt.received)
+        inbox = reverse("sales:cash_collections")
+        self.assertContains(collector.get(inbox), "Confirm physical count")
+        self.assertEqual(collector.post(inbox, dict(collection=receipt.pk, received="200",
+                         revision=collector.session[KEY]["revision"], confirm="yes")).status_code, 302)
+        receipt.refresh_from_db()
+        self.assertEqual(receipt.received, 200)
+
     def test_drawer_limits_are_owner_only_and_advisory(self):
         from apps.audit_logs.models import AuditLog
         from apps.sales.models import CashierShift, DrawerLimit, ShiftPolicy

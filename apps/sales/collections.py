@@ -27,15 +27,22 @@ RECEIVE = action_for(store_pos.POS, "terminal", "receive_cash")
 
 def authorized(user, scope):
     return (scope.branch_id and store_pos.synchronized()
-            and store_pos.permitted(user, scope, (store_pos.OPEN, RECEIVE)))
+            and store_pos.permitted(user, scope, (RECEIVE,)))
 
 
 def recipients(scope, store, shift, actor, selected=None):
     """Re-evaluated under the POS transaction at finalization, including overrides."""
     owner = store.business_entity.primary_owner_id
-    users = User.objects.filter(is_active=True, is_staff=False, is_superuser=False)
     if not (owner == actor.pk == shift.cashier_id):
-        users = users.exclude(pk__in=[shift.cashier_id, actor.pk])
+        exclude = [shift.cashier_id, actor.pk]
+    else:
+        exclude = []
+    return candidates(scope, store, exclude, selected)
+
+
+def candidates(scope, store, exclude, selected=None):
+    owner = store.business_entity.primary_owner_id
+    users = User.objects.filter(is_active=True, is_staff=False, is_superuser=False).exclude(pk__in=exclude)
     if selected is not None:
         if not isinstance(selected, str) or not selected.isascii() or not selected.isdigit() or len(selected) > 18:
             return []

@@ -176,9 +176,16 @@ def make_rows(business, pages, caps, active, inherited, overrides, personal):
                     business_id=business.pk, key="aes.retail.customers", snapshot=snapshot).ready:
                 selectable = False
                 label += " (requires Customers)"
-            actions.append(dict(key=name, label=label, base=contract.action == "view",
+            requires = DEPENDENCIES.get(name, "")
+            if key == store_pos.PAGE:
+                # Receiving assigned cash happens in the workspace, without a terminal lease.
+                if contract.action == "collect_cash":
+                    requires = f"{store_pos.POS}.terminal.receive_cash"
+                elif contract != store_pos.OPEN and contract.action != "receive_cash":
+                    requires = store_pos.OPEN.key
+            actions.append(dict(key=name, label=label, base=contract.action == "view" and key != store_pos.PAGE,
                                 sensitive=risk == ac.ActionSecurity.SENSITIVE, available=selectable,
-                                requires=DEPENDENCIES.get(name, "")))
+                                requires=requires))
         if not reason:
             if key == "dashboard.home":
                 if not settings.PAGE_DASHBOARD_PILOT_ENABLED:

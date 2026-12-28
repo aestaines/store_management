@@ -43,7 +43,19 @@ For businesses with invoice issuance enabled, a missing, expired, invalid or exh
 
 ### Collecting cash without opening a shift
 
-Enable shift tracking first. The primary owner can collect from **Cash Drawers** or the POS selector. For assigned staff, grant POS access, **Receive cash collections** and **Collect retained cash and request mid-shift collections**. A cashier releasing cash needs **Hand cash to a collector during a shift**. Staff cannot request money from their own shift. The primary owner can confirm personal custody.
+Enable shift tracking first. The primary owner can collect from **Cash Drawers** or the POS selector. For delegated work, use the permissions below. A cashier releasing cash needs **Hand cash to a collector during a shift**. Staff cannot request money from their own shift. The primary owner can confirm personal custody.
+
+Assign the employee to the branch. In job position permissions or the individual employee’s exceptions, allow the **POS Terminal** page and choose the actions for their duties.
+
+| Duty | Permissions |
+|---|---|
+| Receive a shift-close handover | Receive cash collections |
+| Process pickups assigned by the owner | Receive cash collections and Collect retained cash and request mid-shift collections |
+| Initiate pickups independently from the selector | Both collection permissions plus Open and reserve a POS terminal |
+
+For collection-only personnel, keep **Open and reserve a POS terminal**, checkout and shift actions off. Check inherited grants when using individual exceptions. The primary owner selects **Cash Drawers → Collect cash → Collector**. Only eligible people from the terminal’s branch appear. The source cashier is excluded from staff choices. The owner can still choose **Myself**.
+
+The employee selects the assigned branch and opens the task in **All Applications**. A standalone assignment immediately reserves the terminal, so assign it when the collector is present. The assigned person counts the cash and chooses how much to collect. For a mid-shift transfer, the owner specifies the amount and the employee confirms receipt in **Cash collections** after release. If access is revoked before transfer, the owner can cancel while the money remains in the drawer.
 
 - **Idle terminal** — Choose **Collect cash** for an unleased drawer with a positive retained balance. Reserve it, enter the physical count and the amount to remove, then confirm custody. Explain any difference from the expected count. The next handover uses the remaining cash. No cashier shift is created.
 - **Open shift** — Request an amount. Sales continue until the cashier finishes the current sale and accepts the request. Only that terminal pauses. Verify the amount, hand over the cash and confirm the release. Selling resumes on the same shift. A separate collector confirms receipt in **Cash collections**.

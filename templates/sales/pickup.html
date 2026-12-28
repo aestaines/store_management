@@ -3,7 +3,7 @@
 {% block heading %}Collect cash{% endblock %}
 {% block heading_detail %}<p class="mb-0">{{ terminal.store.name }} · {{ terminal.name }} · {{ terminal.code }}</p>{% endblock %}
 {% block heading_actions %}
-{% if owner %}<a class="btn btn-light btn-sm" href="{% url 'sales:cash_drawers' %}">Cash Drawers</a>{% else %}<a class="btn btn-light btn-sm" href="{% url 'sales:pos' %}">POS</a>{% endif %}
+{% if owner %}<a class="btn btn-light btn-sm" href="{% url 'sales:cash_drawers' %}">Cash Drawers</a>{% else %}<a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_home' %}">Workspace</a>{% endif %}
 <a class="btn btn-light btn-sm" href="{% url 'sales:cash_collections' %}">Cash collections</a>
 {% endblock %}
 {% block content %}
@@ -16,13 +16,23 @@
     <div>{{ job.collector.username }} · #{{ job.pk }} {% if job.amount %}· {{ job.amount|floatformat:"2g" }}{% endif %}</div>
   </div>{% endif %}
   {% if reason %}<p>{{ reason }}</p>
-  {% elif job and not job.standalone %}<p>Use the Shift menu on this terminal to accept or decline. Confirm receipt in Cash collections after the cashier releases the cash.</p>
+  {% elif job and not job.standalone %}<p>The cashier accepts or declines in the Shift menu. After release, {{ job.collector.username }} confirms the amount in <a href="{% url 'sales:cash_collections' %}">Cash collections</a>.</p>
+  {% elif job and not mine %}<p>{{ job.collector.username }} must open the assigned count in their branch workspace and confirm custody.</p>
   {% elif not balance %}<p>No cash is available to collect.</p>
   {% elif not job or mine %}
   <form method="post" id="collectForm">{% csrf_token %}
     <input type="hidden" name="source" value="{{ source.pk }}">
     <input type="hidden" name="revision" value="{{ revision }}">
     <input type="hidden" name="job" value="{{ job.pk|default:'0' }}">
+    {% if owner and not job %}
+      <label class="d-block mb-3">Collector
+        <select name="collector" class="form-select">
+          <option value="self">Myself · {{ request.user.username }}</option>
+          {% for person in delegates %}<option value="{{ person.pk }}">{{ person.get_full_name|default:person.username }} ({{ person.username }})</option>{% endfor %}
+        </select>
+      </label>
+      <p class="small text-body-secondary">Eligible staff need branch access and both Receive cash collections and Collect retained cash permissions. The selected person will see the task in their branch workspace.</p>
+    {% endif %}
     {% if job %}
       <input type="hidden" name="action" value="finish">
       <label class="d-block mb-3">Cash counted<input class="form-control" type="number" name="count" min="0.01" step="0.01" required></label>
@@ -35,11 +45,11 @@
     {% elif source.active %}
       <input type="hidden" name="action" value="request">
       <label class="d-block mb-3">Amount to request<input type="number" class="form-control" name="amount" min="0.01" step="0.01" required></label>
-      <label class="d-block mb-3"><input type="checkbox" name="confirm" value="yes" required> I will receive this cash from the cashier.</label>
+      <label class="d-block mb-3"><input type="checkbox" name="confirm" value="yes" required> The selected collector will receive this cash from the cashier.</label>
       <button class="btn btn-primary">Request collection</button>
     {% else %}
       <input type="hidden" name="action" value="start">
-      <label class="d-block mb-3"><input type="checkbox" name="confirm" value="yes" required> Reserve this drawer until I finish or cancel the count.</label>
+      <label class="d-block mb-3"><input type="checkbox" name="confirm" value="yes" required> Reserve this drawer until the count is completed or cancelled.</label>
       <button class="btn btn-primary">Start collection without a shift</button>
     {% endif %}
   </form>
