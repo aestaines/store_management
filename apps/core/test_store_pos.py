@@ -217,6 +217,41 @@ class StorePosTests(TestCase):
         self.assertEqual(self.post("shift", dict(opening, key=str(uuid4()), reference=state["handover"]["reference"])).status_code, 200)
         self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 400)
 
+    def test_terminal_readings_reconcile_each_sale_before_close(self):
+        from decimal import Decimal
+        from django.utils import timezone
+        from apps.sales.models import CashierShift, Payment, TerminalReading
+
+        self.client.force_login(self.owner)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        url = reverse("sales:terminal_readings", args=[self.terminal.pk])
+        shift = CashierShift.objects.create(terminal=self.terminal, store=self.branch, cashier=self.staff,
+                                            opening=0, counted=20, retained=0, active=None, closed_at=timezone.now())
+        first, second = [
+            Sale.objects.create(terminal=self.terminal, store=self.branch, warehouse=self.warehouse,
+                                shift=shift, cashier=self.staff, number=number, total=10, subtotal=10)
+            for number in ("A-1", "A-2")
+        ]
+        payment = Payment.objects.create(sale=first, method="cash", amount=20)
+        page = self.client.get(url)
+        data = dict(revision=page.context["revision"], snapshot=page.context["signature"], kind="Z", confirm="yes")
+        self.assertEqual(self.client.post(url, data).status_code, 409)
+        self.assertFalse(TerminalReading.objects.exists())
+        self.assertContains(page, "2 sales with payment discrepancies")
+        payment.amount = 10
+        payment.save()
+        page = self.client.get(url)
+        self.assertEqual(Decimal(page.context["data"]["sales"]), 20)
+        self.assertEqual(Decimal(page.context["data"]["rows"][0]["sales"]), 20)
+        self.assertContains(page, "1 sale with payment discrepancies")
+        self.assertEqual(self.client.post(url, dict(data, kind="X")).status_code, 302)
+        self.assertContains(self.client.get(reverse("sales:reading_copy", args=[TerminalReading.objects.get().pk])),
+                            "1 sale with payment discrepancies")
+        Payment.objects.create(sale=second, method="cash", amount=10)
+        self.assertEqual(self.client.post(url, data).status_code, 409)
+        data["snapshot"] = self.client.get(url).context["signature"]
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+
     def test_terminal_readings_snapshot_close_and_preserve_custody(self):
         from decimal import Decimal
         from django.test import Client
@@ -961,3 +996,37 @@ class StorePosTests(TestCase):
         self.plan.modules.add(key)
         self.assertEqual(self.post("checkout", self.data).status_code, 200)
         self.assertEqual(Sale.objects.get().promotion_discount_total, 1)
+
+
+class TerminalSnapshotTests(TestCase):
+    def test_offsetting_cent_errors_and_split_payments(self):
+        from decimal import Decimal
+        from django.utils import timezone
+        from apps.accounts.models import User
+        from apps.sales.models import CashierShift, Payment
+        from apps.sales.readings import snapshot
+        from apps.stores.models import BusinessEntity, Store, Warehouse
+
+        business = BusinessEntity.objects.create(code="SHOP", business_name="Shop")
+        store = Store.objects.create(business_entity=business, code="S", name="Shop")
+        terminal = POSTerminal.objects.create(store=store, code="01", name="Main")
+        warehouse = Warehouse.objects.create(store=store, code="W", name="Stock")
+        cashier = User.objects.create(username="cashier")
+        shift = CashierShift.objects.create(terminal=terminal, store=store, cashier=cashier,
+                                            opening=0, counted=10, retained=0, active=None, closed_at=timezone.now())
+        first, second = [
+            Sale.objects.create(terminal=terminal, store=store, warehouse=warehouse, shift=shift,
+                                cashier=cashier, number=number, total=10, subtotal=10)
+            for number in ("S1", "S2")
+        ]
+        Payment.objects.create(sale=first, method="cash", amount="9.99")
+        card = Payment.objects.create(sale=second, method="credit_card", amount="10.01")
+        self.assertTrue(snapshot(business, terminal, [shift])["block"])
+        card.amount = 10
+        card.save()
+        self.assertEqual(Decimal(snapshot(business, terminal, [shift])["sales"]), 20)
+        Payment.objects.create(sale=first, method="credit_card", amount="0.01")
+        result = snapshot(business, terminal, [shift])
+        self.assertFalse(result["block"])
+        self.assertEqual(result["count"], 2)
+        self.assertEqual(Decimal(result["payments"]["Credit card"]), Decimal("10.01"))

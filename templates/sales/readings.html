@@ -59,6 +59,7 @@
       <td class="text-end">{{ row.variance|floatformat:"2g"|default:"—" }}</td><td class="text-end">{{ row.retained|floatformat:"2g"|default:"—" }}</td></tr>{% endfor %}</tbody>
   </table></div>
   <p class="small mb-0">Includes shift-linked sales and drawer payouts only. Opening balances can include cash carried from earlier shifts. Digital refunds are handled separately.</p>
+  {% if report and data.discrepancies %}<p class="alert alert-warning mt-2">{{ data.block }}</p>{% endif %}
   {% if data.legacy %}<p class="small mt-2">Some older shifts have no recorded collection or retained balance. Collection totals cover recorded amounts only.</p>{% endif %}
 </div></article>
 {% if not report %}
