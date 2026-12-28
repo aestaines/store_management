@@ -59,6 +59,67 @@
     '<div class="d-flex justify-content-between py-1 border-bottom"><span>' + esc(label) +
     '</span><strong>' + esc(shiftMoney(value)) + '</strong></div>').join('');
 
+  function custodyFields(s, action) {
+    const open = action === 'shift_open';
+    const transfer = s.handover;
+    const known = open && transfer?.balance != null;
+    const input = (id, label, required) =>
+      '<label class="d-block mb-2">' + label + '<input id="' + id +
+      '" type="number" min="0" step="0.01" inputmode="decimal" class="form-control mt-1" ' +
+      (required ? 'required' : '') + '></label>';
+    let html = '';
+    if (open) {
+      html += '<p class="mb-2">' + (known ? 'Cash left in drawer · <strong>' + esc(shiftMoney(transfer.balance)) +
+        '</strong>' : 'Previous collection unknown. Count the cash already in the drawer.') + '</p>';
+      if (transfer?.reference !== 'first') {
+        html += input('drawerReceived', known ? 'Count before adding cash (optional)' : 'Cash already in drawer', !known);
+      }
+      html += input('shiftAmount', 'Additional opening cash (optional)', false);
+    } else {
+      html += input('shiftAmount', 'Actual cash counted', true) +
+        '<label class="d-block mb-2">After closing<select id="drawerMode" class="form-select mt-1">' +
+        '<option value="leave">Leave all cash for handover</option>' +
+        (s.owner || s.rights.includes('cash_out') ?
+          '<option value="retain">Retain a float</option><option value="collect">Collect a specific amount</option><option value="all">Collect everything</option>' : '') +
+        '</select></label><div id="drawerPortionWrap" hidden>' + input('drawerPortion', 'Amount', false) +
+        '</div><label id="drawerRecipientWrap" class="mb-2 w-100" hidden>Collected by<input id="drawerRecipient" maxlength="120" class="form-control mt-1"></label>';
+    }
+    return html + '<div class="bg-body-tertiary rounded p-3 mb-2 fw-semibold" id="drawerTotals" aria-live="polite"></div>' +
+      '<label class="d-flex gap-2 mb-3"><input type="checkbox" id="drawerAck" class="form-check-input flex-shrink-0" required>' +
+      (open ? 'I accept responsibility for the confirmed opening cash.' : 'I confirm the count and the cash left for handover.') + '</label>';
+  }
+
+  function previewCustody(s, action) {
+    const amount = Math.round(Number($('shiftAmount').value) * 100);
+    const total = $('drawerTotals');
+    const submit = $('shiftForm').querySelector('[type=submit]');
+    if (action === 'shift_open') {
+      const previous = s.handover?.balance;
+      const received = Math.round(Number($('drawerReceived')?.value || previous || 0) * 100);
+      const mismatch = previous != null && received !== Math.round(Number(previous) * 100);
+      total.textContent = mismatch ? 'Count differs. Enter a reason below for owner review. No shift will open.' :
+        'Opening balance · ' + money((amount + received) / 100);
+      $('drawerAck').parentElement.hidden = mismatch;
+      $('drawerAck').parentElement.classList.toggle('d-flex', !mismatch);
+      $('drawerAck').required = !mismatch;
+      $('shiftNote').required = mismatch;
+      submit.textContent = mismatch ? 'Report discrepancy' : 'Accept & start shift';
+    } else {
+      const mode = $('drawerMode').value;
+      const partial = ['retain','collect'].includes(mode);
+      $('drawerPortionWrap').hidden = !partial;
+      $('drawerPortion').disabled = !partial;
+      $('drawerPortion').required = partial;
+      $('drawerPortion').parentElement.firstChild.textContent = mode === 'retain' ? 'Float to leave' : 'Cash to collect';
+      const part = Math.round(Number($('drawerPortion').value) * 100);
+      const left = {leave: amount, retain: part, collect: amount - part, all: 0}[mode];
+      $('drawerRecipientWrap').hidden = left >= amount;
+      $('drawerRecipient').required = left < amount;
+      total.textContent = left < 0 || left > amount ? 'Check the collection amount.' :
+        'Collect ' + money((amount - left) / 100) + ' · Leave ' + money(left / 100);
+    }
+  }
+
   function drawShift(action, notice) {
     const panel = $('shiftContent');
     const s = shift;
@@ -71,12 +132,13 @@
         ' · ' + esc(s.cashier || 'Another cashier') : s.enabled ? 'No open shift' : 'Shift tracking is off') + '</div></div>';
       if (notice) html += '<p class="text-success fw-semibold" role="status">' + esc(notice) + '</p>';
       if (action) {
+        const custody = ['shift_open', 'shift_close'].includes(action);
         const policy = ['enable', 'disable'].includes(action);
         const label = action === 'shift_open' ? 'Opening cash' : action === 'shift_close' ? 'Actual cash counted' : 'Amount';
         html += '<form id="shiftForm" data-no-loading><h5>' + shiftActions[action] + '</h5>' +
           (policy ? '<p>This changes checkout requirements for every branch of this business. Assign shift permissions before enabling.</p>' :
-            '<label class="form-label" for="shiftAmount">' + label + ' (' + esc(cfg.currency) + ')</label>' +
-            '<input class="form-control form-control-lg mb-3" id="shiftAmount" type="number" min="0" step="0.01" required inputmode="decimal">' +
+            (custody ? custodyFields(s, action) : '<label class="form-label" for="shiftAmount">' + label + ' (' + esc(cfg.currency) + ')</label>' +
+            '<input class="form-control form-control-lg mb-3" id="shiftAmount" type="number" min="0" step="0.01" required inputmode="decimal">') +
             '<label class="form-label" for="shiftNote">Reason or remarks</label><input class="form-control mb-3" id="shiftNote" maxlength="240" ' +
             (action.startsWith('cash_') || (action === 'shift_close' && !s.mine) ? 'required' : '') + '>') +
           '<div class="d-flex gap-2"><button type="button" class="btn btn-outline-secondary" data-op="back">Back</button>' +
@@ -84,11 +146,13 @@
       } else {
         if (s.report) html += '<div class="mb-3">' + statement(s.report) + '</div>';
         if (s.enabled) {
+          if (s.handover?.pending) html += '<p class="alert alert-warning">Count sent to the owner. Refresh after review to accept the drawer.</p>';
+          else if (s.handover?.balance != null) html += '<p>Ready for handover · <strong>' + esc(shiftMoney(s.handover.balance)) + '</strong></p>';
           if (!s.shift && !s.rights.includes('shift_open')) html += '<p>Ask your administrator for permission to open a shift.</p>';
           if (s.shift && !s.mine) html += '<p>Another cashier has an open shift. Checkout is paused.</p>';
           html += '<div class="d-grid gap-2 mb-3">';
           for (const op of s.shift ? ['cash_in', 'cash_out', 'shift_read', 'shift_close'] : ['shift_open']) {
-            if (s.rights.includes(op) && (s.mine || !op.startsWith('cash_'))) {
+            if (!s.handover?.pending && s.rights.includes(op) && (s.mine || !op.startsWith('cash_'))) {
               html += button(op, op === 'shift_open' ? 'primary' : op === 'shift_close' ? 'outline-danger' : 'outline-primary');
             }
           }
@@ -105,9 +169,15 @@
     if (!drawer.open) drawer.showModal();
     if ($('shiftForm')) {
       const key = uuid();
+      if ($('drawerAck')) {
+        $('shiftForm').oninput = () => previewCustody(s, action);
+        previewCustody(s, action);
+      }
       $('shiftForm').onsubmit = event => {
         event.preventDefault();
         sendShift(action, true, {key, shift: s.shift, version: s.version,
+          ack: $('drawerAck')?.checked, received: $('drawerReceived')?.value, reference: s.handover?.reference,
+          mode: $('drawerMode')?.value, portion: $('drawerPortion')?.value, recipient: $('drawerRecipient')?.value,
           amount: $('shiftAmount')?.value, note: $('shiftNote')?.value});
       };
       $('shiftAmount')?.focus();
@@ -123,6 +193,11 @@
       const result = await post(cfg.urls.shift, {action, ...fields});
       if (terminal !== activeTerminal) return;
       if (!result.ok) throw Error(result.data.error || 'Check your permissions and refresh the shift.');
+      if (result.data.review) {
+        shift.handover.pending = true;
+        drawShift();
+        return;
+      }
       shift = result.data;
       $('shiftButton').hidden = !shift.owner && !shift.enabled;
       $('shiftButton').textContent = shift.mine ? 'Shift #' + shift.shift : 'Shift';

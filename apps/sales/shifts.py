@@ -44,6 +44,22 @@ def error(message):
     return JsonResponse({"error": message}, status=400)
 
 
+def cash(raw):
+    if isinstance(raw, str) and re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,2})?", raw):
+        return Decimal(raw)
+    return None
+
+
+def handover(previous):
+    if not previous:
+        return {"balance": "0.00", "reference": "first", "pending": False}
+    event = previous.events.filter(operation__in=("recount", "verified")).order_by("-pk").first()
+    amount = event.amount if event and event.operation == "verified" else previous.retained
+    return {"balance": str(amount) if amount is not None else None,
+            "reference": f"{previous.pk}-{event.pk if event else 0}",
+            "pending": bool(event and event.operation == "recount")}
+
+
 def dispatch(request):
     # The POS guard supplies workspace, page authorization and transaction.
     scope = getattr(request, "shift_workspace", None)
@@ -53,7 +69,8 @@ def dispatch(request):
         data = json.loads(request.body)
     except (ValueError, RecursionError):
         return error("Invalid shift request.")
-    if not isinstance(data, dict) or set(data) - {"action", "key", "amount", "note", "shift", "version"}:
+    if not isinstance(data, dict) or set(data) - {"action", "key", "amount", "note", "shift", "version",
+                                                 "ack", "reference", "received", "mode", "portion", "recipient"}:
         return error("Invalid shift fields.")
     op = data.get("action")
     if not isinstance(op, str):
@@ -70,6 +87,8 @@ def dispatch(request):
               if store_pos.permitted(actor, scope, (store_pos.OPEN, c))}
     rows = CashierShift.objects.filter(terminal=terminal, store=store)
     shift = rows.select_for_update().filter(active=True).first()
+    previous = rows.filter(closed_at__isnull=False).order_by("-pk").first()
+    transfer = handover(previous)
     mine = bool(shift and shift.cashier_id == actor.pk)
     report = None
     version = lambda row: f"{row.events.count()}-{row.sale_set.count()}"
@@ -79,6 +98,13 @@ def dispatch(request):
         if op == "disable" and CashierShift.objects.filter(store__business_entity_id=scope.business_id,
                                                            active=True).exists():
             return error("Close every active shift in this business before disabling shifts.")
+        if op == "disable":
+            for terminal_id in CashierShift.objects.filter(store__business_entity_id=scope.business_id).values_list(
+                    "terminal_id", flat=True).distinct():
+                last = CashierShift.objects.filter(terminal_id=terminal_id, store__business_entity_id=scope.business_id).latest("pk")
+                state = handover(last)
+                if state["pending"] or Decimal(state["balance"] or "0"):
+                    return error("Collect outstanding drawer cash and resolve counts before disabling shifts.")
         enabled = op == "enable"
         policy, _ = ShiftPolicy.objects.update_or_create(business_id=scope.business_id, defaults={"enabled": enabled})
         audit.record(audit.Action.CONFIG, "pos_shifts", request=request, instance=policy, new={"enabled": enabled})
@@ -99,7 +125,9 @@ def dispatch(request):
                          message="X-reading", new=report)
         else:
             raw, note = data.get("amount"), data.get("note", "")
-            if not isinstance(raw, str) or not re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,2})?", raw):
+            if op == "shift_open" and raw in (None, ""):
+                raw = "0"
+            if cash(raw) is None:
                 return error("Enter an amount with up to two decimal places.")
             amount = Decimal(raw)
             if not isinstance(note, str) or len(note) > 240:
@@ -117,12 +145,58 @@ def dispatch(request):
                 if op == "cash_out" and amount > Decimal(reading(shift)["Expected cash"]):
                     return error("Withdrawal exceeds available cash.")
             elif op == "shift_open":
-                shift = CashierShift.objects.create(terminal=terminal, store=store, cashier=actor, opening=amount)
+                if data.get("reference") != transfer["reference"] or transfer["pending"]:
+                    return error("Refresh the handover. Pending counts require owner review.")
+                balance = transfer["balance"]
+                received = cash(data.get("received") or balance) if isinstance(data.get("received", ""), str) else None
+                if received is None:
+                    return error("Count the cash physically present before adding opening cash.")
+                if balance is not None and received != Decimal(balance):
+                    if not previous:
+                        return error("Enter your initial float as additional opening cash.")
+                    if not note:
+                        return error("Explain the difference before reporting your count.")
+                    event = ShiftEvent.objects.create(shift=previous, actor=actor, operation="recount",
+                                                      key=key, note=note, amount=received)
+                    audit.record(audit.Action.OTHER, "pos_shifts", request=request, instance=event,
+                                 message="Opening discrepancy reported", new={"shift": previous.pk})
+                    return JsonResponse({"review": True})
+                if data.get("ack") is not True:
+                    return error("Acknowledge the drawer balance to accept custody.")
+                if received + amount >= Decimal("1000000000000"):
+                    return error("Opening balance is too large.")
+                shift = CashierShift.objects.create(terminal=terminal, store=store, cashier=actor,
+                                                    previous=previous, received=received, opening=received + amount)
+                amount = shift.opening
                 mine = True
             elif op == "shift_close":
                 if not mine and not note:
                     return error("Explain why you are closing another cashier’s shift.")
+                if data.get("ack") is not True:
+                    return error("Confirm the count and cash disposition before closing.")
+                mode = data.get("mode")
+                portion = cash(data.get("portion"))
+                if mode == "leave":
+                    retained = amount
+                elif mode == "all":
+                    retained = Decimal("0")
+                elif mode in ("retain", "collect") and portion is not None:
+                    retained = portion if mode == "retain" else amount - portion
+                else:
+                    return error("Choose a cash disposition and enter any required amount.")
+                if not 0 <= retained <= amount:
+                    return error("The amount must be within the counted cash.")
+                collected = amount - retained
+                if collected:
+                    if not owner and "cash_out" not in rights:
+                        raise PermissionDenied
+                    recipient = data.get("recipient")
+                    if not isinstance(recipient, str) or not recipient.strip() or len(recipient) > 120:
+                        return error("Enter the name of the person receiving the collection.")
+                    shift.recipient = recipient.strip()
+                shift.retained = retained
                 report = reading(shift)
+                report.update({"Collected at close": str(collected), "Left in drawer": str(retained)})
                 report.update({"Counted cash": str(amount), "Variance": str(amount - Decimal(report["Expected cash"]))})
                 shift.summary, shift.counted = report, amount
                 shift.closed_at, shift.closed_by, shift.active = timezone.now(), actor, None
@@ -133,6 +207,7 @@ def dispatch(request):
             audit.record(audit.Action.OTHER, "pos_shifts", request=request, instance=event, message=op,
                          new={"shift": shift.pk, "amount": str(amount), "branch": store.pk})
             if op == "shift_close":
+                transfer = handover(shift)
                 shift = None
                 mine = False
     if shift and not mine:
@@ -145,7 +220,8 @@ def dispatch(request):
         history = [{"id": row.pk, "cashier": row.cashier.username, "summary": row.summary,
                     "closed": timezone.localtime(row.closed_at).strftime("%Y-%m-%d %H:%M")}
                    for row in closed.order_by("-pk")[:10]]
-    return JsonResponse({"owner": owner, "enabled": enabled, "mine": mine, "rights": sorted(rights),
+    return JsonResponse({"handover": transfer if enabled and not shift and "shift_open" in rights else None,
+                         "owner": owner, "enabled": enabled, "mine": mine, "rights": sorted(rights),
                          "shift": shift.pk if shift else None, "version": version(shift) if shift else "",
                          "cashier": shift.cashier.username if shift and (mine or owner) else "",
                          "history": history, "report": report})

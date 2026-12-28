@@ -27,6 +27,11 @@ class CashierShift(models.Model):
     closed_by = models.ForeignKey(USER, null=True, on_delete=models.PROTECT, related_name="+")
     counted = models.DecimalField(max_digits=14, decimal_places=2, null=True)
     summary = models.JSONField(default=dict)
+    # NULL on historical shifts means the physical disposition was never recorded.
+    previous = models.OneToOneField("self", null=True, related_name="successor", on_delete=models.PROTECT)
+    received = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    retained = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    recipient = models.CharField(max_length=120, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["terminal", "active"], name="one_live_shift_per_terminal")]

@@ -626,7 +626,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                                 'Cash out':'100.00', 'Expected cash':'2100.25'};
                             const report = JSON.parse(options.body).action === 'shift_read' ? summary : null;
                             return {ok:true, json:async () => ({enabled:true, mine:true, shift:2, cashier:'Test',
-                                rights:['shift_read'], report, history:[{id:1, cashier:'Test', closed:'12:00',
+                                rights:['shift_read','shift_close','cash_out'], report, history:[{id:1, cashier:'Test', closed:'12:00',
                                     summary:{...summary, 'Counted cash':'2050.25', Variance:'-50.00'}}]})};
                         }
                         if (url === 'acquire') window.acquires++;
@@ -669,6 +669,13 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 for value in ("₱2,000.00", "₱0.00", "₱200.25", "₱100.00", "₱2,100.25", "₱2,050.25", "₱-50.00"):
                     expect(history).to_contain_text(value)
                 expect(panel).not_to_contain_text("NaN")
+                panel.locator('[data-op="shift_close"]').click()
+                page.locator("#shiftAmount").fill("2100.25")
+                page.locator("#drawerMode").select_option("retain")
+                page.locator("#drawerPortion").fill("1000")
+                expect(page.locator("#drawerTotals")).to_contain_text("Collect ₱1,100.25 · Leave ₱1,000.00")
+                expect(page.locator("#drawerRecipient")).to_be_visible()
+                expect(page.locator("#drawerAck")).not_to_be_checked()
                 page.locator("#shiftDismiss").click()
                 expect(page.locator("#cartBody .pos-saving")).to_have_count(15)
                 expect(page.locator("#posSaleTools #posHeld")).to_be_visible()

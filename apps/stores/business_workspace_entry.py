@@ -79,7 +79,9 @@ def home(request):
     business = rows.filter(pk=workspace.business_id).first()
     if business is None:
         raise PermissionDenied("Business workspace is unavailable.")
+    from apps.sales.drawers import can_monitor
     return render(request, "stores/business_workspace_home.html", {
+        "show_drawers": can_monitor(request.user, business),
         "business": business,
         "selected_workspace": workspace,
         "available_branches": selection_choices(request).exists(),

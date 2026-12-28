@@ -79,7 +79,7 @@ class StorePosTests(TestCase):
         ShiftPolicy.objects.create(business=self.business, enabled=True)
         self.assertEqual(self.post("checkout", self.data).status_code, 400)
         self.assertFalse(Sale.objects.exists())
-        opening = dict(action="shift_open", amount="200.00", key=str(uuid4()))
+        opening = dict(action="shift_open", ack=True, reference="first", amount="200.00", key=str(uuid4()))
         self.assertEqual(self.post("shift", opening).status_code, 403)
         self.allow("shift_open")
         result = self.post("shift", opening)
@@ -114,7 +114,7 @@ class StorePosTests(TestCase):
         reading["version"] = self.post("shift", {"action": "status"}).json()["version"]
         report = self.post("shift", reading).json()["report"]
         self.assertEqual(Decimal(report["Expected cash"]), expected)
-        close = dict(reading, action="shift_close", amount=str(expected - 5), key=str(uuid4()))
+        close = dict(reading, action="shift_close", mode="leave", ack=True, amount=str(expected - 5), key=str(uuid4()))
         self.assertEqual(self.post("shift", close).status_code, 403)
         self.allow("shift_close")
         state = self.post("shift", close).json()
@@ -122,8 +122,96 @@ class StorePosTests(TestCase):
         self.assertEqual(Decimal(state["history"][0]["summary"]["Variance"]), -5)
         self.assertIsNotNone(CashierShift.objects.get().closed_at)
         self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 400)
-        self.assertEqual(self.post("shift", dict(opening, key=str(uuid4()))).status_code, 200)
+        self.assertEqual(self.post("shift", dict(opening, key=str(uuid4()), reference=state["handover"]["reference"])).status_code, 200)
         self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 400)
+
+    def test_owner_can_monitor_without_taking_lease_and_review_handover(self):
+        from django.test import Client
+        from apps.stores.models import POSTerminalLease
+        from apps.stores.business_workspace_session import KEY
+        from apps.sales.models import CashierShift, ShiftEvent, ShiftPolicy
+        from django.utils import timezone
+
+        self.open_pos()
+        self.acquire()
+        self.allow("shift_open")
+        self.allow("shift_close")
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
+        previous = CashierShift.objects.create(store=self.branch, terminal=self.terminal, cashier=self.owner,
+                                               opening=300, counted=300, retained=200, active=None,
+                                               closed_at=timezone.now(), closed_by=self.owner, recipient="Owner")
+        url = reverse("sales:cash_drawers")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        observer = Client()
+        observer.force_login(self.owner)
+        observer.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        workspace = observer.session[KEY]
+        lease = POSTerminalLease.objects.values().get(terminal=self.terminal)
+        self.assertContains(observer.get(reverse("stores:business_workspace_home")), url)
+        dashboard = observer.get(url)
+        self.assertContains(dashboard, "Main till")
+        self.assertContains(dashboard, "Second till")
+        self.assertNotContains(observer.get(url, {"branch": self.branch.pk}), "Second till")
+        self.assertEqual(observer.get(url, {"branch": "9999999"}).status_code, 403)
+        self.assertEqual(observer.session[KEY], workspace)
+        self.assertEqual(POSTerminalLease.objects.values().get(terminal=self.terminal), lease)
+        state = self.post("shift", {"action": "status"}).json()["handover"]
+        self.assertEqual(state["balance"], "200.00")
+        opening = dict(action="shift_open", key=str(uuid4()), reference=state["reference"])
+        self.assertEqual(self.post("shift", opening).status_code, 400)
+        self.assertTrue(self.post("shift", dict(opening, received="190", note="Counted twice")).json()["review"])
+        self.assertFalse(CashierShift.objects.filter(active=True).exists())
+        event = ShiftEvent.objects.get(operation="recount")
+        decision = dict(event=event.pk, revision=workspace["revision"], decision="accept", note="Verified in person")
+        review = reverse("sales:drawer_review")
+        self.assertContains(observer.get(url), "Counted twice")
+        self.assertEqual(self.client.post(review, decision).status_code, 403)
+        self.assertEqual(observer.post(review, dict(decision, revision="old")).status_code, 403)
+        self.assertEqual(observer.post(review, decision).status_code, 302)
+        self.assertEqual(observer.post(review, decision).status_code, 403)
+        opening.update(ack=True, key=str(uuid4()))
+        self.assertEqual(self.post("shift", opening).status_code, 400)
+        opening["reference"] = self.post("shift", {"action": "status"}).json()["handover"]["reference"]
+        current = self.post("shift", opening).json()
+        shift = CashierShift.objects.get(active=True)
+        self.assertEqual((shift.previous, shift.received, shift.opening), (previous, 190, 190))
+        self.assertContains(observer.get(url), "Expected cash")
+        close = dict(action="shift_close", key=str(uuid4()), amount="190", shift=shift.pk,
+                     version=current["version"], mode="retain", portion="50", ack=True)
+        self.assertEqual(self.post("shift", close).status_code, 403)
+        self.allow("cash_out")
+        self.assertEqual(self.post("shift", close).status_code, 400)
+        close["recipient"] = "Owner"
+        self.assertEqual(self.post("shift", dict(close, portion="191")).status_code, 400)
+        self.assertEqual(self.post("shift", dict(close, ack=False)).status_code, 400)
+        state = self.post("shift", close).json()
+        self.assertEqual(state["report"]["Collected at close"], "140")
+        self.assertEqual(state["handover"]["balance"], "50")
+        self.assertContains(observer.get(url), "Collection recipient")
+        self.assertEqual(self.post("shift", dict(opening, reference=state["handover"]["reference"],
+                                                key=str(uuid4()), amount="20")).status_code, 200)
+        self.assertEqual(CashierShift.objects.get(active=True).opening, 70)
+
+    def test_legacy_shift_requires_physical_count(self):
+        from apps.sales.models import CashierShift, ShiftPolicy
+        from django.utils import timezone
+        self.open_pos()
+        self.acquire()
+        self.allow("shift_open")
+        self.allow("shift_close")
+        self.allow("cash_out")
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
+        CashierShift.objects.create(store=self.branch, terminal=self.terminal, cashier=self.staff,
+                                    opening=80, counted=80, active=None, closed_at=timezone.now())
+        state = self.post("shift", {"action": "status"}).json()["handover"]
+        self.assertIsNone(state["balance"])
+        opening = dict(action="shift_open", key=str(uuid4()), ack=True, reference=state["reference"])
+        self.assertEqual(self.post("shift", opening).status_code, 400)
+        current = self.post("shift", dict(opening, received="25")).json()
+        self.assertEqual(CashierShift.objects.get(active=True).opening, 25)
+        close = dict(action="shift_close", key=str(uuid4()), amount="25", shift=current["shift"],
+                     version=current["version"], mode="all", recipient="Owner", ack=True)
+        self.assertEqual(self.post("shift", close).json()["handover"]["balance"], "0")
 
     def test_shift_isolation_and_policy(self):
         from apps.sales.models import CashierShift, ShiftPolicy

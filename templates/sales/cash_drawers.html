@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Cash Drawers · {{ business.code }}{% endblock %}
+{% block heading %}Cash Drawers{% endblock %}
+{% block heading_detail %}<p class="mb-0">{{ business.business_name }} · {{ business.code }}</p>{% endblock %}
+{% block heading_actions %}<a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_home' %}">All Applications</a>{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center flex-wrap gap-3 mb-3">
+  <div class="me-auto"><h2 class="h5 mb-1">Terminal balances</h2>
+    <div class="small text-body-secondary">Updated {{ as_of|date:"M j, Y · H:i:s" }} · Open amounts are expected cash. Closed amounts show cash left for handover.</div>
+  </div>
+  <form method="get" class="d-flex gap-2">
+    <select class="form-select" name="branch" aria-label="Filter drawers by branch">
+      <option value="">All branches</option>
+      {% for branch in branches %}<option value="{{ branch.pk }}" {% if branch.pk|stringformat:"s" == selected %}selected{% endif %}>{{ branch.name }} ({{ branch.code }})</option>{% endfor %}
+    </select>
+    <button class="btn btn-outline-primary text-nowrap"><i class="fa-solid fa-rotate me-1"></i>Refresh</button>
+  </form>
+</div>
+{% if not tracking %}<p class="alert alert-warning">Shift tracking is off. Historical balances may differ from the cash now in each drawer.</p>{% endif %}
+<div class="row g-3 mb-4">
+{% for row in rows %}
+  <div class="col-12 col-xl-6">
+    <article class="card h-100"><div class="card-body">
+      <div class="d-flex justify-content-between align-items-start gap-2">
+        <div><div class="small text-body-secondary">{{ row.terminal.store.name }} · {{ row.terminal.store.code }}</div>
+          <h3 class="h5">{{ row.terminal.name }} · {{ row.terminal.code }}</h3></div>
+        <span class="badge {% if row.pending %}text-bg-warning{% elif row.last.active %}text-bg-success{% else %}text-bg-secondary{% endif %}">{{ row.state }}</span>
+      </div>
+      {% if not row.terminal.is_active %}<div class="text-warning">Inactive terminal</div>{% endif %}
+      <div class="fs-3 fw-bold">{% if row.balance != None %}{{ row.terminal.store.currency_symbol }}{{ row.balance|floatformat:"2g" }}{% else %}—{% endif %}</div>
+      {% if row.last %}<p class="small">{% if row.last.active %}Current cashier{% else %}Last cashier{% endif %} · {{ row.last.cashier.username }} · Shift #{{ row.last.pk }}</p>{% endif %}
+      {% if row.pending %}
+        <details class="p-3 border rounded mb-3"><summary class="fw-semibold">Review reported count · {{ row.pending.amount|floatformat:"2g" }}</summary>
+          <p class="small mt-2">{{ row.pending.actor.username }} · {{ row.pending.note }}</p>
+          <p class="small">Verify the physical cash before choosing the balance for the next cashier. This does not open a shift.</p>
+          <form action="{% url 'sales:drawer_review' %}" method="post">{% csrf_token %}
+            <input type="hidden" name="revision" value="{{ revision }}"><input type="hidden" name="event" value="{{ row.pending.pk }}">
+            <label class="d-block mb-2">Review notes<input class="form-control" name="note" required maxlength="240"></label>
+            <button class="btn btn-primary btn-sm" name="decision" value="accept">Accept reported count</button>
+            <button class="btn btn-outline-secondary btn-sm" name="decision" value="recount">Keep previous balance</button>
+          </form>
+        </details>
+      {% endif %}
+      {% for label, amount in row.totals.items %}<div class="d-flex justify-content-between small py-1 border-top"><span>{{ label }}</span><strong>{{ amount|floatformat:"2g" }}</strong></div>{% endfor %}
+      {% if row.history %}<details class="mt-2"><summary>Recent shifts</summary>
+        {% for shift in row.history %}<div class="small py-2 border-top">
+          <strong>#{{ shift.pk }} · {{ shift.cashier.username }}</strong> · {{ shift.opened_at|date:"M j H:i" }}
+          {% if shift.received != None %}<div>Accepted {{ shift.received|floatformat:"2g" }} · Opening {{ shift.opening|floatformat:"2g" }}</div>{% endif %}
+          {% if shift.closed_at %}<div>Closed {{ shift.closed_at|date:"M j H:i" }} by {{ shift.closed_by.username }}</div>
+          {% for label, amount in shift.summary.items %}<div class="d-flex justify-content-between"><span>{{ label }}</span><span>{{ amount|floatformat:"2g" }}</span></div>{% endfor %}
+          {% if shift.recipient %}<div>Collection recipient · {{ shift.recipient }}</div>{% endif %}{% endif %}
+        </div>{% endfor %}
+      </details>{% endif %}
+    </div></article>
+  </div>
+{% empty %}<p>No terminals in this selection.</p>{% endfor %}
+</div>
+{% if page.has_previous %}<a href="?branch={{ selected }}&amp;page={{ page.previous_page_number }}">Previous terminals</a>{% endif %}
+{% if page.has_next %}<a href="?branch={{ selected }}&amp;page={{ page.next_page_number }}">Next terminals</a>{% endif %}
+<h2 class="h5 mt-4">Latest drawer events</h2>
+<div class="card table-responsive"><table class="table mb-0 align-middle">
+  <thead><tr><th>Time</th><th>Branch / Terminal</th><th>Operator</th><th>Activity</th><th class="text-end">Amount</th><th>Remarks</th></tr></thead>
+  <tbody>{% for event in events %}<tr><td>{{ event.created_at|date:"M j H:i" }}</td><td>{{ event.shift.store.name }} · {{ event.shift.terminal.code }}</td>
+  <td>{{ event.actor.username }}</td><td>{{ event.display }} · #{{ event.shift_id }}</td>
+  <td class="text-end">{{ event.shift.store.currency_symbol }}{{ event.amount|floatformat:"2g" }}</td><td>{{ event.note|default:"—" }}</td></tr>
+  {% empty %}<tr><td colspan="6">No drawer events recorded.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}
