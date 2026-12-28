@@ -22,7 +22,7 @@ from apps.core.tables import Column, choice_filter
 from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines, paginate
 from apps.core.exporting import export_response
 
-from . import reporting, services
+from . import monitor, reporting, services
 from .forms import AdjustForm, CountForm, TransferForm
 from .models import StockCount, StockCountItem, StockMovement, StockTransfer, StockTransferItem
 from .selectors import expiring_levels, inventory_valuation, matching_stock, variant_stock_total
@@ -83,6 +83,11 @@ def overview(request):
             categories = categories.filter(business_entity_id=request.inventory_overview_workspace.business_id)
         categories = categories.filter(pk__in=variants.order_by().values("product__category_id"))
         _selected(request, "category", categories)
+    if "monitor" in request.GET:
+        if not pilot or not store_inventory.enabled():
+            raise PermissionDenied
+        return monitor.dashboard(request, allowed_stores.get(pk=store_id), variants, allowed, scope, wh_id,
+                                 _visible_transfers)
     qs = (variants.select_related("product", "product__category", "product__base_unit")
           .annotate(qty=variant_stock_total(warehouses=scope))
           .annotate(state=Case(When(qty__lte=0, then=Value("Out of stock")),
@@ -153,6 +158,8 @@ def overview(request):
         return reporting.stock_file(request.GET["format"], qs, cost)
     adjust = store_inventory.visible(request.user, workspace, "inventory:adjust") if full else False
     if full:
+        toolbar.insert(0, {"url": "inventory:overview", "label": "Inventory monitor",
+                           "icon": "fa-chart-line", "query": "?monitor=stock" + (f"&warehouse={wh_id}" if wh_id else "")})
         review = store_inventory.visible(request.user, workspace, "inventory:movement_list")
         if _selected(request, "detail", qs):
             return reporting.balances(request, get_object_or_404(qs, pk=request.GET["detail"]),

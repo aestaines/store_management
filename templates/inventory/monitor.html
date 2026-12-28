@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Inventory monitor · {{ branch.name }}{% endblock %}
+{% block heading %}Inventory monitor{% endblock %}
+{% block heading_detail %}<p class="mb-0">{{ branch.name }} · {{ branch.code }}</p>{% endblock %}
+{% block heading_actions %}
+<a class="btn btn-light btn-sm" href="{% url 'inventory:overview' %}{% if selected %}?warehouse={{ selected }}{% endif %}">Stock overview</a>
+{% endblock %}
+{% block content %}
+<form class="row g-2 align-items-center mb-3" method="get">
+  <input type="hidden" name="monitor" value="{{ tab }}">
+  <div class="col-12 col-md-4">
+    <select class="form-select" name="warehouse" aria-label="Location">
+      <option value="">All branch locations</option>
+      {% for w in warehouses %}<option value="{{ w.pk }}" {% if w.pk|stringformat:"s" == selected %}selected{% endif %}>{{ w.name }} · {{ w.code }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-12 col-md-4"><input class="form-control" name="q" value="{{ q }}" type="search" placeholder="Search product or SKU" aria-label="Product or SKU"></div>
+  <div class="col-auto"><button class="btn btn-primary">Apply</button> <a href="?monitor={{ tab }}" class="btn btn-outline-secondary">Reset</a></div>
+  <div class="col-auto ms-auto small text-body-secondary">Updated {{ updated|date:"M j, H:i:s" }} <a href="{% querystring %}">Refresh</a></div>
+</form>
+<nav class="d-flex flex-wrap gap-2 mb-3" aria-label="Inventory alerts">
+  {% for key, label, count in tabs %}
+    <a href="{% querystring monitor=key page=None %}" class="btn btn-sm {% if key == tab %}btn-primary{% else %}btn-outline-secondary{% endif %}" {% if key == tab %}aria-current="page"{% endif %}>
+      {{ label }} <span class="badge {% if count and key == 'expired' or count and key == 'out' %}text-bg-danger{% elif count and key == 'low' or count and key == 'soon' %}text-bg-warning{% else %}text-bg-light{% endif %}">{{ count }}</span>
+    </a>
+  {% endfor %}
+</nav>
+<div class="card card-body">
+{% if tab == "pending" %}
+  <p class="small text-body-secondary">Pending and in-transit transfers involving the selected locations. Completed transfers are in the transfer history.</p>
+  <div class="table-responsive"><table class="table align-middle">
+    <thead><tr><th>Transfer</th><th>Created</th><th>From</th><th>To</th><th>Status</th></tr></thead>
+    <tbody>{% for t in page_obj %}
+      <tr><td>{{ t }}</td><td>{{ t.created_at|date:"M j, Y H:i" }}</td><td>{{ t.from_warehouse.store.name }} · {{ t.from_warehouse.name }}</td><td>{{ t.to_warehouse.store.name }} · {{ t.to_warehouse.name }}</td><td>{% if t.status == "pending" %}Pending{% else %}In transit{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="5" class="text-center py-4">No pending transfers.</td></tr>{% endfor %}</tbody>
+  </table></div>
+{% elif tab == "expired" or tab == "soon" %}
+  <p class="small text-body-secondary">Positive balances by lot and location. Items expiring today remain sellable today.</p>
+  <div class="table-responsive"><table class="table align-middle">
+    <thead><tr><th>Expiry</th><th>Product</th><th>Batch</th><th>Location</th><th class="text-end">On hand</th></tr></thead>
+    <tbody>{% for lot in page_obj %}
+      <tr><td>{{ lot.batch.expiry_date|date:"M j, Y" }}</td><td>{{ lot.variant.display_name }} · {{ lot.variant.sku }}</td><td>{{ lot.batch.batch_number }}</td><td>{{ lot.warehouse.name }}</td><td class="text-end">{{ lot.quantity|floatformat:"-3" }} {{ lot.variant.product.base_unit.abbreviation }}</td></tr>
+    {% empty %}<tr><td colspan="5" class="text-center py-4">No matching lots.</td></tr>{% endfor %}</tbody>
+  </table></div>
+{% else %}
+  <p class="small text-body-secondary">Available stock for active SKUs excludes expired lots and held quantities. Low stock means a positive balance at or below the reorder level.</p>
+  <div class="table-responsive"><table class="table table-hover align-middle text-end text-nowrap">
+    <thead><tr><th class="text-start">Product / SKU</th><th>Unit</th><th>Held</th><th>Available</th><th>Reorder at</th>{% if movement %}<th>Net sold · {{ window }}d</th>{% endif %}<th>Suggested order</th><th>Stock</th></tr></thead>
+    <tbody>{% for r in page_obj %}
+      <tr>
+        <td class="text-start"><a href="{% url 'inventory:overview' %}?detail={{ r.pk }}{% if selected %}&amp;warehouse={{ selected }}{% endif %}">{{ r.variant.display_name }}</a><div class="small text-body-secondary">{{ r.variant.sku }}</div></td>
+        <td>{{ r.variant.product.base_unit.abbreviation }}</td><td>{{ r.held|floatformat:"-3" }}</td><td class="fw-semibold">{{ r.available|floatformat:"-3" }}</td>
+        <td>{{ r.variant.product.reorder_level|floatformat:"-3" }}</td>
+        {% if movement %}<td>{{ r.sold|floatformat:"-3" }}</td>{% endif %}
+        <td>{% if r.order %}<strong>{{ r.order|floatformat:"-3" }}</strong>{% else %}—{% endif %}</td>
+        <td>{% if r.state == 'out' %}<span class="badge text-bg-danger">Out of stock</span>{% elif r.state == 'low' %}<span class="badge text-bg-warning">Low</span>{% else %}<span class="badge text-bg-success">In stock</span>{% endif %}</td>
+      </tr>
+    {% empty %}<tr><td colspan="8" class="text-center py-4">No matching products.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <small class="text-body-secondary">Suggestions cover the minimum and bring stock above any positive reorder level.{% if movement %} They also target {{ cover }} days of demand using {{ window }} days of POS sales minus returns. Fastest ranks positive sales. Slowest ranks stocked items, including zero sales. Compare like units.{% endif %} Check incoming orders before purchasing.</small>
+{% endif %}
+{% include "partials/_pagination.html" %}
+</div>
+{% endblock %}

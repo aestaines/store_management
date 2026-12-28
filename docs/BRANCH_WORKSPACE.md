@@ -31,3 +31,13 @@ New registration requests remain a platform work queue. Processing a request upd
 - Compare two assigned branches with different subscriptions. Check sales trends and today's average, inventory alerts and movements, and month-to-date spending by category. Stock counts cover active products with stock records at that branch.
 - Suspend a dependency and reload. The dependent cards should disappear. Check that the original POS branch stays unchanged.
 - As new modules launch, consider late attendance by shift, payroll approvals due, purchase orders past due and delivery on-time rates. Each needs its own permission, branch filter and subscription check.
+
+## Inventory monitor
+
+Choose the operational branch, then open **Stock overview → Inventory monitor**. Use the location selector to check one warehouse or all active locations in that branch. Product and SKU searches update the tab counts. Use **Refresh** for a new snapshot. Select a product to inspect physical balances.
+
+- The stock tabs cover active SKUs, including those without a balance at the selected location. Available quantity excludes expired lots and subtracts reservations. Zero and negative balances are out of stock. Positive balances at or below the product reorder level are low.
+- With movement access, the monitor ranks the last 30 local calendar days of POS sales minus customer returns in base units. Fastest moving ranks positive net sales from highest to lowest. Slowest moving ranks SKUs still available from lowest to highest, including items with no sales. Compare products with similar units.
+- Suggested orders target the largest of the minimum stock level, the first sellable increment above a positive reorder level, and 14 days of average net demand if movement access is granted. Quantities round up to whole units or thousandths for fractional units. Check outstanding orders, lead times and incoming transfers before buying. No purchase or stock change occurs.
+- Expiry access adds positive lots grouped by batch and location. The upcoming window includes today through day 30. A lot expiring today remains sellable today.
+- Transfer access adds pending and in-transit records involving the selection and visible at both ends. Standard transfers complete immediately and appear in transfer history.

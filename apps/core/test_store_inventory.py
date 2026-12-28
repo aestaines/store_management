@@ -3,7 +3,7 @@ from io import StringIO
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from apps.inventory.models import StockCount, StockLevel, StockTransfer
@@ -51,6 +51,73 @@ class StoreInventoryTests(TestCase):
         JobPositionPageAccess.objects.update_or_create(
             position=self.position, page=self.pages[route], defaults={"is_allowed": True})
         return JobPositionCapability.objects.create(position=self.position, capability=self.caps[route])
+
+    def test_stock_monitor_scope_permissions_and_availability(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.inventory.models import Batch, StockReservation, StockMovement
+        from apps.core.utils import day_start
+
+        self.assertContains(self.client.get(self.url), "?monitor=stock")
+        today = timezone.localdate()
+        def report(tab, **filters):
+            return self.client.get(self.url, {"monitor": tab, **filters})
+
+        product = self.variant.product
+        product.reorder_level = 3
+        product.save()
+        for days, qty in ((-1, 90), (0, 2), (30, 1), (31, 1)):
+            batch = Batch.objects.create(variant=self.variant, batch_number=f"LOT-{days}",
+                                         expiry_date=today + timedelta(days=days))
+            StockLevel.objects.create(warehouse=self.warehouse, variant=self.variant, batch=batch, quantity=qty)
+        hold = StockReservation.objects.create(warehouse=self.warehouse, variant=self.variant, quantity=4,
+                                               reference_type="hold", reference_id="1")
+        response = report("low")
+        self.assertContains(response, "PIL-LOCAL")
+        self.assertNotContains(response, "PIL-FOREIGN")
+        self.assertNotContains(response, "Net sold")
+        self.assertNotContains(response, "Expired lots")
+        row = response.context["page_obj"][0]
+        self.assertEqual((row["available"], row["order"]), (3, 1))
+        self.assertEqual(report("stock", warehouse=self.sibling_warehouse.pk).status_code, 403)
+        self.assertEqual(report("stock", format="csv").status_code, 403)
+        for tab in ("expired", "soon", "pending", "fast", "slow"):
+            self.assertEqual(report(tab).status_code, 403)
+        self.grant_tool("inventory:expiry")
+        self.assertContains(report("expired"), "LOT--1")
+        upcoming = report("soon")
+        self.assertContains(upcoming, "LOT-0")
+        self.assertContains(upcoming, "LOT-30")
+        self.assertNotContains(upcoming, "LOT-31")
+        grant = self.grant_tool("inventory:movement_list")
+        self.assertContains(report("slow"), "PIL-LOCAL")
+        for days, qty, wh in ((29, -35, self.warehouse), (30, -60, self.warehouse),
+                              (1, 5, self.warehouse), (2, -99, self.sibling_warehouse)):
+            move = StockMovement.objects.create(warehouse=wh, variant=self.variant, quantity=qty, balance_after=1,
+                                                movement_type="pos_sale" if qty < 0 else "customer_return")
+            StockMovement.objects.filter(pk=move.pk).update(created_at=day_start(today - timedelta(days=days)))
+        fast = report("fast").context["page_obj"][0]
+        self.assertEqual((fast["sold"], fast["order"]), (30, 11))
+        grant.delete()
+        self.assertEqual(report("fast").status_code, 403)
+        hold.quantity = 7
+        hold.save()
+        self.assertContains(report("out"), "PIL-LOCAL")
+        self.assertNotContains(report("out", q="absent"), "PIL-LOCAL")
+        self.assertEqual(report("order").context["page_obj"][0]["order"], 4)
+        self.page_grant.delete()
+        self.assertEqual(report("stock").status_code, 403)
+
+    def test_inventory_monitor_pending_transfer_scope(self):
+        self.grant_tool("inventory:transfer_list")
+        for state in ("pending", "in_transit", "completed", "cancelled"):
+            StockTransfer.objects.create(from_warehouse=self.warehouse, to_warehouse=self.sibling_warehouse,
+                                         number="TR-" + state, status=state)
+        response = self.client.get(self.url, {"monitor": "pending"})
+        self.assertContains(response, "TR-pending")
+        self.assertContains(response, "TR-in_transit")
+        self.assertNotContains(response, "TR-completed")
+        self.assertNotContains(response, "TR-cancelled")
 
     def test_tools_are_independent_of_overview_and_require_both_grants(self):
         self.page_grant.delete()
@@ -323,3 +390,14 @@ class StoreInventoryTests(TestCase):
         response = self.client.get(reverse("inventory:overview"))
         self.assertNotContains(response, self.variant.product.name)
         self.assertNotContains(response, unit.abbreviation)
+
+
+class ReorderSuggestionTests(SimpleTestCase):
+    def test_increment_and_no_demand(self):
+        from decimal import Decimal as D
+        from apps.inventory.monitor import suggestion
+
+        self.assertEqual(suggestion(D(0), D(0), D(0), D(0), True), 0)
+        self.assertEqual(suggestion(D(0), D("2.5"), D(0), D(0), False), 3)
+        self.assertEqual(suggestion(D("0.1"), D(0), D(0), D(1), True), D("0.367"))
+        self.assertEqual(suggestion(D("2"), D(3), D(12), D(0), False), 10)
