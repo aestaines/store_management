@@ -342,3 +342,13 @@ Use **Shift # → Shift details** during checkout for the current shift and up t
 - Both tables show newest first and offer 10, 25, 50 or 100 rows. Date ranges include both endpoints in local time. The original **Reconciliation history** still filters by closing date.
 
 The primary owner can filter across the selected business. In the POS Terminal permission editor, **View all shifts and drawer events in the selected branch** gives reviewers read-only access, including operator and cashier filters. It can be granted without reserving a terminal. Cashiers with POS access and **View X-reading and shift history** see their own shifts and only their own actions on those shifts unless granted branch review access.
+
+## Live POS
+
+Open **All Applications → Live POS** to monitor terminals without reserving one. The primary owner can also open it from **Cash Drawers** and filter by branch. Personnel with **View all shifts and drawer events in the selected branch** can monitor only that branch. Personal shift history access alone does not grant monitoring access.
+
+The totals cover all terminals in the selection, including inactive terminals. Each page shows up to 25. Open shifts include shifts in reconciliation. Active collections include requests awaiting acceptance and pickups in progress. A collection can involve a closed drawer, so the counts can overlap.
+
+Cash sales and expected cash cover each open shift, including overnight shifts. Expected cash starts with opening cash, adds cash sales and cash in, then subtracts cash out, refunds and completed pickups. A dash means there is no open shift. Check **Cash Drawers** for retained balances. Select the terminal for shift history or the shift number for its drawer events.
+
+The visible page checks for changes every 15 seconds. Check the update time if a connection fails. Use **Refresh** to retry immediately. Reload after switching workspaces.

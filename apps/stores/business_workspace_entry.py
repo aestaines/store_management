@@ -86,9 +86,10 @@ def home(request):
     from apps.sales.pickups import assignments
     from apps.sales.collection_reviews import alert
     owner = can_monitor(request.user, business)
+    history = "owner" if owner else access(request.user, workspace)
     return render(request, "stores/business_workspace_home.html", {
         "show_drawers": owner,
-        "show_history": owner or access(request.user, workspace),
+        "show_history": history, "show_live_pos": history in ("owner", "branch"),
         "drawer_alerts": alerts(business) if owner else [],
         "review_count": alert(request.user, business, workspace, owner),
         "assigned_pickups": assignments(request.user, business, workspace),

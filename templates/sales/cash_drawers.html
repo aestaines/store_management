@@ -8,6 +8,7 @@
   <div class="me-auto"><h2 class="h5 mb-1">Terminal balances</h2>
     <div class="small text-body-secondary">Updated {{ as_of|date:"M j, Y · H:i:s" }} · Open amounts are expected cash. Closed amounts show cash left for handover.</div>
   </div>
+  <a class="btn btn-primary" href="{% url 'sales:live_pos' %}?branch={{ selected }}">Live POS</a>
   <a class="btn btn-outline-primary" href="{% url 'sales:drawer_activity' %}?branch={{ selected }}">Shift &amp; drawer history</a>
   <form method="get" class="d-flex gap-2">
     <select class="form-select" name="branch" aria-label="Filter drawers by branch">

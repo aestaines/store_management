@@ -71,7 +71,10 @@ class RestrictedPersonnelMiddleware:
         from apps.core import store_sales, store_purchasing
         sales_read = store_sales.enabled() and name in store_sales.ROUTES
         from apps.core import store_pos
-        pos_route = store_pos.enabled() and (name in store_pos.ROUTES or name in {"sales:cash_collections", "sales:collection_reviews", "sales:drawer_pickup", "sales:drawer_activity"})
+        pos_route = store_pos.enabled() and (name in store_pos.ROUTES or name in {
+            "sales:cash_collections", "sales:collection_reviews", "sales:drawer_pickup",
+            "sales:drawer_activity", "sales:live_pos",
+        })
         purchasing = store_purchasing.enabled() and name in store_purchasing.ROUTES
         from apps.core import store_customers
         customers = store_customers.enabled() and name in store_customers.ROUTES

@@ -135,6 +135,39 @@ class StorePosTests(TestCase):
         self.start_count(retry)
         self.assertEqual(self.post("shift", retry).status_code, 400)
 
+    def test_live_pos_access_refresh_and_cash(self):
+        from apps.sales.models import CashierShift, DrawerPickup
+        from apps.stores.models import POSTerminalLease
+        from apps.stores.business_workspace_session import KEY
+
+        url = reverse("sales:live_pos")
+        owner, revision, _ = self.pickup_owner()
+        shift = CashierShift.objects.create(terminal=self.terminal, store=self.branch, cashier=self.staff, opening=200)
+        shift.events.create(actor=self.staff, operation="cash_in", key=uuid4(), amount=25)
+        DrawerPickup.objects.create(terminal=self.terminal, source=shift, collector=self.owner, standalone=False)
+        result = owner.get(url)
+        self.assertContains(result, "Second till")
+        self.assertContains(result, "Requested")
+        self.assertContains(result, "225.00")
+        self.assertEqual(result.context["counts"], {"total": 2, "opened": 1, "pickups": 1})
+        shift.events.create(actor=self.staff, operation="begin_close", key=uuid4(), amount=0)
+        partial = owner.get(url, {"branch": self.branch.pk}, HTTP_X_POS_WORKSPACE=revision)
+        self.assertContains(partial, "Reconciling")
+        self.assertNotContains(partial, "Second till")
+        self.assertNotContains(partial, "pos-panel")
+        self.assertEqual(owner.get(url, HTTP_X_POS_WORKSPACE="stale").status_code, 403)
+        self.assertEqual(owner.get(url, {"branch": "999999"}).status_code, 403)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        JobPositionPageAccess.objects.create(position=self.position, page=self.pos_page, is_allowed=True)
+        grant = self.allow("branch_history")
+        self.assertContains(self.client.get(reverse("stores:business_workspace_home")), url)
+        self.assertContains(self.client.get(url), "Main till")
+        self.assertNotContains(self.client.get(url), "Second till")
+        self.assertEqual(self.client.get(url, {"branch": self.sibling.pk}).status_code, 403)
+        grant.delete()
+        self.assertEqual(self.client.get(url, HTTP_X_POS_WORKSPACE=self.client.session[KEY]["revision"]).status_code, 403)
+        self.assertFalse(POSTerminalLease.objects.exists())
+
     def test_activity_history_filters_and_read_only_branch_access(self):
         from django.utils import timezone
         from apps.sales.models import CashierShift, ShiftEvent, ShiftPolicy
@@ -240,6 +273,10 @@ class StorePosTests(TestCase):
         self.assertEqual(sale.shift_id, state["shift"])
         self.assertTrue(self.post("checkout", self.data).json()["duplicate"])
         expected = Decimal("209.75") + sale.total
+        owner, _, _ = self.pickup_owner()
+        live = owner.get(reverse("sales:live_pos"), {"branch": self.branch.pk}).context["page"][0]
+        self.assertEqual(live.cash, sale.total)
+        self.assertEqual(Decimal(live.expected), expected)
         reading = dict(action="shift_read", shift=state["shift"], version=state["version"])
         self.assertEqual(self.post("shift", reading).status_code, 403)
         self.allow("shift_read")

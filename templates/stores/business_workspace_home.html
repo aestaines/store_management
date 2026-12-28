@@ -2,7 +2,7 @@
 {% block title %}{{ business.code }} · {{ business.registered_name }}{% endblock %}
 {% block heading %}{{ business.code }}{% endblock %}
 {% block heading_detail %}<p class="mb-0">{{ business.registered_name }} · Business workspace</p>{% endblock %}
-{% block heading_actions %}{% if show_history %}<a class="btn btn-light btn-sm me-2" href="{% url 'sales:drawer_activity' %}">Shift &amp; drawer history</a>{% endif %}{% if show_drawers %}<a class="btn btn-light btn-sm me-2" href="{% url 'sales:cash_drawers' %}"><i class="fa-solid fa-cash-register me-1"></i>Cash Drawers</a>{% endif %}<a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_choose' %}"><i class="fa-solid fa-building me-1"></i>Change business</a>{% endblock %}
+{% block heading_actions %}{% if show_live_pos %}<a class="btn btn-light btn-sm me-2" href="{% url 'sales:live_pos' %}">Live POS</a>{% endif %}{% if show_history %}<a class="btn btn-light btn-sm me-2" href="{% url 'sales:drawer_activity' %}">Shift &amp; drawer history</a>{% endif %}{% if show_drawers %}<a class="btn btn-light btn-sm me-2" href="{% url 'sales:cash_drawers' %}"><i class="fa-solid fa-cash-register me-1"></i>Cash Drawers</a>{% endif %}<a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_choose' %}"><i class="fa-solid fa-building me-1"></i>Change business</a>{% endblock %}
 {% block content %}
 {% if show_drawers %}{% include "sales/_drawer_alerts.html" with revision=selected_workspace.revision selected="" %}{% endif %}
 {% for pickup in assigned_pickups %}
