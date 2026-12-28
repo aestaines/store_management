@@ -304,7 +304,10 @@
           '<div class="d-flex gap-2"><button type="button" class="btn btn-outline-secondary" data-op="back">Back</button>' +
           '<button class="btn btn-primary flex-fill" type="submit">' + shiftActions[action] + '</button></div></form>';
       } else {
-        if (s.report) html += '<div class="mb-3">' + statement(s.report) + '</div>';
+        if (s.report) html += '<div class="mb-3"><div id="shiftReading"><h5>Shift X-reading #' + s.shift +
+          '</h5><p>' + esc(s.branch || '') + ' · ' + esc(activeTerminal.code) + ' · ' + esc(s.cashier) +
+          '<br>' + esc(s.read_at || '') + '</p>' + statement(s.report) +
+          '</div><button class="btn btn-outline-primary w-100 mt-2" data-op="print_x">Print X-reading</button></div>';
         if (s.enabled) {
           if (s.handover?.pending) html += '<p class="alert alert-warning">Count sent to the owner. Refresh after review to accept the drawer.</p>';
           else if (s.handover?.balance != null) html += '<p>Ready for handover · <strong>' + esc(shiftMoney(s.handover.balance)) + '</strong></p>';
@@ -409,6 +412,22 @@
     }
     if (op === 'edit_count') return countScreen(finalRequest);
     if (op === 'finalize') return sendShift('shift_close', true, finalRequest);
+    if (op === 'print_x') {
+      const frame = document.createElement('iframe');
+      frame.title = 'Shift X-reading';
+      frame.style.cssText = 'position:fixed;width:1px;height:1px;left:-10000px;border:0';
+      document.body.append(frame);
+      const doc = frame.contentDocument;
+      const style = doc.createElement('style');
+      style.textContent = '@page{margin:4mm}body{font:12px monospace;margin:0}h5{font-size:15px}' +
+        '.d-flex{display:flex;justify-content:space-between;border-bottom:1px dashed #aaa;padding:4px 0;gap:6px}';
+      doc.head.append(style);
+      doc.body.append($('shiftReading').cloneNode(true));
+      frame.contentWindow.addEventListener('afterprint', () => frame.remove(), {once:true});
+      setTimeout(() => frame.remove(), 120000);
+      frame.contentWindow.print();
+      return;
+    }
     if (op === 'print') return window.print();
     if (op === 'return') {
       $('shiftContent').replaceChildren();

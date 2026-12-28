@@ -289,7 +289,8 @@ def dispatch(request):
         refunds = [{"id": row.pk, "number": row.returned.number, "sale": row.returned.sale.number,
                     "amount": str(row.returned.refund_amount)}
                    for row in payable(scope).select_related("returned__sale").order_by("pk")]
-    return JsonResponse({"refunds": refunds, "closing": closing, "closed": closing_receipt,
+    return JsonResponse({"read_at": timezone.localtime().strftime("%Y-%m-%d %H:%M:%S"),
+                         "branch": store.name, "refunds": refunds, "closing": closing, "closed": closing_receipt,
                          "sales_count": shift.sale_set.count() if mine or (owner and shift) else 0,
                          "handover": transfer if enabled and not shift and "shift_open" in rights else None,
                          "owner": owner, "enabled": enabled, "mine": mine, "rights": sorted(rights),

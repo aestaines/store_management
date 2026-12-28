@@ -217,6 +217,81 @@ class StorePosTests(TestCase):
         self.assertEqual(self.post("shift", dict(opening, key=str(uuid4()), reference=state["handover"]["reference"])).status_code, 200)
         self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 400)
 
+    def test_terminal_readings_snapshot_close_and_preserve_custody(self):
+        from decimal import Decimal
+        from django.test import Client
+        from django.utils import timezone
+        from apps.sales.models import CashierShift, Payment, ShiftEvent, TerminalReading
+        from apps.sales.shifts import handover
+        from apps.stores.models import POSTerminalLease
+
+        self.open_pos()
+        self.acquire()
+        url = reverse("sales:terminal_readings", args=[self.terminal.pk])
+        self.assertEqual(self.client.get(url).status_code, 403)
+        owner = Client()
+        owner.force_login(self.owner)
+        owner.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        lease = POSTerminalLease.objects.values().get(terminal=self.terminal)
+        self.assertContains(owner.get(url), "No tracked shifts")
+        first = CashierShift.objects.create(terminal=self.terminal, store=self.branch, cashier=self.owner,
+                                            opening=100, retained=100, counted=125, active=None,
+                                            closed_at=timezone.now(), summary={"Variance": "-5.00"})
+        second = CashierShift.objects.create(terminal=self.terminal, store=self.branch, cashier=self.staff,
+                                             opening=100, previous=first, received=100)
+        sibling = CashierShift.objects.create(terminal=self.other_till, store=self.sibling,
+                                             cashier=self.staff, opening=65)
+        for row, cash, card in ((first, 30, 10), (second, 20, 5)):
+            sale = Sale.objects.create(terminal=self.terminal, store=self.branch, warehouse=self.warehouse,
+                                       shift=row, cashier=row.cashier, number=f"Z-{row.pk}",
+                                       total=cash + card, subtotal=cash + card)
+            Payment.objects.create(sale=sale, method="cash", amount=cash, tendered=100)
+            Payment.objects.create(sale=sale, method="credit_card", amount=card)
+        ShiftEvent.objects.create(shift=second, operation="cash_refund", amount=7, actor=self.staff, key=uuid4())
+        page = owner.get(url)
+        self.assertContains(page, "Close all active shifts first")
+        data = dict(revision=page.context["revision"], snapshot=page.context["signature"], kind="Z", confirm="yes")
+        self.assertEqual(owner.post(url, data).status_code, 409)
+        self.assertEqual(owner.post(url, dict(data, kind="X")).status_code, 302)
+        saved = TerminalReading.objects.get()
+        self.assertEqual(saved.kind, "X")
+        self.assertEqual(Decimal(saved.snapshot["sales"]), 65)
+        self.assertEqual(Decimal(saved.snapshot["net_cash"]), 43)
+        self.assertEqual(Decimal(saved.snapshot["payments"]["Credit card"]), 15)
+        self.assertFalse(saved.shifts.exists())
+        self.assertEqual(POSTerminalLease.objects.values().get(terminal=self.terminal), lease)
+        second.active = None
+        second.counted = 115
+        second.retained = 80
+        second.closed_at = timezone.now()
+        second.summary = {"Variance": "2.00"}
+        second.save()
+        self.assertEqual(owner.post(url, data).status_code, 409)
+        data["snapshot"] = owner.get(url).context["signature"]
+        self.assertEqual(owner.post(url, dict(data, confirm="no")).status_code, 403)
+        self.assertEqual(owner.post(url, dict(data, revision="stale")).status_code, 403)
+        response = owner.post(url, data)
+        self.assertEqual(response.status_code, 302)
+        report = TerminalReading.objects.get(kind="Z")
+        self.assertEqual(report.shifts.count(), 2)
+        self.assertEqual(Decimal(report.snapshot["variance"]), -3)
+        self.assertEqual(Decimal(report.snapshot["collected"]), 60)
+        self.assertEqual(Decimal(report.snapshot["short"]), 5)
+        self.assertEqual(Decimal(report.snapshot["over"]), 2)
+        self.assertContains(owner.get(response.url), "Z-reading #000001")
+        self.assertEqual(self.client.get(response.url).status_code, 403)
+        self.assertEqual(owner.post(url, data).status_code, 409)
+        sibling.refresh_from_db()
+        self.assertIsNone(sibling.z_reading_id)
+        second.refresh_from_db()
+        self.assertEqual(handover(second)["balance"], "80.00")
+        self.assertContains(owner.get(url), "No tracked shifts")
+        self.assertIsNone(saved.snapshot["rows"][-1]["retained"])
+        CashierShift.objects.create(terminal=self.terminal, store=self.branch, cashier=self.staff,
+                                    opening=80, received=80, previous=second)
+        self.assertEqual(owner.get(url).context["data"]["count"], 0)
+        self.assertEqual(owner.get(response.url).context["data"]["count"], 2)
+
     def test_owner_can_monitor_without_taking_lease_and_review_handover(self):
         from django.test import Client
         from apps.stores.models import POSTerminalLease

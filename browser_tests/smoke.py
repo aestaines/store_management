@@ -680,6 +680,8 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 self.assertEqual(page.evaluate("window.payout.refund"), 21)
                 panel.locator('[data-op="shift_read"]').click()
                 expect(panel).to_contain_text("Shift remains open")
+                expect(page.locator("#shiftReading")).to_contain_text("Shift X-reading #2")
+                expect(panel.locator('[data-op="print_x"]')).to_be_enabled()
                 expect(panel.locator(":scope > div.mb-3").filter(has_text="Expected cash")).to_contain_text("₱2,100.25")
                 panel.locator("summary").click()
                 history = panel.locator("details")

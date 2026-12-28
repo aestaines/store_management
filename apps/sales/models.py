@@ -15,7 +15,23 @@ class ShiftPolicy(models.Model):
     enabled = models.BooleanField(default=False)
 
 
+class TerminalReading(models.Model):
+    """Saved terminal report. Only a Z closes a group of shifts."""
+    terminal = models.ForeignKey("stores.POSTerminal", on_delete=models.PROTECT)
+    store = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
+    business = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
+    operator = models.ForeignKey(USER, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    kind = models.CharField(max_length=1)
+    sequence = models.PositiveIntegerField()
+    snapshot = models.JSONField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["terminal", "kind", "sequence"], name="terminal_reading_seq")]
+
+
 class CashierShift(models.Model):
+    z_reading = models.ForeignKey(TerminalReading, on_delete=models.PROTECT, null=True, related_name="shifts")
     store = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
     terminal = models.ForeignKey("stores.POSTerminal", on_delete=models.PROTECT)
     cashier = models.ForeignKey(USER, on_delete=models.PROTECT)
