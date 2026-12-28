@@ -305,6 +305,7 @@
         const policy = ['enable', 'disable'].includes(action);
         const label = action === 'shift_open' ? 'Opening cash' : action === 'shift_close' ? 'Actual cash counted' : 'Amount';
         html += '<form id="shiftForm" data-no-loading><h5>' + shiftActions[action] + '</h5>' +
+          (action === 'cash_out' ? '<p class="small text-body-secondary">Use Cash refunds for pending payouts. Do not record them as Cash out.</p>' : '') +
           (policy ? '<p>This changes checkout requirements for every branch of this business. Assign shift permissions before enabling.</p>' :
             (custody ? custodyFields(s, action) : '<label class="form-label" for="shiftAmount">' + label + ' (' + esc(cfg.currency) + ')</label>' +
             '<input class="form-control form-control-lg mb-3" id="shiftAmount" type="number" min="0" step="0.01" required inputmode="decimal">') +
@@ -322,14 +323,13 @@
           else if (s.handover?.balance != null) html += '<p>Ready for handover · <strong>' + esc(shiftMoney(s.handover.balance)) + '</strong></p>';
           if (!s.shift && !s.rights.includes('shift_open')) html += '<p>Ask your administrator for permission to open a shift.</p>';
           if (s.shift && !s.mine) html += '<p>Another cashier has an open shift. Checkout is paused.</p>';
-          html += '<div class="d-grid gap-2 mb-3">';
-          for (const op of s.shift ? ['cash_in', 'cash_out', 'cash_refund', 'shift_read', 'shift_close'] : ['shift_open']) {
-            if (!s.handover?.pending && s.rights.includes(op) && (s.mine || !op.startsWith('cash_'))) {
-              html += button(op, op === 'shift_open' ? 'primary' : op === 'shift_close' ? 'outline-danger' : 'outline-primary');
-            }
+          // The selling toolbar is hidden during shift opening and owner recovery.
+          if (!s.mine && !s.handover?.pending) {
+            const actions = s.shift ? ['shift_read', 'shift_close'] : ['shift_open'];
+            const controls = actions.filter(op => s.rights.includes(op)).map(op =>
+              button(op, op === 'shift_open' ? 'primary' : op === 'shift_close' ? 'outline-danger' : 'outline-primary'));
+            if (controls.length) html += '<div class="d-grid gap-2 mb-3">' + controls.join('') + '</div>';
           }
-          html += '</div>';
-          if (s.mine) html += '<p class="small text-body-secondary">Use Cash refunds for pending payouts. Do not record them as Cash out.</p>';
           if (s.history.length) html += '<h6>Recent shifts at this terminal</h6>' + s.history.map(row =>
             '<details class="mb-2 small"><summary>#' + row.id + ' · ' + esc(row.cashier) + ' · ' + esc(row.closed) +
             '</summary>' + statement(row.summary) + '</details>').join('');
