@@ -85,8 +85,8 @@
         '</div><label id="drawerRecipientWrap" class="mb-2 w-100" hidden>Cash recipient' +
         '<select id="drawerRecipient" class="form-select mt-1"><option value="">' +
         (s.recipients?.length ? 'Choose a recipient' : 'No other authorized recipient available') + '</option>' +
-        (s.recipients || []).map(user => '<option value="' + esc(user.id) + '">' + esc(user.name) + '</option>').join('') +
-        '</select><small>Receipt stays pending until the recipient confirms the count.</small></label>';
+        (s.recipients || []).map(user => '<option value="' + esc(user.id) + '">' + esc(user.name) + (user.personal ? ' (myself · owner)' : '') + '</option>').join('') +
+        '</select><small>Choosing yourself confirms personal custody at close. Other recipients must confirm receipt separately.</small></label>';
     }
     return html + '<div class="bg-body-tertiary rounded p-3 mb-2 fw-semibold" id="drawerTotals" aria-live="polite"></div>' +
       '<label class="d-flex gap-2 mb-3"><input type="checkbox" id="drawerAck" class="form-check-input flex-shrink-0" required>' +
@@ -201,12 +201,13 @@
     $('shiftAmount').parentElement.after(tools);
   }
 
-  function reviewClose(report, fields, recipient) {
+  function reviewClose(report, fields, recipient, personal) {
     finalRequest = fields;
     showStage('Review closing count', 'Step 2 of 2 · Shift #' + shift.shift);
     $('shiftError').textContent = '';
     $('shiftContent').innerHTML = statement(report) +
-      (recipient ? '<p class="mt-2">Assign to ' + esc(recipient) + '</p>' : '') +
+      (personal ? '<p class="alert alert-info mt-2">By finalizing, I confirm I am taking personal custody of the collected cash.</p>' :
+        recipient ? '<p class="mt-2">Assign to ' + esc(recipient) + '</p>' : '') +
       '<p class="small mt-3">Finalizing closes this shift and releases the terminal immediately.</p>' +
       '<div class="d-grid gap-2"><button class="btn btn-primary" data-op="finalize">Finalize & release terminal</button>' +
       '<button class="btn btn-outline-secondary" data-op="edit_count">Edit count</button></div>';
@@ -236,7 +237,7 @@
     $('shiftError').textContent = '';
     $('shiftContent').innerHTML = '<div id="closingSummary"><h5>Shift #' + info.id + ' · ' + esc(info.terminal) +
       '</h5><p>' + esc(info.branch) + ' · ' + esc(info.cashier) + ' · ' + esc(info.time) + '</p>' +
-      statement(result.report) + (info.recipient ? '<p>Awaiting receipt by ' + esc(info.recipient) + '</p>' : '') +
+      statement(result.report) + (info.personal ? '<p>Personal custody confirmed at close.</p>' : info.recipient ? '<p>Awaiting receipt by ' + esc(info.recipient) + '</p>' : '') +
       '</div><div class="d-grid gap-2 mt-3"><button class="btn btn-primary" data-op="return">Return to terminal selection</button>' +
       '<button class="btn btn-outline-secondary" data-op="print">Print closing report</button></div>';
     $('shiftContent').querySelector('button').focus();
@@ -362,7 +363,7 @@
       const result = await post(cfg.urls.shift, {action, ...fields});
       if (terminal !== activeTerminal) return;
       if (!result.ok) throw Error(result.data.error || 'Check your permissions and refresh the shift.');
-      if (result.data.preview) return reviewClose(result.data.preview, fields, result.data.recipient);
+      if (result.data.preview) return reviewClose(result.data.preview, fields, result.data.recipient, result.data.personal);
       if (result.data.closed) return closedScreen(result.data);
       if (result.data.review) {
         shift.handover.pending = true;

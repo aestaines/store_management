@@ -629,12 +629,12 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             if (op === 'cash_refund') window.payout = JSON.parse(options.body);
                             if (op === 'begin_close') window.counting = true;
                             if (op === 'cancel_close') window.counting = false;
-                            if (op === 'review_close') return {ok:true,json:async () => ({preview:summary})};
+                            if (op === 'review_close') return {ok:true,json:async () => ({preview:summary,recipient:'Test',personal:true})};
                             if (op === 'shift_close') return {ok:true,json:async () => ({
-                                closed:{id:2,terminal:'01',branch:'Main',cashier:'Test',time:'12:00'},report:summary
+                                closed:{id:2,personal:true,recipient:'Test',terminal:'01',branch:'Main',cashier:'Test',time:'12:00'},report:summary
                             })};
                             return {ok:true, json:async () => ({enabled:true, mine:true, shift:2, cashier:'Test',
-                                closing:!!window.counting, recipients:[{id:'7',name:'Owner'}], rights:['shift_read','shift_close','cash_out','cash_refund'], report,
+                                closing:!!window.counting, recipients:[{id:'7',name:'Test',personal:true},{id:'8',name:'Collector'}], rights:['shift_read','shift_close','cash_out','cash_refund'], report,
                                 refunds:window.payout ? [] : [{id:21,number:'RET-21',sale:'POS-13',amount:'12.50'}], history:[{id:1, cashier:'Test', closed:'12:00',
                                     summary:{...summary, 'Counted cash':'2050.25', Variance:'-50.00'}}]})};
                         }
@@ -809,11 +809,14 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(page.locator("#drawerTotals")).to_contain_text("Collect ₱1,100.25 · Leave ₱1,000.00")
                 expect(page.locator("#drawerRecipient")).to_be_visible()
                 expect(page.locator("#drawerAck")).not_to_be_checked()
-                page.locator("#drawerRecipient").select_option("7")
+                page.locator("#drawerRecipient").select_option(label="Test (myself · owner)")
                 page.locator("#drawerAck").check()
                 page.locator("#shiftForm [type=submit]").click()
+                expect(panel).to_contain_text("taking personal custody")
                 panel.locator('[data-op="finalize"]').click()
                 expect(page.locator("#stageTitle")).to_have_text("Shift closed")
+                expect(panel).to_contain_text("Personal custody confirmed at close")
+                expect(panel).not_to_contain_text("Awaiting receipt")
                 expect(page.locator("#posWorkspace")).not_to_be_visible()
                 panel.locator('[data-op="return"]').click()
                 expect(page.locator("#terminalCards button")).to_be_visible()

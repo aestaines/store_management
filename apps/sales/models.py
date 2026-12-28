@@ -729,3 +729,57 @@ class CollectionReview(models.Model):
                            models.Q(approved__isnull=False, reviewer__isnull=False, decided_at__isnull=False)),
                 name="collection_decision_complete"),
         ]
+
+
+class CashDeposit(models.Model):
+    business = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
+    store = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
+    recorded_by = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    deposited_on = models.DateField()
+    account = models.CharField(max_length=80)
+    reference = models.CharField(max_length=80)
+    amount = models.DecimalField(max_digits=16, decimal_places=2)
+    voided_at = models.DateTimeField(null=True)
+    voided_by = models.ForeignKey(USER, null=True, on_delete=models.PROTECT, related_name="+")
+    void_reason = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["business", "account", "reference"], name="unique_cash_deposit_slip"),
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="deposit_positive_amount"),
+        ]
+
+
+class DepositAllocation(models.Model):
+    deposit = models.ForeignKey(CashDeposit, on_delete=models.PROTECT, related_name="allocations")
+    collection = models.ForeignKey(CashCollection, on_delete=models.PROTECT, related_name="allocations")
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    # Voids retain historical lines. NULL releases the unique slot on MariaDB.
+    active = models.BooleanField(default=True, null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["collection", "active"], name="one_active_deposit_per_collection"),
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="deposit_line_positive"),
+        ]
+
+
+class StatementCheck(models.Model):
+    """A comparison to the full bank credit, never an incremental cash movement."""
+    deposit = models.ForeignKey(CashDeposit, on_delete=models.PROTECT, related_name="checks")
+    checked_by = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="+")
+    checked_at = models.DateTimeField(auto_now_add=True)
+    posted_on = models.DateField()
+    reference = models.CharField(max_length=80)
+    credited = models.DecimalField(max_digits=16, decimal_places=2)
+    note = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(credited__gte=0), name="statement_credit_nonnegative"),
+        ]
+
+    @property
+    def difference(self):
+        return self.credited - self.deposit.amount

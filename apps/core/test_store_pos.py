@@ -923,6 +923,39 @@ class StorePosTests(TestCase):
             self.assertEqual(sum(move.quantity for move in moves), level.quantity)
 
 
+    def test_owner_shift_to_personal_collection_and_bank_match(self):
+        from django.utils import timezone
+        from apps.sales.models import CashCollection, CashDeposit
+        from apps.stores.business_workspace_session import KEY
+
+        self.client.force_login(self.owner)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(self.switch, {"branch": self.branch.pk, "revision": self.client.session[KEY]["revision"]})
+        revision = self.client.get(self.pos).context["config"]["workspaceRevision"]
+        self.headers["HTTP_X_POS_WORKSPACE"] = revision
+        self.acquire()
+        self.assertTrue(self.post("shift", {"action": "enable"}).json()["enabled"])
+        opened = self.post("shift", dict(action="shift_open", amount="500", key=str(uuid4()),
+                                         ack=True, reference="first")).json()
+        close = dict(action="shift_close", amount="500", shift=opened["shift"], version=opened["version"],
+                     key=str(uuid4()), mode="retain", portion="100", recipient=str(self.owner.pk), ack=True)
+        self.start_count(close)
+        self.assertTrue(self.post("shift", close).json()["closed"]["personal"])
+        collection = CashCollection.objects.get(shift_id=opened["shift"])
+        self.assertEqual((collection.received, collection.shift.retained), (400, 100))
+        url = reverse("sales:cash_deposits")
+        self.assertContains(self.client.get(url), "Available · 1")
+        common = dict(revision=revision, confirm="yes")
+        slip = dict(common, action="deposit", collection=[collection.pk], deposited_on=timezone.localdate(),
+                    account="Bank 1234", reference="D100", amount="400")
+        self.assertEqual(self.client.post(url, slip).status_code, 302)
+        self.assertEqual(self.client.post(url, slip).status_code, 409)
+        deposit = CashDeposit.objects.get(business=self.business)
+        check = dict(common, action="check", deposit=deposit.pk, latest=0, reference="CR100",
+                     posted_on=timezone.localdate(), credited="400")
+        self.assertEqual(self.client.post(url, check).status_code, 302)
+        self.assertContains(self.client.get(url, {"status": "matched"}), "CR100")
+
     def test_owner_second_business_checkout_uses_selected_business_only(self):
         from apps.accounts.business_access import create_business_entity
         from apps.accounts.models import UserStoreAssignment
@@ -1150,9 +1183,9 @@ class CollectionPermissionTests(TestCase):
             return JobPositionCapability.objects.create(position=self.position, capability=cap)
 
         grant("view")
-        self.assertFalse(collections.recipients(scope, self.branch, shift, self.owner))
+        self.assertEqual(collections.recipients(scope, self.branch, shift, self.owner), [self.owner])
         permission = grant("receive_cash")
-        self.assertEqual(collections.recipients(scope, self.branch, shift, self.owner), [self.staff])
+        self.assertEqual(collections.recipients(scope, self.branch, shift, self.owner), [self.owner, self.staff])
         permission.is_active = False
         permission.save()
-        self.assertFalse(collections.recipients(scope, self.branch, shift, self.owner))
+        self.assertEqual(collections.recipients(scope, self.branch, shift, self.owner), [self.owner])

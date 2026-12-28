@@ -243,17 +243,18 @@ def dispatch(request):
                     selected = data.get("recipient")
                     choices = collections.recipients(scope, store, shift, actor, selected) if selected else []
                     if not choices:
-                        return error("Choose an authorized recipient other than the cashier or closer.")
+                        return error("Choose an authorized cash recipient from the list.")
                     recipient = choices[0]
                     shift.recipient = recipient.username[:120]
+                personal = bool(collected and recipient.pk == actor.pk)
                 shift.retained = retained
                 report = reading(shift)
                 report.update({"Collected at close": str(collected), "Left in drawer": str(retained)})
                 report.update({"Counted cash": str(amount), "Variance": str(amount - Decimal(report["Expected cash"]))})
                 if op == "review_close":
-                    return JsonResponse({"preview": report, "recipient": shift.recipient})
+                    return JsonResponse({"preview": report, "recipient": shift.recipient, "personal": personal})
                 closing_receipt = {"id": shift.pk, "cashier": shift.cashier.username,
-                          "recipient": shift.recipient, "terminal": terminal.code, "branch": store.name,
+                          "recipient": shift.recipient, "personal": personal, "terminal": terminal.code, "branch": store.name,
                           "time": timezone.localtime().strftime("%Y-%m-%d %H:%M")}
                 shift.summary, shift.counted = report, amount
                 shift.closed_at, shift.closed_by, shift.active = timezone.now(), actor, None
@@ -296,7 +297,7 @@ def dispatch(request):
                    for row in payable(scope).select_related("returned__sale").order_by("pk")]
     recipients = []
     if closing and shift and "shift_close" in rights and (owner or "cash_out" in rights):
-        recipients = [{"id": str(user.pk), "name": user.username}
+        recipients = [{"id": str(user.pk), "name": user.username, "personal": user.pk == actor.pk}
                       for user in collections.recipients(scope, store, shift, actor)]
     return JsonResponse({"recipients": recipients, "read_at": timezone.localtime().strftime("%Y-%m-%d %H:%M:%S"),
                          "branch": store.name, "refunds": refunds, "closing": closing, "closed": closing_receipt,

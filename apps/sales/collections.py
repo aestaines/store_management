@@ -33,8 +33,9 @@ def authorized(user, scope):
 def recipients(scope, store, shift, actor, selected=None):
     """Re-evaluated under the POS transaction at finalization, including overrides."""
     owner = store.business_entity.primary_owner_id
-    users = User.objects.filter(is_active=True, is_staff=False, is_superuser=False).exclude(
-        pk__in=[shift.cashier_id, actor.pk])
+    users = User.objects.filter(is_active=True, is_staff=False, is_superuser=False)
+    if not (owner == actor.pk == shift.cashier_id):
+        users = users.exclude(pk__in=[shift.cashier_id, actor.pk])
     if selected is not None:
         if not isinstance(selected, str) or not selected.isascii() or not selected.isdigit() or len(selected) > 18:
             return []
@@ -58,10 +59,16 @@ def recipients(scope, store, shift, actor, selected=None):
 
 
 def assign(request, shift, recipient, amount):
-    row = CashCollection.objects.create(business_id=shift.store.business_entity_id, shift=shift,
-                                        recipient=recipient, expected=amount)
+    personal = recipient.pk == request.user.pk
+    if personal and not (shift.store.business_entity.primary_owner_id == shift.cashier_id
+                         == shift.closed_by_id == recipient.pk and shift.closed_at):
+        raise PermissionDenied
+    row = CashCollection.objects.create(
+        business_id=shift.store.business_entity_id, shift=shift, recipient=recipient, expected=amount,
+        received=amount if personal else None, acknowledged_at=shift.closed_at if personal else None,
+        note="Owner took personal custody at shift close." if personal else "")
     audit.record(audit.Action.OTHER, "pos_collections", request=request, instance=row,
-                 message="Cash assigned for collection",
+                 message="Owner took custody at close" if personal else "Cash assigned for collection",
                  new={"shift": shift.pk, "recipient": recipient.pk, "expected": str(amount)})
 
 

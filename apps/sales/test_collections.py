@@ -91,6 +91,12 @@ class CollectionTests(TestCase):
         self.assertIsNone(self.row.received)
 
     def test_preview_does_not_assign_and_close_keeps_only_float(self):
+        self.check_close(self.cashier)
+
+    def test_owner_collects_own_cash_without_a_pending_handoff(self):
+        self.check_close(self.owner)
+
+    def check_close(self, operator):
         import json
         from uuid import uuid4
         from django.test import RequestFactory
@@ -98,7 +104,7 @@ class CollectionTests(TestCase):
         from .models import ShiftPolicy
 
         ShiftPolicy.objects.create(business=self.business, enabled=True)
-        shift = CashierShift.objects.create(store=self.store, terminal=self.terminal, cashier=self.cashier, opening=125)
+        shift = CashierShift.objects.create(store=self.store, terminal=self.terminal, cashier=operator, opening=125)
         self.mock("authorized", return_value=False)
         self.enterContext(patch.object(shifts, "get_owned_terminal", return_value=(self.terminal, None)))
         self.enterContext(patch.object(shifts.store_pos, "permitted", return_value=True))
@@ -110,7 +116,7 @@ class CollectionTests(TestCase):
         def send(action, **fields):
             request = RequestFactory().post("/", {"action": action, "shift": shift.pk, **fields},
                                             content_type="application/json")
-            request.user = self.cashier
+            request.user = operator
             request.session = Session()
             request.shift_workspace = self.scope
             request.pos_store = self.store
@@ -119,7 +125,7 @@ class CollectionTests(TestCase):
             return json.loads(response.content)
 
         state = send("begin_close", version="0-0")
-        self.assertEqual(state["recipients"], [{"id": str(self.owner.pk), "name": self.owner.username}])
+        self.assertEqual(state["recipients"], [{"id": str(self.owner.pk), "name": self.owner.username, "personal": operator == self.owner}])
         fields = dict(key=str(uuid4()), version=state["version"], amount="125", mode="retain", portion="25",
                       recipient=str(self.owner.pk), ack=True)
         self.assertEqual(send("review_close", **fields)["recipient"], "owner")
@@ -130,7 +136,13 @@ class CollectionTests(TestCase):
         collection = CashCollection.objects.get(shift=shift)
         self.assertEqual(collection.expected, 100)
         self.assertEqual(collection.recipient, self.owner)
-        self.assertIsNone(collection.received)
+        if operator == self.owner:
+            self.assertTrue(result["closed"]["personal"])
+            self.assertEqual(collection.received, 100)
+            self.assertEqual(collection.acknowledged_at, collection.shift.closed_at)
+            self.assertEqual(collections.notification(self.owner, self.business, self.scope, True), 0)
+        else:
+            self.assertIsNone(collection.received)
 
     def test_investigation_return_resubmit_and_final_approval(self):
         from .collection_reviews import alert

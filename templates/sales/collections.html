@@ -3,7 +3,7 @@
 {% block heading %}Cash collections{% endblock %}
 {% block heading_detail %}<p class="mb-0">{{ business.business_name }} · {% if owner %}All branches{% else %}Assigned to me in this branch{% endif %}</p>{% endblock %}
 {% block heading_actions %}
-{% if owner %}<a class="btn btn-light btn-sm" href="{% url 'sales:collection_reviews' %}">Review queue</a>
+{% if owner %}<a class="btn btn-light btn-sm" href="{% url 'sales:cash_deposits' %}">Cash deposits</a> <a class="btn btn-light btn-sm" href="{% url 'sales:collection_reviews' %}">Review queue</a>
 <a class="btn btn-light btn-sm" href="{% url 'sales:cash_drawers' %}">Cash Drawers</a>{% endif %}
 <a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_home' %}">Workspace</a>
 {% endblock %}
@@ -18,7 +18,7 @@
   <div class="d-flex flex-wrap gap-3 justify-content-between">
     <div>
       <h2 class="h6">{{ row.shift.store.name }} · {{ row.shift.terminal.code }} · Shift #{{ row.shift_id }}</h2>
-      <div>{{ row.shift.cashier.username }} <i class="fa-solid fa-arrow-right mx-1" aria-label="to"></i> {{ row.recipient.username }}</div>
+      <div>{% if row.recipient_id == row.shift.cashier_id %}Owner collection · {{ row.recipient.username }}{% else %}{{ row.shift.cashier.username }} <i class="fa-solid fa-arrow-right mx-1" aria-label="to"></i> {{ row.recipient.username }}{% endif %}</div>
       <small class="text-body-secondary">Closed {{ row.shift.closed_at|date:"M j, Y H:i" }} · Collection #{{ row.pk }}</small>
     </div>
     <div><small class="text-body-secondary">Assigned</small><div class="fs-5 fw-semibold">{{ row.shift.store.currency_symbol }}{{ row.expected|floatformat:"2g" }}</div></div>
