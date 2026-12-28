@@ -81,9 +81,11 @@ def home(request):
         raise PermissionDenied("Business workspace is unavailable.")
     from apps.sales.drawers import can_monitor
     from apps.sales.collections import notification
+    from apps.sales.collection_reviews import alert
     owner = can_monitor(request.user, business)
     return render(request, "stores/business_workspace_home.html", {
         "show_drawers": owner,
+        "review_count": alert(request.user, business, workspace, owner),
         "pending_collections": notification(request.user, business, workspace, owner),
         "business": business,
         "selected_workspace": workspace,

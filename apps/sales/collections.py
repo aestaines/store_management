@@ -65,10 +65,14 @@ def assign(request, shift, recipient, amount):
                  new={"shift": shift.pk, "recipient": recipient.pk, "expected": str(amount)})
 
 
-def visible(user, business, scope, owner):
-    rows = CashCollection.objects.filter(
+def business_rows(business):
+    return CashCollection.objects.filter(
         business=business, shift__store__business_entity=business,
         shift__terminal__store_id=F("shift__store_id"), shift__closed_at__isnull=False)
+
+
+def visible(user, business, scope, owner):
+    rows = business_rows(business)
     if owner:
         return rows
     return rows.filter(recipient=user, shift__store_id=scope.branch_id)

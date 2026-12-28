@@ -131,3 +131,77 @@ class CollectionTests(TestCase):
         self.assertEqual(collection.expected, 100)
         self.assertEqual(collection.recipient, self.owner)
         self.assertIsNone(collection.received)
+
+    def test_investigation_return_resubmit_and_final_approval(self):
+        from .collection_reviews import alert
+        from apps.audit_logs.models import AuditLog
+        self.assertEqual(self.client.post(self.url, dict(self.payload, received="75", note="Missing five")).status_code, 302)
+        url = reverse("sales:collection_reviews")
+        data = dict(collection=self.row.pk, revision="current", action="submit", latest=0, recount="75",
+                    note="Checked denominations twice", confirm="yes")
+        with patch("apps.core.store_pos.synchronized", return_value=True):
+            self.assertEqual(alert(self.collector, self.business, self.scope, False), 1)
+            self.assertContains(self.client.get(url), "Submit for approval")
+            self.assertEqual(self.client.post(url, dict(data, note="  ")).status_code, 400)
+            self.assertEqual(self.client.post(url, data).status_code, 302)
+            self.assertEqual(self.client.post(url, data).status_code, 409)
+            first = self.row.reviews.get()
+            decision = dict(collection=self.row.pk, revision="current", action="return", latest=first.pk,
+                            note="Check the sealed envelope", confirm="yes")
+            self.assertEqual(self.client.post(url, decision).status_code, 403)
+            self.client.force_login(self.owner)
+            self.assertEqual(alert(self.owner, self.business, self.scope, True), 1)
+            self.assertContains(self.client.get(url), "Confirmed variance")
+            self.assertEqual(self.client.post(url, decision).status_code, 302)
+            self.assertEqual(self.client.post(url, decision).status_code, 409)
+            self.client.force_login(self.collector)
+            self.assertContains(self.client.get(url), "Check the sealed envelope")
+            self.assertEqual(self.client.post(url, dict(data, latest=first.pk, recount="80",
+                                                       note="Located five in the envelope")).status_code, 302)
+            self.client.force_login(self.owner)
+            decision.update(action="approve", note="Verified recovered cash")
+            self.assertEqual(self.client.post(url, decision).status_code, 409)
+            decision["latest"] = self.row.reviews.latest("pk").pk
+            self.assertEqual(self.client.post(url, decision).status_code, 302)
+            self.assertEqual(self.client.post(url, decision).status_code, 409)
+            final = self.client.get(url, {"collection": self.row.pk})
+            self.assertContains(final, "Verified recovered cash")
+            self.assertContains(final, "Recount reconciled")
+            self.assertContains(final, "Check the sealed envelope")
+            self.assertNotContains(final, "Approve resolution")
+            self.assertEqual(alert(self.owner, self.business, self.scope, True), 0)
+        self.row.refresh_from_db()
+        self.shift.refresh_from_db()
+        self.assertEqual((self.row.expected, self.row.received, self.shift.retained), (80, 75, 20))
+        self.assertEqual(AuditLog.objects.filter(module="pos_collections", record_type="sales.CollectionReview").count(), 4)
+
+    def test_owner_received_cash_requires_independent_cashier(self):
+        url = reverse("sales:collection_reviews")
+        self.row.recipient = self.owner
+        self.row.received = 90
+        self.row.acknowledged_at = timezone.now()
+        self.row.save()
+        data = dict(collection=self.row.pk, revision="current", action="submit", latest=0, recount="90",
+                    note="Extra ten in packet", confirm="yes")
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.client.force_login(self.cashier)
+        with patch("apps.core.store_pos.synchronized", return_value=True), patch("apps.core.store_pos.permitted") as grant:
+            grant.return_value = False
+            self.assertEqual(self.client.post(url, data).status_code, 404)
+            grant.return_value = True
+            self.assertEqual(self.client.post(url, dict(data, revision="old")).status_code, 403)
+            self.workspace.return_value = Workspace(self.business.pk, self.store.pk + 1, "current")
+            self.assertEqual(self.client.post(url, data).status_code, 404)
+            self.workspace.return_value = self.scope
+            self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertEqual(self.row.reviews.get().investigator, self.cashier)
+
+    def test_pending_and_matched_receipts_cannot_be_investigated(self):
+        url = reverse("sales:collection_reviews")
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(url, {"collection": self.row.pk}).status_code, 404)
+        self.row.received = self.row.expected
+        self.row.acknowledged_at = timezone.now()
+        self.row.save()
+        self.assertEqual(self.client.get(url, {"collection": self.row.pk}).status_code, 404)

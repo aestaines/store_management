@@ -697,3 +697,35 @@ class CashCollection(models.Model):
     @property
     def difference(self):
         return None if self.received is None else self.received - self.expected
+
+
+class CollectionReview(models.Model):
+    """One investigation submission. A returned submission stays in the history."""
+    class Outcome(models.TextChoices):
+        RECONCILED = "reconciled", "Recount reconciled"
+        VARIANCE = "variance", "Confirmed variance"
+
+    collection = models.ForeignKey(CashCollection, related_name="reviews", on_delete=models.PROTECT)
+    investigator = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="+")
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    recount = models.DecimalField(max_digits=14, decimal_places=2)
+    findings = models.CharField(max_length=1000)
+    reviewer = models.ForeignKey(USER, null=True, on_delete=models.PROTECT, related_name="+")
+    decided_at = models.DateTimeField(null=True)
+    approved = models.BooleanField(null=True)
+    reason = models.CharField(max_length=1000, blank=True)
+
+    @property
+    def outcome(self):
+        return self.Outcome.RECONCILED if self.recount == self.collection.expected else self.Outcome.VARIANCE
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(recount__gte=0), name="collection_recount_nonnegative"),
+            models.CheckConstraint(condition=~models.Q(investigator=models.F("reviewer")),
+                                   name="collection_distinct_reviewer"),
+            models.CheckConstraint(
+                condition=(models.Q(approved__isnull=True, reviewer__isnull=True, decided_at__isnull=True) |
+                           models.Q(approved__isnull=False, reviewer__isnull=False, decided_at__isnull=False)),
+                name="collection_decision_complete"),
+        ]

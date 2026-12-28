@@ -4,6 +4,13 @@
 {% block heading_detail %}<p class="mb-0">{{ business.registered_name }} · Business workspace</p>{% endblock %}
 {% block heading_actions %}{% if show_drawers %}<a class="btn btn-light btn-sm me-2" href="{% url 'sales:cash_drawers' %}"><i class="fa-solid fa-cash-register me-1"></i>Cash Drawers</a>{% endif %}<a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_choose' %}"><i class="fa-solid fa-building me-1"></i>Change business</a>{% endblock %}
 {% block content %}
+{% if review_count %}
+<a class="alert alert-warning d-block" href="{% url 'sales:collection_reviews' %}">
+  {{ review_count }} collection discrepanc{{ review_count|pluralize:"y,ies" }} awaiting your {% if show_drawers %}approval{% else %}investigation{% endif %}
+</a>
+{% elif review_count == 0 and not show_drawers %}
+<a class="btn btn-outline-primary mb-3" href="{% url 'sales:collection_reviews' %}?status=approve">My investigations</a>
+{% endif %}
 {% if pending_collections %}
 <a class="alert alert-warning d-block" href="{% url 'sales:cash_collections' %}">
   <i class="fa-solid fa-bell me-2"></i>{{ pending_collections }} cash collection{{ pending_collections|pluralize }} awaiting your count · Review

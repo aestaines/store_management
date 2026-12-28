@@ -3,7 +3,8 @@
 {% block heading %}Cash collections{% endblock %}
 {% block heading_detail %}<p class="mb-0">{{ business.business_name }} · {% if owner %}All branches{% else %}Assigned to me in this branch{% endif %}</p>{% endblock %}
 {% block heading_actions %}
-{% if owner %}<a class="btn btn-light btn-sm" href="{% url 'sales:cash_drawers' %}">Cash Drawers</a>{% endif %}
+{% if owner %}<a class="btn btn-light btn-sm" href="{% url 'sales:collection_reviews' %}">Review queue</a>
+<a class="btn btn-light btn-sm" href="{% url 'sales:cash_drawers' %}">Cash Drawers</a>{% endif %}
 <a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_home' %}">Workspace</a>
 {% endblock %}
 {% block content %}
@@ -28,6 +29,7 @@
       </div>
     {% endif %}
   </div>
+  {% if row.difference %}<a class="btn btn-sm btn-outline-primary mt-2" href="{% url 'sales:collection_reviews' %}?collection={{ row.pk }}">View investigation</a>{% endif %}
   {% if row.note %}<p class="text-break mt-2 mb-0">{{ row.note }}</p>{% endif %}
   {% if row.received == None and row.recipient_id == user.pk %}
   <details class="mt-3 border-top pt-2"><summary class="fw-semibold">Confirm physical count</summary>

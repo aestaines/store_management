@@ -413,6 +413,17 @@ class StorePosTests(TestCase):
         self.assertEqual(observer.post(inbox, payload).status_code, 302)
         self.assertEqual(observer.post(inbox, payload).status_code, 409)
         self.assertContains(observer.get(inbox, {"status": "difference"}), "Counted twice")
+        reviews = reverse("sales:collection_reviews")
+        self.assertContains(self.client.get(reverse("stores:business_workspace_home")), "awaiting your investigation")
+        self.assertContains(self.client.get(reviews), "Submit for approval")
+        findings = dict(collection=collection.pk, revision=self.client.session[KEY]["revision"], latest=0,
+                        action="submit", recount="139", note="Verified the count", confirm="yes")
+        self.assertEqual(self.client.post(reviews, findings).status_code, 302)
+        self.assertContains(observer.get(reverse("stores:business_workspace_home")), "awaiting your approval")
+        decision = dict(collection=collection.pk, revision=workspace["revision"], latest=collection.reviews.get().pk,
+                        action="approve", note="Confirmed shortage", confirm="yes")
+        self.assertEqual(observer.post(reviews, decision).status_code, 302)
+        self.assertContains(observer.get(reviews, {"status": "resolved"}), "Confirmed shortage")
         self.assertEqual(CashierShift.objects.get(active=True).opening, 70)
 
     def test_legacy_shift_requires_physical_count(self):
