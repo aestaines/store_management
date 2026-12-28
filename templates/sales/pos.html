@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=4">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=5">{% endblock %}
 {% block topbar_extra %}
   <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
@@ -10,6 +10,7 @@
       <strong id="activeTerminalLabel" class="fw-semibold"></strong>
     </span>
     <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap" id="shiftButton" hidden>Shift</button>
+    <button type="button" id="closeShift" class="btn btn-outline-danger btn-sm text-nowrap" hidden>Close shift</button>
     <button type="button" class="btn btn-outline-secondary btn-sm" id="posExpand" title="Full screen" aria-label="Full screen" aria-pressed="false">
       <i class="fa-solid fa-expand" aria-hidden="true"></i>
     </button>
@@ -33,7 +34,7 @@
 
   <section id="terminalGate" class="container-fluid py-3">
     <div class="row justify-content-center">
-      <div class="col-12 col-md-8 col-lg-6 col-xl-5">
+      <div class="col-12 col-lg-10 col-xl-9">
         <div class="card shadow-sm">
           <div class="card-body p-4">
             <div class="text-center mb-3">
@@ -41,12 +42,13 @@
               <h3 class="h4 mb-1">Select POS Terminal</h3>
               <p class="text-muted small mb-0">{{ store.name }} &middot; {{ warehouse.name }}</p>
             </div>
-            <label class="form-label fw-semibold" for="terminalSelect">Available terminals</label>
-            <select id="terminalSelect" class="form-select" aria-label="Select POS terminal" disabled>
+            <div id="terminalCards" class="terminal-cards"></div>
+            <label class="visually-hidden" for="terminalSelect">Available terminals</label>
+            <select id="terminalSelect" hidden class="form-select" aria-label="Select POS terminal" disabled>
               <option value="">Loading terminals...</option>
             </select>
             <div id="terminalMessage" class="small text-muted mt-2" role="status" aria-live="polite">Checking terminal availability...</div>
-            <button type="button" id="terminalConnect" class="btn btn-primary btn-lg w-100 mt-3" disabled>
+            <button type="button" id="terminalConnect" hidden class="btn btn-primary btn-lg w-100 mt-3" disabled>
               <i class="fa-solid fa-play me-2"></i>Start POS
             </button>
           </div>
@@ -55,6 +57,20 @@
     </div>
   </section>
 
+  <section id="shiftStage" hidden aria-labelledby="stageTitle">
+    <div class="card shadow-sm mx-auto my-3" style="max-width:560px">
+      <div class="card-header p-3">
+        <div class="small text-body-secondary mb-1">{{ store.name }} · {{ request.user.username }}</div>
+        <h2 id="stageTitle" class="h4 mb-1"></h2>
+        <div class="small text-body-secondary" id="stageSubtitle"></div>
+      </div>
+      <div id="stageSlot"></div>
+      <div id="stageTools" class="card-footer p-3">
+        <button type="button" id="stageExit" class="btn btn-outline-secondary btn-sm">Back to terminals</button>
+        <button type="button" id="stageRefresh" class="btn btn-link btn-sm">Refresh</button>
+      </div>
+    </div>
+  </section>
   <div class="row g-2 d-none pos-workspace-row" id="posWorkspace">
     <div class="col-xl-8 pos-cart-column">
       <div class="card pos-search-card">
@@ -253,5 +269,5 @@
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=1"></script>
-<script src="{% static 'js/pos.js' %}?v=35"></script>
+<script src="{% static 'js/pos.js' %}?v=36"></script>
 {% endblock %}

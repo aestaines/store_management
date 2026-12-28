@@ -166,6 +166,13 @@ def guard(route, legacy):
                     or not synchronized() or require_operational_workspace(request, revision=scope.revision) != scope
                     or store.warehouses.filter(is_active=True, is_default=True).count() != 1):
                 raise PermissionDenied
+            if route in {"sales:api_hold", "sales:api_payment_proof_upload"}:
+                from apps.sales.shifts import checkout_shift
+                from apps.sales.services import SaleError
+                try:
+                    checkout_shift(store, request.session.get("pos_terminal_id"), request.user, request)
+                except SaleError as exc:
+                    return JsonResponse({"error": str(exc)}, status=409)
             request.shift_workspace = scope
             request.pos_store = store
             request.pos_revision = scope.revision

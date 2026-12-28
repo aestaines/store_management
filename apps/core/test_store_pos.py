@@ -66,6 +66,12 @@ class StorePosTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.headers.update(HTTP_X_POS_TERMINAL=str(self.terminal.pk), HTTP_X_POS_LEASE=response.json()["token"])
 
+    def start_count(self, close):
+        result = self.post("shift", dict(action="begin_close", shift=close["shift"], version=close["version"]))
+        self.assertEqual(result.status_code, 200, result.content[:240])
+        self.assertTrue(result.json()["closing"])
+        close["version"] = result.json()["version"]
+
     def test_shift_permissions_and_cash_cycle(self):
         from decimal import Decimal
         from apps.sales.models import CashierShift, ShiftEvent, ShiftPolicy
@@ -117,11 +123,33 @@ class StorePosTests(TestCase):
         close = dict(reading, action="shift_close", mode="leave", ack=True, amount=str(expected - 5), key=str(uuid4()))
         self.assertEqual(self.post("shift", close).status_code, 403)
         self.allow("shift_close")
+        self.assertEqual(self.post("shift", close).status_code, 400)
+        self.assertEqual(self.post("terminal_release", dict(terminal_id=self.terminal.pk,
+                         token=self.headers["HTTP_X_POS_LEASE"])).status_code, 409)
+        self.start_count(close)
+        self.assertTrue(self.post("shift", {"action": "status"}).json()["closing"])
+        self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 400)
+        self.assertEqual(self.post("shift", dict(move, version=close["version"], key=str(uuid4()))).status_code, 400)
+        self.assertEqual(Sale.objects.count(), 1)
+        original = dict(close)
+        resumed = self.post("shift", dict(close, action="cancel_close")).json()
+        self.assertFalse(resumed["closing"])
+        close["version"] = resumed["version"]
+        self.start_count(close)
+        self.assertEqual(self.post("shift", original).status_code, 400)
+        preview = self.post("shift", dict(close, action="review_close")).json()
+        self.assertEqual(Decimal(preview["preview"]["Variance"]), -5)
+        self.assertTrue(CashierShift.objects.get().active)
         state = self.post("shift", close).json()
         self.assertIsNone(state["shift"])
         self.assertEqual(Decimal(state["history"][0]["summary"]["Variance"]), -5)
         self.assertIsNotNone(CashierShift.objects.get().closed_at)
-        self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 400)
+        from apps.stores.models import POSTerminalLease
+        self.assertFalse(POSTerminalLease.objects.filter(terminal=self.terminal).exists())
+        self.assertNotIn("pos_terminal_token", self.client.session)
+        self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 403)
+        self.assertEqual(self.post("shift", close).status_code, 403)
+        self.acquire()
         self.assertEqual(self.post("shift", dict(opening, key=str(uuid4()), reference=state["handover"]["reference"])).status_code, 200)
         self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 400)
 
@@ -178,6 +206,7 @@ class StorePosTests(TestCase):
         self.assertContains(observer.get(url), "Expected cash")
         close = dict(action="shift_close", key=str(uuid4()), amount="190", shift=shift.pk,
                      version=current["version"], mode="retain", portion="50", ack=True)
+        self.start_count(close)
         self.assertEqual(self.post("shift", close).status_code, 403)
         self.allow("cash_out")
         self.assertEqual(self.post("shift", close).status_code, 400)
@@ -188,6 +217,7 @@ class StorePosTests(TestCase):
         self.assertEqual(state["report"]["Collected at close"], "140")
         self.assertEqual(state["handover"]["balance"], "50")
         self.assertContains(observer.get(url), "Collection recipient")
+        self.acquire()
         self.assertEqual(self.post("shift", dict(opening, reference=state["handover"]["reference"],
                                                 key=str(uuid4()), amount="20")).status_code, 200)
         self.assertEqual(CashierShift.objects.get(active=True).opening, 70)
@@ -211,6 +241,7 @@ class StorePosTests(TestCase):
         self.assertEqual(CashierShift.objects.get(active=True).opening, 25)
         close = dict(action="shift_close", key=str(uuid4()), amount="25", shift=current["shift"],
                      version=current["version"], mode="all", recipient="Owner", ack=True)
+        self.start_count(close)
         self.assertEqual(self.post("shift", close).json()["handover"]["balance"], "0")
 
     def test_shift_isolation_and_policy(self):

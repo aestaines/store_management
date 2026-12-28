@@ -2,7 +2,7 @@
 import json
 import re
 from decimal import Decimal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.core.exceptions import PermissionDenied
 from django.db.models import Sum
@@ -12,8 +12,16 @@ from django.utils import timezone
 from apps.audit_logs import services as audit
 from apps.core import store_pos
 from apps.stores.models import POSTerminal
+from apps.stores.terminal_services import release_terminal
 from .models import CashierShift, Payment, ShiftEvent, ShiftPolicy
 from .terminal_views import get_owned_terminal
+
+
+def reconciling(shift):
+    # Transitions are append-only and serialized by the terminal lock.
+    return bool(shift and shift.active and shift.events.filter(
+        operation__in=("begin_close", "cancel_close")).order_by("-pk").values_list(
+            "operation", flat=True).first() == "begin_close")
 
 
 def checkout_shift(store, terminal, user, request):
@@ -22,7 +30,7 @@ def checkout_shift(store, terminal, user, request):
         return None
     shift = CashierShift.objects.select_for_update().filter(
         store=store, terminal=terminal, cashier=user, active=True).first()
-    if not shift or not request or request.headers.get("X-POS-Shift") != str(shift.pk):
+    if not shift or reconciling(shift) or not request or request.headers.get("X-POS-Shift") != str(shift.pk):
         raise SaleError("Open or refresh your cashier shift before charging this sale.")
     return shift
 
@@ -91,6 +99,8 @@ def dispatch(request):
     transfer = handover(previous)
     mine = bool(shift and shift.cashier_id == actor.pk)
     report = None
+    closing = reconciling(shift)
+    closed = None
     version = lambda row: f"{row.events.count()}-{row.sale_set.count()}"
     if op in ("enable", "disable"):
         if not owner:
@@ -109,7 +119,8 @@ def dispatch(request):
         policy, _ = ShiftPolicy.objects.update_or_create(business_id=scope.business_id, defaults={"enabled": enabled})
         audit.record(audit.Action.CONFIG, "pos_shifts", request=request, instance=policy, new={"enabled": enabled})
     elif op != "status":
-        if not enabled or op not in rights:
+        required = "shift_close" if op in ("begin_close", "cancel_close", "review_close") else op
+        if not enabled or required not in rights:
             raise PermissionDenied
         if op == "shift_open":
             if shift or data.get("shift") is not None:
@@ -119,7 +130,18 @@ def dispatch(request):
                 raise PermissionDenied
             if data.get("shift") != shift.pk or data.get("version") != version(shift):
                 return error("The shift changed. Refresh before continuing.")
-        if op == "shift_read":
+        if op in ("begin_close", "cancel_close"):
+            if closing == (op == "begin_close"):
+                return error("Refresh to see the current closing stage.")
+            closing = op == "begin_close"
+            event = ShiftEvent.objects.create(shift=shift, actor=actor, operation=op, amount=0, key=uuid4())
+            audit.record(audit.Action.OTHER, "pos_shifts", request=request, instance=event,
+                         message=op, new={"shift": shift.pk, "branch": store.pk})
+        elif closing and op not in ("shift_close", "review_close"):
+            return error("Reconciliation is in progress. Cancel it to resume selling.")
+        elif op in ("shift_close", "review_close") and not closing:
+            return error("Begin reconciliation before closing the shift.")
+        elif op == "shift_read":
             report = reading(shift)
             audit.record(audit.Action.OTHER, "pos_shifts", request=request, instance=shift,
                          message="X-reading", new=report)
@@ -169,10 +191,10 @@ def dispatch(request):
                                                     previous=previous, received=received, opening=received + amount)
                 amount = shift.opening
                 mine = True
-            elif op == "shift_close":
+            elif op in ("shift_close", "review_close"):
                 if not mine and not note:
                     return error("Explain why you are closing another cashier’s shift.")
-                if data.get("ack") is not True:
+                if op == "shift_close" and data.get("ack") is not True:
                     return error("Confirm the count and cash disposition before closing.")
                 mode = data.get("mode")
                 portion = cash(data.get("portion"))
@@ -198,6 +220,11 @@ def dispatch(request):
                 report = reading(shift)
                 report.update({"Collected at close": str(collected), "Left in drawer": str(retained)})
                 report.update({"Counted cash": str(amount), "Variance": str(amount - Decimal(report["Expected cash"]))})
+                if op == "review_close":
+                    return JsonResponse({"preview": report})
+                closed = {"id": shift.pk, "cashier": shift.cashier.username,
+                          "recipient": shift.recipient, "terminal": terminal.code, "branch": store.name,
+                          "time": timezone.localtime().strftime("%Y-%m-%d %H:%M")}
                 shift.summary, shift.counted = report, amount
                 shift.closed_at, shift.closed_by, shift.active = timezone.now(), actor, None
                 shift.save()
@@ -207,6 +234,13 @@ def dispatch(request):
             audit.record(audit.Action.OTHER, "pos_shifts", request=request, instance=event, message=op,
                          new={"shift": shift.pk, "amount": str(amount), "branch": store.pk})
             if op == "shift_close":
+                if not release_terminal(terminal_id=terminal.pk, user=actor,
+                                        session_key=request.session.session_key,
+                                        token=request.session.get("pos_terminal_token")):
+                    raise PermissionDenied("The terminal lease changed during reconciliation.")
+                request.session.pop("pos_terminal_id", None)
+                request.session.pop("pos_terminal_token", None)
+                closing = False
                 transfer = handover(shift)
                 shift = None
                 mine = False
@@ -220,7 +254,9 @@ def dispatch(request):
         history = [{"id": row.pk, "cashier": row.cashier.username, "summary": row.summary,
                     "closed": timezone.localtime(row.closed_at).strftime("%Y-%m-%d %H:%M")}
                    for row in closed.order_by("-pk")[:10]]
-    return JsonResponse({"handover": transfer if enabled and not shift and "shift_open" in rights else None,
+    return JsonResponse({"closing": closing, "closed": closed,
+                         "sales_count": shift.sale_set.count() if mine or (owner and shift) else 0,
+                         "handover": transfer if enabled and not shift and "shift_open" in rights else None,
                          "owner": owner, "enabled": enabled, "mine": mine, "rights": sorted(rights),
                          "shift": shift.pk if shift else None, "version": version(shift) if shift else "",
                          "cashier": shift.cashier.username if shift and (mine or owner) else "",

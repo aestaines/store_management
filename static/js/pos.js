@@ -44,7 +44,7 @@
   const drawer = $('shiftPanel');
   let shift = null;
   let shiftPending = false;
-  const shiftBlocked = () => cfg.urls.shift && (!shift || (shift.enabled && !shift.mine));
+  const shiftBlocked = () => cfg.urls.shift && (!shift || (shift.enabled && (!shift.mine || shift.closing)));
   const shiftActions = {
     shift_open: 'Open shift', cash_in: 'Cash in', cash_out: 'Cash out',
     shift_read: 'X-reading', shift_close: 'Close shift', enable: 'Enable shifts', disable: 'Disable shifts'
@@ -120,6 +120,139 @@
     }
   }
 
+  const stage = $('shiftStage');
+  const shiftBody = $('shiftContent').parentElement;
+  let finalRequest = null;
+
+  function showStage(title, subtitle) {
+    if (drawer.open) drawer.close();
+    $('shiftError').textContent = '';
+    setWorkspaceEnabled(false);
+    $('terminalGate').classList.add('d-none');
+    $('activeTerminalNav').classList.remove('d-flex');
+    $('activeTerminalNav').classList.add('d-none');
+    $('stageTitle').textContent = title;
+    $('stageSubtitle').textContent = subtitle;
+    $('stageSlot').append(shiftBody);
+    stage.hidden = false;
+    stage.scrollTop = 0;
+    $('stageTools').hidden = !activeTerminal;
+    $('stageExit').textContent = shift?.closing ? 'Cancel reconciliation' : 'Back to terminals';
+  }
+
+  function hideStage() {
+    stage.hidden = true;
+    drawer.append(shiftBody);
+    finalRequest = null;
+  }
+
+  function sell() {
+    if (shiftBlocked() || !activeTerminal) return;
+    hideStage();
+    $('activeTerminalNav').classList.remove('d-none');
+    $('activeTerminalNav').classList.add('d-flex');
+    $('terminalRelease').hidden = !!shift?.mine;
+    $('closeShift').hidden = !(shift?.mine && shift.rights.includes('shift_close'));
+    if ($('posWorkspace').classList.contains('d-none')) {
+      setWorkspaceEnabled(true);
+      render();
+      if (window.matchMedia('(pointer: fine)').matches) $('scan').focus();
+    }
+  }
+
+  function shiftSnapshot() {
+    return {shift: shift.shift, version: shift.version};
+  }
+
+  function confirmClose() {
+    if (busy || shiftPending || !shift?.shift) return;
+    if (cart.length || holdId) {
+      if (!drawer.open) drawShift();
+      $('shiftError').textContent = 'Complete, hold or clear this cart before closing the shift.';
+      return;
+    }
+    if (!drawer.open) drawer.showModal();
+    $('shiftError').textContent = '';
+    $('shiftContent').innerHTML = '<h4>Close shift #' + shift.shift + '?</h4>' +
+      '<p>' + esc(activeTerminal.name) + ' · ' + esc(shift.cashier) + '</p>' +
+      '<p>Completed sales · ' + esc(shift.sales_count || 0) + '</p>' +
+      '<p>Sales and cash movements will pause while you count the drawer. You can cancel before finalizing.</p>' +
+      '<div class="d-grid gap-2"><button class="btn btn-primary" data-op="begin_close">Proceed to reconciliation</button>' +
+      '<button class="btn btn-outline-secondary" data-op="continue">Cancel</button></div>';
+  }
+
+  function countTools() {
+    if (!$('shiftAmount')) return;
+    const denominations = [1000,500,200,100,50,20,10,5,1,0.25,0.10,0.05,0.01];
+    const tools = document.createElement('details');
+    tools.className = 'mb-3 small';
+    tools.innerHTML = '<summary>Count by denomination</summary><div class="row g-2 mt-1">' +
+      denominations.map(n => '<label class="col-4">' + esc(money(n)) +
+        '<input class="form-control form-control-sm" type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-cents="' +
+        Math.round(n * 100) + '"></label>').join('') + '</div>';
+    tools.oninput = () => {
+      const cents = [...tools.querySelectorAll('input')].reduce((sum, el) => sum + Number(el.value) * Number(el.dataset.cents), 0);
+      $('shiftAmount').value = (cents / 100).toFixed(2);
+    };
+    $('shiftAmount').parentElement.after(tools);
+  }
+
+  function reviewClose(report, fields) {
+    finalRequest = fields;
+    showStage('Review closing count', 'Step 2 of 2 · Shift #' + shift.shift);
+    $('shiftError').textContent = '';
+    $('shiftContent').innerHTML = statement(report) +
+      (fields.recipient ? '<p class="mt-2">Collected by ' + esc(fields.recipient) + '</p>' : '') +
+      '<p class="small mt-3">Finalizing closes this shift and releases the terminal immediately.</p>' +
+      '<div class="d-grid gap-2"><button class="btn btn-primary" data-op="finalize">Finalize & release terminal</button>' +
+      '<button class="btn btn-outline-secondary" data-op="edit_count">Edit count</button></div>';
+  }
+
+  function countScreen(previous) {
+    showStage('Cash reconciliation', 'Step 1 of 2 · Sales paused');
+    drawShift('shift_close');
+    countTools();
+    if (previous) {
+      $('shiftAmount').value = previous.amount;
+      $('drawerMode').value = previous.mode;
+      $('drawerPortion').value = previous.portion;
+      $('drawerRecipient').value = previous.recipient;
+      $('shiftNote').value = previous.note;
+      previewCustody(shift, 'shift_close');
+    }
+    $('shiftForm').querySelector('[type=submit]').textContent = 'Review closing count';
+  }
+
+  function closedScreen(result) {
+    stopTerminalHeartbeat();
+    activeTerminal = null;
+    shift = null;
+    const info = result.closed;
+    showStage('Shift closed', 'Terminal released · Shift #' + info.id);
+    $('shiftError').textContent = '';
+    $('shiftContent').innerHTML = '<div id="closingSummary"><h5>Shift #' + info.id + ' · ' + esc(info.terminal) +
+      '</h5><p>' + esc(info.branch) + ' · ' + esc(info.cashier) + ' · ' + esc(info.time) + '</p>' +
+      statement(result.report) + (info.recipient ? '<p>Collected by ' + esc(info.recipient) + '</p>' : '') +
+      '</div><div class="d-grid gap-2 mt-3"><button class="btn btn-primary" data-op="return">Return to terminal selection</button>' +
+      '<button class="btn btn-outline-secondary" data-op="print">Print closing report</button></div>';
+    $('shiftContent').querySelector('button').focus();
+  }
+
+  $('closeShift').onclick = () => sendShift('status', 'confirm');
+  $('stageRefresh').onclick = () => sendShift('status', false);
+  $('stageExit').onclick = async () => {
+    if (!activeTerminal || shiftPending) return;
+    if (shift?.closing) return sendShift('cancel_close', false, shiftSnapshot());
+    const terminal = activeTerminal;
+    try {
+      const r = await post(cfg.urls.terminalRelease, {terminal_id: terminal.id, token: terminal.token});
+      if (!r.ok || !r.data.ok) throw Error(r.data.error || 'Refresh terminal status.');
+      loseTerminal('');
+    } catch (e) { $('shiftError').textContent = e.message; }
+  };
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) window.location.reload();
+  });
   function drawShift(action, notice) {
     const panel = $('shiftContent');
     const s = shift;
@@ -166,7 +299,8 @@
     }
     panel.innerHTML = html;
     $('shiftError').textContent = '';
-    if (!drawer.open) drawer.showModal();
+    if (stage.hidden && !drawer.open) drawer.showModal();
+    if (action === 'shift_close') panel.querySelector('[data-op=back]').remove();
     if ($('shiftForm')) {
       const key = uuid();
       if ($('drawerAck')) {
@@ -175,7 +309,7 @@
       }
       $('shiftForm').onsubmit = event => {
         event.preventDefault();
-        sendShift(action, true, {key, shift: s.shift, version: s.version,
+        sendShift(action === 'shift_close' ? 'review_close' : action, true, {key, shift: s.shift, version: s.version,
           ack: $('drawerAck')?.checked, received: $('drawerReceived')?.value, reference: s.handover?.reference,
           mode: $('drawerMode')?.value, portion: $('drawerPortion')?.value, recipient: $('drawerRecipient')?.value,
           amount: $('shiftAmount')?.value, note: $('shiftNote')?.value});
@@ -193,6 +327,8 @@
       const result = await post(cfg.urls.shift, {action, ...fields});
       if (terminal !== activeTerminal) return;
       if (!result.ok) throw Error(result.data.error || 'Check your permissions and refresh the shift.');
+      if (result.data.preview) return reviewClose(result.data.preview, fields);
+      if (result.data.closed) return closedScreen(result.data);
       if (result.data.review) {
         shift.handover.pending = true;
         drawShift();
@@ -202,13 +338,24 @@
       $('shiftButton').hidden = !shift.owner && !shift.enabled;
       $('shiftButton').textContent = shift.mine ? 'Shift #' + shift.shift : 'Shift';
       $('shiftButton').classList.toggle('btn-warning', Boolean(shiftBlocked()));
-      if (display || shiftBlocked()) {
-        drawShift(null, action === 'status' ? '' : action === 'shift_read' ? 'X-reading · Shift remains open' :
-          action === 'shift_close' ? 'Shift closed' : 'Saved successfully');
+      if (shift.closing) {
+        countScreen();
+      } else if (shiftBlocked()) {
+        showStage(shift.shift ? 'Shift recovery' : 'Start your shift', activeTerminal.code + ' · ' + activeTerminal.name);
+        const open = !shift.shift && shift.rights.includes('shift_open') && !shift.handover?.pending;
+        drawShift(open ? 'shift_open' : null);
+      } else {
+        sell();
+        if (action === 'shift_open' || action === 'cancel_close') drawer.close();
+        else if (display === 'confirm') {
+          shiftPending = false;
+          confirmClose();
+        } else if (display) drawShift(null, action === 'status' ? '' : action === 'shift_read' ? 'X-reading · Shift remains open' : 'Saved successfully');
       }
     } catch (error) {
       if (terminal !== activeTerminal) return;
-      if (!drawer.open) drawShift();
+      if (!shift) showStage('Check shift status', activeTerminal.name);
+      if (!drawer.open && stage.hidden) drawShift();
       $('shiftButton').hidden = false;
       $('shiftError').textContent = error.message + ' Use Refresh to check the latest status.';
     } finally {
@@ -222,6 +369,20 @@
   $('shiftDismiss').onclick = () => drawer.close();
   $('shiftContent').onclick = event => {
     const op = event.target.dataset.op;
+    if (op === 'shift_close') return confirmClose();
+    if (op === 'continue') return stage.hidden ? drawer.close() : drawShift();
+    if (op === 'begin_close') {
+      if (busy || cart.length || holdId) return confirmClose();
+      return sendShift(op, true, shiftSnapshot());
+    }
+    if (op === 'edit_count') return countScreen(finalRequest);
+    if (op === 'finalize') return sendShift('shift_close', true, finalRequest);
+    if (op === 'print') return window.print();
+    if (op === 'return') {
+      $('shiftContent').replaceChildren();
+      terminalResumeAttempted = true;
+      return loseTerminal('');
+    }
     if (op === 'shift_read') sendShift(op, true, {shift: shift.shift, version: shift.version});
     else if (op) drawShift(op === 'back' ? null : op);
   };
@@ -292,6 +453,8 @@
   }
 
   function loseTerminal(message) {
+    hideStage();
+    shift = null;
     stopTerminalHeartbeat();
     if (drawer.open) drawer.close();
     activeTerminal = null;
@@ -335,18 +498,27 @@
     showTerminalMessage('', false);
     shift = null;
     $('shiftButton').hidden = true;
-    setWorkspaceEnabled(true);
-    sendShift('status', false);
-    render();
-    if (window.matchMedia("(pointer: fine)").matches) $('scan').focus();
+    if (cfg.urls.shift) {
+      showStage('Checking shift', activeTerminal.name);
+      $('shiftContent').replaceChildren();
+      $('shiftError').textContent = '';
+      await sendShift('status', false);
+    } else sell();
+    if (!activeTerminal) return;
     stopTerminalHeartbeat();
     terminalHeartbeat = window.setInterval(async function () {
       if (!activeTerminal) return;
       try {
+        const current = activeTerminal;
         const heartbeat = await post(cfg.urls.terminalHeartbeat, {
           terminal_id: activeTerminal.id,
           token: activeTerminal.token
         });
+        if (current !== activeTerminal) return;
+        if (heartbeat.ok && shift && !shiftPending && !busy && 'closing' in heartbeat.data &&
+            (heartbeat.data.closing !== shift.closing || heartbeat.data.shift !== shift.shift)) {
+          await sendShift('status', false);
+        }
         if (!heartbeat.ok) {
           loseTerminal(heartbeat.data.error || 'Terminal ownership could not be renewed. Sales have been paused.');
         }
@@ -367,6 +539,7 @@
       const terminals = data.terminals || [];
       const available = terminals.filter(t => !t.in_use);
       select.innerHTML = '';
+      $('terminalCards').replaceChildren();
       if (!terminals.length) {
         select.add(new Option('No active terminals configured', ''));
         select.disabled = true;
@@ -382,6 +555,21 @@
         option.disabled = t.in_use;
         option.dataset.default = t.is_default ? '1' : '0';
         select.add(option);
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'btn ' + (t.in_use ? 'btn-outline-secondary' : 'btn-outline-primary');
+        card.disabled = t.in_use;
+        card.innerHTML = '<i class="fa-solid fa-cash-register"></i><strong>' + esc(t.label || t.name) +
+          '</strong><span class="small">' + esc(t.state || (t.in_use ? 'In use' : 'Available')) +
+          (t.occupied_by ? ' · ' + esc(t.occupied_by) : '') + '</span>';
+        card.onclick = async () => {
+          select.value = String(t.id);
+          $('terminalCards').inert = true;
+          try { await acquireSelectedTerminal(); }
+          catch { showTerminalMessage('Could not connect. Refresh to retry.', true); }
+          finally { $('terminalCards').inert = false; }
+        };
+        $('terminalCards').append(card);
       });
 
       const currentTerminal = available.find(t => t.owned_by_me);
@@ -404,9 +592,9 @@
       select.disabled = available.length === 0;
       connect.disabled = available.length === 0 || !select.value;
       if (!available.length) {
-        showTerminalMessage('All active POS terminals are currently in use. You cannot start a sale until one is released.', true);
+        showTerminalMessage('No terminals available. Check shift and handover status.', true);
       } else {
-        showTerminalMessage('Select an available terminal, then choose Start POS.', false);
+        showTerminalMessage('Choose an available terminal to continue.', false);
       }
     } catch (error) {
       select.innerHTML = '';
@@ -422,7 +610,7 @@
   });
   $('terminalConnect').addEventListener('click', acquireSelectedTerminal);
   $('terminalRelease').addEventListener('click', async function () {
-    if (!activeTerminal || busy || this.disabled) return;
+    if (!activeTerminal || busy || this.disabled || shift?.mine) return;
     const terminal = activeTerminal;
     if (!await window.aesConfirm({
       title: 'Switch POS terminal?', label: 'Switch terminal', icon: 'fa-desktop',
@@ -1424,7 +1612,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     completedSale = null;
     paper.hidden = true;
     paper.contentDocument.body.replaceChildren();
-    if (activeTerminal) $('scan').focus();
+    if (activeTerminal && !shiftBlocked()) $('scan').focus();
   });
 
   function finishSale(sale) {

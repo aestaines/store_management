@@ -624,9 +624,16 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         if (url === 'shift') {
                             const summary = {'Opening cash':'2000.00', 'Cash sales':'0', 'Cash in':'200.25',
                                 'Cash out':'100.00', 'Expected cash':'2100.25'};
-                            const report = JSON.parse(options.body).action === 'shift_read' ? summary : null;
+                            const op = JSON.parse(options.body).action;
+                            const report = op === 'shift_read' ? summary : null;
+                            if (op === 'begin_close') window.counting = true;
+                            if (op === 'cancel_close') window.counting = false;
+                            if (op === 'review_close') return {ok:true,json:async () => ({preview:summary})};
+                            if (op === 'shift_close') return {ok:true,json:async () => ({
+                                closed:{id:2,terminal:'01',branch:'Main',cashier:'Test',time:'12:00'},report:summary
+                            })};
                             return {ok:true, json:async () => ({enabled:true, mine:true, shift:2, cashier:'Test',
-                                rights:['shift_read','shift_close','cash_out'], report, history:[{id:1, cashier:'Test', closed:'12:00',
+                                closing:!!window.counting, rights:['shift_read','shift_close','cash_out'], report, history:[{id:1, cashier:'Test', closed:'12:00',
                                     summary:{...summary, 'Counted cash':'2050.25', Variance:'-50.00'}}]})};
                         }
                         if (url === 'acquire') window.acquires++;
@@ -670,12 +677,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     expect(history).to_contain_text(value)
                 expect(panel).not_to_contain_text("NaN")
                 panel.locator('[data-op="shift_close"]').click()
-                page.locator("#shiftAmount").fill("2100.25")
-                page.locator("#drawerMode").select_option("retain")
-                page.locator("#drawerPortion").fill("1000")
-                expect(page.locator("#drawerTotals")).to_contain_text("Collect ₱1,100.25 · Leave ₱1,000.00")
-                expect(page.locator("#drawerRecipient")).to_be_visible()
-                expect(page.locator("#drawerAck")).not_to_be_checked()
+                expect(panel).to_contain_text("Complete, hold or clear")
                 page.locator("#shiftDismiss").click()
                 expect(page.locator("#cartBody .pos-saving")).to_have_count(15)
                 expect(page.locator("#posSaleTools #posHeld")).to_be_visible()
@@ -779,4 +781,29 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(page.frame_locator("#testReceiptFrame").locator(".receipt").first).to_contain_text("TEST ONLY")
                 self.assertEqual(page.evaluate("window.prints"), 5)
                 self.assertEqual(page.evaluate("window.sales.length"), 3)
+                page.locator("#closeShift").click()
+                panel.locator('[data-op="continue"]').click()
+                expect(page.locator("#posWorkspace")).to_be_visible()
+                page.locator("#closeShift").click()
+                panel.locator('[data-op="begin_close"]').click()
+                expect(page.locator("#posWorkspace")).not_to_be_visible()
+                page.locator("#stageExit").click()
+                expect(page.locator("#posWorkspace")).to_be_visible()
+                page.locator("#closeShift").click()
+                panel.locator('[data-op="begin_close"]').click()
+                page.locator("#shiftAmount").fill("2100.25")
+                page.locator("#drawerMode").select_option("retain")
+                page.locator("#drawerPortion").fill("1000")
+                expect(page.locator("#drawerTotals")).to_contain_text("Collect ₱1,100.25 · Leave ₱1,000.00")
+                expect(page.locator("#drawerRecipient")).to_be_visible()
+                expect(page.locator("#drawerAck")).not_to_be_checked()
+                page.locator("#drawerRecipient").fill("Owner")
+                page.locator("#drawerAck").check()
+                page.locator("#shiftForm [type=submit]").click()
+                panel.locator('[data-op="finalize"]').click()
+                expect(page.locator("#stageTitle")).to_have_text("Shift closed")
+                expect(page.locator("#posWorkspace")).not_to_be_visible()
+                panel.locator('[data-op="return"]').click()
+                expect(page.locator("#terminalCards button")).to_be_visible()
+                expect(page.locator("#posWorkspace")).not_to_be_visible()
             browser.close()

@@ -18,7 +18,7 @@ from apps.core.entitlements import module_status
 from apps.stores.business_workspace_session import current_workspace
 from apps.stores.models import BusinessEntity, POSTerminal, Store
 from .models import CashierShift, ShiftEvent, ShiftPolicy
-from .shifts import handover, reading
+from .shifts import handover, reading, reconciling
 
 
 def can_monitor(actor, business):
@@ -62,7 +62,7 @@ def monitor(request):
         row = {"terminal": terminal, "history": recent, "last": last, "state": "No shift yet"}
         if last and last.active:
             totals = reading(last)
-            row.update(state="Open", balance=totals["Expected cash"], totals=totals)
+            row.update(state="Reconciling" if reconciling(last) else "Open", balance=totals["Expected cash"], totals=totals)
         elif last:
             transfer = handover(last)
             row.update(state="Awaiting handover" if transfer["balance"] is not None else "Count required",
