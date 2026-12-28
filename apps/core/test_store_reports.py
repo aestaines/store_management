@@ -301,7 +301,7 @@ class StoreReportsTests(TestCase):
                                           reason="Test", refund_amount=12.5, refund_net=12, refund_tax=0.5)
         SaleReturnItem.objects.create(sale_return=refund, sale_item=item, quantity=1, restocked_base_quantity=1,
                                       refund_amount=12.5, net_amount=12, tax_amount=0.5)
-        for resource in ("profit_and_loss", "records", "transactions", "returns", "stock"):
+        for resource in ("profit_and_loss", "records", "transactions", "returns"):
             self.allow(resource)
         self.allow("transactions", "view_branch")
         self.assertEqual(self.client.get(url).status_code, 403)
