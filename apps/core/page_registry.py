@@ -127,6 +127,9 @@ PAGES = (
         "sales:payment_proof_reject",
         "sales:payment_proof_detail",
     )),
+    Page("sales.regulatory", "aes.retail.sales", "Regulatory approvals", (
+        "sales:approvals", "sales:approval_new", "sales:approval_edit", "sales:approval_action", "sales:approval_series",
+    )),
     Page("settings.invoice_series", "aes.retail.sales", "Invoice series", (
         "sales:api_invoice_series_terminal_options",
         "sales:invoice_series_list",

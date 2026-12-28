@@ -352,6 +352,8 @@ class POSTerminal(TimeStampedModel):
 class RegulatoryApproval(TimeStampedModel):
     """Taxpayer-, branch- or terminal-scoped regulatory authorization evidence."""
 
+    prepared_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+
     class Scope(models.TextChoices):
         TAXPAYER = "taxpayer", "Taxpayer"
         BRANCH = "branch", "Branch"

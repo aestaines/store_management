@@ -40,6 +40,7 @@ _OPERATIONAL = frozenset({
 
 
 _SENSITIVE = frozenset({
+    *(f"{SALES}.regulatory.{name}" for name in ("view", "prepare", "verify", "reject", "draft_series")),
     *(contract.key for contract in REPORT_ACTIONS),
     *(contract.key for contract in PROMOTION_ACTIONS),
     *(contract.key for contract in EXPENSE_ACTIONS),

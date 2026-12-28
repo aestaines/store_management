@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Invoice management{% endblock %}
+{% block heading %}{% if series %}Draft invoice series{% else %}Prepare regulatory approval{% endif %}{% endblock %}
+{% block content %}
+<section class="card card-body p-4">
+  <h2 class="h5">{{ branch.business_entity.business_name|default:branch.business_entity.registered_name }} · {{ branch.name }}</h2>
+  <p>{% if series %}The owner must review and activate this draft. Saving it does not issue numbers.{% else %}Use the authorization and evidence references shown in your records. Branch and terminal submissions are limited to this branch.{% endif %}</p>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="workspace_revision" value="{{ revision }}">
+    <input type="hidden" name="version" value="{{ version }}">
+    {{ form.non_field_errors }}
+    <div class="row g-3">
+    {% for field in form %}
+      <div class="col-md-6">
+        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+        {{ field }}{{ field.errors }}
+        {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+      </div>
+    {% endfor %}
+    </div>
+    <div class="mt-4 d-flex gap-2">
+      <button class="btn btn-primary">{% if series %}Save as draft{% else %}Submit for review{% endif %}</button>
+      <a href="{% url 'sales:approvals' %}" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

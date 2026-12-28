@@ -6,7 +6,7 @@ from .prepare_store_inventory import Command as PrepareDefinitions
 
 
 class Command(PrepareDefinitions):
-    help = "Preview the five Sales pages and their permissions. Use --apply on a local test database."
+    help = "Preview the six Sales pages and their permissions. Use --apply on a local test database."
     module_key = SALES
     area = "sales"
     feature_enabled = staticmethod(enabled)

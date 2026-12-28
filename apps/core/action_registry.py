@@ -139,6 +139,11 @@ SALES_ACTIONS = HELD_ACTIONS + (
     ActionContract(SALES, "payment_proofs", "view_image", "View private proof images and payment references"),
     ActionContract(SALES, "payment_proofs", "approve", "Verify another cashier’s payment proof"),
     ActionContract(SALES, "payment_proofs", "reject", "Reject another cashier’s proof with a reason"),
+    ActionContract(SALES, "regulatory", "view", "View branch approvals and evidence references"),
+    ActionContract(SALES, "regulatory", "prepare", "Prepare branch and terminal approvals"),
+    ActionContract(SALES, "regulatory", "verify", "Verify another preparer's approval"),
+    ActionContract(SALES, "regulatory", "reject", "Reject another preparer's approval"),
+    ActionContract(SALES, "regulatory", "draft_series", "Draft branch invoice ranges for owner review"),
     ActionContract(SALES, "invoice_series", "view", "View invoice series (owner only)"),
 )
 

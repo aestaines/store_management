@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Regulatory approvals{% endblock %}
+{% block heading %}Regulatory approvals{% endblock %}
+{% block content %}
+<section class="card card-body p-4 mb-3">
+  <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+    <div class="me-auto">
+      <h2 class="h5 mb-1">{{ branch.business_entity.business_name|default:branch.business_entity.registered_name }} · {{ branch.name }}</h2>
+      <small class="text-muted">Verify the evidence before activation. Only active, current approvals can support new invoice ranges.</small>
+    </div>
+    {% if series %}<a class="btn btn-outline-primary" href="{% url 'sales:invoice_series_list' %}">Invoice series</a>{% endif %}
+    {% if prepare %}<a class="btn btn-primary" href="{% url 'sales:approval_new' %}"><i class="fa-solid fa-plus me-1"></i>New approval</a>{% endif %}
+  </div>
+  <form method="get" class="d-flex flex-wrap gap-2">
+    <input name="q" class="form-control flex-fill w-auto" aria-label="Search approvals" placeholder="Search authorization type or reference" value="{{ query }}">
+    <select name="status" aria-label="Approval status" class="form-select w-auto">
+      <option value="">All statuses</option>
+      {% for key, label in statuses %}<option value="{{ key }}" {% if key == status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-outline-primary">Filter</button>
+    <a class="btn btn-outline-secondary" href="{% url 'sales:approvals' %}">Reset</a>
+  </form>
+</section>
+{% for row in page %}
+<article class="card card-body p-4 mb-3">
+  <div class="d-flex align-items-center flex-wrap gap-2">
+    <h3 class="h6 mb-0 me-auto text-break">{{ row.approval_type }} · {{ row.reference_number|default:"Missing reference" }}</h3>
+    <span class="badge text-bg-secondary">{{ row.get_status_display }}</span>
+    {% if row.days_to_expiry != None and row.days_to_expiry < 0 %}<span class="badge text-bg-danger">Expired</span>
+    {% elif row.is_active %}<span class="badge text-bg-success">Active</span>
+    {% elif row.status == "verified" %}<span class="badge text-bg-warning">Inactive</span>{% endif %}
+  </div>
+  <div class="row g-3 my-1">
+    <div class="col-md-3"><small class="text-muted">Coverage</small><div>{{ row.get_scope_display }} {{ row.terminal.name }}</div></div>
+    <div class="col-md-3"><small class="text-muted">Issued</small><div>{{ row.issued_on|default:"—" }}</div></div>
+    <div class="col-md-3"><small class="text-muted">Valid from</small><div>{{ row.valid_from|default:"—" }}</div></div>
+    <div class="col-md-3"><small class="text-muted">Valid until</small><div>{{ row.valid_until|default:"—" }}</div></div>
+  </div>
+  <div class="text-break mb-2"><small class="text-muted">Evidence reference</small> {{ row.document_reference|default:"—" }}</div>
+  {% if row.verification_notes %}<div class="small text-break">{{ row.verification_notes }}</div>{% endif %}
+  {% if row.scope == 'taxpayer' %}<div class="alert alert-warning py-2">Changes apply across this business.</div>{% endif %}
+  {% if row.can_edit %}<div><a class="btn btn-sm btn-outline-primary" href="{% url 'sales:approval_edit' row.pk %}">Edit submission</a></div>{% endif %}
+  {% if row.can_draft %}<div><a class="btn btn-sm btn-primary" href="{% url 'sales:approval_series' row.pk %}">Draft invoice series</a></div>{% endif %}
+  {% if row.actions %}
+  <form method="post" class="approval-action border-top mt-3 pt-3">
+    {% csrf_token %}
+    <input type="hidden" name="version" value="{{ row.updated_at.isoformat }}">
+    <input type="hidden" name="workspace_revision" value="{{ revision }}">
+    {% if row.status != "verified" or "revoke" in row.actions %}
+      <label class="form-label small" for="notes{{ row.pk }}">Review notes · Required for rejection, revocation or owner self-review</label>
+      <textarea class="form-control mb-2" rows="2" name="notes" maxlength="1000" id="notes{{ row.pk }}"></textarea>
+    {% endif %}
+    {% for action in row.actions %}
+      <button formaction="{% url 'sales:approval_action' row.pk action %}" data-action="{{ action }}" class="btn btn-sm {% if action == 'activate' or action == 'verify' %}btn-primary{% else %}btn-outline-danger{% endif %}">{{ action|capfirst }}</button>
+    {% endfor %}
+  </form>
+  {% endif %}
+</article>
+{% empty %}<div class="card card-body text-center py-5">No approvals match this selection.</div>{% endfor %}
+<div class="d-flex gap-3 align-items-center justify-content-center">
+{% if page.has_previous %}<a href="?{{ params }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+<span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+{% if page.has_next %}<a href="?{{ params }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+document.querySelectorAll('.approval-action').forEach(form => {
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = event.submitter;
+    if (!button) return;
+    const action = button.dataset.action;
+    const message = {
+      verify: 'Confirm that you checked the supporting evidence. Activation is a separate step.',
+      reject: 'Reject this submission? A new record will be required.',
+      activate: 'Make this approval available for invoice series setup?',
+      deactivate: 'This will suspend linked active ranges and may stop checkout.',
+      revoke: 'Revocation is permanent. It suspends linked ranges and may stop checkout.'
+    }[action];
+    if (await window.aesConfirm({title: button.textContent + ' approval?', message, label: button.textContent,
+        trigger: button, danger: ['reject','deactivate','revoke'].includes(action)})) {
+      form.action = button.formAction;
+      form.submit();
+    }
+  });
+});
+</script>
+{% endblock %}

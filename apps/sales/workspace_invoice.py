@@ -1,4 +1,4 @@
-"""Invoice series management requires both workspace ownership and the invoice manager permission."""
+"""Invoice lifecycle is restricted to the selected workspace primary owner."""
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -13,9 +13,7 @@ from apps.core.store_sales import synchronized
 from apps.stores.business_workspace_session import current_workspace
 from apps.stores.models import BusinessEntity, POSTerminal, RegulatoryApproval, Store
 from .invoice_series_forms import InvoiceSeriesForm
-from .invoice_series_services import (
-    activate_invoice_series, close_invoice_series, create_invoice_series, suspend_invoice_series,
-)
+from .invoice_series_services import _activate, _save_draft, _transition
 from .models import InvoiceSeries
 
 LIST = "sales:invoice_series_list"
@@ -41,8 +39,6 @@ def access_status(user, workspace):
         return False, "Sales access unavailable · " + decision.reason.replace("_", " ")
     if not synchronized(CREATE):
         return True, "Read only. The invoice setup route needs synchronization."
-    if not user.has_perm("accounts.manage_invoice_series"):
-        return True, "Read only. Your account needs the Manage invoice series permission (accounts.manage_invoice_series)."
     if not can_create(user, workspace):
         return True, "Read only. Only the primary business owner can manage invoice series."
     if not synchronized(DETAIL) or not synchronized(ACTION):
@@ -52,7 +48,6 @@ def access_status(user, workspace):
 
 def can_create(user, workspace):
     return (synchronized(LIST) and synchronized(CREATE)
-            and user.has_perm("accounts.manage_invoice_series")
             and BusinessEntity.objects.filter(pk=workspace.business_id, primary_owner=user, is_active=True).exists())
 
 
@@ -84,16 +79,13 @@ def draft(request):
         form.fields["store"].queryset = Store.objects.filter(pk=branch, business_entity_id=business, is_active=True)
         form.fields["store"].widget.attrs.pop("data-terminal-options-url", None)
         form.fields["terminal"].queryset = POSTerminal.objects.filter(store_id=branch, is_active=True)
-        form.fields["regulatory_approval"].queryset = RegulatoryApproval.objects.filter(
-            business_entity_id=business, status=RegulatoryApproval.Status.VERIFIED, is_active=True,
-        ).filter(Q(scope="taxpayer", store=None, terminal=None)
-                 | Q(scope="branch", store_id=branch, terminal=None)
-                 | Q(scope="terminal", store_id=branch, terminal__store_id=branch))
+        from .workspace_approvals import eligible, records
+        form.fields["regulatory_approval"].queryset = eligible(records(workspace, True))
         if post and form.is_valid():
             data = {key: form.cleaned_data[key] for key in form.Meta.fields}
             data["next_number"] = data["number_start"]
             try:
-                create_invoice_series(user=request.user, data=data, request=request)
+                _save_draft(user=request.user, data=data, request=request)
             except ValidationError as exc:
                 form.add_error(None, " ".join(exc.messages))
             else:
@@ -101,6 +93,7 @@ def draft(request):
                 return redirect(LIST)
         response = render(request, "sales/workspace_invoice_draft.html", {
             "form": form, "revision": workspace.revision,
+            "approvals_available": synchronized("sales:approvals"),
         })
         add_never_cache_headers(response)
         return response
@@ -108,11 +101,7 @@ def draft(request):
 
 DETAIL = "sales:invoice_series_detail"
 ACTION = "sales:invoice_series_action"
-CHANGES = {
-    "activate": activate_invoice_series,
-    "suspend": suspend_invoice_series,
-    "close": close_invoice_series,
-}
+CHANGES = {"activate", "suspend", "close"}
 TRANSITIONS = {
     "draft": ("activate",),
     "active": ("suspend", "close"),
@@ -180,7 +169,10 @@ def review(request, route, pk, action=None):
                 if len(kwargs["reason"]) > 500:
                     raise PermissionDenied
             try:
-                CHANGES[action](**kwargs)
+                if action == "activate":
+                    _activate(**kwargs)
+                else:
+                    _transition(target="suspended" if action == "suspend" else "closed", **kwargs)
             except ValidationError as exc:
                 messages.error(request, " ".join(exc.messages))
             else:

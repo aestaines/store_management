@@ -89,6 +89,7 @@ class CatalogActionRegistryTests(SimpleTestCase):
             "transactions": {"view", "view_branch"},
             "returns": {"view", "view_branch", "request", "approve"},
             "held": {"view", "view_branch", "hold", "resume", "discard"},
+            "regulatory": {"view", "prepare", "verify", "reject", "draft_series"},
             "invoice_series": {"view"},
             "payment_proofs": {"view", "view_branch", "view_image", "approve", "reject"},
         }

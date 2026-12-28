@@ -1,8 +1,19 @@
 # Store Management invoice series review
 
-Enable the business workspace and sales read flags. Use a primary owner account with the existing manage_invoice_series permission and access to the sales invoice series page. Staff view grants alone cannot change configuration.
+Enable the business workspace and sales read flags. Apply the stores approval preparer migration, sync_page_registry, sync_operational_capabilities and prepare_store_sales in that order. Review each preview before using --apply. Existing approval records are preserved. No staff grants are assigned.
 
-The primary owner can also check Settings → Invoice series for the current operational branch. The list requires active Sales page and action definitions. Management additionally requires the account permission `accounts.manage_invoice_series`. The allocation switch does not grant access.
+Open Store Management → Invoice Management → Regulatory approvals. The primary owner can also use Settings. The selected branch, active Sales subscription and reviewed page and action definitions control workspace access. An owner needs no account-wide invoice or regulatory permission in this workspace. Legacy permission grants are unchanged.
+
+Assign Regulatory approvals under Sales through position permissions or personnel overrides. Always grant View and only the actions needed.
+
+| Grant | Scope |
+| --- | --- |
+| View | Branch and terminal approvals, including evidence references |
+| Prepare | Submit records and edit own pending submissions |
+| Verify or Reject | Decide another person's submission. Rejection requires a reason. |
+| Draft invoice series | Prepare a branch or terminal range against an active verified approval |
+
+Only the primary owner can handle taxpayer-wide approvals, activate or deactivate evidence, revoke it and change live invoice ranges. Verification is an internal record of an evidence check. It does not obtain external authorization. Staff cannot review their own submissions or historical submissions without a recorded preparer. For an owner-operated business, the owner can verify a personal or historical submission by recording the evidence check in review notes. Activation remains separate. Revocation or deactivation suspends linked active ranges. Replace incorrect verified records instead of editing them in place.
 
 For a read-only check, run `python manage.py check_invoice_access USERNAME BUSINESS_CODE` with the login username and one or more business codes. Run `python manage.py prepare_store_sales` to preview missing sales definitions. Review any changes before applying them. Do not turn on POS allocation to troubleshoot a missing link.
 

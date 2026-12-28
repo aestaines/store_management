@@ -21,6 +21,8 @@ NAVIGATION = [
          "perms": [P + "use_pos"], "match": ["sales:hold"]},
         {"label": "Sales returns", "icon": "fa-rotate-left", "url": "sales:return_list",
          "perms": [P + "manage_sales_returns"], "match": ["sales:return"]},
+        {"label": "Regulatory approvals", "icon": "fa-file-circle-check", "url": "sales:approvals",
+         "perms": [], "match": ["sales:approval"]},
         {"label": "Invoice Series", "icon": "fa-file-invoice",
             "url": "sales:invoice_series_list",
             "perms": [P + "manage_invoice_series"],
@@ -165,6 +167,8 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
             return store_customers.visible(user, operational_workspace)
         if item["url"].startswith(("purchases:", "suppliers:")) and store_purchasing.enabled():
             return item["url"] in store_purchasing.TOOLS and store_purchasing.visible(user, operational_workspace, item["url"])
+        if item["url"] == "sales:approvals" and not store_sales.enabled():
+            return False
         if item["url"] in store_sales.TOOLS and store_sales.enabled():
             return store_sales.visible(user, operational_workspace, item["url"])
         if item["url"] in store_inventory.TOOLS and store_inventory.enabled():

@@ -187,6 +187,7 @@ def app_context(request):
                     and not getattr(request, "business_only_personnel", False)):
                 from apps.sales.workspace_invoice import access_status
                 ctx["invoice_visible"], ctx["invoice_status"] = access_status(user, operational_workspace)
+                ctx["approval_visible"] = any(link.get("href") == reverse("sales:approvals") for link in ctx["nav"])
             application_navigation(ctx, current)
         ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)
         ctx["workspace"]["page"] = current.split(":")[-1].replace("_", " ").capitalize()

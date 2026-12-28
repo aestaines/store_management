@@ -43,6 +43,10 @@ def _audit(series, user, request, old, message):
 @transaction.atomic
 def create_invoice_series(*, user, data, request=None):
     _require(user)
+    return _save_draft(user=user, data=data, request=request)
+
+
+def _save_draft(*, user, data, request):
     unknown = set(data) - EDITABLE_FIELDS
     if unknown:
         raise ValidationError(f"Unsupported invoice-series fields: {', '.join(sorted(unknown))}.")
@@ -77,6 +81,10 @@ def update_invoice_series(*, series_id, user, changes, request=None):
 @transaction.atomic
 def activate_invoice_series(*, series_id, user, request=None):
     _require(user)
+    return _activate(series_id=series_id, user=user, request=request)
+
+
+def _activate(*, series_id, user, request):
     current = InvoiceSeries.objects.only("pk", "business_entity_id").get(pk=series_id)
     # This parent-row lock serializes activations, including when the competing
     # series rows do not yet exist or belong to different branches.
@@ -122,6 +130,10 @@ def close_invoice_series(*, series_id, user, reason, request=None):
 
 def _change_series_status(*, series_id, user, target, reason, request):
     _require(user)
+    return _transition(series_id=series_id, user=user, target=target, reason=reason, request=request)
+
+
+def _transition(*, series_id, user, target, reason, request):
     if not reason or not reason.strip():
         raise ValidationError({"notes": "Provide a reason for this status change."})
     current = InvoiceSeries.objects.only("pk", "business_entity_id").get(pk=series_id)

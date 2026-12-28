@@ -42,6 +42,7 @@ PAGE_ACTION_BINDINGS = (
     ("sales.held", SALES, "held", ("view", "view_branch", "hold", "resume", "discard")),
     ("sales.returns", SALES, "returns", ("view", "view_branch", "request", "approve")),
     ("sales.payment_verification", SALES, "payment_proofs", ("view", "view_branch", "view_image", "approve", "reject")),
+    ("sales.regulatory", SALES, "regulatory", ("view", "prepare", "verify", "reject", "draft_series")),
     ("settings.invoice_series", SALES, "invoice_series", ("view",)),
     (
         "inventory.overview",

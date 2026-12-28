@@ -103,6 +103,10 @@ CATALOG_ROUTES = CONFIG_ROUTES + (
 
 
 SALES_ROUTES = (
+    ("sales:approvals", READ, SALES, "regulatory", "view"),
+    ("sales:approval_new", FORM, SALES, "regulatory", "prepare"),
+    ("sales:approval_edit", FORM, SALES, "regulatory", "prepare"),
+    ("sales:approval_series", FORM, SALES, "regulatory", "draft_series"),
     ("sales:sale_list", READ, SALES, "transactions", "view"),
     ("sales:sale_detail", READ, SALES, "transactions", "view"),
     ("sales:hold_list", READ, SALES, "held", "view"),

@@ -134,11 +134,12 @@ class StoreSalesTests(TestCase):
         self.assertEqual(self.client.get(url).status_code, 403)
         self.enter(self.owner)
         self.assertContains(self.client.get(reverse("stores:store_management")), url)
-        self.assertContains(self.client.get(url), "accounts.manage_invoice_series")
+        self.assertContains(self.client.get(url), "Set up invoice series")
         settings_page = self.client.get(reverse("stores:settings"))
         self.assertContains(settings_page, "Open invoice series")
-        self.assertContains(settings_page, "Read only.")
-        self.assertEqual(self.client.get(reverse("sales:invoice_series_create")).status_code, 403)
+        self.assertContains(settings_page, "Management available")
+        self.assertContains(settings_page, reverse("sales:approvals"))
+        self.assertEqual(self.client.get(reverse("sales:invoice_series_create")).status_code, 200)
 
     def test_owner_invoice_manager_can_only_draft_for_current_business(self):
         from django.contrib.auth.models import Permission
@@ -247,7 +248,7 @@ class StoreSalesTests(TestCase):
             call_command("check_invoice_access", self.owner.username, self.business.code, stdout=out)
             return out.getvalue()
 
-        self.assertIn("accounts.manage_invoice_series", check())
+        self.assertIn("Management available", check())
         with self.settings(ERP_STORE_SALES_READ_ENABLED=False):
             self.assertIn("Invoice series hidden", check())
         self.invoice_review_fixture()
@@ -255,10 +256,95 @@ class StoreSalesTests(TestCase):
         self.plan.modules.remove(SALES)
         self.assertIn("Invoice series hidden", check())
 
+    def submit_approval(self):
+        from apps.stores.models import RegulatoryApproval
+        url = reverse("sales:approval_new")
+        response = self.client.get(url)
+        self.assertContains(response, "Submit for review")
+        data = dict(scope="branch", approval_type="Authorization", reference_number="LOCAL-1",
+                    document_reference="private-test", workspace_revision=response.context["revision"])
+        self.assertEqual(self.client.post(url, dict(data, store=self.sibling.pk)).status_code, 403)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        return RegulatoryApproval.objects.get(reference_number="LOCAL-1")
+
+    def decide(self, row, action, **changes):
+        response = self.client.get(reverse("sales:approvals"))
+        self.assertEqual(response.status_code, 200)
+        data = dict(workspace_revision=response.context["revision"], version=row.updated_at.isoformat())
+        url = reverse("sales:approval_action", args=[row.pk, action])
+        result = self.client.post(url, dict(data, **changes))
+        row.refresh_from_db()
+        return result.status_code
+
+    def test_staff_approval_handoff_and_owner_activation(self):
+        from apps.sales.models import InvoiceSeries
+        url = reverse("sales:approvals")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.allow("regulatory")
+        self.assertContains(self.client.get(reverse("stores:store_management")), url)
+        self.assertEqual(self.client.get(reverse("sales:approval_new")).status_code, 403)
+        self.allow("regulatory", "prepare")
+        row = self.submit_approval()
+        self.assertEqual((row.status, row.store, row.prepared_by), ("pending", self.branch, self.staff))
+        self.allow("regulatory", "verify")
+        self.assertEqual(self.decide(row, "verify"), 403)
+        self.assertEqual(self.decide(row, "activate"), 403)
+        self.enter(self.owner)
+        self.assertEqual(self.decide(row, "verify", version="old"), 403)
+        self.assertEqual(self.decide(row, "verify"), 302)
+        self.assertEqual(row.status, "verified")
+        self.assertFalse(row.is_active)
+        self.assertEqual(self.decide(row, "activate"), 302)
+        self.assertTrue(row.is_active)
+        self.enter(self.staff)
+        draft = reverse("sales:approval_series", args=[row.pk])
+        self.assertEqual(self.client.get(draft).status_code, 403)
+        self.allow("regulatory", "draft_series")
+        response = self.client.get(draft)
+        self.assertContains(response, "Save as draft")
+        data = dict(workspace_revision=response.context["revision"], version=response.context["version"],
+                    scope="branch", document_type="sales_invoice", number_start=100, number_end=199,
+                    warning_threshold_1=70, warning_threshold_2=85, warning_threshold_3=95)
+        self.assertEqual(self.client.post(draft, data).status_code, 302)
+        item = InvoiceSeries.objects.get(regulatory_approval=row)
+        self.assertEqual((item.store, item.status), (self.branch, "draft"))
+        self.assertEqual(self.client.get(reverse("sales:invoice_series_detail", args=[item.pk])).status_code, 403)
+        self.enter(self.owner)
+        detail = self.client.get(reverse("sales:invoice_series_detail", args=[item.pk]))
+        activate = reverse("sales:invoice_series_action", args=[item.pk, "activate"])
+        self.assertEqual(self.client.post(activate, dict(workspace_revision=detail.context["revision"],
+                                                       version=detail.context["version"])).status_code, 302)
+        item.refresh_from_db()
+        self.assertEqual(item.status, "active")
+        self.assertEqual(self.decide(row, "revoke", notes="Replacement required"), 302)
+        item.refresh_from_db()
+        self.assertEqual((row.status, item.status), ("revoked", "suspended"))
+
+    def test_review_grant_and_branch_isolation(self):
+        self.enter(self.owner)
+        row = self.submit_approval()
+        self.assertEqual(self.decide(row, "verify"), 302)
+        self.assertEqual(row.status, "pending")
+        self.enter(self.staff)
+        self.allow("regulatory")
+        self.assertEqual(self.decide(row, "verify"), 403)
+        self.allow("regulatory", "verify")
+        self.assertEqual(self.decide(row, "verify"), 302)
+        self.assertEqual(row.verified_by, self.staff)
+        self.assertEqual(self.decide(row, "activate"), 403)
+        row.store = self.sibling
+        row.save()
+        self.assertNotContains(self.client.get(reverse("sales:approvals")), "LOCAL-1")
+        self.assertEqual(self.client.get(reverse("sales:approval_edit", args=[row.pk])).status_code, 404)
+        self.enter(self.owner)
+        self.assertEqual(self.decide(row, "activate"), 404)
+        self.assertEqual(self.client.post(reverse("stores:regulatory_approval_action",
+                                                  args=[row.pk, "activate"])).status_code, 403)
+
     def test_prepare_preview(self):
         out = StringIO()
         call_command("prepare_store_sales", stdout=out)
-        self.assertIn("5 pages, 17 actions, 0 changes. No grants assigned.", out.getvalue())
+        self.assertIn("6 pages, 22 actions, 0 changes. No grants assigned.", out.getvalue())
 
     def return_cart(self):
         from apps.sales.models import SaleItem, SaleItemAllocation

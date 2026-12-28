@@ -17,6 +17,7 @@ from .route_action_registry import action_for_route
 from .runtime_authorization import authorized_runtime_transaction
 
 TOOLS = {
+    "sales:approvals": "Prepare and review regulatory approvals for invoice series.",
     "sales:sale_list": "Find receipts and review sold items.",
     "sales:hold_list": "Check carts on hold at this branch.",
     "sales:return_list": "Review returned items and refund amounts.",
@@ -27,7 +28,7 @@ PARENTS = {"sales:sale_detail": "sales:sale_list", "sales:return_detail": "sales
 RETURN_ROUTES = {"sales:return_start", "sales:return_create"}
 PROOF_ROUTES = {"sales:payment_proof_" + name for name in ("detail", "image", "approve", "reject")}
 PARENTS.update(dict.fromkeys(PROOF_ROUTES, "sales:payment_proof_list"))
-ROUTES = frozenset((*TOOLS, *PARENTS, *RETURN_ROUTES, "sales:invoice_series_create"))
+ROUTES = frozenset(("sales:approval_new", "sales:approval_edit", "sales:approval_action", "sales:approval_series", *TOOLS, *PARENTS, *RETURN_ROUTES, "sales:invoice_series_create"))
 PAGES = frozenset(page_for_route(name).key for name in TOOLS)
 
 

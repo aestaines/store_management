@@ -98,7 +98,9 @@ def application_navigation(ctx, current):
                  for route, description in {**config, **TOOLS, **SALES_TOOLS, **customers, **purchasing, **expenses, **promotions, **reports}.items() if reverse(route) in visible)
     groups = []
     for label, paths in (("Overview", urls[:1]), ("Catalog", urls[1:2] + [reverse(r) for r in config]), ("Inventory", urls[2:3 + len(TOOLS)]),
-                         ("Sales", [reverse(r) for r in (*SALES_TOOLS, *customers)]),
+                         ("Sales", [reverse(r) for r in (*SALES_TOOLS, *customers)
+                                    if r not in {"sales:approvals", "sales:invoice_series_list"}]),
+                         ("Invoice Management", [reverse("sales:approvals"), reverse("sales:invoice_series_list")]),
                          ("Purchasing", [reverse(r) for r in purchasing]),
                          ("Promotions", [reverse(r) for r in promotions]),
                          ("Expenses", [reverse(r) for r in expenses]),
