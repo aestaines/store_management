@@ -72,7 +72,7 @@ class ApprovalForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean(self):
         data = super().clean()
-        self.instance.store = None if data.get("scope") == "taxpayer" else self.branch
+        self.instance.store = self.branch if data.get("scope") in {"branch", "terminal"} else None
         if data.get("scope") == "terminal" and not data.get("terminal"):
             self.add_error("terminal", "Choose a terminal at this branch.")
         if data.get("scope") != "terminal" and data.get("terminal"):

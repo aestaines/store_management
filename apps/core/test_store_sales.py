@@ -335,11 +335,46 @@ class StoreSalesTests(TestCase):
         row.store = self.sibling
         row.save()
         self.assertNotContains(self.client.get(reverse("sales:approvals")), "LOCAL-1")
-        self.assertEqual(self.client.get(reverse("sales:approval_edit", args=[row.pk])).status_code, 404)
+        edit = reverse("sales:approval_edit", args=[row.pk])
+        self.assertEqual(self.client.get(edit).status_code, 403)
+        self.allow("regulatory", "prepare")
+        self.assertEqual(self.client.get(edit).status_code, 404)
         self.enter(self.owner)
         self.assertEqual(self.decide(row, "activate"), 404)
         self.assertEqual(self.client.post(reverse("stores:regulatory_approval_action",
                                                   args=[row.pk, "activate"])).status_code, 403)
+
+    def test_owner_evidence_and_foreign_business_boundaries(self):
+        from apps.stores.models import RegulatoryApproval
+        self.enter(self.owner)
+        row = self.submit_approval()
+        self.assertEqual(self.decide(row, "verify", notes="Checked against signed copy"), 302)
+        self.assertEqual(row.status, "verified")
+        self.assertFalse(row.is_active)
+        self.assertEqual(self.decide(row, "activate"), 302)
+        self.assertTrue(row.is_active)
+        foreign = RegulatoryApproval.objects.create(
+            business_entity=self.other, scope="taxpayer", approval_type="Authorization",
+            reference_number="FOREIGN-APPROVAL", document_reference="private-foreign")
+        self.assertNotContains(self.client.get(reverse("sales:approvals")), "FOREIGN-APPROVAL")
+        self.assertEqual(self.decide(foreign, "verify", notes="Review"), 404)
+        self.assertEqual(foreign.status, "draft")
+        self.assertEqual(self.decide(row, "deactivate"), 302)
+        self.assertFalse(row.is_active)
+        self.assertNotContains(self.client.get(reverse("sales:invoice_series_create")), "LOCAL-1")
+
+    def test_staff_cannot_submit_taxpayer_scope_or_keep_revoked_access(self):
+        from apps.stores.models import RegulatoryApproval
+        self.allow("regulatory")
+        grant = self.allow("regulatory", "prepare")
+        url = reverse("sales:approval_new")
+        response = self.client.get(url)
+        data = dict(scope="taxpayer", approval_type="Authorization", reference_number="STAFF-1",
+                    document_reference="private-test", workspace_revision=response.context["revision"])
+        self.assertEqual(self.client.post(url, data).status_code, 200)
+        self.assertFalse(RegulatoryApproval.objects.filter(reference_number="STAFF-1").exists())
+        grant.delete()
+        self.assertEqual(self.client.post(url, dict(data, scope="branch")).status_code, 403)
 
     def test_prepare_preview(self):
         out = StringIO()

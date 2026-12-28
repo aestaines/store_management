@@ -10,7 +10,7 @@ from .setup_scope import regulatory_entities
 
 Action = audit.Action
 AUDIT_FIELDS = (
-    "business_entity", "scope", "store", "terminal", "approval_type",
+    "prepared_by", "business_entity", "scope", "store", "terminal", "approval_type",
     "reference_number", "issued_on", "valid_from", "valid_until",
     "document_reference", "status", "is_active", "verified_at",
     "verified_by", "verification_notes",
@@ -52,7 +52,7 @@ def create_regulatory_approval(*, user, data, request=None):
     unknown = set(data) - EDITABLE_FIELDS
     if unknown:
         raise ValidationError(f"Unsupported approval fields: {', '.join(sorted(unknown))}.")
-    approval = RegulatoryApproval(**data)
+    approval = RegulatoryApproval(prepared_by=user, **data)
     _check_business(user, approval)
     approval.full_clean()
     approval.save()
@@ -86,6 +86,7 @@ def update_regulatory_approval(*, approval_id, user, changes, request=None):
     if not user.is_superuser and current.business_entity_id != approval.business_entity_id:
         raise PermissionDenied
     if identity_changed:
+        approval.prepared_by = user
         approval.status = RegulatoryApproval.Status.PENDING
         approval.is_active = False
         approval.verified_at = None
