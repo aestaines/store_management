@@ -33,7 +33,11 @@
   <div class="col-lg-4">
     <section class="card card-body p-4">
       <h2 class="h5">Manage series</h2>
-      <p class="small text-muted">Changing the status does not issue invoices or change POS receipt numbering.</p>
+      {% if allocation_enabled %}
+      <p class="alert alert-info">POS invoice numbering is on for this business. Checkout requires an active sales_invoice range. Suspending or closing a range can stop sales.</p>
+      {% else %}
+      <p class="small text-muted">POS invoice numbering is off for this business. Checkout uses the existing receipt reference.</p>
+      {% endif %}
       {% for action in actions %}
       <form method="post" class="series-change border-top pt-3 mb-3" action="{% url 'sales:invoice_series_action' series.pk action %}" data-action="{{ action }}">
         {% csrf_token %}

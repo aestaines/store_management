@@ -6,6 +6,7 @@ from apps.sales.bnpc import apply_bnpc_discount
 from apps.promotions.services import get_best_promotion
 from apps.sales.bnpc import calculate_bnpc_discount, get_bnpc_usage
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.db.models.functions import Greatest
@@ -20,6 +21,7 @@ from apps.inventory import services as stock
 from apps.inventory.models import StockMovement, StockReservation
 from apps.inventory.services import InsufficientStock, StockError, q3
 
+from . import invoice_allocation
 from .models import (
     Payment,
     PaymentProof,
@@ -525,11 +527,21 @@ def checkout(*, user, store, warehouse, lines, payments, idempotency_key, custom
         return existing, False
     try:
         with transaction.atomic():
+            issuer = None
+            if store.business_entity_id in settings.ERP_INVOICE_BUSINESS_IDS:
+                issuer = invoice_allocation.lock_issuer(store, terminal)
+                existing = _existing_sale(idempotency_key, user, store)
+                if existing:
+                    return existing, False
             sale = _create_sale(user=user, store=store, warehouse=warehouse, lines=lines, payments=payments,
                                 idempotency_key=idempotency_key, customer=customer, price_type=price_type,
                                 discount_type=discount_type, discount_value=discount_value, hold_id=hold_id,
                                 can_discount=can_discount, request=request, terminal=terminal,
                                 terminal_session_key=terminal_session_key, terminal_token=terminal_token)
+            if issuer:
+                invoice_allocation.allocate(issuer, sale)
+    except invoice_allocation.AllocationError as exc:
+        raise SaleError(str(exc)) from exc
     except IntegrityError:
         existing = _existing_sale(idempotency_key, user, store)
         if existing:

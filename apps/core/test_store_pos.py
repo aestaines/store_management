@@ -81,6 +81,96 @@ class StorePosTests(TestCase):
         self.assertEqual(self.client.get(self.pos).status_code, 403)
         self.assertFalse(Sale.objects.exists())
 
+    def invoice_range(self, scope="branch", start=100, end=101, prefix="INV-"):
+        from django.utils import timezone
+        from apps.stores.models import RegulatoryApproval
+        from apps.sales.models import InvoiceSeries
+        approval = RegulatoryApproval.objects.create(
+            business_entity=self.business, scope="taxpayer", approval_type="sample_authorization",
+            reference_number=str(uuid4()), document_reference="private://test",
+            status="verified", is_active=True, verified_at=timezone.now(), verified_by=self.owner)
+        return InvoiceSeries.objects.create(
+            business_entity=self.business, store=None if scope == "taxpayer" else self.branch,
+            scope=scope, terminal=self.terminal if scope == "terminal" else None,
+            regulatory_approval=approval, document_type="sales_invoice", prefix=prefix,
+            number_start=start, number_end=end, next_number=start, status="active",
+            activated_at=timezone.now(), activated_by=self.owner)
+
+    def test_invoice_terminal_precedence_retry_exhaustion_and_reprint(self):
+        from apps.sales.models import SaleInvoice
+        self.allow("checkout")
+        self.open_pos()
+        self.acquire()
+        broader = self.invoice_range("branch")
+        selected = self.invoice_range("terminal", 300, 300, "T-")
+        with self.settings(ERP_INVOICE_BUSINESS_IDS={self.business.pk}):
+            for duplicate in (False, True):
+                response = self.post("checkout", self.data)
+                self.assertEqual(response.status_code, 200, response.content[:300])
+                self.assertEqual(response.json()["duplicate"], duplicate)
+                self.assertEqual(response.json()["invoice_number"], "T-300")
+            blocked = self.post("checkout", dict(self.data, key=str(uuid4())))
+            self.assertEqual(blocked.status_code, 400)
+            self.assertIn("exhausted", blocked.json()["error"])
+        selected.refresh_from_db()
+        broader.refresh_from_db()
+        self.assertEqual((selected.status, selected.next_number, broader.next_number), ("exhausted", 301, 100))
+        self.assertEqual(SaleInvoice.objects.get().sequence, 300)
+        self.assertEqual(Sale.objects.count(), 1)
+        self.assertContains(self.client.get(response.json()["receipt_url"]), "Invoice no. T-300")
+
+    def test_invoice_failures_roll_back_checkout(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.sales.models import Payment, SaleInvoice
+        from apps.core.factories import on_hand
+        self.allow("checkout")
+        self.open_pos()
+        self.acquire()
+        before = on_hand(self.variant, self.warehouse)
+
+        def blocked():
+            response = self.post("checkout", self.data)
+            self.assertEqual(response.status_code, 400)
+            self.assertFalse(Sale.objects.exists())
+            self.assertFalse(Payment.objects.exists())
+            self.assertFalse(SaleInvoice.objects.exists())
+            self.assertEqual(on_hand(self.variant, self.warehouse), before)
+
+        with self.settings(ERP_INVOICE_BUSINESS_IDS={self.business.pk}):
+            blocked()
+            row = self.invoice_range("taxpayer")
+            approval = row.regulatory_approval
+            approval.valid_until = timezone.localdate() - timedelta(days=1)
+            approval.save()
+            blocked()
+            approval.valid_until = None
+            approval.save()
+            second = self.invoice_range("taxpayer", 400, 410)
+            blocked()
+            second.status = "closed"
+            second.save()
+            row.refresh_from_db()
+            self.assertEqual(row.next_number, 100)
+            self.assertEqual(self.post("checkout", self.data).json()["invoice_number"], "INV-100")
+
+    def test_invoice_number_cannot_be_reused_across_ranges(self):
+        from apps.sales.models import SaleInvoice
+        self.allow("checkout")
+        self.open_pos()
+        self.acquire()
+        self.invoice_range(end=100)
+        with self.settings(ERP_INVOICE_BUSINESS_IDS={self.business.pk}):
+            self.assertEqual(self.post("checkout", self.data).status_code, 200)
+            replacement = self.invoice_range()
+            response = self.post("checkout", dict(self.data, key=str(uuid4())))
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("already been issued", response.json()["error"])
+            replacement.refresh_from_db()
+            self.assertEqual(replacement.next_number, 100)
+            self.assertEqual(SaleInvoice.objects.count(), 1)
+            self.assertEqual(Sale.objects.count(), 1)
+
     def test_lease_cash_checkout_retry_and_revoke(self):
         grant = self.allow("checkout")
         self.assertEqual(self.client.get(self.pos).status_code, 403)

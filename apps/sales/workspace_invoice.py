@@ -1,4 +1,5 @@
 """Invoice series management requires both workspace ownership and the invoice manager permission."""
+from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import F, Q
@@ -164,6 +165,7 @@ def review(request, route, pk, action=None):
         response = render(request, "sales/workspace_invoice_review.html", {
             "series": series, "approval": approval, "actions": actions, "version": version,
             "revision": workspace.revision, "terminals": terminals.order_by("code"),
+            "allocation_enabled": workspace.business_id in settings.ERP_INVOICE_BUSINESS_IDS,
             "branch": Store.objects.get(pk=workspace.branch_id, business_entity_id=workspace.business_id),
         })
         add_never_cache_headers(response)

@@ -552,6 +552,7 @@ def api_checkout(request):
         for payment in sale.payments.filter(method=Payment.Method.CASH)
     )
     return JsonResponse({"ok": True, "number": sale.number, "duplicate": not created,
+                         "invoice_number": getattr(getattr(sale, "invoice", None), "number", None),
                          "cash_received": str(cash_received), "printer": terminal.printer_settings(),
                          "total": str(sale.total), "change": str(sale.change_given or 0),
                          "receipt_url": reverse("sales:receipt", args=[sale.pk]) + "?print=1"})

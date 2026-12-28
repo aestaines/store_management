@@ -230,6 +230,12 @@ ERP_STORE_EXPENSES_ENABLED = env_bool("ERP_STORE_EXPENSES_ENABLED", False)
 ERP_STORE_CUSTOMERS_ENABLED = env_bool("ERP_STORE_CUSTOMERS_ENABLED", False)
 ERP_STORE_PURCHASING_ENABLED = env_bool("ERP_STORE_PURCHASING_ENABLED", False)
 ERP_STORE_POS_ENABLED = env_bool("ERP_STORE_POS_ENABLED", False)
+# Explicit tenant opt-in. Invalid IDs must stop startup rather than silently omit a tenant.
+ERP_INVOICE_BUSINESS_IDS = frozenset(
+    int(value.strip()) for value in os.environ.get("ERP_INVOICE_BUSINESS_IDS", "").split(",") if value.strip()
+)
+if any(pk <= 0 for pk in ERP_INVOICE_BUSINESS_IDS):
+    raise ValueError("ERP_INVOICE_BUSINESS_IDS must contain positive business IDs.")
 ERP_STORE_SALES_READ_ENABLED = env_bool("ERP_STORE_SALES_READ_ENABLED", False)
 ERP_STORE_INVENTORY_ENABLED = os.environ.get("ERP_STORE_INVENTORY_ENABLED", "false").strip().lower() == "true"
 ERP_INVENTORY_OVERVIEW_PILOT_ENABLED = os.environ.get(

@@ -566,6 +566,23 @@ class BNPCWeeklyUsage(models.Model):
         return f"{self.customer.name} - BNPC week {self.week_start}"
 
 
+class SaleInvoice(models.Model):
+    """Permanent allocation. Reprints read the captured number even after series closure."""
+
+    sale = models.OneToOneField(Sale, on_delete=models.PROTECT, related_name="invoice")
+    series = models.ForeignKey(InvoiceSeries, on_delete=models.PROTECT, related_name="allocations")
+    business_entity = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
+    sequence = models.PositiveBigIntegerField()
+    number = models.CharField(max_length=100)
+    issued_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["series", "sequence"], name="uniq_invoice_series_sequence"),
+            models.UniqueConstraint(fields=["business_entity", "number"], name="uniq_invoice_business_number"),
+        ]
+
+
 class ReturnRequest(models.Model):
     """Immutable proposed lines. A decision can create at most one posted return."""
     sale = models.ForeignKey(Sale, on_delete=models.PROTECT, related_name="return_requests")
