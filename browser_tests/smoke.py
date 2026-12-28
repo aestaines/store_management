@@ -589,7 +589,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             "store": {"name": "Main store", "currency_symbol": "₱"}, "warehouse": {"name": "Floor"},
             "config": {"initial": {"items": items}, "currency": "₱", "methods": [["cash", "Cash"]],
                        "canDiscount": True, "includeTax": True, "canCheckout": True,
-                       "urls": {"terminals": "terminals", "terminalAcquire": "acquire", "preview": "preview",
+                       "urls": {"terminals": "terminals", "terminalAcquire": "acquire", "shift": "shift", "preview": "preview",
                                 "checkout": "charge", "lookup": "lookup"}},
         }))
         from django.template.loader import render_to_string
@@ -621,6 +621,14 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     window.acquires = window.prints = 0;
                     document.getElementById('receiptPaper').contentWindow.print = () => window.prints++;
                     window.fetch = async (url, options) => {
+                        if (url === 'shift') {
+                            const summary = {'Opening cash':'2000.00', 'Cash sales':'0', 'Cash in':'200.25',
+                                'Cash out':'100.00', 'Expected cash':'2100.25'};
+                            const report = JSON.parse(options.body).action === 'shift_read' ? summary : null;
+                            return {ok:true, json:async () => ({enabled:true, mine:true, shift:2, cashier:'Test',
+                                rights:['shift_read'], report, history:[{id:1, cashier:'Test', closed:'12:00',
+                                    summary:{...summary, 'Counted cash':'2050.25', Variance:'-50.00'}}]})};
+                        }
                         if (url === 'acquire') window.acquires++;
                         if (url === 'charge') {
                             window.sales.push(JSON.parse(options.body));
@@ -651,6 +659,17 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.add_script_tag(path=str(root / "static/js/app.js"))
                 page.add_script_tag(path=str(root / "static/js/receipt-printer.js"))
                 page.add_script_tag(path=str(root / "static/js/pos.js"))
+                page.locator("#shiftButton").click()
+                panel = page.locator("#shiftContent")
+                panel.locator('[data-op="shift_read"]').click()
+                expect(panel).to_contain_text("Shift remains open")
+                expect(panel.locator(":scope > div.mb-3").filter(has_text="Expected cash")).to_contain_text("₱2,100.25")
+                panel.locator("summary").click()
+                history = panel.locator("details")
+                for value in ("₱2,000.00", "₱0.00", "₱200.25", "₱100.00", "₱2,100.25", "₱2,050.25", "₱-50.00"):
+                    expect(history).to_contain_text(value)
+                expect(panel).not_to_contain_text("NaN")
+                page.locator("#shiftDismiss").click()
                 expect(page.locator("#cartBody .pos-saving")).to_have_count(15)
                 expect(page.locator("#posSaleTools #posHeld")).to_be_visible()
                 expect(page.locator("#cartItemCount")).to_have_text("15 items")

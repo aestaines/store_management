@@ -49,9 +49,15 @@
     shift_open: 'Open shift', cash_in: 'Cash in', cash_out: 'Cash out',
     shift_read: 'X-reading', shift_close: 'Close shift', enable: 'Enable shifts', disable: 'Disable shifts'
   };
+  // Shift summaries contain exact decimal strings, including archived readings.
+  const shiftFormat = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  function shiftMoney(value) {
+    if (typeof value !== 'number' && !(typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value))) return 'Unavailable';
+    return Number.isFinite(Number(value)) ? cfg.currency + shiftFormat.format(value) : 'Unavailable';
+  }
   const statement = summary => Object.entries(summary).map(([label, value]) =>
     '<div class="d-flex justify-content-between py-1 border-bottom"><span>' + esc(label) +
-    '</span><strong>' + esc(money(value)) + '</strong></div>').join('');
+    '</span><strong>' + esc(shiftMoney(value)) + '</strong></div>').join('');
 
   function drawShift(action, notice) {
     const panel = $('shiftContent');
