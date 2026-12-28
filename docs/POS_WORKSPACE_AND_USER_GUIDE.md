@@ -27,9 +27,9 @@ The POS workspace should prioritize:
 5. Available terminals can be selected. Occupied terminals remain visible but disabled and display **In Use**; where appropriate, show the occupying username.
 6. A sensible available/default terminal may be preselected, but the cashier explicitly confirms with **Start POS**.
 7. The server atomically acquires the terminal for that Django browser session.
-8. Only after successful acquisition does the application display the POS workspace.
+8. With shift tracking enabled, open your shift and accept the opening balance before selling. If you resume a shift in reconciliation, finish the count or cancel reconciliation before selling.
 9. The navbar shows the active terminal beside the logged-in user.
-10. The cashier can explicitly release the terminal or use the supported switch-terminal flow.
+10. Close an active shift before releasing or switching terminals. Finalizing the count releases the terminal. Return to terminal selection from the closing report.
 
 If every terminal is occupied, explain that no terminal is available and do not expose checkout actions. If acquisition fails because another browser wins the race, refresh the availability state and ask the cashier to select an available terminal.
 
@@ -241,3 +241,29 @@ A green check means the proof image was successfully uploaded; it does **not** m
 - ENH-312 — Cross-device QA and documentation.
 
 Related existing roadmap items include ENH-281 to ENH-292 (BIR/invoice and receipt work), ENH-293 to ENH-298 (X/Z readings and cashier/day closing), and ENH-299 to ENH-304 (customer portal and loyalty).
+
+
+## 11. Shift and bank reconciliation acceptance
+
+Use a test business, an empty terminal with shift tracking enabled and a product whose final price is ₱10.00. Start with no previous float or unclosed reporting period. The following example assumes an exact cash payment and no refunds or other drawer movements. Use simulated slip and statement references in the test environment.
+
+| Step | Action | Expected result |
+|---|---|---|
+| 1 | Sign in as the primary owner, choose the branch and terminal, and open with ₱500.00. | The opening balance is ₱500.00. |
+| 2 | Complete a ₱10.00 cash sale. Save an X-reading under Cash Drawers → X / Z readings. | Sales are ₱10.00. The shift remains open. |
+| 3 | Begin closing, then cancel once and resume closing. | Selling pauses during reconciliation. Canceling restores the same shift. |
+| 4 | Count ₱510.00, retain ₱100.00 and choose your own name marked “myself · owner”. Review and finalize. | Variance is zero. Personal custody of ₱410.00 is confirmed immediately. The terminal is released. |
+| 5 | Open Cash Drawers → Reconciliation history and filter by the closing date. | The shift appears on the local closing date. Both endpoints of a date range include the entire day. |
+| 6 | Finalize the Z-reading. | The report shows ₱410.00 collected and ₱100.00 retained. No new sale can be charged to that closed shift. |
+| 7 | Open Cash Drawers → Cash deposits, select the collection and record a ₱410.00 slip. | The collection moves from Available to Awaiting bank. A second submission cannot reuse it. |
+| 8 | Compare the slip with a ₱410.00 credit using a statement reference and posting date. | The deposit becomes Reconciled. A second comparison cannot change the match. |
+| 9 | Acquire the terminal again and accept the retained cash without adding a float. | Opening cash is ₱100.00. The previous Z-reading remains unchanged. |
+
+### Exceptions to check
+
+- **Staff handoff.** A staff cashier must select another authorized recipient. A pending collection does not prevent the next shift from opening. The owner can see every branch in the selected business.
+- **Collection difference.** Record a short count and explain it. The recipient submits a recount, or the cashier submits it if the owner received the cash. The owner can return it with a reason or approve it. Only the approved positive recount becomes available for deposit.
+- **Bank difference.** Enter the full statement credit and a note. A mismatch remains under Differences. Verify the statement before another comparison. Each comparison remains visible. An unchecked incorrect slip can be voided with a reason, releasing its collections.
+- **Duplicate submissions.** In two tabs, attempt to record the same collection, then try matching the same deposit twice. Refresh after the first success. There should be one allocation and one final match.
+
+Bank reconciliation records a manual comparison. It does not send funds or connect to a bank. Keep UI acceptance separate from automated test results.

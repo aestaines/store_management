@@ -924,8 +924,9 @@ class StorePosTests(TestCase):
 
 
     def test_owner_shift_to_personal_collection_and_bank_match(self):
+        from decimal import Decimal
         from django.utils import timezone
-        from apps.sales.models import CashCollection, CashDeposit
+        from apps.sales.models import CashCollection, CashDeposit, CashierShift, TerminalReading
         from apps.stores.business_workspace_session import KEY
 
         self.client.force_login(self.owner)
@@ -937,24 +938,48 @@ class StorePosTests(TestCase):
         self.assertTrue(self.post("shift", {"action": "enable"}).json()["enabled"])
         opened = self.post("shift", dict(action="shift_open", amount="500", key=str(uuid4()),
                                          ack=True, reference="first")).json()
-        close = dict(action="shift_close", amount="500", shift=opened["shift"], version=opened["version"],
+        self.headers["HTTP_X_POS_SHIFT"] = str(opened["shift"])
+        self.assertEqual(self.post("checkout", self.data).status_code, 200)
+        self.assertEqual(Sale.objects.get().total, 10)
+        readings = reverse("sales:terminal_readings", args=[self.terminal.pk])
+
+        def save_reading(kind):
+            preview = self.client.get(readings).context
+            payload = dict(revision=revision, snapshot=preview["signature"], kind=kind, confirm="yes")
+            self.assertEqual(self.client.post(readings, payload).status_code, 302)
+            return TerminalReading.objects.get(kind=kind).snapshot
+
+        self.assertEqual(Decimal(save_reading("X")["sales"]), 10)
+        current = self.post("shift", {"action": "status"}).json()
+        close = dict(action="shift_close", amount="510", shift=opened["shift"], version=current["version"],
                      key=str(uuid4()), mode="retain", portion="100", recipient=str(self.owner.pk), ack=True)
         self.start_count(close)
         self.assertTrue(self.post("shift", close).json()["closed"]["personal"])
         collection = CashCollection.objects.get(shift_id=opened["shift"])
-        self.assertEqual((collection.received, collection.shift.retained), (400, 100))
+        self.assertEqual((collection.received, collection.shift.retained), (410, 100))
+        self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 403)
+        closed = save_reading("Z")
+        self.assertEqual(Decimal(closed["variance"]), 0)
+        self.assertEqual(Decimal(closed["collected"]), 410)
         url = reverse("sales:cash_deposits")
         self.assertContains(self.client.get(url), "Available · 1")
         common = dict(revision=revision, confirm="yes")
         slip = dict(common, action="deposit", collection=[collection.pk], deposited_on=timezone.localdate(),
-                    account="Bank 1234", reference="D100", amount="400")
+                    account="Bank 1234", reference="D100", amount="410")
         self.assertEqual(self.client.post(url, slip).status_code, 302)
         self.assertEqual(self.client.post(url, slip).status_code, 409)
         deposit = CashDeposit.objects.get(business=self.business)
         check = dict(common, action="check", deposit=deposit.pk, latest=0, reference="CR100",
-                     posted_on=timezone.localdate(), credited="400")
+                     posted_on=timezone.localdate(), credited="410")
         self.assertEqual(self.client.post(url, check).status_code, 302)
         self.assertContains(self.client.get(url, {"status": "matched"}), "CR100")
+        self.acquire()
+        handover = self.post("shift", {"action": "status"}).json()["handover"]
+        self.assertEqual(Decimal(handover["balance"]), 100)
+        self.assertEqual(self.post("shift", dict(action="shift_open", ack=True, key=str(uuid4()),
+                                                 reference=handover["reference"])).status_code, 200)
+        self.assertEqual(CashierShift.objects.get(active=True).opening, 100)
+        self.assertEqual(TerminalReading.objects.get(kind="Z").snapshot, closed)
 
     def test_owner_second_business_checkout_uses_selected_business_only(self):
         from apps.accounts.business_access import create_business_entity
@@ -1098,6 +1123,31 @@ class TerminalSnapshotTests(TestCase):
 @override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=True, ERP_STORE_SALES_READ_ENABLED=True,
                    ERP_STORE_POS_ENABLED=True, OTP_LOGIN_INTEGRATION_ENABLED=False)
 class DrawerHistoryTests(TestCase):
+    @override_settings(TIME_ZONE="Asia/Manila")
+    def test_filter_includes_local_midnight_through_last_microsecond(self):
+        from datetime import datetime, timedelta, timezone as tz
+        from unittest.mock import patch
+        from apps.accounts.models import User
+        from apps.sales.models import CashierShift
+        from apps.stores.models import BusinessEntity, Store
+
+        owner = User.objects.create(username="owner")
+        business = BusinessEntity.objects.create(code="B", business_name="Shop", primary_owner=owner)
+        store = Store.objects.create(business_entity=business, code="S", name="Shop")
+        terminal = POSTerminal.objects.create(store=store, code="01", name="Main")
+        start = datetime(2026, 12, 27, 16, tzinfo=tz.utc)
+        end = start + timedelta(days=1)
+        tick = timedelta(microseconds=1)
+        for instant in (start - tick, start, end - tick, end):
+            CashierShift.objects.create(terminal=terminal, store=store, cashier=owner,
+                                        opening=0, active=None, closed_at=instant)
+        self.client.force_login(owner)
+        with patch("apps.sales.drawers.context", return_value=(None, business)):
+            response = self.client.get(reverse("sales:drawer_history", args=[terminal.pk]),
+                                       {"start": "2026-12-28", "end": "2026-12-28"})
+        self.assertEqual([row.closed_at for row in response.context["page"]], [end - tick, start])
+
+
     def test_closed_history_filters_pagination_and_tenant_scope(self):
         from datetime import timedelta
         from unittest.mock import patch

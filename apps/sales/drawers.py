@@ -1,4 +1,5 @@
 """Business owner visibility without a terminal lease or operational branch switch."""
+from datetime import datetime, time
 from decimal import Decimal
 from uuid import uuid4
 
@@ -152,10 +153,13 @@ def history(request, pk):
                                               closed_at__isnull=False)
         if values["cashier"]:
             shifts = shifts.filter(cashier__username__icontains=values["cashier"])
+        # Convert local boundaries once. MariaDB may have no named time zone tables.
         if values["start"]:
-            shifts = shifts.filter(closed_at__date__gte=values["start"])
+            start = timezone.make_aware(datetime.combine(values["start"], time.min))
+            shifts = shifts.filter(closed_at__gte=start)
         if values["end"]:
-            shifts = shifts.filter(closed_at__date__lte=values["end"])
+            end = timezone.make_aware(datetime.combine(values["end"], time.max))
+            shifts = shifts.filter(closed_at__lte=end)
         shifts = shifts.select_related("cashier", "closed_by").order_by("-closed_at", "-pk")
         page = Paginator(shifts, 20).get_page(request.GET.get("page"))
         for shift in page:

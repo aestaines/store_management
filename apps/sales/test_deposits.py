@@ -3,7 +3,7 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.urls import reverse
 from django.utils import timezone
 
@@ -124,3 +124,59 @@ class DepositTests(TestCase):
         self.post(self.slip, 403)
         self.assertEqual(self.client.get(self.url).status_code, 403)
         self.assertFalse(CashDeposit.objects.exists())
+
+
+@skipUnlessDBFeature("has_select_for_update")
+@override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=True, ERP_STORE_SALES_READ_ENABLED=True,
+                   ERP_STORE_POS_ENABLED=True, OTP_LOGIN_INTEGRATION_ENABLED=False)
+class DepositConcurrencyTests(TransactionTestCase):
+    """Run competing submissions through the real business and collection locks."""
+
+    def test_two_tabs_cannot_deposit_or_reconcile_the_same_cash_twice(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        from django.contrib.messages.storage.fallback import FallbackStorage
+        from django.db import connections
+        from django.test import RequestFactory
+        from apps.core.registry import synchronize
+
+        synchronize(dry_run=False)
+        owner = User.objects.create(username="owner", email="owner@example.org")
+        business = BusinessEntity.objects.create(code="SHOP", business_name="Shop", primary_owner=owner)
+        branch = Store.objects.create(business_entity=business, code="N", name="North")
+        till = POSTerminal.objects.create(store=branch, code="01", name="Till")
+        now = timezone.now()
+        shift = CashierShift.objects.create(store=branch, terminal=till, cashier=owner, closed_by=owner,
+                                            opening=100, counted=100, retained=20, active=None, closed_at=now)
+        cash = CashCollection.objects.create(shift=shift, business=business, recipient=owner, expected=80,
+                                             received=80, acknowledged_at=now)
+        scope = Workspace(business.pk, None, "live")
+        self.enterContext(patch.object(collections, "current_workspace", return_value=scope))
+        self.enterContext(patch("apps.sales.drawers.module_status")).return_value.entitled = True
+
+        def race(payload):
+            start = Barrier(2, timeout=15)
+
+            def submit(ref):
+                try:
+                    request = RequestFactory().post(reverse("sales:cash_deposits"), dict(
+                        payload, revision=scope.revision, confirm="yes", reference=ref))
+                    request.user = owner
+                    request.session = {}
+                    request._messages = FallbackStorage(request)
+                    start.wait()
+                    return deposits.index(request).status_code
+                finally:
+                    connections.close_all()
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                self.assertEqual(sorted(pool.map(submit, ["REF1", "REF2"])), [302, 409])
+
+        race(dict(action="deposit", collection=[cash.pk], amount="80", account="Bank",
+                  deposited_on=timezone.localdate(now)))
+        deposit = CashDeposit.objects.get()
+        self.assertEqual(deposit.allocations.get().collection_id, cash.pk)
+        race(dict(action="check", deposit=deposit.pk, latest=0, credited="80", posted_on=timezone.localdate(now)))
+        self.assertEqual(deposit.checks.count(), 1)
+        self.assertEqual(AuditLog.objects.filter(module="pos_deposits").count(), 2)
