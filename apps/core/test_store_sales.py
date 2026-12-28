@@ -456,6 +456,30 @@ class StoreSalesTests(TestCase):
         grant.delete()
         self.assertEqual(self.client.post(url, dict(data, scope="branch")).status_code, 403)
 
+    def test_upgrade_active_transactions_preserves_existing_grants(self):
+        from django.core.management.base import CommandError
+        names = ["sales:receipt_copy", "sales:receipt_reprint", "sales:invoice_pdf"]
+        grant = self.allow("transactions")
+        routes = PageRoute.objects.filter(route_name__in=names)
+        routes.delete()
+        preview = StringIO()
+        call_command("register_receipt_routes", stdout=preview)
+        self.assertIn("Preview 3 receipt route(s)", preview.getvalue())
+        self.assertFalse(routes.exists())
+        conflict = PageRoute.objects.create(route_name=names[-1], slug="", page=self.pages["sales.returns"])
+        with self.assertRaises(CommandError):
+            call_command("register_receipt_routes", apply=True, stdout=StringIO())
+        self.assertEqual(routes.count(), 1)
+        conflict.delete()
+        for count in (3, 0):
+            output = StringIO()
+            call_command("register_receipt_routes", apply=True, stdout=output)
+            self.assertIn(f"Applied {count} receipt route(s)", output.getvalue())
+        self.assertEqual(routes.filter(page_id="sales.transactions", slug="").count(), 3)
+        grant.refresh_from_db()
+        self.assertEqual(self.client.get(reverse("sales:sale_list")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("sales:receipt_copy", args=[self.sale.pk])).status_code, 403)
+
     def test_prepare_preview(self):
         out = StringIO()
         call_command("prepare_store_sales", stdout=out)
