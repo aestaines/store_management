@@ -43,16 +43,20 @@ def reading(shift):
                                       sale__terminal=shift.terminal, sale__cashier=shift.cashier)
     totals = dict(payments.order_by().values("method").annotate(value=Sum("amount")).values_list("method", "value"))
     movements = dict(shift.events.values("operation").annotate(value=Sum("amount")).values_list("operation", "value"))
+    return cash_summary(shift.opening, totals, movements)
+
+
+def cash_summary(opening, totals, movements):
     incoming = movements.get("cash_in", Decimal("0"))
     outgoing = movements.get("cash_out", Decimal("0"))
     refunds = movements.get("cash_refund", Decimal("0"))
     picked = movements.get("pickup", Decimal("0"))
-    cash = totals.pop("cash", Decimal("0"))
-    return {"Opening cash": str(shift.opening), "Cash sales": str(cash), "Cash in": str(incoming),
+    cash = totals.get("cash", Decimal("0"))
+    return {"Opening cash": str(opening), "Cash sales": str(cash), "Cash in": str(incoming),
             "Cash out": str(outgoing), "Cash refunds": str(refunds),
             "Mid-shift collections": str(picked),
-            "Expected cash": str(shift.opening + cash + incoming - outgoing - refunds - picked),
-            **{Payment.Method(method).label: str(value) for method, value in totals.items()}}
+            "Expected cash": str(opening + cash + incoming - outgoing - refunds - picked),
+            **{Payment.Method(method).label: str(value) for method, value in totals.items() if method != "cash"}}
 
 
 def error(message):

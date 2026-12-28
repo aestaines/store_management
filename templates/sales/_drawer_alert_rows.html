@@ -1,0 +1,18 @@
+{% if drawer_alerts %}
+<section class="card mb-3" aria-label="Drawer alerts">
+  <div class="card-header d-flex flex-wrap justify-content-between gap-2">
+    <strong>Drawer alerts · {{ drawer_alerts|length }}</strong>
+    <small class="text-body-secondary">Updated {% now "H:i:s" %} · Checks every 30 seconds</small>
+  </div>
+  {% for alert in drawer_alerts %}{% with shift=alert.shift %}
+    <div class="card-body d-flex align-items-center flex-wrap gap-3 border-bottom">
+      <span class="badge {% if alert.level == 3 %}text-bg-danger{% elif alert.level == 2 %}text-bg-warning{% else %}text-bg-info{% endif %}">{{ alert.label }}</span>
+      <div class="me-auto"><strong>{{ shift.store.name }} · {{ shift.terminal.code }}</strong>
+        <div class="small text-body-secondary">{% if shift.active %}Expected cash · Shift #{{ shift.pk }}{% else %}Retained cash{% endif %}</div>
+      </div>
+      <strong>{{ shift.store.currency_symbol }}{{ alert.balance|floatformat:"2g" }}</strong>
+      <a class="btn btn-outline-primary btn-sm" href="{% url 'sales:drawer_pickup' shift.terminal_id %}">{% if shift.collecting %}View collection{% elif shift.active %}Request collection{% else %}Collect cash{% endif %}</a>
+    </div>
+  {% endwith %}{% endfor %}
+</section>
+{% endif %}

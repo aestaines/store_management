@@ -299,3 +299,11 @@ As the primary owner, go to **Cash Drawers → Outstanding cash** or open the re
 | Bank difference | Full slip amount | Check the latest credit and signed difference before recording a correction. |
 
 Age is measured in local calendar days since the collection was released or the deposit was recorded. A deposit replaces the collections on that slip. Voiding an unchecked slip restores the collections to the available balance. A matched deposit leaves this report. For retained cash and transfers still in progress, use **Cash Drawers**.
+
+## Terminal cash limits
+
+The primary owner can open **Cash Drawers → Cash limits** on each terminal. A terminal has no limits until saved. Turn on shift tracking and enter three positive amounts in increasing order. For example, use ₱10,000 to notify the owner, ₱15,000 to recommend collection and ₱20,000 for urgent collection. These are examples only. To pause alerts, uncheck **Enable cash alerts** and save the existing amounts.
+
+The owner’s business workspace shows alerts across branches. **Cash Drawers** respects the selected branch. While either page is visible, the alert list checks every 30 seconds. Refresh the page to update the underlying terminal cards. Alerts are in-app only. They show the highest threshold reached, including exact matches, and clear below the first threshold.
+
+Open drawers use expected cash from the shift reading. Closed drawers use the latest retained or verified balance. Use **Request collection** during an open shift or **Collect cash** for retained funds. **View collection** opens an existing request. The collection page checks eligibility again. An alert alone never blocks checkout or reserves a drawer.

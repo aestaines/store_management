@@ -84,7 +84,9 @@ def monitor(request):
     events = list(events.select_related("actor", "shift__terminal", "shift__store").order_by("-pk")[:25])
     for event in events:
         event.display = event.operation.replace("_", " ").capitalize()
+    from .drawer_limits import alerts
     return render(request, "sales/cash_drawers.html", {
+        "drawer_alerts": alerts(business, selected),
         "title": "Cash Drawers", "business": business, "revision": scope.revision, "tracking": enabled,
         "branches": branches, "selected": selected, "rows": rows, "page": page, "as_of": timezone.now(),
         "events": events,

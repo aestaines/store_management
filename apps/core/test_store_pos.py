@@ -931,6 +931,51 @@ class StorePosTests(TestCase):
         owner.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
         return owner, owner.session[KEY]["revision"], reverse("sales:drawer_pickup", args=[self.terminal.pk])
 
+    def test_drawer_limits_are_owner_only_and_advisory(self):
+        from apps.audit_logs.models import AuditLog
+        from apps.sales.models import CashierShift, DrawerLimit, ShiftPolicy
+        from apps.stores.models import BusinessEntity, Store, POSTerminal
+        self.open_pos()
+        self.allow("checkout")
+        self.acquire()
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
+        shift = CashierShift.objects.create(terminal=self.terminal, store=self.branch, cashier=self.staff, opening=500)
+        self.headers["HTTP_X_POS_SHIFT"] = str(shift.pk)
+        owner, revision, pickup = self.pickup_owner()
+        url = reverse("sales:drawer_limits", args=[self.terminal.pk])
+        refresh = reverse("sales:drawer_alerts")
+        headers = {"HTTP_X_WORKSPACE_REVISION": revision}
+        payload = dict(enabled="on", notify="500", collect="510", urgent="520", version=0, revision=revision)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.get(refresh, {"branch": ""}, **headers).status_code, 403)
+        self.assertContains(owner.get(url), "Save limits")
+        self.assertEqual(owner.post(url, dict(payload, revision="stale")).status_code, 403)
+        for invalid in (dict(notify=0), dict(urgent=510), dict(collect=499), dict(collect="500.111")):
+            self.assertEqual(owner.post(url, dict(payload, **invalid)).status_code, 400)
+        self.assertFalse(DrawerLimit.objects.exists())
+        self.assertEqual(owner.post(url, payload).status_code, 302)
+        self.assertEqual(owner.post(url, payload).status_code, 409)
+        self.assertEqual(owner.get(refresh, {"branch": ""}).status_code, 403)
+        foreign = BusinessEntity.objects.create(code="OTHER", business_name="Other")
+        other = Store.objects.create(business_entity=foreign, code="OUT", name="Other store")
+        terminal = POSTerminal.objects.create(store=other, code="XX", name="Foreign")
+        self.assertEqual(owner.get(refresh, {"branch": other.pk}, **headers).status_code, 403)
+        self.assertEqual(owner.post(reverse("sales:drawer_limits", args=[terminal.pk]), payload).status_code, 404)
+        self.assertContains(owner.get(reverse("stores:business_workspace_home")), "Notify owner")
+        self.assertEqual(self.post("checkout", self.data).status_code, 200)
+        self.assertContains(owner.get(refresh, {"branch": self.branch.pk}, **headers), "Collection recommended")
+        self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 200)
+        page = owner.get(reverse("sales:cash_drawers"))
+        self.assertContains(page, "Urgent collection")
+        self.assertContains(page, pickup)
+        self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 200)
+        shift.events.create(actor=self.staff, key=uuid4(), operation="pickup", amount=31)
+        self.assertNotContains(owner.get(refresh, {"branch": ""}, **headers), "Drawer alerts")
+        payload.pop("enabled")
+        self.assertEqual(owner.post(url, dict(payload, version=1)).status_code, 302)
+        self.assertFalse(DrawerLimit.objects.get().enabled)
+        self.assertEqual(AuditLog.objects.filter(module="pos_drawer_limits").count(), 2)
+
     def test_standalone_pickup_after_z_and_next_open(self):
         from decimal import Decimal
         from django.utils import timezone
@@ -951,6 +996,10 @@ class StorePosTests(TestCase):
             self.assertEqual(response.status_code, 302)
             return TerminalReading.objects.latest("pk")
 
+        from apps.sales.drawer_limits import alerts
+        from apps.sales.models import DrawerLimit
+        DrawerLimit.objects.create(business=self.business, terminal=self.terminal, notify=200, collect=400, urgent=500)
+        self.assertEqual(alerts(self.business)[0]["level"], 3)
         first = close_period()
         old = handover(last)
         payload = dict(action="start", confirm="yes", source=last.pk, job=0, revision=revision)
@@ -968,6 +1017,7 @@ class StorePosTests(TestCase):
         self.assertEqual(CashierShift.objects.count(), 1)
         self.assertEqual(CashCollection.objects.get().received, 350)
         self.assertEqual(Decimal(handover(last)["balance"]), 150)
+        self.assertEqual(alerts(self.business), [])
         second = close_period()
         self.assertEqual(Decimal(second.snapshot["pickup_total"]), 350)
         self.assertEqual(second.snapshot["count"], 0)

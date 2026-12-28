@@ -4,7 +4,7 @@ from apps.core.page_registry import page_for_route
 from apps.core.store_sales import PAGES, sales_view
 
 from . import views
-from . import terminal_views, shifts, drawers, readings, collections, collection_reviews, deposits, pickups, outstanding
+from . import terminal_views, shifts, drawers, readings, collections, collection_reviews, deposits, pickups, outstanding, drawer_limits
 from . import invoice_series_views, workspace_approvals, workspace_receipts
 
 app_name = "sales"
@@ -21,6 +21,8 @@ def sales_path(pattern, view, *, name):
 
 
 urlpatterns = [
+    path("cash-drawers/<int:pk>/limits/", drawer_limits.configure, name="drawer_limits"),
+    path("cash-drawers/alerts/", drawer_limits.refresh, name="drawer_alerts"),
     path("cash-drawers/<int:pk>/collect/", pickups.page, name="drawer_pickup"),
     path("cash-drawers/outstanding/", outstanding.report, name="outstanding_cash"),
     path("cash-drawers/deposits/", deposits.index, name="cash_deposits"),

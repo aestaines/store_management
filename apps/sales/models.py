@@ -812,3 +812,21 @@ class DrawerPickup(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["terminal", "active"], name="one_live_drawer_pickup")]
+
+
+class DrawerLimit(models.Model):
+    """Optional advisory thresholds in the terminal's branch currency."""
+    business = models.ForeignKey("stores.BusinessEntity", on_delete=models.CASCADE)
+    terminal = models.ForeignKey("stores.POSTerminal", on_delete=models.CASCADE)
+    enabled = models.BooleanField(default=True)
+    notify = models.DecimalField(max_digits=14, decimal_places=2)
+    collect = models.DecimalField(max_digits=14, decimal_places=2)
+    urgent = models.DecimalField(max_digits=14, decimal_places=2)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["business", "terminal"], name="branch_drawer_limit"),
+            models.CheckConstraint(condition=models.Q(notify__gt=0, collect__gt=models.F("notify"),
+                                                       urgent__gt=models.F("collect")), name="ordered_drawer_limits"),
+        ]
