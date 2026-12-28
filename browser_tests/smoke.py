@@ -677,7 +677,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     expect(history).to_contain_text(value)
                 expect(panel).not_to_contain_text("NaN")
                 panel.locator('[data-op="shift_close"]').click()
-                expect(panel).to_contain_text("Complete, hold or clear")
+                expect(page.locator("#shiftError")).to_contain_text("Complete, hold or clear")
                 page.locator("#shiftDismiss").click()
                 expect(page.locator("#cartBody .pos-saving")).to_have_count(15)
                 expect(page.locator("#posSaleTools #posHeld")).to_be_visible()
