@@ -406,6 +406,44 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             finally:
                 browser.close()
 
+    def test_approval_scope_controls_terminal_submission(self):
+        from django.template.loader import render_to_string
+
+        script = render_to_string("sales/_approval_terminal.html")
+        controls = """
+        <form id="approval-form">
+          <select name="scope">
+            <option value="taxpayer">Taxpayer</option><option value="branch">Branch</option>
+            <option value="terminal">POS terminal</option>
+          </select>
+          <div data-terminal-field><span data-terminal-required hidden>*</span>
+            <select name="terminal"><option value="">Choose</option><option value="12">POS 1</option></select>
+          </div>
+        </form>
+        """
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            for width in (390, 1280):
+                with self.traced_page(browser, "approval-scope", width, 800) as page:
+                    page.set_content(controls + script)
+                    scope = page.locator("[name=scope]")
+                    terminal = page.locator("[name=terminal]")
+                    expect(terminal).to_be_hidden()
+                    expect(terminal).to_be_disabled()
+                    scope.select_option("terminal")
+                    expect(terminal).to_be_visible()
+                    self.assertFalse(page.evaluate("document.forms[0].checkValidity()"))
+                    terminal.select_option("12")
+                    page.evaluate("window.dispatchEvent(new Event('pageshow'))")
+                    expect(terminal).to_have_value("12")
+                    self.assertTrue(page.evaluate("document.forms[0].checkValidity()"))
+                    scope.select_option("branch")
+                    expect(terminal).to_be_hidden()
+                    expect(terminal).to_be_disabled()
+                    expect(terminal).to_have_value("")
+                    self.assertFalse(page.evaluate("new FormData(document.forms[0]).has('terminal')"))
+            browser.close()
+
     def test_catalog_category_and_expiry_controls(self):
         from django.template.loader import render_to_string
 

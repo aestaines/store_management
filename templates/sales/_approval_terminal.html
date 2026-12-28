@@ -1,0 +1,22 @@
+<script>
+(() => {
+  const form = document.getElementById('approval-form');
+  const scope = form.elements.namedItem('scope');
+  const terminal = form.elements.namedItem('terminal');
+  const container = form.querySelector('[data-terminal-field]');
+  if (!scope || !terminal || !container) return;
+
+  function syncTerminal() {
+    const specific = scope.value === 'terminal';
+    if (!specific) terminal.value = '';
+    terminal.disabled = !specific;
+    terminal.required = specific;
+    container.hidden = !specific;
+    container.querySelector('[data-terminal-required]').hidden = !specific;
+  }
+
+  scope.addEventListener('change', syncTerminal);
+  window.addEventListener('pageshow', syncTerminal);
+  syncTerminal();
+})();
+</script>

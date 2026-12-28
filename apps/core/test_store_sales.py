@@ -256,6 +256,34 @@ class StoreSalesTests(TestCase):
         self.plan.modules.remove(SALES)
         self.assertIn("Invoice series hidden", check())
 
+    def test_approval_terminal_scope_and_switch_back_to_branch(self):
+        from apps.stores.models import POSTerminal, RegulatoryApproval
+
+        self.enter(self.owner)
+        local = POSTerminal.objects.create(store=self.branch, code="POS1", name="Local register")
+        other = POSTerminal.objects.create(store=self.sibling, code="POS1", name="Other register")
+        new = reverse("sales:approval_new")
+        response = self.client.get(new)
+        self.assertContains(response, "Local register")
+        self.assertNotContains(response, "Other register")
+        data = dict(workspace_revision=response.context["revision"], scope="terminal",
+                    approval_type="Authorization", reference_number="TILL-1", document_reference="ref")
+        for invalid in (data, dict(data, terminal=other.pk), dict(data, terminal=local.pk, scope="branch"),
+                        dict(data, terminal=local.pk, scope="taxpayer")):
+            rejected = self.client.post(new, invalid)
+            self.assertEqual(rejected.status_code, 200)
+            self.assertIn("terminal", rejected.context["form"].errors)
+        self.assertFalse(RegulatoryApproval.objects.filter(reference_number="TILL-1").exists())
+        self.assertEqual(self.client.post(new, dict(data, terminal=local.pk)).status_code, 302)
+        row = RegulatoryApproval.objects.get(reference_number="TILL-1")
+        self.assertEqual((row.scope, row.store, row.terminal), ("terminal", self.branch, local))
+        edit = reverse("sales:approval_edit", args=[row.pk])
+        self.assertEqual(self.client.get(edit).context["form"].initial["terminal"], local.pk)
+        response = self.client.post(edit, dict(data, scope="branch", version=row.updated_at.isoformat()))
+        self.assertEqual(response.status_code, 302)
+        row.refresh_from_db()
+        self.assertEqual((row.scope, row.store, row.terminal), ("branch", self.branch, None))
+
     def submit_approval(self):
         from apps.stores.models import RegulatoryApproval
         url = reverse("sales:approval_new")

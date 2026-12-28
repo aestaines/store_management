@@ -66,7 +66,10 @@ class ApprovalForm(BootstrapFormMixin, forms.ModelForm):
         if not owner and not self.instance.pk:
             self.initial["scope"] = "branch"
         self.fields["scope"].choices = [(k, v) for k, v in RegulatoryApproval.Scope.choices if owner or k != "taxpayer"]
-        self.fields["terminal"].queryset = POSTerminal.objects.filter(store=branch, is_active=True)
+        self.fields["scope"].help_text = "Choose POS terminal for one register or Branch for the entire branch."
+        self.fields["terminal"].label = "POS terminal"
+        self.fields["terminal"].help_text = "Required only for POS terminal scope."
+        self.fields["terminal"].queryset = POSTerminal.objects.filter(store=branch, is_active=True).select_related("store")
         for name in ("reference_number", "document_reference"):
             self.fields[name].required = True
 
@@ -76,7 +79,7 @@ class ApprovalForm(BootstrapFormMixin, forms.ModelForm):
         if data.get("scope") == "terminal" and not data.get("terminal"):
             self.add_error("terminal", "Choose a terminal at this branch.")
         if data.get("scope") != "terminal" and data.get("terminal"):
-            self.add_error("terminal", "Clear the terminal for this scope.")
+            self.add_error("terminal", "Choose POS terminal under Scope to use this register, or leave the terminal blank.")
         return data
 
 
