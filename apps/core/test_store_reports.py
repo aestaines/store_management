@@ -12,7 +12,9 @@ from apps.purchases.models import GoodsReceipt, PurchaseOrder, PurchasePayment, 
 from apps.suppliers.models import Supplier
 
 from apps.organization.models import JobPositionCapability, JobPositionPageAccess
-from apps.sales.models import Payment, Sale, SaleReturn
+from apps.expenses.models import Expense, ExpenseCategory
+from apps.sales.models import Payment, Sale, SaleItem, SaleItemAllocation, SaleReturn, SaleReturnItem
+from .action_registry import EXPENSES, EXPENSE_ACTIONS, SALES, SALES_ACTIONS
 from . import test_inventory_overview_pilot as fixtures
 from .action_registry import INVENTORY_ACTIONS, PURCHASES, PURCHASING_ACTIONS, REPORTS, REPORT_ACTIONS
 from .page_registry import BY_KEY
@@ -22,7 +24,8 @@ from .page_action_registry import page_for_action
 from .store_reports import PAGES, INVENTORY_SLUGS
 
 
-@override_settings(ERP_STORE_PURCHASING_ENABLED=True, ERP_STORE_INVENTORY_ENABLED=True, ERP_INVENTORY_OVERVIEW_PILOT_ENABLED=True,
+@override_settings(ERP_STORE_EXPENSES_ENABLED=True, ERP_STORE_SALES_READ_ENABLED=True,
+                   ERP_STORE_PURCHASING_ENABLED=True, ERP_STORE_INVENTORY_ENABLED=True, ERP_INVENTORY_OVERVIEW_PILOT_ENABLED=True,
                    ERP_STORE_REPORTS_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True,
                    OTP_LOGIN_INTEGRATION_ENABLED=False)
 class StoreReportsTests(TestCase):
@@ -32,9 +35,12 @@ class StoreReportsTests(TestCase):
         fixtures.InventoryOverviewPilotTests.setUp(self)
         self.plan.modules.add(*required_modules(REPORTS, deployment_catalog()))
         self.plan.modules.add(*required_modules(PURCHASES, deployment_catalog()))
+        for module in (EXPENSES, SALES):
+            self.plan.modules.add(*required_modules(module, deployment_catalog()))
         self.pages, self.caps = {}, {}
         sources = [BY_KEY[k] for k in ("inventory.overview", "inventory.expiry", "inventory.movements",
-                                       "purchases.orders", "purchases.receiving", "purchases.payments")]
+                                       "purchases.orders", "purchases.receiving", "purchases.payments",
+                                       "business.expenses", "sales.transactions", "sales.returns")]
         for definition in [*PAGES.values(), *sources]:
             key = definition.key
             page, _ = RegisteredPage.objects.update_or_create(
@@ -45,7 +51,10 @@ class StoreReportsTests(TestCase):
         inventory = [c for c in INVENTORY_ACTIONS if c.resource in {"stock", "expiry", "movements"}
                      and c.action in {"view", "export", "view_cost"}]
         purchasing = [c for c in PURCHASING_ACTIONS if c.action == "view" and c.resource in {"orders", "receipts", "payments"}]
-        for contract in (*REPORT_ACTIONS, *inventory, *purchasing):
+        expenses = [c for c in EXPENSE_ACTIONS if c.resource == "records" and c.action == "view"]
+        sales = [c for c in SALES_ACTIONS if c.resource in {"transactions", "returns"}
+                 and c.action in {"view", "view_branch"}]
+        for contract in (*REPORT_ACTIONS, *inventory, *purchasing, *expenses, *sales):
             resource, _ = ModuleResource.objects.get_or_create(
                 module_id=contract.module, code=contract.resource, defaults={"name": contract.resource})
             action, _ = CapabilityAction.objects.get_or_create(
@@ -110,7 +119,7 @@ class StoreReportsTests(TestCase):
                       {"from": "invalid"}, {"export": ["csv", "xlsx"]}):
             self.assertEqual(self.client.get(url, query).status_code, 403)
         self.assertEqual(self.client.post(url).status_code, 403)
-        self.assertEqual(self.client.get(reverse("reports:report", args=["profit-and-loss"])).status_code, 403)
+        self.assertEqual(self.client.get(reverse("reports:report", args=["unknown"])).status_code, 403)
         self.plan.modules.remove(REPORTS)
         self.assertEqual(self.client.get(url).status_code, 403)
 
@@ -249,10 +258,70 @@ class StoreReportsTests(TestCase):
         self.plan.modules.remove(PURCHASES)
         self.assertEqual(self.client.get(url).status_code, 403)
 
+    def spending(self):
+        today = timezone.localdate()
+        rent = ExpenseCategory.objects.create(business_entity=self.business, name="Local rent", is_active=False)
+        foreign = ExpenseCategory.objects.create(business_entity=self.other, name="Foreign rent")
+        for store, category, amount in ((self.branch, rent, 3), (self.branch, foreign, 800),
+                                        (self.sibling, rent, 900)):
+            Expense.objects.create(store=store, category=category, amount=amount, expense_date=today)
+        return rent, foreign
+
+    def test_expenses_filter_export_and_revocation(self):
+        rent, foreign = self.spending()
+        url = reverse("reports:report", args=["expense-summary"])
+        categories = reverse("reports:report", args=["expenses-by-category"])
+        self.allow("expense_summary")
+        self.allow("expenses_by_category")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        grant = self.allow("records")
+        for period in ("daily", "weekly", "monthly"):
+            response = self.client.get(url, {"period": period, "category": rent.pk})
+            self.assertNotContains(response, "Foreign rent")
+            self.assertEqual(response.context["data"].rows[0][1:], [1, 3])
+        self.assertEqual(self.client.get(categories).context["data"].rows, [["Local rent", 1, 3, 100]])
+        self.assertEqual(self.client.get(url, {"category": foreign.pk}).status_code, 403)
+        self.assertEqual(self.client.get(url, {"export": "csv"}).status_code, 403)
+        self.allow("expense_summary", "export")
+        self.assertContains(self.client.get(url, {"export": "csv"}), "3.00")
+        grant.delete()
+        self.assertEqual(self.client.get(url, {"export": "xlsx"}).status_code, 403)
+        self.assertEqual(self.client.get(categories).status_code, 403)
+
+    def test_profit_requires_branch_sources_and_reconciles_restock(self):
+        self.spending()
+        url = reverse("reports:report", args=["profit-and-loss"])
+        self.sale.subtotal, self.sale.discount_total, self.sale.tax_total = 28, 3, 1
+        self.sale.save()
+        item = SaleItem.objects.create(sale=self.sale, variant=self.variant, quantity=2, unit_price=14,
+                                       unit_cost=5, gross_amount=28, discount_amount=3, net_amount=24,
+                                       tax_amount=1, line_total=25)
+        SaleItemAllocation.objects.create(item=item, base_quantity=2)
+        refund = SaleReturn.objects.create(sale=self.sale, number="R-02", created_by=self.staff,
+                                          reason="Test", refund_amount=12.5, refund_net=12, refund_tax=0.5)
+        SaleReturnItem.objects.create(sale_return=refund, sale_item=item, quantity=1, restocked_base_quantity=1,
+                                      refund_amount=12.5, net_amount=12, tax_amount=0.5)
+        for resource in ("profit_and_loss", "records", "transactions", "returns", "stock"):
+            self.allow(resource)
+        self.allow("transactions", "view_branch")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.allow("returns", "view_branch")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.allow("stock", "view_cost")
+        self.assertEqual([v for _, v in self.client.get(url).context["data"].summary], [12, 7, 3, 4])
+        self.allow("profit_and_loss", "export")
+        self.assertEqual(self.client.get(url, {"export": "csv"}).status_code, 403)
+        self.allow("stock", "export")
+        self.assertContains(self.client.get(url, {"export": "csv"}), "NET OPERATING PROFIT")
+        with self.settings(ERP_STORE_SALES_READ_ENABLED=False):
+            self.assertEqual(self.client.get(url).status_code, 403)
+        self.plan.modules.remove(EXPENSES)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
     def test_setup_and_registry_drift(self):
         output = StringIO()
         call_command("prepare_store_reports", stdout=output)
-        self.assertIn("15 pages, 30 actions, 0 changes. No grants assigned.", output.getvalue())
+        self.assertIn("18 pages, 36 actions, 0 changes. No grants assigned.", output.getvalue())
         url = reverse("reports:report", args=["sales-summary"])
         self.assertEqual(self.client.get(url).status_code, 403)
         self.allow("sales_summary")

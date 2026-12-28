@@ -1,10 +1,10 @@
-# Store Management sales, inventory and purchasing reports
+# Store Management sales, inventory, purchasing and financial reports
 
 Enable ERP_BUSINESS_WORKSPACE_ENABLED and ERP_STORE_REPORTS_ENABLED in local development.
-With the reports flag enabled the Reports directory lists only authorized sales, inventory and purchasing reports. Other legacy report slugs are blocked during this pilot. Promotion performance remains under Promotions.
+With the reports flag enabled the Reports directory lists only authorized sales, inventory, purchasing and financial reports. Other legacy report slugs are blocked during this pilot. Promotion performance remains under Promotions.
 
 1. Include Reports in the business plan. Run `python manage.py sync_page_registry` and `python manage.py sync_operational_capabilities`. Check the previews before applying missing definitions with `--apply`.
-2. Run `python manage.py prepare_store_reports`, review the fifteen pages and thirty actions, then repeat with `--apply`. This assigns no grants.
+2. Run `python manage.py prepare_store_reports`, review the 18 pages and 36 actions, then repeat with `--apply`. This assigns no grants.
 3. In position permissions select the relevant report and View. Grant Export separately to allow CSV and Excel. The directory appears automatically with the first authorized report.
 4. Select the business and branch in the cashier session. Check Store Management → Reports. Remove Export and retry the saved download link. Remove View and confirm the report vanishes. Repeat with another branch and an excluded plan.
 
@@ -39,3 +39,13 @@ Purchase history includes drafts. Cancelled orders appear in the list and are ex
 The balance report uses partially and fully received orders. Each order contributes receipts less payments and return credits. Positive balances and available credits appear separately, so a supplier can appear under both filters. Settled means neither amount remains. Business payments and returns without an order are excluded. Use the business supplier ledger to reconcile unallocated amounts.
 
 For a branch check, receive 150, pay 50 and return 15 on one order. The balance due should be 85. A credit of 3 on another order should remain visible separately. Repeat with a second branch and confirm its records never appear in the first branch's downloads.
+
+## Financial reports
+
+Enable ERP_STORE_EXPENSES_ENABLED and include Expenses in the plan. Both expense reports require View branch expenses and their own View grant. Downloads also require the corresponding Export grant.
+
+- Expense summary groups entries by day, Monday-based week or month.
+- Expenses by category shows counts, spending and percentage of the filtered total. The category filter includes historical categories used at this branch.
+- Profit and loss uses all categories. Also enable ERP_STORE_SALES_READ_ENABLED, ERP_STORE_INVENTORY_ENABLED and ERP_INVENTORY_OVERVIEW_PILOT_ENABLED with Sales and Inventory in the plan. Grant branch-wide Transactions and Sales returns (View and Include others), Stock overview with cost visibility and the report itself. Downloads also require stock export.
+
+For reconciliation, sell two units costing 5 each for 25 including 1 tax after discounts. Return and restock one for 12.50 including 0.50 tax. Record 3 of expenses. Expect 12 net sales, 5 cost, 7 gross profit and 4 operating profit. A damaged return without restocking leaves cost at 10. Refunds affect the return date. A second branch's expenses must leave these results unchanged.

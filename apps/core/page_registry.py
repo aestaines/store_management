@@ -28,6 +28,8 @@ _REPORTS = (
     ("purchase-history", "Purchase history"),
     ("supplier-purchases", "Purchases by supplier"),
     ("supplier-balances", "Outstanding supplier balances"),
+    ("expense-summary", "Expense summary"),
+    ("expenses-by-category", "Expenses by category"),
     ("profit-and-loss", "Profit and loss"),
 )
 

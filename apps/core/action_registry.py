@@ -232,7 +232,12 @@ PURCHASE_REPORTS = (
     ("supplier-purchases", "purchases by supplier"),
     ("supplier-balances", "outstanding supplier balances"),
 )
-REVIEWED_REPORTS = SALES_REPORTS + INVENTORY_REPORTS + PURCHASE_REPORTS
+FINANCIAL_REPORTS = (
+    ("expense-summary", "Expense summary"),
+    ("expenses-by-category", "Expenses by category"),
+    ("profit-and-loss", "Profit and loss"),
+)
+REVIEWED_REPORTS = SALES_REPORTS + INVENTORY_REPORTS + PURCHASE_REPORTS + FINANCIAL_REPORTS
 REPORT_ACTIONS = tuple(
     ActionContract(REPORTS, slug.replace("-", "_"), action, f"{action.title()} {label}")
     for slug, label in REVIEWED_REPORTS for action in ("view", "export")

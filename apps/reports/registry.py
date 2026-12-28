@@ -301,6 +301,40 @@ def supplier_balances(scope, start, end, params):
 
 
 # =================================================================== financial report
+def _expenses(scope, start, end, category=None):
+    rows = Expense.objects.filter(store__in=scope.stores, expense_date__range=(start, end))
+    if scope.business_id is not None:
+        rows = rows.filter(category__business_entity_id=scope.business_id)
+    return rows.filter(category_id=category) if category else rows
+
+
+def expense_summary(scope, start, end, params):
+    from django.db.models.functions import TruncMonth, TruncWeek
+
+    period = params.get("period", "daily")
+    bucket = {"daily": F("expense_date"), "weekly": TruncWeek("expense_date"),
+              "monthly": TruncMonth("expense_date")}[period]
+    groups = (_expenses(scope, start, end, params.get("category")).values(period=bucket)
+              .annotate(entries=Count("pk"), spent=Sum("amount")).order_by("period"))
+    pattern = {"daily": "%Y-%m-%d", "weekly": "Week of %Y-%m-%d", "monthly": "%Y-%m"}[period]
+    rows = [[g["period"].strftime(pattern), g["entries"], r2(g["spent"])] for g in groups]
+    return ReportData(["Period", "Entries", "Expenses"], rows,
+                      summary=[("Entries", sum(row[1] for row in rows)),
+                               ("Expenses", r2(sum(row[2] for row in rows)))],
+                      note="Grouped by expense date. Weeks start on Monday. Only dates in the selected range count.")
+
+
+def expenses_by_category(scope, start, end, params):
+    groups = (_expenses(scope, start, end, params.get("category")).values("category_id", "category__name")
+              .annotate(entries=Count("pk"), spent=Sum("amount")).order_by("-spent", "category__name"))
+    total = r2(sum(g["spent"] for g in groups))
+    rows = [[g["category__name"], g["entries"], r2(g["spent"]),
+             r2(g["spent"] * 100 / total) if total else r2(ZERO)] for g in groups]
+    return ReportData(["Category", "Entries", "Expenses", "Share (%)"], rows,
+                      summary=[("Categories", len(rows)), ("Expenses", total)],
+                      note="Share is calculated from the filtered total. Historical expenses include inactive categories.")
+
+
 def profit_and_loss(scope, start, end, params):
     sales = _sales(scope, start, end)
     returns = _returns(scope, start, end)
@@ -311,7 +345,7 @@ def profit_and_loss(scope, start, end, params):
         c=Sum(ExpressionWrapper(F("base_quantity") * F("item__unit_cost"), output_field=BIG)))["c"] or ZERO
     cogs_back = SaleReturnItem.objects.filter(sale_return__in=returns).aggregate(
         c=Sum(ExpressionWrapper(F("restocked_base_quantity") * F("sale_item__unit_cost"), output_field=BIG)))["c"] or ZERO
-    expenses = Expense.objects.filter(store__in=scope.stores, expense_date__range=(start, end)).aggregate(t=Sum("amount"))["t"] or ZERO
+    expenses = _expenses(scope, start, end).aggregate(t=Sum("amount"))["t"] or ZERO
 
     gross, disc, tax, total = (r2(s[k]) for k in ("gross", "disc", "tax", "total"))
     refund, refund_net, refund_tax = r2(r["refund"]), r2(r["net"]), r2(r["tax"])
@@ -364,6 +398,13 @@ REPORTS = [
               perms_any=("accounts.view_financial_reports", "accounts.manage_purchases")),
     ReportDef("supplier-balances", "Outstanding supplier balances", "Purchases", "fa-hand-holding-dollar", "What you still owe suppliers.", supplier_balances,
               perms_any=("accounts.view_financial_reports", "accounts.manage_purchases"), dates=False),
+    ReportDef("expense-summary", "Expense summary", "Financial", "fa-calendar-days",
+              "Track spending by day, week or month.", expense_summary,
+              perms_any=("accounts.view_financial_reports",),
+              options=(("period", "Group by", (("daily", "Daily"), ("weekly", "Weekly"), ("monthly", "Monthly"))),)),
+    ReportDef("expenses-by-category", "Expenses by category", "Financial", "fa-chart-pie",
+              "Compare category totals and shares of spending.", expenses_by_category,
+              perms_any=("accounts.view_financial_reports",)),
     ReportDef("profit-and-loss", "Profit and loss", "Financial", "fa-sack-dollar", "Revenue, cost of goods, gross profit, expenses and net profit.", profit_and_loss,
               perms_any=("accounts.view_financial_reports",)),
 ]
@@ -371,6 +412,8 @@ BY_SLUG = {r.slug: r for r in REPORTS}
 
 
 def allowed(user, report):
+    if report.slug in {"expense-summary", "expenses-by-category"}:
+        return False  # These pages require workspace permissions.
     if report.perms_all and not all(user.has_perm(p) for p in report.perms_all):
         return False
     return not report.perms_any or any(user.has_perm(p) for p in report.perms_any)

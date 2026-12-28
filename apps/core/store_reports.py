@@ -7,8 +7,8 @@ from django.core.exceptions import PermissionDenied
 from django.utils.cache import add_never_cache_headers
 
 from apps.stores.business_workspace_session import current_workspace
-from . import store_inventory, store_purchasing
-from .action_registry import PURCHASES
+from . import store_inventory, store_purchasing, store_sales, store_expenses
+from .action_registry import PURCHASES, SALES, EXPENSES
 from .action_registry import INVENTORY, INVENTORY_REPORTS, REPORT_ACTIONS, REPORTS, REVIEWED_REPORTS, action_for
 from .combined_authorization import resolve_combined_actions
 from .models import PageRoute
@@ -23,7 +23,9 @@ PURCHASE_SOURCES = {
     "supplier-purchases": "purchases:receipt_list",
     "supplier-balances": "purchases:payment_create",
 }
-TOOLS = {"reports:index": "Review sales, inventory and purchasing at this branch."}
+EXPENSE_SLUGS = {"expense-summary", "expenses-by-category"}
+PROFIT = "profit-and-loss"
+TOOLS = {"reports:index": "Review sales, inventory, purchasing and financial results at this branch."}
 
 
 def enabled():
@@ -55,14 +57,21 @@ def permitted(actor, scope, page, export=False):
         return False
     if page.slug in PURCHASE_SOURCES:
         return store_purchasing.visible(actor, scope, PURCHASE_SOURCES[page.slug])
-    if page.slug not in INVENTORY_SLUGS:
+    if page.slug in EXPENSE_SLUGS or page.slug == PROFIT:
+        if not store_expenses.records_visible(actor, scope):
+            return False
+    if page.slug == PROFIT:
+        if not all(store_sales.visible(actor, scope, route, branch_wide=True)
+                   for route in ("sales:sale_list", "sales:return_list")):
+            return False
+    elif page.slug not in INVENTORY_SLUGS:
         return True
     route, resource = source_for(page.slug)
     source = page_for_route(route)
     if not store_inventory.enabled() or not store_inventory.synchronized(route, source):
         return False
     codes = ["view"]
-    if page.slug == "inventory-valuation":
+    if page.slug in {"inventory-valuation", PROFIT}:
         codes.append("view_cost")
     if export:
         codes.append("export")
@@ -115,9 +124,13 @@ def access(*permissions):
                 if (not page or any(len(query.getlist(k)) != 1 for k in query)
                         or ("export" in query and query["export"] not in {"csv", "xlsx"})):
                     raise PermissionDenied
-                # Lock both modules together before checking the report and source contracts.
+                # Lock all source modules together before checking the report and source contracts.
                 modules = (REPORTS,)
-                if page.slug in INVENTORY_SLUGS:
+                if page.slug == PROFIT:
+                    modules += (EXPENSES, SALES, INVENTORY)
+                elif page.slug in EXPENSE_SLUGS:
+                    modules += (EXPENSES,)
+                elif page.slug in INVENTORY_SLUGS:
                     modules += (INVENTORY,)
                 elif page.slug in PURCHASE_SOURCES:
                     modules += (PURCHASES,)

@@ -5,7 +5,7 @@ from django.http import Http404
 from django.shortcuts import render
 from django.utils import timezone
 
-from apps.core.store_reports import INVENTORY_SLUGS, PURCHASE_SOURCES, access
+from apps.core.store_reports import EXPENSE_SLUGS, INVENTORY_SLUGS, PURCHASE_SOURCES, access
 from apps.purchases.models import PurchaseOrder
 from apps.core.exporting import export_response
 from apps.core.utils import parse_date
@@ -43,6 +43,12 @@ def report_view(request, slug):
     purchasing = workspace is not None and slug in PURCHASE_SOURCES
     locations = []
     filters = list(report.options)
+    if workspace and slug in EXPENSE_SLUGS:
+        from apps.expenses.models import ExpenseCategory
+        categories = ExpenseCategory.objects.filter(
+            business_entity_id=workspace.business_id, expenses__store_id=workspace.branch_id,
+        ).order_by("name").values_list("pk", "name").distinct()
+        filters.append(("category", "Category", [("", "All categories"), *((str(k), v) for k, v in categories)]))
     if purchasing and slug == "purchase-history":
         filters.append(("status", "Order status", [("", "All statuses"), *PurchaseOrder.Status.choices]))
     if purchasing and slug == "supplier-balances":

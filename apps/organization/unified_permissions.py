@@ -126,11 +126,27 @@ def make_rows(business, pages, caps, active, inherited, overrides, personal):
                 ac.ActionSecurity.OPERATIONAL, ac.ActionSecurity.SENSITIVE)
                 and name in reviewed)
             label = contract.label
-            if page.module == store_reports.REPORTS and page.slug in store_reports.INVENTORY_SLUGS:
+            if page.module == store_reports.REPORTS and (
+                    page.slug in store_reports.EXPENSE_SLUGS or page.slug == store_reports.PROFIT):
+                label += " (requires View branch expenses)"
+                sources = [(store_reports.store_expenses, store_reports.EXPENSES)]
+                if page.slug == store_reports.PROFIT:
+                    label += " (requires branch-wide Transactions and Sales returns)"
+                    sources.append((store_reports.store_sales, store_reports.SALES))
+                for provider, module in sources:
+                    if not provider.enabled():
+                        selectable = False
+                    if module not in statuses:
+                        statuses[module] = module_status(business_id=business.pk, key=module, snapshot=snapshot)
+                    if statuses[module].reason == "outside_plan":
+                        reason = "Upgrade required"
+                        selectable = False
+            if page.module == store_reports.REPORTS and (
+                    page.slug in store_reports.INVENTORY_SLUGS or page.slug == store_reports.PROFIT):
                 route, _ = store_reports.source_for(page.slug)
                 source = store_reports.page_for_route(route).label
                 requirement = "Export" if contract.action == "export" else "View"
-                if page.slug == "inventory-valuation":
+                if page.slug in {"inventory-valuation", store_reports.PROFIT}:
                     requirement += " and View stock valuation"
                 label += f" (requires {source} · {requirement})"
                 if not store_reports.store_inventory.enabled():
