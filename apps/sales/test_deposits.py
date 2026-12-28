@@ -48,6 +48,76 @@ class DepositTests(TestCase):
         response = self.client.post(self.url, data)
         self.assertEqual(response.status_code, status, response.content[:180])
 
+    def report(self, **filters):
+        with patch("apps.sales.drawers.current_workspace", return_value=self.scope):
+            return self.client.get(reverse("sales:outstanding_cash"), filters)
+
+    def test_outstanding_tracks_single_stage_per_amount(self):
+        initial = self.report()
+        self.assertContains(initial, "Ready to deposit")
+        self.assertEqual(initial.context["groups"]["available"]["totals"], {"₱": Decimal("91.25")})
+        self.post(self.slip, 302)
+        deposit = CashDeposit.objects.get()
+        pending = self.report()
+        self.assertEqual(pending.context["page"].paginator.count, 1)
+        self.assertEqual(pending.context["groups"]["pending"]["count"], 1)
+        self.assertContains(pending, "Slip-01")
+        check = dict(action="check", revision="live", confirm="yes", deposit=deposit.pk, latest=0,
+                     posted_on=self.today, reference="STMT1", credited="90", note="Short credit")
+        self.post(check, 302)
+        self.assertContains(self.report(status="difference"), "-1.25")
+        self.post(dict(check, latest=deposit.checks.get().pk, credited="91.25"), 302)
+        self.assertContains(self.report(), "No outstanding items")
+
+    def test_outstanding_approval_void_and_branch_isolation(self):
+        from .models import CollectionReview
+        self.post(self.slip, 302)
+        self.post(dict(action="void", deposit=CashDeposit.objects.get().pk, revision="live", latest=0,
+                       confirm="yes", note="Wrong slip"), 302)
+        self.cash(self.till, None)
+        short = self.cash(self.till, Decimal("80"))
+        snapshot = self.report()
+        self.assertContains(snapshot, "-11.25")
+        self.assertEqual(snapshot.context["groups"]["receipt"]["count"], 1)
+        self.assertEqual(snapshot.context["groups"]["available"]["count"], 1)
+        CollectionReview.objects.create(collection=short, approved=True, recount=85, investigator=self.staff,
+                                        reviewer=self.owner, decided_at=timezone.now())
+        other = Store.objects.create(business_entity=self.business, code="S", name="=SUM(2)", currency_symbol="$")
+        self.cash(POSTerminal.objects.create(store=other, code="02", name="Other"))
+        totals = self.report().context["groups"]["available"]["totals"]
+        self.assertEqual(totals, {"₱": Decimal("176.25"), "$": Decimal("91.25")})
+        self.assertEqual(self.report(branch=self.branch.pk, status="available").context["page"].paginator.count, 2)
+        csv = self.report(format="csv", branch=other.pk, status="available").content.decode()
+        self.assertIn("'=SUM(2)", csv)
+        self.assertNotIn("North", csv)
+        self.assertEqual(len(csv.splitlines()), 2)
+        self.assertEqual(self.report(branch="999999").status_code, 403)
+        self.assertEqual(self.report(status="unknown").status_code, 403)
+        self.entitlement.return_value.entitled = False
+        self.assertEqual(self.report(format="csv").status_code, 403)
+        self.entitlement.return_value.entitled = True
+        self.client.force_login(self.staff)
+        self.assertEqual(self.report().status_code, 403)
+
+    def test_outstanding_pickups_use_release_time_and_export_all_pages(self):
+        from .models import DrawerPickup
+        now = timezone.now()
+        shift = CashierShift.objects.create(store=self.branch, terminal=self.till, cashier=self.staff, opening=500)
+        for standalone, source in [(True, self.row.shift), (False, shift)]:
+            job = DrawerPickup.objects.create(terminal=self.till, source=source, collector=self.owner,
+                                               standalone=standalone, active=None, amount=5, completed_at=now)
+            CashCollection.objects.create(shift=source, pickup=job, close_slot=None, business=self.business,
+                                          recipient=self.owner, expected=5, received=5, acknowledged_at=now)
+        report = self.report()
+        self.assertContains(report, "Standalone")
+        self.assertContains(report, "Mid-shift")
+        self.assertEqual(report.context["groups"]["available"]["totals"]["₱"], Decimal("101.25"))
+        self.assertEqual(report.context["page"].object_list[-1]["recorded"], now)
+        for _ in range(23):
+            self.cash(self.till)
+        self.assertEqual(len(self.report(page=2).context["page"]), 1)
+        self.assertEqual(len(self.report(format="csv").content.splitlines()), 27)
+
     def test_whole_collection_batch_and_statement_history(self):
         other = self.cash(self.till)
         self.assertContains(self.client.get(self.url), "Available · 2")
@@ -116,6 +186,8 @@ class DepositTests(TestCase):
         outside = self.cash(POSTerminal.objects.create(store=store, code="03", name="Outside"))
         self.post(dict(self.slip, collection=[outside.pk]), 409)
         self.assertNotContains(self.client.get(self.url), "Foreign store")
+        self.assertNotIn(b"Foreign store", self.report(format="csv").content)
+        self.assertEqual(self.report(branch=store.pk).status_code, 403)
         self.assertEqual(self.client.get(self.url, {"branch": store.pk}).status_code, 403)
         self.entitlement.return_value.entitled = False
         self.post(self.slip, 403)

@@ -3,7 +3,7 @@
 {% block title %}Cash deposits · {{ business.code }}{% endblock %}
 {% block heading %}Cash deposits{% endblock %}
 {% block heading_detail %}<p class="mb-0">{{ business.business_name }} · Manual bank reconciliation</p>{% endblock %}
-{% block heading_actions %}<a class="btn btn-light btn-sm" href="{% url 'sales:cash_collections' %}">Cash collections</a>{% endblock %}
+{% block heading_actions %}<a class="btn btn-light btn-sm me-2" href="{% url 'sales:outstanding_cash' %}">Outstanding cash</a> <a class="btn btn-light btn-sm" href="{% url 'sales:cash_collections' %}">Cash collections</a>{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap gap-3 align-items-center justify-content-between mb-3">
   <nav class="nav nav-pills gap-1" aria-label="Deposit status">

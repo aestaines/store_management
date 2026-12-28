@@ -2,7 +2,7 @@
 {% block title %}Cash Drawers · {{ business.code }}{% endblock %}
 {% block heading %}Cash Drawers{% endblock %}
 {% block heading_detail %}<p class="mb-0">{{ business.business_name }} · {{ business.code }}</p>{% endblock %}
-{% block heading_actions %}<a class="btn btn-light btn-sm me-2" href="{% url 'sales:cash_deposits' %}">Cash deposits</a><a class="btn btn-light btn-sm me-2" href="{% url 'sales:cash_collections' %}">Cash collections</a><a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_home' %}">All Applications</a>{% endblock %}
+{% block heading_actions %}<a class="btn btn-light btn-sm me-2" href="{% url 'sales:outstanding_cash' %}">Outstanding cash</a> <a class="btn btn-light btn-sm me-2" href="{% url 'sales:cash_deposits' %}">Cash deposits</a><a class="btn btn-light btn-sm me-2" href="{% url 'sales:cash_collections' %}">Cash collections</a><a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_home' %}">All Applications</a>{% endblock %}
 {% block content %}
 <div class="d-flex align-items-center flex-wrap gap-3 mb-3">
   <div class="me-auto"><h2 class="h5 mb-1">Terminal balances</h2>

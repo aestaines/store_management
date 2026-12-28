@@ -1082,16 +1082,21 @@ class StorePosTests(TestCase):
         self.assertEqual(Decimal(closed["collected"]), 410)
         url = reverse("sales:cash_deposits")
         self.assertContains(self.client.get(url), "Available · 1")
+        outstanding = reverse("sales:outstanding_cash")
+        self.assertContains(self.client.get(reverse("sales:cash_drawers")), outstanding)
+        self.assertContains(self.client.get(outstanding), "410.00")
         common = dict(revision=revision, confirm="yes")
         slip = dict(common, action="deposit", collection=[collection.pk], deposited_on=timezone.localdate(),
                     account="Bank 1234", reference="D100", amount="410")
         self.assertEqual(self.client.post(url, slip).status_code, 302)
         self.assertEqual(self.client.post(url, slip).status_code, 409)
         deposit = CashDeposit.objects.get(business=self.business)
+        self.assertContains(self.client.get(outstanding, {"status": "pending"}), "D100")
         check = dict(common, action="check", deposit=deposit.pk, latest=0, reference="CR100",
                      posted_on=timezone.localdate(), credited="410")
         self.assertEqual(self.client.post(url, check).status_code, 302)
         self.assertContains(self.client.get(url, {"status": "matched"}), "CR100")
+        self.assertContains(self.client.get(outstanding), "No outstanding items")
         self.acquire()
         handover = self.post("shift", {"action": "status"}).json()["handover"]
         self.assertEqual(Decimal(handover["balance"]), 100)

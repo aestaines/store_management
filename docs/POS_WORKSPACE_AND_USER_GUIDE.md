@@ -285,3 +285,17 @@ Use a test business, an empty terminal with shift tracking enabled and a product
 - **Duplicate submissions.** In two tabs, attempt to record the same collection, then try matching the same deposit twice. Refresh after the first success. There should be one allocation and one final match.
 
 Bank reconciliation records a manual comparison. It does not send funds or connect to a bank. Keep UI acceptance separate from automated test results.
+
+## Outstanding cash
+
+As the primary owner, go to **Cash Drawers → Outstanding cash** or open the report from **Cash deposits**. The report covers the selected business. Choose a branch and refresh, then select a status card to filter the list. Cards show totals for the selected branch scope, grouped by currency symbol. The CSV includes every page of the filtered list.
+
+| Status | Amount shown | Next step |
+|---|---|---|
+| Awaiting receipt | Cash released to the recipient | Ask the recipient to confirm the count. |
+| Collection under review | Expected collection | Check the signed difference and open the investigation. |
+| Ready to deposit | Matched receipt or approved positive recount | Record a deposit slip. |
+| Awaiting bank | Full slip amount | Compare the deposit against the statement. |
+| Bank difference | Full slip amount | Check the latest credit and signed difference before recording a correction. |
+
+Age is measured in local calendar days since the collection was released or the deposit was recorded. A deposit replaces the collections on that slip. Voiding an unchecked slip restores the collections to the available balance. A matched deposit leaves this report. For retained cash and transfers still in progress, use **Cash Drawers**.
