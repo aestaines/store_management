@@ -43,6 +43,10 @@ def report_view(request, slug):
     purchasing = workspace is not None and slug in PURCHASE_SOURCES
     locations = []
     filters = list(report.options)
+    if workspace and slug in {"sales-by-product", "sales-by-category"}:
+        filters.append(("basis", "Returns", [
+            ("refund", "By refund date"), ("sale", "Against original sales (all returns)"),
+        ]))
     if workspace and slug in EXPENSE_SLUGS:
         from apps.expenses.models import ExpenseCategory
         categories = ExpenseCategory.objects.filter(
@@ -110,6 +114,8 @@ def report_view(request, slug):
     fmt = request.GET.get("export")
     if fmt in ("csv", "xlsx"):
         stamp = f"{start:%Y%m%d}-{end:%Y%m%d}" if report.dates else f"{today:%Y%m%d}"
+        if "basis" in params:
+            stamp += "-" + params["basis"] + "-date"
         if warning:
             data.rows.append([warning] + [""] * (len(data.headers) - 1))
         return export_response(fmt, f"{slug}-{stamp}", data.headers, data.rows, sheet_title=report.title)

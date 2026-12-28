@@ -8,7 +8,7 @@ With the reports flag enabled the Reports directory lists only authorized sales,
 3. In position permissions select the relevant report and View. Grant Export separately to allow CSV and Excel. The directory appears automatically with the first authorized report.
 4. Select the business and branch in the cashier session. Check Store Management → Reports. Remove Export and retry the saved download link. Remove View and confirm the report vanishes. Repeat with another branch and an excluded plan.
 
-Sales summary uses transaction dates for billed totals and refund dates for payouts. Product and category reports use the sale date and reflect cumulative returns against those items. Payment totals use applied amounts, excluding change. Cashier totals are billed sales before refunds. These reports do not calculate profit or close a register.
+Sales summary uses transaction dates for billed totals and refund dates for payouts. Product and category reports default to **By refund date** in Store Management. Their Net after returns column reconciles to revenue excluding tax in Profit and loss. Refunds of earlier sales can produce negative rows. Choose **Against original sales** to include all returns against the selected sales, including later refunds. Legacy reports retain the original sale basis. Download filenames include the selected basis. Payment totals use applied amounts, excluding change. Cashier totals are billed sales before refunds. These reports do not calculate profit or close a register.
 
 ## Inventory reports
 

@@ -110,30 +110,58 @@ def sales_summary(scope, start, end, params):
         note="Refunds are shown in the period they were paid out. Total billed includes tax.")
 
 
+def _sales_groups(scope, start, end, params, *, category=False):
+    """Aggregate each side independently so multiple refunds never multiply sales."""
+    sold = SaleItem.objects.filter(sale__in=_sales(scope, start, end))
+    by_refund = params.get("basis") == "refund"
+
+    def grouped(query, prefix):
+        if not category:
+            return query.values_list(*(prefix + field for field in ("sku", "product_name", "unit")))
+        path = prefix + "variant__product__category__"
+        label = F(path + "name")
+        if getattr(scope, "reviewed_reports", False):
+            label = Case(When(**{path + "business_entity_id": scope.business_id}, then=label),
+                         default=Value("Unassigned"), output_field=CharField())
+        return query.annotate(report_category=label).values_list("report_category")
+
+    groups = {}
+    quantity = Count("pk") if category else Sum("quantity")
+    for *key, qty, net, returned, credit in grouped(sold, "").annotate(
+            sold_qty=quantity, revenue=Sum("net_amount"), returned=Sum("returned_quantity"),
+            credit=Sum("refunded_net")).order_by():
+        groups[tuple(key)] = [qty, net, ZERO if by_refund else returned, ZERO if by_refund else credit]
+    if by_refund:
+        refunds = SaleReturnItem.objects.filter(sale_return__in=_returns(scope, start, end))
+        for *key, qty, net in grouped(refunds, "sale_item__").annotate(
+                returned=Sum("quantity"), credit=Sum("net_amount")).order_by():
+            values = groups.setdefault(tuple(key), [0, ZERO, ZERO, ZERO])
+            values[2:] = [qty, net]
+    return sorted(groups.items(), key=lambda pair: (-pair[1][1], tuple(map(str, pair[0]))))
+
+
+def _return_note(params):
+    if params.get("basis") == "refund":
+        return "Returns use the refund date. A refund for an earlier sale can make this period negative."
+    return "Returns include all refunds against sales made in the selected period, even those issued later."
+
+
 def sales_by_product(scope, start, end, params):
-    rows_qs = (SaleItem.objects.filter(sale__in=_sales(scope, start, end)).values("sku", "product_name", "unit")
-               .annotate(qty=Sum("quantity"), returned=Sum("returned_quantity"), net=Sum("net_amount"),
-                         refunded=Sum("refunded_net")).order_by("-net"))
-    rows = [[r["sku"], r["product_name"], r["unit"], r["qty"], r["returned"], r2(r["net"]), r2((r["net"] or ZERO) - (r["refunded"] or ZERO))]
-            for r in rows_qs]
+    rows = [[*key, qty, returned, r2(net), r2(net - credit)]
+            for key, (qty, net, returned, credit) in _sales_groups(scope, start, end, params)]
     return ReportData(["SKU", "Product", "Unit", "Qty sold", "Qty returned", "Net sales (excl. tax)", "Net after returns"], rows,
-                      summary=[("Products sold", len(rows)), ("Net sales", r2(sum((r[5] for r in rows), ZERO)))])
+                      summary=[("Products sold", sum(r[3] > 0 for r in rows)),
+                               ("Net sales", r2(sum(r[5] for r in rows))),
+                               ("Net after returns", r2(sum(r[6] for r in rows)))],
+                      note=_return_note(params))
 
 
 def sales_by_category(scope, start, end, params):
-    items = SaleItem.objects.filter(sale__in=_sales(scope, start, end))
-    if getattr(scope, "reviewed_reports", False):
-        items = items.annotate(report_category=Case(
-            When(variant__product__category__business_entity_id=scope.business_id,
-                 then=F("variant__product__category__name")),
-            default=Value("Unassigned"), output_field=CharField(),
-        ))
-    else:
-        items = items.annotate(report_category=F("variant__product__category__name"))
-    rows_qs = (items.values("report_category")
-               .annotate(qty=Count("id"), net=Sum("net_amount"), refunded=Sum("refunded_net")).order_by("-net"))
-    rows = [[r["report_category"], r["qty"], r2(r["net"]), r2((r["net"] or ZERO) - (r["refunded"] or ZERO))] for r in rows_qs]
+    rows = [[key[0], count, r2(net), r2(net - credit)]
+            for key, (count, net, _, credit) in _sales_groups(scope, start, end, params, category=True)]
     return ReportData(["Category", "Lines sold", "Net sales (excl. tax)", "Net after returns"], rows,
+                      summary=[("Net after returns", r2(sum(r[3] for r in rows)))],
+                      note=_return_note(params),
                       chart={"labels": [r[0] for r in rows], "values": [float(r[3]) for r in rows], "label": "Net after returns"})
 
 

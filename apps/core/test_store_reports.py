@@ -321,6 +321,58 @@ class StoreReportsTests(TestCase):
         self.plan.modules.remove(EXPENSES)
         self.assertEqual(self.client.get(url).status_code, 403)
 
+    def test_checkout_and_later_refunds_reconcile_by_period(self):
+        from uuid import uuid4
+
+        from apps.sales.services import checkout, process_return
+        from .factories import make_product, on_hand, stock_in
+        from .utils import day_start
+
+        self.enter(self.owner)
+        today = timezone.localdate()
+        yesterday = today - timedelta(days=1)
+        Sale.objects.filter(pk=self.sale.pk).update(created_at=day_start(today - timedelta(days=7)))
+        self.branch.vat_rate = 12
+        self.branch.prices_include_tax = True
+        self.branch.save(update_fields=["vat_rate", "prices_include_tax"])
+        variant = make_product(business_entity=self.business, price="120", cost="60", tax="vat")
+        stock_in(variant, self.warehouse, 5)
+        order = dict(user=self.staff, store=self.branch, warehouse=self.warehouse,
+                     lines=[{"variant": variant, "quantity": 2}], idempotency_key=uuid4(),
+                     discount_type="amount", discount_value=16, payments=[{"method": "cash", "amount": 250}])
+        sale, created = checkout(**order)
+        self.assertTrue(created)
+        self.assertEqual(checkout(**order), (sale, False))
+        self.assertEqual((sale.total, sale.change_given, sale.tax_total), (224, 26, 24))
+        self.assertEqual(on_hand(variant, self.warehouse), 3)
+        Sale.objects.filter(pk=sale.pk).update(created_at=day_start(yesterday) + timedelta(hours=12))
+        item = sale.items.get()
+        for condition in (SaleReturnItem.Condition.RESELLABLE, SaleReturnItem.Condition.DAMAGED):
+            process_return(sale=sale, user=self.staff, reason="Reconciliation", refund_method="cash",
+                           items=[{"sale_item_id": item.pk, "quantity": 1, "condition": condition, "restock": True}])
+        self.assertEqual(on_hand(variant, self.warehouse), 4)
+
+        def report(slug, start=today, end=today, **options):
+            response = self.client.get(reverse("reports:report", args=[slug]),
+                                       {"from": start.isoformat(), "to": end.isoformat(), **options})
+            self.assertEqual(response.status_code, 200)
+            return response.context["data"]
+
+        self.assertEqual(report("sales-by-payment", yesterday, yesterday).rows, [["Cash", 1, 224]])
+        self.assertEqual(report("sales-summary").rows[0][-3:], [0, 224, -224])
+        self.assertEqual([v for _, v in report("profit-and-loss", yesterday).summary], [0, -60, 0, -60])
+        for slug in ("sales-by-product", "sales-by-category"):
+            self.assertEqual(report(slug, yesterday, yesterday).rows[0][-1], 200)
+            self.assertEqual(report(slug).rows[0][-1], -200)
+            self.assertEqual(report(slug, yesterday).rows[0][-1], 0)
+            self.assertEqual(report(slug, yesterday, yesterday, basis="sale").rows[0][-1], 0)
+            self.assertEqual(report(slug, basis="sale").rows, [])
+            url = reverse("reports:report", args=[slug])
+            self.assertEqual(self.client.get(url, {"basis": "invalid"}).status_code, 403)
+            csv = self.client.get(url, {"from": today.isoformat(), "export": "csv"})
+            self.assertContains(csv, "-200.00")
+        self.assertEqual(report("sales-by-product").rows[0][3:5], [0, 2])
+
     def test_setup_and_registry_drift(self):
         output = StringIO()
         call_command("prepare_store_reports", stdout=output)
