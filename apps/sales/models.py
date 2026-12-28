@@ -10,7 +10,40 @@ from apps.core.models import TimeStampedModel
 USER = settings.AUTH_USER_MODEL
 
 
+class ShiftPolicy(models.Model):
+    business = models.OneToOneField("stores.BusinessEntity", on_delete=models.PROTECT)
+    enabled = models.BooleanField(default=False)
+
+
+class CashierShift(models.Model):
+    store = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
+    terminal = models.ForeignKey("stores.POSTerminal", on_delete=models.PROTECT)
+    cashier = models.ForeignKey(USER, on_delete=models.PROTECT)
+    opened_at = models.DateTimeField(auto_now_add=True)
+    opening = models.DecimalField(max_digits=14, decimal_places=2)
+    # MySQL permits multiple NULLs in a unique index. Closed shifts use NULL.
+    active = models.BooleanField(null=True, default=True)
+    closed_at = models.DateTimeField(null=True)
+    closed_by = models.ForeignKey(USER, null=True, on_delete=models.PROTECT, related_name="+")
+    counted = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    summary = models.JSONField(default=dict)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["terminal", "active"], name="one_live_shift_per_terminal")]
+
+
+class ShiftEvent(models.Model):
+    shift = models.ForeignKey(CashierShift, on_delete=models.PROTECT, related_name="events")
+    actor = models.ForeignKey(USER, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    operation = models.CharField(max_length=16)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    note = models.CharField(max_length=240, blank=True)
+    key = models.UUIDField(unique=True)
+
+
 class Sale(TimeStampedModel):
+    shift = models.ForeignKey(CashierShift, on_delete=models.PROTECT, null=True, blank=True)
     class Status(models.TextChoices):
         COMPLETED = "completed", "Completed"
         PARTIAL = "partially_returned", "Partially returned"

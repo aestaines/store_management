@@ -4,7 +4,7 @@ from apps.core.page_registry import page_for_route
 from apps.core.store_sales import PAGES, sales_view
 
 from . import views
-from . import terminal_views
+from . import terminal_views, shifts
 from . import invoice_series_views, workspace_approvals, workspace_receipts
 
 app_name = "sales"
@@ -37,6 +37,7 @@ urlpatterns = [
     sales_path("invoice-series/<int:pk>/edit/", invoice_series_views.invoice_series_edit, name="invoice_series_edit"),
     sales_path("invoice-series/<int:pk>/action/<str:action>/", invoice_series_views.invoice_series_action, name="invoice_series_action"),
     sales_path("invoice-series/<int:pk>/replacement/", invoice_series_views.invoice_series_replacement, name="invoice_series_replacement"),
+    sales_path("api/shift/", shifts.dispatch, name="api_shift"),
     sales_path("api/terminals/", terminal_views.api_terminal_options, name="api_terminal_options"),
     sales_path("api/terminals/acquire/", terminal_views.api_terminal_acquire, name="api_terminal_acquire"),
     sales_path("api/terminals/heartbeat/", terminal_views.api_terminal_heartbeat, name="api_terminal_heartbeat"),

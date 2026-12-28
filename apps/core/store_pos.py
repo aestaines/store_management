@@ -21,14 +21,14 @@ from .page_registry import BY_KEY
 from .runtime_authorization import authorized_runtime_transaction
 
 PAGE = "pos.checkout"
-OPEN, CHECKOUT, SELECT_CUSTOMER, DISCOUNT, WHOLESALE = POS_ACTIONS
+OPEN, CHECKOUT, SELECT_CUSTOMER, DISCOUNT, WHOLESALE = POS_ACTIONS[:5]
 CUSTOMERS = "customers:api_search"
 CART = {"sales:api_checkout", "sales:api_preview", "sales:api_hold"}
 HOLD_ROUTES = {"sales:hold_resume": "resume", "sales:hold_discard": "discard"}
-ROUTES = frozenset(BY_KEY[PAGE].routes) | {CUSTOMERS, "sales:receipt", *HOLD_ROUTES}
+ROUTES = frozenset(BY_KEY[PAGE].routes) | {"sales:api_shift", CUSTOMERS, "sales:receipt", *HOLD_ROUTES}
 READ = {CUSTOMERS, "sales:hold_resume", "sales:pos", "sales:api_terminal_options", "sales:api_lookup", "sales:api_search", "sales:receipt"}
 PAY = {"sales:api_payment_proof_upload", "sales:api_checkout"}
-WRITE = PAY | {"sales:hold_discard", "sales:api_hold", "sales:api_preview", "sales:api_terminal_acquire",
+WRITE = PAY | {"sales:api_shift", "sales:hold_discard", "sales:api_hold", "sales:api_preview", "sales:api_terminal_acquire",
                "sales:api_terminal_heartbeat", "sales:api_terminal_release"}
 
 
@@ -150,7 +150,7 @@ def guard(route, legacy):
                     else request.headers.get("X-POS-Workspace"))
         if (route in WRITE or route == CUSTOMERS) and revision != scope.revision:
             raise PermissionDenied("Reopen the POS terminal in the current workspace.")
-        if route in PAY | {"sales:api_hold"} and (
+        if route in PAY | {"sales:api_hold", "sales:api_shift"} and (
                 not request.session.get("pos_terminal_token")
                 or request.headers.get("X-POS-Terminal") != str(request.session.get("pos_terminal_id"))
                 or request.headers.get("X-POS-Lease") != request.session.get("pos_terminal_token")):
@@ -166,6 +166,7 @@ def guard(route, legacy):
                     or not synchronized() or require_operational_workspace(request, revision=scope.revision) != scope
                     or store.warehouses.filter(is_active=True, is_default=True).count() != 1):
                 raise PermissionDenied
+            request.shift_workspace = scope
             request.pos_store = store
             request.pos_revision = scope.revision
             request.pos_checkout = route == "sales:pos" and permitted(request.user, scope, (OPEN, CHECKOUT))

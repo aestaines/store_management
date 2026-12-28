@@ -159,6 +159,11 @@ POS_ACTIONS = (
     ActionContract(POS, "terminal", "select_customer", "Search and attach business customers"),
     ActionContract(POS, "terminal", "discount", "Apply manual discounts"),
     ActionContract(POS, "terminal", "wholesale", "Use wholesale prices"),
+    ActionContract(POS, "terminal", "shift_open", "Open cashier shift"),
+    ActionContract(POS, "terminal", "cash_in", "Record cash in"),
+    ActionContract(POS, "terminal", "cash_out", "Record cash out"),
+    ActionContract(POS, "terminal", "shift_read", "View X-reading and shift history"),
+    ActionContract(POS, "terminal", "shift_close", "Count cash and close own shift"),
 )
 
 SUPPLIERS = "aes.retail.suppliers"

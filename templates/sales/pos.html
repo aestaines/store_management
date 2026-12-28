@@ -9,6 +9,7 @@
       <span class="d-none d-sm-inline">Terminal:</span>
       <strong id="activeTerminalLabel" class="fw-semibold"></strong>
     </span>
+    <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap" id="shiftButton" hidden>Shift</button>
     <button type="button" class="btn btn-outline-secondary btn-sm" id="posExpand" title="Full screen" aria-label="Full screen" aria-pressed="false">
       <i class="fa-solid fa-expand" aria-hidden="true"></i>
     </button>
@@ -236,9 +237,21 @@
     </div>
   </div>
 </div>
+<dialog id="shiftPanel" aria-labelledby="shiftTitle" class="bg-body text-body border rounded-4 p-0 shadow" style="width:min(430px,95vw);max-height:90dvh">
+  <div class="d-flex align-items-center gap-2 p-3 border-bottom">
+    <i class="fa-solid fa-cash-register text-primary fs-4"></i>
+    <h5 id="shiftTitle" class="m-0 me-auto">Cashier shift</h5>
+    <button id="shiftRefresh" type="button" class="btn btn-sm btn-outline-secondary">Refresh</button>
+    <button id="shiftDismiss" type="button" class="btn-close" aria-label="Close shift panel"></button>
+  </div>
+  <div class="p-3">
+    <div id="shiftContent"></div>
+    <div role="alert" class="text-danger small mt-2" id="shiftError"></div>
+  </div>
+</dialog>
 {{ config|json_script:"pos-config" }}
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=1"></script>
-<script src="{% static 'js/pos.js' %}?v=32"></script>
+<script src="{% static 'js/pos.js' %}?v=33"></script>
 {% endblock %}

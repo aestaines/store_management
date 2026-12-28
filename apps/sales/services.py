@@ -585,6 +585,8 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         ):
             raise SaleError("Your POS terminal session has expired. Please select an available terminal.")
 
+    from .shifts import checkout_shift
+    shift = checkout_shift(store, terminal, user, request)
     if warehouse.store_id != store.pk or not warehouse.is_active:
         raise SaleError("This sales location is not available.")
     
@@ -672,7 +674,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         hold = SuspendedSale.objects.select_for_update().filter(pk=hold_id, store=store).first()
 
     sale = Sale.objects.create(
-        store=store, terminal=terminal, warehouse=warehouse, cashier=user, customer=customer, price_type=price_type,
+        shift=shift, store=store, terminal=terminal, warehouse=warehouse, cashier=user, customer=customer, price_type=price_type,
         prices_include_tax=store.prices_include_tax,
         
         subtotal=totals["subtotal"],

@@ -41,6 +41,109 @@
   });
 
   let activeTerminal = null;
+  const drawer = $('shiftPanel');
+  let shift = null;
+  let shiftPending = false;
+  const shiftBlocked = () => cfg.urls.shift && (!shift || (shift.enabled && !shift.mine));
+  const shiftActions = {
+    shift_open: 'Open shift', cash_in: 'Cash in', cash_out: 'Cash out',
+    shift_read: 'X-reading', shift_close: 'Close shift', enable: 'Enable shifts', disable: 'Disable shifts'
+  };
+  const statement = summary => Object.entries(summary).map(([label, value]) =>
+    '<div class="d-flex justify-content-between py-1 border-bottom"><span>' + esc(label) +
+    '</span><strong>' + esc(money(value)) + '</strong></div>').join('');
+
+  function drawShift(action, notice) {
+    const panel = $('shiftContent');
+    const s = shift;
+    const button = (op, style = 'outline-secondary') =>
+      '<button type="button" class="btn btn-' + style + '" data-op="' + op + '">' + shiftActions[op] + '</button>';
+    let html = '';
+    if (s) {
+      html += '<div class="rounded bg-body-tertiary p-3 mb-3"><strong>' + esc(activeTerminal.name) +
+        '</strong><div class="small text-body-secondary">' + (s.shift ? 'Shift #' + s.shift +
+        ' · ' + esc(s.cashier || 'Another cashier') : s.enabled ? 'No open shift' : 'Shift tracking is off') + '</div></div>';
+      if (notice) html += '<p class="text-success fw-semibold" role="status">' + esc(notice) + '</p>';
+      if (action) {
+        const policy = ['enable', 'disable'].includes(action);
+        const label = action === 'shift_open' ? 'Opening cash' : action === 'shift_close' ? 'Actual cash counted' : 'Amount';
+        html += '<form id="shiftForm" data-no-loading><h5>' + shiftActions[action] + '</h5>' +
+          (policy ? '<p>This changes checkout requirements for every branch of this business. Assign shift permissions before enabling.</p>' :
+            '<label class="form-label" for="shiftAmount">' + label + ' (' + esc(cfg.currency) + ')</label>' +
+            '<input class="form-control form-control-lg mb-3" id="shiftAmount" type="number" min="0" step="0.01" required inputmode="decimal">' +
+            '<label class="form-label" for="shiftNote">Reason or remarks</label><input class="form-control mb-3" id="shiftNote" maxlength="240" ' +
+            (action.startsWith('cash_') || (action === 'shift_close' && !s.mine) ? 'required' : '') + '>') +
+          '<div class="d-flex gap-2"><button type="button" class="btn btn-outline-secondary" data-op="back">Back</button>' +
+          '<button class="btn btn-primary flex-fill" type="submit">' + shiftActions[action] + '</button></div></form>';
+      } else {
+        if (s.report) html += '<div class="mb-3">' + statement(s.report) + '</div>';
+        if (s.enabled) {
+          if (!s.shift && !s.rights.includes('shift_open')) html += '<p>Ask your administrator for permission to open a shift.</p>';
+          if (s.shift && !s.mine) html += '<p>Another cashier has an open shift. Checkout is paused.</p>';
+          html += '<div class="d-grid gap-2 mb-3">';
+          for (const op of s.shift ? ['cash_in', 'cash_out', 'shift_read', 'shift_close'] : ['shift_open']) {
+            if (s.rights.includes(op) && (s.mine || !op.startsWith('cash_'))) {
+              html += button(op, op === 'shift_open' ? 'primary' : op === 'shift_close' ? 'outline-danger' : 'outline-primary');
+            }
+          }
+          html += '</div><p class="small text-body-secondary">Record cash refunds paid from this drawer once as Cash out. Include the return number.</p>';
+          if (s.history.length) html += '<h6>Recent shifts at this terminal</h6>' + s.history.map(row =>
+            '<details class="mb-2 small"><summary>#' + row.id + ' · ' + esc(row.cashier) + ' · ' + esc(row.closed) +
+            '</summary>' + statement(row.summary) + '</details>').join('');
+        }
+        if (s.owner && !s.shift) html += '<hr><div class="small mb-2">Business settings · All branches</div>' + button(s.enabled ? 'disable' : 'enable');
+      }
+    }
+    panel.innerHTML = html;
+    $('shiftError').textContent = '';
+    if (!drawer.open) drawer.showModal();
+    if ($('shiftForm')) {
+      const key = uuid();
+      $('shiftForm').onsubmit = event => {
+        event.preventDefault();
+        sendShift(action, true, {key, shift: s.shift, version: s.version,
+          amount: $('shiftAmount')?.value, note: $('shiftNote')?.value});
+      };
+      $('shiftAmount')?.focus();
+    }
+  }
+
+  async function sendShift(action, display, fields = {}) {
+    if (!cfg.urls.shift || !activeTerminal || shiftPending || busy) return;
+    const terminal = activeTerminal;
+    shiftPending = true;
+    $('shiftContent').inert = true;
+    try {
+      const result = await post(cfg.urls.shift, {action, ...fields});
+      if (terminal !== activeTerminal) return;
+      if (!result.ok) throw Error(result.data.error || 'Check your permissions and refresh the shift.');
+      shift = result.data;
+      $('shiftButton').hidden = !shift.owner && !shift.enabled;
+      $('shiftButton').textContent = shift.mine ? 'Shift #' + shift.shift : 'Shift';
+      $('shiftButton').classList.toggle('btn-warning', Boolean(shiftBlocked()));
+      if (display || shiftBlocked()) {
+        drawShift(null, action === 'status' ? '' : action === 'shift_read' ? 'X-reading · Shift remains open' :
+          action === 'shift_close' ? 'Shift closed' : 'Saved successfully');
+      }
+    } catch (error) {
+      if (terminal !== activeTerminal) return;
+      if (!drawer.open) drawShift();
+      $('shiftButton').hidden = false;
+      $('shiftError').textContent = error.message + ' Use Refresh to check the latest status.';
+    } finally {
+      shiftPending = false;
+      $('shiftContent').inert = false;
+      update();
+    }
+  }
+  $('shiftButton').onclick = () => sendShift('status', true);
+  $('shiftRefresh').onclick = () => sendShift('status', true);
+  $('shiftDismiss').onclick = () => drawer.close();
+  $('shiftContent').onclick = event => {
+    const op = event.target.dataset.op;
+    if (op === 'shift_read') sendShift(op, true, {shift: shift.shift, version: shift.version});
+    else if (op) drawShift(op === 'back' ? null : op);
+  };
   let printer = {};
   function setPrinter(settings) {
     printer = settings || {};
@@ -55,6 +158,7 @@
     if (!cfg.workspaceRevision) return {};
     return {
       'X-POS-Workspace': cfg.workspaceRevision,
+      ...(shift?.mine ? {'X-POS-Shift': String(shift.shift)} : {}),
       ...(activeTerminal ? {'X-POS-Terminal': String(activeTerminal.id), 'X-POS-Lease': activeTerminal.token} : {})
     };
   }
@@ -108,6 +212,7 @@
 
   function loseTerminal(message) {
     stopTerminalHeartbeat();
+    if (drawer.open) drawer.close();
     activeTerminal = null;
     setWorkspaceEnabled(false);
     $('terminalRelease').classList.add('d-none');
@@ -147,7 +252,10 @@
     $('activeTerminalNav').classList.remove('d-none');
     $('activeTerminalNav').classList.add('d-flex');
     showTerminalMessage('', false);
+    shift = null;
+    $('shiftButton').hidden = true;
     setWorkspaceEnabled(true);
+    sendShift('status', false);
     render();
     if (window.matchMedia("(pointer: fine)").matches) $('scan').focus();
     stopTerminalHeartbeat();
@@ -846,7 +954,7 @@
     checkoutPanel.querySelectorAll('input, select, textarea, button').forEach(control => {
       control.disabled = !hasItems || (control.id === 'discType' || control.id === 'discValue') && !cfg.canDiscount;
     });
-    $('chargeBtn').disabled = cfg.canCheckout === false || needsPricing() || !hasItems || busy || !f.valid || pays.some(p => p.proof_uploading);
+    $('chargeBtn').disabled = shiftBlocked() || cfg.canCheckout === false || needsPricing() || !hasItems || busy || !f.valid || pays.some(p => p.proof_uploading);
   }
 
 
@@ -1276,7 +1384,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   }
 
   $('chargeBtn').addEventListener('click', async function () {
-    if (busy || !activeTerminal || !cart.length || cfg.canCheckout === false || needsPricing()) return;
+    if (busy || !activeTerminal || !cart.length || shiftBlocked() || cfg.canCheckout === false || needsPricing()) return;
     if (scanning) return showError('Wait for the barcode lookup to finish.');
     $('posWorkspace').inert = true;
     let saved;

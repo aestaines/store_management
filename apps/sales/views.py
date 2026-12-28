@@ -253,6 +253,7 @@ def pos(request):
         
     }
     if hasattr(request, "pos_revision"):
+        config["urls"]["shift"] = reverse("sales:api_shift")
         config["workspaceRevision"] = request.pos_revision
         config["canCustomer"] = "select_customer" in request.pos_options
         config["canWholesale"] = show_wholesale(request)

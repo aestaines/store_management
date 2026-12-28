@@ -66,6 +66,84 @@ class StorePosTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.headers.update(HTTP_X_POS_TERMINAL=str(self.terminal.pk), HTTP_X_POS_LEASE=response.json()["token"])
 
+    def test_shift_permissions_and_cash_cycle(self):
+        from decimal import Decimal
+        from apps.sales.models import CashierShift, ShiftEvent, ShiftPolicy
+
+        self.allow("checkout")
+        self.open_pos()
+        self.assertEqual(self.post("shift", {"action": "status"}).status_code, 403)
+        self.acquire()
+        self.assertFalse(self.post("shift", {"action": "status"}).json()["enabled"])
+        self.assertEqual(self.post("shift", {"action": "enable"}).status_code, 403)
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
+        self.assertEqual(self.post("checkout", self.data).status_code, 400)
+        self.assertFalse(Sale.objects.exists())
+        opening = dict(action="shift_open", amount="200.00", key=str(uuid4()))
+        self.assertEqual(self.post("shift", opening).status_code, 403)
+        self.allow("shift_open")
+        result = self.post("shift", opening)
+        self.assertEqual(result.status_code, 200, result.content[:300])
+        state = result.json()
+        self.assertTrue(state["mine"])
+        self.assertEqual(self.post("shift", opening).status_code, 400)
+        self.assertEqual(self.post("checkout", self.data).status_code, 400)
+        self.headers["HTTP_X_POS_SHIFT"] = str(state["shift"])
+        move = dict(action="cash_in", amount="25", note="Float", key=str(uuid4()),
+                    shift=state["shift"], version=state["version"])
+        self.assertEqual(self.post("shift", move).status_code, 403)
+        self.allow("cash_in")
+        self.assertEqual(self.post("shift", dict(move, amount="0.001")).status_code, 400)
+        self.assertEqual(self.post("shift", dict(move, note="")).status_code, 400)
+        state = self.post("shift", move).json()
+        self.assertEqual(self.post("shift", dict(move, version=state["version"])).status_code, 400)
+        self.allow("cash_out")
+        draw = dict(move, key=str(uuid4()), action="cash_out", amount="300", version=state["version"])
+        self.assertEqual(self.post("shift", draw).status_code, 400)
+        state = self.post("shift", dict(draw, amount="15.25")).json()
+        self.assertEqual(ShiftEvent.objects.count(), 3)
+        self.assertEqual(self.post("checkout", self.data).status_code, 200)
+        sale = Sale.objects.get()
+        self.assertEqual(sale.shift_id, state["shift"])
+        self.assertTrue(self.post("checkout", self.data).json()["duplicate"])
+        expected = Decimal("209.75") + sale.total
+        reading = dict(action="shift_read", shift=state["shift"], version=state["version"])
+        self.assertEqual(self.post("shift", reading).status_code, 403)
+        self.allow("shift_read")
+        self.assertEqual(self.post("shift", reading).status_code, 400)
+        reading["version"] = self.post("shift", {"action": "status"}).json()["version"]
+        report = self.post("shift", reading).json()["report"]
+        self.assertEqual(Decimal(report["Expected cash"]), expected)
+        close = dict(reading, action="shift_close", amount=str(expected - 5), key=str(uuid4()))
+        self.assertEqual(self.post("shift", close).status_code, 403)
+        self.allow("shift_close")
+        state = self.post("shift", close).json()
+        self.assertIsNone(state["shift"])
+        self.assertEqual(Decimal(state["history"][0]["summary"]["Variance"]), -5)
+        self.assertIsNotNone(CashierShift.objects.get().closed_at)
+        self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 400)
+        self.assertEqual(self.post("shift", dict(opening, key=str(uuid4()))).status_code, 200)
+        self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 400)
+
+    def test_shift_isolation_and_policy(self):
+        from apps.sales.models import CashierShift, ShiftPolicy
+        self.open_pos()
+        self.acquire()
+        self.allow("shift_close")
+        self.allow("shift_read")
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
+        row = CashierShift.objects.create(store=self.branch, terminal=self.terminal, cashier=self.owner, opening=88)
+        state = self.post("shift", {"action": "status"}).json()
+        self.assertEqual(state["rights"], [])
+        self.assertFalse(state["mine"])
+        self.assertEqual(self.post("shift", dict(action="shift_close", key=str(uuid4()), amount="88",
+                                                 shift=row.pk, version=state["version"])).status_code, 403)
+        self.headers["HTTP_X_POS_TERMINAL"] = str(self.other_till.pk)
+        self.assertEqual(self.post("shift", {"action": "status"}).status_code, 403)
+        self.headers["HTTP_X_POS_WORKSPACE"] = "old"
+        self.headers["HTTP_X_POS_TERMINAL"] = str(self.terminal.pk)
+        self.assertEqual(self.post("shift", {"action": "status"}).status_code, 403)
+
     def test_open_requires_page_and_action_and_does_not_allow_charging(self):
         self.assertEqual(self.client.get(self.pos).status_code, 403)
         response = self.open_pos()
@@ -252,7 +330,7 @@ class StorePosTests(TestCase):
     def test_preparation_does_not_grant(self):
         output = StringIO()
         call_command("prepare_store_pos", stdout=output)
-        self.assertIn("1 pages, 5 actions, 0 changes. No grants assigned.", output.getvalue())
+        self.assertIn("1 pages, 10 actions, 0 changes. No grants assigned.", output.getvalue())
         self.assertEqual(self.client.get(self.pos).status_code, 403)
 
     def sales_access(self, resource_code, *codes):
@@ -551,6 +629,8 @@ class StorePosTests(TestCase):
         self.assertEqual(response.context["active_store"], self.branch)
         self.headers["HTTP_X_POS_WORKSPACE"] = response.context["config"]["workspaceRevision"]
         self.acquire()
+        self.assertTrue(self.post("shift", {"action": "enable"}).json()["enabled"])
+        self.assertFalse(self.post("shift", {"action": "disable"}).json()["enabled"])
         result = self.post("checkout", self.data)
         self.assertEqual(result.status_code, 200, result.content[:300])
         sale = Sale.objects.get()
