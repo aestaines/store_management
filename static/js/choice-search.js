@@ -18,7 +18,23 @@
   const list = dialog.querySelector('.list-group');
   const status = dialog.querySelector('[role=status]');
   const apply = dialog.lastElementChild;
+  const triggers = new Map();
+  const clear = document.createElement('button');
+  clear.type = 'button';
+  clear.className = 'btn btn-outline-secondary mt-3 me-2';
+  clear.textContent = 'Clear selection';
+  clear.hidden = true;
+  clear.onclick = () => {
+    values.clear();
+    input.value = '';
+    search();
+    input.focus();
+  };
+  apply.before(clear);
   let select, timer, controller, values;
+  function updateCount() {
+    if (select.multiple) apply.textContent = values.size ? 'Apply selection (' + values.size + ')' : 'Apply selection';
+  }
   function stop() {
     clearTimeout(timer);
     controller?.abort();
@@ -29,7 +45,7 @@
     stop();
     list.replaceChildren();
     values = null;
-    if (select?.isConnected) select.focus({preventScroll:true});
+    if (select?.isConnected) (triggers.get(select) || select).focus({preventScroll:true});
     select = null;
   });
   function commit() {
@@ -62,6 +78,7 @@
           if (values.has(option)) values.delete(option);
           else values.add(option);
           mark();
+          updateCount();
           return;
         }
         if (remote) select.replaceChildren(select.options[0], option);
@@ -121,6 +138,7 @@
       if (q && !option.text.toLowerCase().includes(term)) continue;
       matches.push(option);
     }
+    if (triggers.has(select)) matches.sort((a,b) => Number(values.has(b)) - Number(values.has(a)));
     render(matches, false);
   }
   function open(event) {
@@ -131,7 +149,11 @@
     const key = event.key;
     if (key && !['Enter',' ','ArrowDown','ArrowUp'].includes(key) && (key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey)) return;
     event.preventDefault();
-    if (dialog.open) return;
+    show(target, key);
+  }
+  function show(target, key = '') {
+    if (dialog.open || target.disabled) return;
+    const remote = target.hasAttribute('data-product-search');
     const parent = target.closest('.modal.show,dialog[open]') || document.body;
     if (dialog.parentNode !== parent) parent.append(dialog);
     select = target;
@@ -141,10 +163,40 @@
     input.placeholder = remote ? 'Search name, SKU or barcode' : 'Search choices';
     input.value = key?.length === 1 ? key.trim() : '';
     apply.hidden = !select.multiple;
+    clear.hidden = !triggers.has(target);
+    updateCount();
     search();
     dialog.showModal();
     input.focus();
   }
+  // Keep native values for Django validation, pagination, exports and dependent choices.
+  document.querySelectorAll('select[multiple][data-filter-picker]').forEach(target => {
+    const toggle = document.createElement('button');
+    const label = target.labels[0];
+    const name = target.dataset.filterPicker;
+    toggle.type = 'button';
+    toggle.id = target.id + '_picker';
+    toggle.className = 'form-select w-100 mw-100 text-start text-truncate';
+    toggle.setAttribute('aria-haspopup', 'dialog');
+    if (label) label.htmlFor = toggle.id;
+    target.setAttribute('aria-label', label?.textContent.trim() || name);
+    triggers.set(target, toggle);
+    function refresh() {
+      const names = Array.from(target.selectedOptions, option => option.text);
+      toggle.disabled = target.disabled || !target.options.length;
+      toggle.textContent = !target.options.length ? 'No ' + name + ' available' :
+        !names.length ? 'All ' + name : names.length === 1 ? names[0] : names.length + ' selected · ' + names.join(', ');
+      toggle.title = names.join(', ') || toggle.textContent;
+      toggle.setAttribute('aria-label', name + ' – ' + toggle.textContent);
+    }
+    toggle.onclick = () => show(target);
+    target.hidden = true;
+    target.after(toggle);
+    target.addEventListener('change', refresh);
+    new MutationObserver(refresh).observe(target, {childList:true, attributes:true, attributeFilter:['disabled']});
+    window.addEventListener('pageshow', refresh);
+    refresh();
+  });
   input.oninput = search;
   dialog.addEventListener('keydown', event => {
     if (event.isComposing) return;

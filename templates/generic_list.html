@@ -85,6 +85,7 @@
   <input type="date" name="to" value="{{ date_to }}" class="form-control" aria-label="To">
   {% endif %}
   {% if product_filters %}
+    {% include "partials/_filter_actions.html" %}
     <details class="w-100" {% if expanded or product_filters.errors %}open{% endif %}>
       <summary class="fw-semibold py-2">More filters and sorting</summary>
       <div class="row g-3 pb-3">
@@ -93,11 +94,12 @@
           {{ field }}{{ field.errors }}
         </div>{% endfor %}
       </div>
-      <small>Hold Ctrl or Command to select multiple entries.</small>
+      <noscript>Hold Ctrl or Command to select multiple entries.</noscript>
     </details>
     {% include "catalog/_dependent_subcategories.html" %}
+  {% else %}
+    {% include "partials/_filter_actions.html" %}
   {% endif %}
-  {% include "partials/_filter_actions.html" %}
 </form>
 
 {% if selectable %}{% include "catalog/_selection.html" %}{% endif %}

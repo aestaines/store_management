@@ -268,6 +268,22 @@ class CatalogProductsPilotTests(TestCase):
             self.assertEqual(self.client.post(route, self.form_data()).status_code, 403)
         self.assertFalse(Product.objects.filter(name="Catalog pilot created").exists())
 
+    def test_pos_product_filters_combine_and_retain_multi_selection(self):
+        self.choose()
+        first = Category.objects.create(business_entity=self.business, name="Coffee", code="CF")
+        second = Category.objects.create(business_entity=self.business, name="Tea", code="TE")
+        Product.objects.filter(pk=self.product.pk).update(category=first, featured=True, made_to_order=True)
+        params = {"category": [first.pk, second.pk], "featured": "yes", "made_to_order": "yes"}
+        page = self.client.get(self.url(), params)
+        self.assertContains(page, self.product.name)
+        self.assertContains(page, "data-filter-picker=", count=3)
+        self.assertEqual(page.context["querystring"].count("category="), 2)
+        self.assertNotContains(page, self.foreign.name)
+        for key in ("featured", "made_to_order"):
+            self.assertNotContains(self.client.get(self.url(), dict(params, **{key: "no"})), self.product.name)
+        invalid = self.client.get(self.url(), {"min_price": "30", "max_price": "10"})
+        self.assertContains(invalid, "Maximum price must be at least")
+
     def test_filters_apply_to_default_variant_and_business_only(self):
         self.choose()
         own = Category.objects.create(business_entity=self.business, name="Local grains", code="LC")
@@ -554,6 +570,12 @@ class CatalogProductsPilotTests(TestCase):
         from apps.stores.models import Store, Warehouse
         self.tools_workspace()
         PageRoute.objects.update_or_create(route_name="inventory:overview", slug="", defaults={"page": self.page})
+        out = self.client.get(self.url(), {"stock": "out"})
+        self.assertIn("stock", out.context["product_filters"].fields)
+        self.assertContains(out, self.product.name)
+        Product.objects.filter(pk=self.product.pk).update(made_to_order=True)
+        self.assertNotContains(self.client.get(self.url(), {"stock": "out"}), self.product.name)
+        Product.objects.filter(pk=self.product.pk).update(made_to_order=False)
         store = Store.objects.create(name="Far branch", code="FAR", business_entity=self.business)
         other = Warehouse.objects.create(store=store, code="FARLOC", name="Far location")
         variant = self.product.default_variant
