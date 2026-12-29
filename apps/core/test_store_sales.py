@@ -480,10 +480,29 @@ class StoreSalesTests(TestCase):
         self.assertEqual(self.client.get(reverse("sales:sale_list")).status_code, 200)
         self.assertEqual(self.client.get(reverse("sales:receipt_copy", args=[self.sale.pk])).status_code, 403)
 
+    def test_kitchen_branch_scope(self):
+        from apps.sales.models import KitchenTicket
+        from apps.stores.business_workspace_session import current_workspace
+        other = Sale.objects.create(store=self.sibling, warehouse=self.sibling_warehouse, cashier=self.staff,
+                                    subtotal=25, total=25, number="OTHER-001")
+        ticket = KitchenTicket.objects.create(sale=other)
+        grant = self.allow("kitchen")
+        queue = reverse("sales:kitchen")
+        self.assertContains(self.client.get(reverse("stores:store_management")), queue)
+        response = self.client.get(queue, {"feed": "1", "branch": self.sibling.pk})
+        self.assertEqual(response.json()["orders"], [])
+        self.assertFalse(response.json()["prepare"])
+        self.allow("kitchen", "prepare")
+        revision = current_workspace(self.staff, self.client.session).revision
+        url = reverse("sales:kitchen_prepare", args=[ticket.pk])
+        self.assertEqual(self.client.post(url, dict(version=1, revision=revision)).status_code, 404)
+        grant.delete()
+        self.assertEqual(self.client.get(queue).status_code, 403)
+
     def test_prepare_preview(self):
         out = StringIO()
         call_command("prepare_store_sales", stdout=out)
-        self.assertIn("6 pages, 27 actions, 0 changes. No grants assigned.", out.getvalue())
+        self.assertIn("7 pages, 30 actions, 0 changes. No grants assigned.", out.getvalue())
 
     def return_cart(self):
         from apps.sales.models import SaleItem, SaleItemAllocation

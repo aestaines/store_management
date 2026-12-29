@@ -845,6 +845,7 @@ class StorePosTests(TestCase):
             self.assertEqual(response.status_code, 200, response.content[:300])
             self.assertEqual(response.json()["duplicate"], duplicate)
         sale = Sale.objects.get()
+        self.assertFalse(hasattr(sale, "kitchen_ticket"))
         self.assertEqual((sale.cashier, sale.store, sale.terminal), (self.staff, self.branch, self.terminal))
         receipt = self.client.get(response.json()["receipt_url"])
         self.assertContains(receipt, 'id="new-sale"')
@@ -913,6 +914,58 @@ class StorePosTests(TestCase):
         self.assertEqual(response.json()["url"], self.pos)
         return SuspendedSale.objects.get(pk=response.json()["hold_id"])
 
+    def test_kitchen_paid_order(self):
+        from apps.sales.models import KitchenTicket
+        self.allow("checkout")
+        self.held_access("hold", "resume")
+        product = self.variant.product
+        product.made_to_order = True
+        product.save()
+        hold = self.park()
+        self.assertFalse(KitchenTicket.objects.exists())
+        payload = dict(self.data, hold_id=hold.pk, hold_version=hold.updated_at.isoformat())
+        self.assertEqual(self.post("checkout", dict(payload, payments=[])).status_code, 400)
+        self.assertFalse(KitchenTicket.objects.exists())
+        response = self.post("checkout", payload)
+        self.assertEqual(response.status_code, 200, response.content[:150])
+        ticket = KitchenTicket.objects.get()
+        self.assertEqual(response.json()["pickup_number"], ticket.number)
+        self.assertContains(self.client.get(response.json()["receipt_url"]), "Pickup " + ticket.number)
+        self.assertEqual(self.post("checkout", payload).json()["pickup_number"], ticket.number)
+        self.assertEqual(KitchenTicket.objects.count(), 1)
+        queue = reverse("sales:kitchen")
+        self.assertEqual(self.client.get(queue).status_code, 403)
+        _, grants = self.sales_access("kitchen", "prepare", "claim")
+        self.assertContains(self.client.get(queue), 'id="tickets"')
+        self.assertContains(self.client.get(queue + "?display=1"), "Ready for pickup")
+        feed = queue + "?feed=1"
+        response = self.client.get(feed)
+        self.assertEqual(response.status_code, 200, response.content[:150])
+        order = response.json()["orders"][0]
+        self.assertEqual(order["status"], "waiting")
+        self.assertTrue(response.json()["prepare"] and response.json()["claim"])
+        self.assertEqual(self.client.get(feed + "&display=1").json()["orders"],
+                         [{"number": ticket.number, "status": "waiting"}])
+        claim = reverse("sales:kitchen_claim", args=[ticket.pk])
+        prepare = reverse("sales:kitchen_prepare", args=[ticket.pk])
+        from apps.stores.business_workspace_session import current_workspace
+        revision = current_workspace(self.staff, self.client.session).revision
+        data = dict(version=1, revision=revision)
+        self.assertEqual(self.client.post(claim, data).status_code, 409)
+        data.update(line=order["lines"][0]["id"], done=1)
+        self.assertEqual(self.client.post(prepare, dict(data, revision="stale")).status_code, 403)
+        self.assertEqual(self.client.post(prepare, data).status_code, 200)
+        self.assertEqual(self.client.post(prepare, data).status_code, 409)
+        self.assertEqual(self.client.get(feed).json()["orders"][0]["status"], "ready")
+        self.assertEqual(self.client.post(prepare, dict(data, version=2, done=0)).status_code, 200)
+        self.assertEqual(self.client.post(claim, dict(data, version=3)).status_code, 409)
+        self.assertEqual(self.client.post(prepare, dict(data, version=3)).status_code, 200)
+        self.assertEqual(self.client.post(claim, dict(data, version=4)).status_code, 200)
+        self.assertEqual(self.client.post(claim, dict(data, version=4)).status_code, 404)
+        self.assertEqual(self.client.get(feed).json()["orders"], [])
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.claimed_by, self.staff)
+
     def test_touch_menu_choices(self):
         from decimal import Decimal
         self.allow("checkout")
@@ -955,6 +1008,25 @@ class StorePosTests(TestCase):
         item = sale.items.get(customization__contains="Large")
         self.assertEqual(item.unit_price, self.variant.selling_price + Decimal("7.50"))
         self.assertIn("Shot · Note: Less ice", item.customization)
+        self.sales_access("kitchen", "prepare")
+        feed = reverse("sales:kitchen") + "?feed=1"
+        queue = self.client.get(feed).json()
+        self.assertFalse(queue["claim"])
+        self.assertEqual(len(queue["orders"]), 1)
+        order = queue["orders"][0]
+        self.assertEqual(order["lines"][0]["quantity"], "2")
+        self.assertEqual(order["lines"][1]["options"], item.customization)
+        prepare = reverse("sales:kitchen_prepare", args=[order["id"]])
+        claim = reverse("sales:kitchen_claim", args=[order["id"]])
+        data = dict(revision=self.headers["HTTP_X_POS_WORKSPACE"], version=1, line=item.pk, done=1)
+        self.assertEqual(self.client.post(prepare, data).status_code, 200)
+        self.assertEqual(self.client.get(feed).json()["orders"][0]["status"], "preparing")
+        self.assertEqual(self.client.post(claim, dict(data, version=2)).status_code, 403)
+        item.returned_quantity = item.quantity
+        item.save(update_fields=["returned_quantity"])
+        self.assertEqual(self.client.get(feed).json()["orders"][0]["status"], "waiting")
+        item.returned_quantity = 0
+        item.save(update_fields=["returned_quantity"])
         self.assertEqual(sale.total, Decimal(response_preview["totals"]["total"]))
         product.menu_groups[1]["choices"][0]["price"] = "5.00"
         product.save()

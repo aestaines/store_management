@@ -51,6 +51,7 @@
   </div>
   <hr>
   {% if sale.invoice %}<div style="overflow-wrap:anywhere">Invoice no. {{ sale.invoice.receipt_number }}</div>{% endif %}
+  {% if sale.kitchen_ticket %}<div style="font-size:1.5em;font-weight:bold;text-align:center">Pickup {{ sale.kitchen_ticket.number }}</div>{% endif %}
   <div>Receipt: {{ sale.number }}<br>Date: {{ sale.created_at|date:"Y-m-d H:i" }}<br>Cashier: {{ sale.cashier.username|default:"-" }}<br>    Prices: {% if prices_include_tax %}VAT-inclusive{% else %}VAT-exclusive{% endif %}<br>
 
     {% if sale.customer %}Customer: {{ sale.customer.name }}<br>{% endif %}{% if sale.status != 'completed' %}<strong>{{ sale.get_status_display|upper }}</strong>{% endif %}</div>

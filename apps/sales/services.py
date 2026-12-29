@@ -26,6 +26,7 @@ from .models import (
     Payment,
     PaymentProof,
     Sale,
+    KitchenTicket,
     SaleItem,
     SaleItemAllocation,
     SaleReturn,
@@ -758,6 +759,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         )
             
         item = SaleItem.objects.create(
+            needs_preparation=variant.product.made_to_order,
             customization=p["customization"],
             sale=sale, variant=variant, product_name=variant.display_name, sku=variant.sku, unit=p["unit"].abbreviation,
             quantity=p["quantity"], base_per_unit=p["factor"], unit_price=p["price"], unit_cost=variant.cost_price,
@@ -824,6 +826,8 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
     audit.record(Action.SALE, "sales", request=request, user=user, instance=sale,
                  new={"total": sale.total, "items": len(prepared), "payments": [r["method"] for r in rows]},
                  message=f"Sale {sale.number} completed ({sale.total:,.2f})")
+    if any(p["product"].made_to_order for p in prepared):
+        KitchenTicket.objects.create(sale=sale)
     return sale
 
 
@@ -950,6 +954,7 @@ def process_return(*, sale, user, items, reason, refund_method, request=None):
                 Customer.objects.filter(pk=sale.customer_id).update(loyalty_points=Greatest(F("loyalty_points") - back, 0))
                 sale.loyalty_points_reversed += back
         fully = all(i.returned_quantity >= i.quantity for i in sale_items.values())
+        KitchenTicket.objects.filter(sale=sale, claimed_at=None).update(version=F("version") + 1)
         sale.status = Sale.Status.RETURNED if fully else Sale.Status.PARTIAL
         sale.save()
         audit.record(Action.REFUND, "sales", request=request, user=user, instance=ret,

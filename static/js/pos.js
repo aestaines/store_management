@@ -1972,6 +1972,8 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     completedSale = sale;
     if (sale.printer) setPrinter(sale.printer);
     $('saleNumber').textContent = 'Receipt ' + sale.number;
+    $('pickupNumber').hidden = !sale.pickup_number;
+    $('pickupNumber').textContent = sale.pickup_number ? 'Pickup ' + sale.pickup_number : '';
     $('paidTotal').textContent = money(Number(sale.total));
     $('paidChange').textContent = money(Number(sale.change));
     const cash = Number(sale.cash_received);

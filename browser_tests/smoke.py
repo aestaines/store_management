@@ -575,6 +575,45 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             browser.close()
 
 
+    def test_kitchen_preparation_and_pickup(self):
+        from django.template import Context, Template
+        root = Path(settings.BASE_DIR)
+        source = (root / "templates/sales/kitchen.html").read_text(encoding="utf-8")
+        content = source.split("{% block content %}")[1].split("{% endblock %}")[0]
+        html = Template(content).render(Context({"csrf_token": "test", "revision": "branch"}))
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            with self.traced_page(browser, "kitchen", 390, 800) as page:
+                page.set_content(html)
+                page.add_style_tag(path=str(root / "static/css/kitchen.css"))
+                page.evaluate("""() => {
+                    let order = {id:1,version:1,number:'K001',status:'waiting',done:0,created:new Date(),
+                        lines:[{id:1,quantity:'2',unit:'cup',name:'Latte',options:'Size: Large · Note: <ice>'},
+                               {id:2,quantity:'1',unit:'pc',name:'Muffin'}]};
+                    window.aesConfirm = async () => true;
+                    window.fetch = async (url, options) => {
+                        if (url.endsWith('/prepare/')) {
+                            const line = order.lines.find(i => i.id === Number(options.body.get('line')));
+                            line.prepared = options.body.get('done') === '1';
+                            order.done = order.lines.filter(i=>i.prepared).length;
+                            order.status = order.done===2 ? 'ready' : 'preparing';
+                            order.version++;
+                        }
+                        if (url.endsWith('/claim/')) order = null;
+                        return {ok:true, json:async()=>({ok:true,prepare:true,claim:true,orders:order?[structuredClone(order)]:[]})};
+                    };
+                }""")
+                page.add_script_tag(path=str(root / "static/js/kitchen.js"))
+                expect(page.locator("#dish1")).to_contain_text("Note: <ice>")
+                page.locator("#dish1").click()
+                expect(page.locator(".ticket-meta")).to_contain_text("1 of 2")
+                expect(page.locator(".release")).to_have_count(0)
+                page.locator("#dish2").click()
+                expect(page.locator(".release")).to_be_visible()
+                page.locator(".release").click()
+                expect(page.locator("#tickets")).to_contain_text("No active orders")
+            browser.close()
+
     def test_touch_order_and_promotion_picker(self):
         from django.template import Context, Template
         root = Path(settings.BASE_DIR)

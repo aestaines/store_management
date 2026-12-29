@@ -19,6 +19,8 @@ class ActionSecurity(str, Enum):
 _OPERATIONAL = frozenset({
     f"{SALES}.transactions.view",
     f"{SALES}.held.view",
+    f"{SALES}.kitchen.view",
+    f"{SALES}.kitchen.prepare",
     f"{INVENTORY}.stock.view",
     f"{INVENTORY}.movements.view",
     f"{INVENTORY}.transfers.view",
@@ -94,6 +96,7 @@ _SENSITIVE = frozenset({
     f"{SALES}.transactions.invoice_pdf",
     f"{SALES}.transactions.print_history",
     f"{SALES}.held.view_branch",
+    f"{SALES}.kitchen.claim",
     f"{SALES}.held.hold",
     f"{SALES}.held.resume",
     f"{SALES}.held.discard",

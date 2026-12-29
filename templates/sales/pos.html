@@ -220,6 +220,7 @@
       <span class="badge rounded-pill text-success-emphasis bg-success-subtle px-3 py-2"><i class="fa-solid fa-check me-1"></i>Sale complete</span>
       <span id="saleNumber" class="small text-body-secondary"></span>
     </div>
+    <strong id="pickupNumber" class="fs-4" hidden></strong>
     <svg id="drawerArt" viewBox="0 0 200 104" aria-hidden="true" focusable="false">
       <ellipse cx="100" cy="93" rx="86" ry="9" fill="currentColor" opacity=".09"/>
       <rect x="35" y="10" width="130" height="55" rx="9" fill="#475976"/>
@@ -315,5 +316,5 @@
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=1"></script>
-<script src="{% static 'js/pos.js' %}?v=49"></script>
+<script src="{% static 'js/pos.js' %}?v=50"></script>
 {% endblock %}

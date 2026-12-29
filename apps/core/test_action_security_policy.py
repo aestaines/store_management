@@ -172,7 +172,8 @@ class ActionSecurityPolicyTests(SimpleTestCase):
             self.assertFalse(is_delegable_action(key))
 
     def test_classification_counts(self):
-        self.assertEqual(len(_OPERATIONAL), 18)
+        self.assertEqual(len(_OPERATIONAL), 20)
+        self.assertIn("aes.retail.sales.kitchen.claim", _SENSITIVE)
         self.assertTrue({f"aes.retail.sales.payment_proofs.{code}" for code in (
             "view", "view_branch", "view_image", "approve", "reject")} <= _SENSITIVE)
         self.assertEqual(len(_SENSITIVE), len(BY_KEY) - len(_OPERATIONAL) - len(_OWNER_CONTROLLED))

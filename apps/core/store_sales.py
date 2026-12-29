@@ -19,6 +19,7 @@ from .runtime_authorization import authorized_runtime_transaction
 TOOLS = {
     "sales:approvals": "Prepare and review regulatory approvals for invoice series.",
     "sales:sale_list": "Find receipts and review sold items.",
+    "sales:kitchen": "Prepare paid orders and confirm pickup.",
     "sales:hold_list": "Check carts on hold at this branch.",
     "sales:return_list": "Review returned items and refund amounts.",
     "sales:payment_proof_list": "Track the verification status of digital payments.",
@@ -28,6 +29,7 @@ PARENTS = {"sales:sale_detail": "sales:sale_list", "sales:return_detail": "sales
 PARENTS.update(dict.fromkeys(("sales:receipt_copy", "sales:receipt_reprint", "sales:invoice_pdf"), "sales:sale_list"))
 RETURN_ROUTES = {"sales:return_start", "sales:return_create"}
 PROOF_ROUTES = {"sales:payment_proof_" + name for name in ("detail", "image", "approve", "reject")}
+PARENTS.update(dict.fromkeys(("sales:kitchen_prepare", "sales:kitchen_claim"), "sales:kitchen"))
 PARENTS.update(dict.fromkeys(PROOF_ROUTES, "sales:payment_proof_list"))
 ROUTES = frozenset(("sales:approval_new", "sales:approval_edit", "sales:approval_action", "sales:approval_series", *TOOLS, *PARENTS, *RETURN_ROUTES, "sales:invoice_series_create"))
 PAGES = frozenset(page_for_route(name).key for name in TOOLS)

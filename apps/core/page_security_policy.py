@@ -13,7 +13,7 @@ class PageSecurity(str, Enum):
 
 # Candidate classifications do not certify route or object-level safety.
 _OPERATIONAL = frozenset({
-    "dashboard.home", "pos.checkout", "sales.held", "sales.transactions",
+    "dashboard.home", "pos.checkout", "sales.kitchen", "sales.held", "sales.transactions",
     "catalog.products", "inventory.overview", "inventory.movements",
     "inventory.expiry", "purchases.orders", "purchasing.suppliers",
     "business.customers", "business.collaboration", "reports.index",

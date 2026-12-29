@@ -39,6 +39,7 @@ PAGE_ACTION_BINDINGS = (
     ("purchases.receiving", PURCHASES, "receipts", ("view", "receive",)),
     ("pos.checkout", POS, "terminal", ("view", "checkout", "select_customer", "discount", "wholesale", "shift_open", "cash_in", "cash_out", "shift_read", "cash_refund", "shift_close", "receive_cash", "collect_cash", "branch_history", "handover_cash")),
     ("sales.transactions", SALES, "transactions", ("view", "view_branch", "receipt_view", "receipt_branch", "reprint", "invoice_pdf", "print_history")),
+    ("sales.kitchen", SALES, "kitchen", ("view", "prepare", "claim")),
     ("sales.held", SALES, "held", ("view", "view_branch", "hold", "resume", "discard")),
     ("sales.returns", SALES, "returns", ("view", "view_branch", "request", "approve")),
     ("sales.payment_verification", SALES, "payment_proofs", ("view", "view_branch", "view_image", "approve", "reject")),

@@ -88,6 +88,7 @@ class CatalogActionRegistryTests(SimpleTestCase):
         expected = {
             "transactions": {"view", "view_branch", "receipt_view", "receipt_branch", "reprint", "invoice_pdf", "print_history"},
             "returns": {"view", "view_branch", "request", "approve"},
+            "kitchen": {"view", "prepare", "claim"},
             "held": {"view", "view_branch", "hold", "resume", "discard"},
             "regulatory": {"view", "prepare", "verify", "reject", "draft_series"},
             "invoice_series": {"view"},

@@ -105,6 +105,9 @@ PAGES = (
         "sales:api_checkout",
         "sales:api_hold",
     )),
+    Page("sales.kitchen", "aes.retail.sales", "Kitchen queue", (
+        "sales:kitchen", "sales:kitchen_prepare", "sales:kitchen_claim",
+    )),
     Page("sales.held", "aes.retail.sales", "Held sales", (
         "sales:hold_list",
         "sales:hold_resume",

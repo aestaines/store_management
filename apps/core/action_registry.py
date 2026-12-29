@@ -133,6 +133,9 @@ HELD_ACTIONS = (
     ActionContract(SALES, "held", "discard", "Discard own held sales and release stock"),
 )
 SALES_ACTIONS = HELD_ACTIONS + (
+    ActionContract(SALES, "kitchen", "view", "View the branch kitchen queue"),
+    ActionContract(SALES, "kitchen", "prepare", "Check off prepared items"),
+    ActionContract(SALES, "kitchen", "claim", "Release completed orders for pickup"),
     ActionContract(SALES, "transactions", "view", "View own transactions"),
     ActionContract(SALES, "transactions", "view_branch", "Include other cashiers’ transactions"),
     ActionContract(SALES, "transactions", "receipt_view", "View own receipts"),

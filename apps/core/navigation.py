@@ -17,6 +17,8 @@ NAVIGATION = [
     {"section": "Sales", "menu_code": "group-sales", "items": [
         {"label": "Transactions", "icon": "fa-receipt", "url": "sales:sale_list",
          "perms": [P + "view_sales"], "match": ["sales:sale", "sales:receipt"]},
+        {"label": "Kitchen queue", "icon": "fa-utensils", "url": "sales:kitchen",
+         "perms": [], "match": ["sales:kitchen"]},
         {"label": "Held sales", "icon": "fa-pause", "url": "sales:hold_list",
          "perms": [P + "use_pos"], "match": ["sales:hold"]},
         {"label": "Sales returns", "icon": "fa-rotate-left", "url": "sales:return_list",
@@ -167,7 +169,7 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
             return store_customers.visible(user, operational_workspace)
         if item["url"].startswith(("purchases:", "suppliers:")) and store_purchasing.enabled():
             return item["url"] in store_purchasing.TOOLS and store_purchasing.visible(user, operational_workspace, item["url"])
-        if item["url"] == "sales:approvals" and not store_sales.enabled():
+        if item["url"] in {"sales:approvals", "sales:kitchen"} and not store_sales.enabled():
             return False
         if item["url"] in store_sales.TOOLS and store_sales.enabled():
             return store_sales.visible(user, operational_workspace, item["url"])

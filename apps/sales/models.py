@@ -345,6 +345,10 @@ class InvoiceSeries(TimeStampedModel):
 
 
 class SaleItem(models.Model):
+    needs_preparation = models.BooleanField(default=False)
+    prepared_at = models.DateTimeField(null=True)
+    prepared_by = models.ForeignKey(USER, null=True, on_delete=models.PROTECT, related_name="prepared_items")
+
     @property
     def order_label(self):
         return f"{self.product_name} · {self.customization}" if self.customization else self.product_name
@@ -843,3 +847,14 @@ class DrawerLimit(models.Model):
             models.CheckConstraint(condition=models.Q(notify__gt=0, collect__gt=models.F("notify"),
                                                        urgent__gt=models.F("collect")), name="ordered_drawer_limits"),
         ]
+
+
+class KitchenTicket(models.Model):
+    sale = models.OneToOneField(Sale, on_delete=models.PROTECT, related_name="kitchen_ticket")
+    version = models.PositiveIntegerField(default=1)
+    claimed_at = models.DateTimeField(null=True, db_index=True)
+    claimed_by = models.ForeignKey(USER, null=True, on_delete=models.PROTECT)
+
+    @property
+    def number(self):
+        return f"K{self.pk:03d}"
