@@ -151,6 +151,8 @@ class OrganizationViewsTests(TestCase):
         self.assertEqual(self.client.get(url, {"q": "missing"}).context["page_obj"].paginator.count, 0)
         overview = self.client.get(reverse("organization:overview", args=[a.pk]), {"tab": "positions"})
         self.assertEqual(overview.context["page_obj"][0].personnel_count, 1)
+        self.assertContains(overview, 'View personnel for Engineer (1)')
+        self.assertContains(overview, '<strong>1</strong>')
         self.assertEqual(self.client.get(reverse("organization:position_personnel", args=[a.pk, foreign.pk])).status_code, 404)
         self.assertEqual(self.client.get(reverse("organization:position_personnel", args=[b.pk, foreign.pk])).status_code, 403)
         self.assertEqual(self.client.post(url).status_code, 405)

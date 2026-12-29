@@ -542,6 +542,8 @@ def transfer_create(request):
         ).filter(
             product__is_active=True, is_active=True,
         ).order_by("product__name", "sku")
+    if workspace and request.method == "GET" and "lookup" in request.GET:
+        return adjustments.lookup(request, choices.select_related("product__category"), workspace)
     rows = parse_lines(request.POST, ["variant", "quantity"]) if request.method == "POST" else []
     valid = request.method == "POST" and form.is_valid()
     source = form.cleaned_data.get("from_warehouse") if form.is_bound else None
@@ -591,7 +593,7 @@ def transfer_create(request):
             initial_lines.append({"id": v.pk, "name": v.display_name, "sku": v.sku, "unit": v.product.base_unit.abbreviation,
                                   "values": {"quantity": row.get("quantity", "1")}})
     return render(request, "inventory/transfer_form.html", {
-        "form": form, "initial_lines": initial_lines, "transfer_variants": choices,
+        "form": form, "initial_lines": initial_lines,
         "requested": requested, "request_key": request.POST.get("request_key") or uuid4(),
         "inventory_revision": workspace.revision if workspace else None,
     })

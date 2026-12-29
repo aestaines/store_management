@@ -70,7 +70,12 @@ def overview(request, business_id):
     if tab == "units":
         rows = rows.select_related("parent", "unit_type")
     if tab == "positions":
-        rows = rows.annotate(personnel_count=Count("personnelpositionassignment", filter=Q(personnelpositionassignment__ended_at__isnull=True, personnelpositionassignment__membership__business_entity=entity)))
+        current = Q(personnelpositionassignment__ended_at__isnull=True,
+                    personnelpositionassignment__membership__business_entity=entity)
+        local = Q(personnelpositionassignment__unit__isnull=True) | Q(
+            personnelpositionassignment__unit__business_entity=entity)
+        rows = rows.annotate(personnel_count=Count(
+            "personnelpositionassignment__membership", filter=current & local, distinct=True))
     pagination = listing_pagination(request, rows.order_by(field, "pk"))
     return render(request, "organization/overview.html", {
         "entity": entity, "tab": tab, **pagination, "q": query, "status": status,

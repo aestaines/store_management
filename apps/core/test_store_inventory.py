@@ -381,6 +381,7 @@ class StoreInventoryTests(TestCase):
         url = reverse("inventory:transfer_create") + "?mode=request"
         response = self.client.get(url)
         self.assertContains(response, "Send request")
+        self.assertEqual(self.client.get(url + "&lookup=PIL-LOCAL").json()["items"][0]["id"], self.variant.pk)
         body = dict(from_store=self.branch.pk, from_warehouse=self.warehouse.pk,
                     to_store=self.sibling.pk, to_warehouse=self.sibling_warehouse.pk,
                     variant=self.variant.pk, quantity=quantity, workspace_revision=self.client.session[KEY]["revision"],
@@ -503,8 +504,10 @@ class StoreInventoryTests(TestCase):
         self.assertEqual(self.client.post(url, data).status_code, 403)
         create = self.grant_tool("inventory:transfer_create")
         response = self.client.get(url)
-        self.assertContains(response, self.variant.sku)
-        self.assertNotContains(response, "PIL-FOREIGN")
+        self.assertContains(response, "data-product-search")
+        self.assertNotContains(response, self.variant.sku)
+        self.assertEqual(self.client.get(url, {"lookup": self.variant.sku}).json()["items"][0]["id"], self.variant.pk)
+        self.assertEqual(self.client.get(url, {"lookup": "PIL-FOREIGN"}).json()["items"], [])
         self.assertContains(self.client.get(reverse("inventory:transfer_list")), url)
         self.assertEqual(self.client.post(url, dict(data, from_store=self.sibling.pk)).status_code, 403)
         self.assertEqual(self.client.post(url, dict(data, workspace_revision="stale")).status_code, 403)

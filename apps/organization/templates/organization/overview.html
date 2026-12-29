@@ -43,7 +43,7 @@
 <tr><td>{% if tab == 'positions' %}{{ item.title }}{% else %}{{ item.name }}{% endif %}</td>
 {% if tab != 'types' %}<td>{{ item.code }}</td>{% endif %}
 {% if tab == 'units' %}<td>{{ item.unit_type.name }}</td><td>{{ item.parent.name|default:"—" }}</td>{% endif %}
-{% if tab == 'positions' %}<td><a class="btn btn-sm btn-outline-primary" title="View personnel" href="{% url 'organization:position_personnel' entity.pk item.pk %}" aria-label="View personnel for {{ item.title }}"><i class="fa-solid fa-users me-2"></i>{{ item.personnel_count }}</a></td>{% endif %}
+{% if tab == 'positions' %}<td><a class="btn btn-sm btn-outline-primary text-nowrap" data-keep-label title="View personnel" href="{% url 'organization:position_personnel' entity.pk item.pk %}" aria-label="View personnel for {{ item.title }} ({{ item.personnel_count }})"><i class="fa-solid fa-users me-2" aria-hidden="true"></i><strong>{{ item.personnel_count }}</strong></a></td>{% endif %}
 <td>{% if item.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td><td class="text-nowrap">
 {% if tab == 'positions' and item.is_active %}
   {% if can_edit_resource_capabilities %}

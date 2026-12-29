@@ -108,3 +108,17 @@ html[data-palette] .btn.erp-action.btn-outline-secondary:not(:hover,:disabled,:a
   :root { --action-gap: .625rem; }
   html[data-palette] .btn:is(.erp-action,.org-icon) { width: 44px !important; min-width: 44px; height: 44px; }
 }
+dialog.choice-search {
+  width: min(34rem, 94vw);
+  max-height: 85dvh;
+  padding: 1rem;
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 1rem;
+  box-shadow: 0 .8rem 3rem #0003;
+}
+dialog.choice-search::backdrop { background: #080d1966; }
+.choice-search .list-group { max-height: 48dvh; overscroll-behavior: contain; }
+.choice-search .list-group-item { min-height: 44px; text-align: start; }
+.choice-search .list-group-item.active { background: var(--brand); border-color: var(--brand); color:white; }
