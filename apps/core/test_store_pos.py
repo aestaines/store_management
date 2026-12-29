@@ -1011,6 +1011,28 @@ class StorePosTests(TestCase):
         report = profit_and_loss(scope, today, today, {})
         self.assertEqual(dict(report.rows)["Less: cost of goods sold"], -27)
 
+        def menu(view="menu"):
+            return profit_and_loss(scope, today, today, {"breakdown": view})
+
+        row, = menu().rows
+        self.assertEqual(row[2:9], ["2", item.unit, "0", item.net_amount, 13.5, 27, item.net_amount - 27])
+        part, = menu("ingredients").rows
+        self.assertEqual(part[2:5], ["BEANS", "Beans", "54"])
+        self.assertEqual(part[6:], [27, "Recorded"])
+        from apps.sales.models import SaleReturnItem
+        refund = SaleReturn.objects.create(sale=item.sale, number="R-001", created_by=self.staff,
+                                          reason="Test", refund_amount=5, refund_net=5, refund_tax=0)
+        SaleReturnItem.objects.create(sale_return=refund, sale_item=item, quantity=1,
+                                      refund_amount=5, net_amount=5, tax_amount=0)
+        self.assertEqual(menu().rows[0][4:9], ["1", item.net_amount - 5, 13.5, 27, item.net_amount - 32])
+        self.assertEqual(menu("ingredients").rows, [part])
+        item.ingredients.update(unit_cost=0)
+        self.assertIsNone(menu().rows[0][8])
+        self.assertEqual(menu("ingredients").rows[0][-1], "Check cost")
+        item.ingredients.all().delete()
+        self.assertEqual(menu().summary[-1][1], 1)
+        self.assertEqual(menu("ingredients").rows, [])
+
     def test_kitchen_paid_order(self):
         from apps.sales.models import KitchenTicket
         self.allow("checkout")

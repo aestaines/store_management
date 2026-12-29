@@ -43,6 +43,10 @@ def report_view(request, slug):
     purchasing = workspace is not None and slug in PURCHASE_SOURCES
     locations = []
     filters = list(report.options)
+    if slug == PROFIT and workspace is None and not request.user.has_perm("accounts.view_cost_price"):
+        if request.GET.get("breakdown", "summary") != "summary":
+            raise PermissionDenied
+        filters = []
     if workspace and slug in {"sales-by-product", "sales-by-category"}:
         filters.append(("basis", "Returns", [
             ("refund", "By refund date"), ("sale", "Against original sales (all returns)"),
@@ -104,8 +108,9 @@ def report_view(request, slug):
             rows = rows.filter(warehouse__in=scope.warehouses)
             scope.purchase_records = rows.filter(**{relation + "_id": supplier}) if supplier else rows
     data = report.func(scope, start, end, params)
+    menu_report = slug == PROFIT and params.get("breakdown") in {"menu", "ingredients"}
     warning = ""
-    if scope.business_id is not None and (slug in EXPENSE_SLUGS or slug == PROFIT):
+    if not menu_report and scope.business_id is not None and (slug in EXPENSE_SLUGS or slug == PROFIT):
         from apps.expenses.models import Expense
         if Expense.objects.filter(store__in=scope.stores, expense_date__range=(start, end)).exclude(
                 category__business_entity_id=scope.business_id).exists():
@@ -114,6 +119,8 @@ def report_view(request, slug):
     fmt = request.GET.get("export")
     if fmt in ("csv", "xlsx"):
         stamp = f"{start:%Y%m%d}-{end:%Y%m%d}" if report.dates else f"{today:%Y%m%d}"
+        if menu_report:
+            stamp += "-" + params["breakdown"]
         if "basis" in params:
             stamp += "-" + params["basis"] + "-date"
         if warning:

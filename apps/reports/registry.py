@@ -365,7 +365,89 @@ def expenses_by_category(scope, start, end, params):
                       note="Share is calculated from the filtered total. Historical expenses include inactive categories.")
 
 
+def menu_results(scope, start, end, *, usage_only):
+    """Aggregate receipts, refunds and stock movements separately to avoid multiplying sales by lots."""
+    from django.db.models import Exists, OuterRef
+
+    fields = ("variant_id", "sku", "product_name", "unit")
+    sold = SaleItem.objects.filter(sale__in=_sales(scope, start, end), needs_preparation=True)
+    usage = IngredientUsage.objects.filter(
+        item__in=sold, movement__warehouse_id=F("item__sale__warehouse_id"),
+        movement__variant__product__business_entity_id=scope.business_id,
+    )
+    parts = usage.values(
+        *("item__" + f for f in fields), "movement__variant_id", "movement__variant__sku",
+        "movement__variant__product__name", "movement__variant__product__base_unit__abbreviation",
+    ).annotate(
+        used=Sum("quantity"),
+        cost=Sum(ExpressionWrapper(F("quantity") * F("unit_cost"), output_field=BIG)),
+        unpriced=Count("pk", filter=Q(unit_cost__lte=0)),
+    ).order_by("item__product_name", "item__sku", "movement__variant__sku")
+    costs = defaultdict(Decimal)
+    incomplete = set()
+    rows = []
+    for part in parts:
+        key = tuple(part["item__" + f] for f in fields)
+        costs[key] += part["cost"]
+        if part["unpriced"]:
+            incomplete.add(key)
+        if usage_only:
+            rows.append([key[1], key[2], part["movement__variant__sku"], part["movement__variant__product__name"],
+                         format_qty(part["used"]), part["movement__variant__product__base_unit__abbreviation"],
+                         r2(part["cost"]), "Check cost" if part["unpriced"] else "Recorded"])
+    if usage_only:
+        return ReportData(
+            ["Menu SKU", "Menu item", "Ingredient SKU", "Ingredient", "Used", "Unit", "Recorded cost", "Status"],
+            rows, summary=[("Menu items with usage", len(costs)), ("Recorded ingredient cost", r2(sum(costs.values())))],
+            note="Stock deducted at checkout, including extras and split batches. Refunds do not restore consumed ingredients. "
+                 "Items without recorded usage are listed in Menu profitability.")
+
+    # Count each line once, even when a recipe uses several ingredients or batches.
+    linked = usage.filter(item_id=OuterRef("pk"))
+    sales = sold.values(*fields).annotate(
+        qty=Sum("quantity"), revenue=Sum("net_amount"), missing=Count("pk", filter=~Exists(linked)),
+    ).order_by()
+    refunds = SaleReturnItem.objects.filter(
+        sale_return__in=_returns(scope, start, end), sale_item__needs_preparation=True,
+    ).values(*("sale_item__" + f for f in fields)).annotate(qty=Sum("quantity"), amount=Sum("net_amount")).order_by()
+    totals = defaultdict(lambda: [ZERO, ZERO, ZERO])
+    for line in sales:
+        key = tuple(line[f] for f in fields)
+        totals[key] = [line["qty"], ZERO, line["revenue"]]
+        if line["missing"]:
+            incomplete.add(key)
+    for line in refunds:
+        key = tuple(line["sale_item__" + f] for f in fields)
+        totals[key][1] += line["qty"]
+        totals[key][2] -= line["amount"]
+
+    def margin(profit, net):
+        return f"{r2(profit * 100 / net)}%" if profit is not None and net > 0 else "—"
+
+    revenue = expense = ZERO
+    for key, (qty, returned, net) in totals.items():
+        cost = costs[key]
+        profit = None if key in incomplete else r2(net - cost)
+        if profit is not None:
+            revenue += net
+            expense += cost
+        rows.append([key[1], key[2], format_qty(qty), key[3], format_qty(returned), r2(net),
+                     r2(cost / qty) if qty and profit is not None else None, r2(cost),
+                     profit, margin(profit, net), "Check recipe / cost" if profit is None else "Recorded"])
+    rows.sort(key=lambda row: (row[8] is None, -(row[8] or ZERO), row[1], row[0]))
+    return ReportData(
+        ["SKU", "Menu item", "Sold", "Unit", "Refunded", "Net sales", "Avg cost / unit", "Recorded cost",
+         "Gross profit", "Margin", "Status"], rows,
+        summary=[("Net sales with known costs", r2(revenue)), ("Gross profit", r2(revenue - expense)),
+                 ("Gross margin", margin(revenue - expense, revenue)), ("Items to review", len(incomplete))],
+        note="Made-to-order sales after discounts and before tax. Sizes and extras are combined per menu SKU. "
+             "Refunds reduce sales on the refund date. Costs stay on the sale date. "
+             "Items with missing usage or zero-cost ingredients are excluded from profit and summary amounts.")
+
+
 def profit_and_loss(scope, start, end, params):
+    if params.get("breakdown") in {"menu", "ingredients"}:
+        return menu_results(scope, start, end, usage_only=params["breakdown"] == "ingredients")
     sales = _sales(scope, start, end)
     returns = _returns(scope, start, end)
     s = sales.aggregate(gross=Sum("subtotal"), disc=Sum("discount_total"), tax=Sum("tax_total"), total=Sum("total"))
@@ -437,7 +519,9 @@ REPORTS = [
     ReportDef("expenses-by-category", "Expenses by category", "Financial", "fa-chart-pie",
               "Compare category totals and shares of spending.", expenses_by_category,
               perms_any=("accounts.view_financial_reports",)),
-    ReportDef("profit-and-loss", "Profit and loss", "Financial", "fa-sack-dollar", "Revenue, cost of goods, gross profit, expenses and net profit.", profit_and_loss,
+    ReportDef("profit-and-loss", "Profit and loss", "Financial", "fa-sack-dollar", "Operating results, menu profitability and ingredient usage.", profit_and_loss,
+              options=(("breakdown", "View", (("summary", "Operating results"), ("menu", "Menu profitability"),
+                                               ("ingredients", "Ingredient usage"))),),
               perms_any=("accounts.view_financial_reports",)),
 ]
 BY_SLUG = {r.slug: r for r in REPORTS}
