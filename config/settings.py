@@ -87,6 +87,7 @@ MIDDLEWARE = [
     "apps.accounts.personnel_middleware.RestrictedPersonnelMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "apps.core.errors.FriendlyNotFoundMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"

@@ -7,6 +7,8 @@ from django.views.generic import RedirectView
 from django.views.generic import TemplateView
 from apps.core import acquisition, directory, views as core_views
 
+handler404 = "apps.core.errors.page_not_found"
+
 urlpatterns = [
     path("", core_views.home, name="home"),
     path("applications/", directory.directory, name="applications"),

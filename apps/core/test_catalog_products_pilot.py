@@ -637,7 +637,12 @@ class CatalogProductsPilotTests(TestCase):
 
     def test_cross_tenant_detail_and_edit(self):
         self.choose(self.owner)
-        self.assertEqual(self.client.get(self.url("product_detail", self.foreign)).status_code, 404)
+        for debug in (False, True):
+            with self.settings(DEBUG=debug):
+                response = self.client.get(self.url("product_detail", self.foreign))
+                self.assertContains(response, "Back to products", status_code=404)
+                self.assertNotContains(response, self.foreign.name, status_code=404)
+                self.assertNotContains(response, "URLconf", status_code=404)
         self.assertEqual(self.client.post(
             self.url("product_edit", self.foreign), self.form_data(),
         ).status_code, 404)
