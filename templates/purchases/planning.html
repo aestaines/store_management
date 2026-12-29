@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Plan purchases · {{ branch.name }}{% endblock %}
+{% block heading %}Plan purchases{% endblock %}
+{% block heading_detail %}<p class="mb-0">{{ branch.name }} · Inventory replenishment</p>{% endblock %}
+{% block heading_actions %}
+<a class="btn btn-light btn-sm" href="{% url 'inventory:overview' %}?monitor=order{% if location %}&amp;warehouse={{ location.pk }}{% endif %}">Reorder list</a>
+<a class="btn btn-light btn-sm" href="{% url 'purchases:order_list' %}?delivery=open{% if location %}&amp;location={{ location.pk }}{% endif %}">Outstanding deliveries</a>
+{% endblock %}
+{% block content %}
+<form method="get" class="row g-2 mb-3 align-items-end">
+  <input type="hidden" name="plan" value="1">
+  <label class="col-12 col-md-4">Deliver to
+    <select class="form-select" name="location" required>
+      <option value="">Choose a location</option>
+      {% for pk, name in locations %}<option value="{{ pk }}" {% if location.pk == pk %}selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="col-12 col-md-4">Product or SKU<input class="form-control" type="search" name="q" value="{{ q }}" maxlength="100"></label>
+  <div class="col-auto"><button class="btn btn-primary">Review stock</button></div>
+</form>
+{% if location %}
+<section class="card card-body">
+  <h2 class="h5">{{ location.name }} · {{ page_obj.paginator.count }} reorder candidates</h2>
+  <p class="small text-body-secondary">Planned includes drafts and orders awaiting approval. Incoming counts only unreceived quantities on approved or partially received orders. Both reduce the suggested purchase.</p>
+  <form method="post" id="planned-orders">
+    {% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}">
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead><tr><th>Product / base unit</th><th>Available</th><th>Needed</th><th>Planned</th><th>Incoming</th><th>Buy</th><th>Supplier · cost per purchase unit</th></tr></thead>
+        <tbody>
+        {% for row in page_obj %}
+          <tr>
+            <td>{{ row.variant.display_name }}<div class="small text-body-secondary">{{ row.variant.sku }} · {{ row.variant.product.base_unit.abbreviation }}</div>
+            {% if row.lines %}<details><summary class="small">Open orders</summary>
+              {% for line in row.lines %}<div class="small"><a href="{% url 'purchases:order_detail' line.purchase_order_id %}">{{ line.purchase_order }}</a> · {{ line.purchase_order.get_status_display }} · {{ line.remaining_quantity|qty }} {{ line.unit.abbreviation }} left</div>{% endfor %}
+            </details>{% endif %}</td>
+            <td>{{ row.available|qty }}</td><td>{{ row.order|qty }}</td>
+            <td>{{ row.planned|qty }}</td><td>{{ row.incoming|qty }}</td>
+            <td class="fw-semibold">{% if row.buy %}{{ row.buy|qty }} {{ row.unit.abbreviation }}{% else %}—{% endif %}</td>
+            <td>{% if row.reason %}<span class="small text-body-secondary">{{ row.reason }}</span>{% else %}
+              <select style="min-width:15rem" class="form-select" name="line_{{ row.pk }}" aria-label="Supplier for {{ row.variant.sku }}">
+                <option value="">Skip this item</option>
+                {% for offer in row.offers %}<option value="{{ offer.token }}" data-name="{{ offer.supplier.name }}" data-cents="{{ offer.cents|stringformat:'d' }}" data-due="{{ offer.due|date:'Y-m-d' }}">{{ offer.supplier.name }} · {{ branch.currency_symbol }}{{ offer.last_cost|floatformat:"-4" }}/{{ row.unit.abbreviation }} · {% if offer.due %}{{ offer.due|date:"M j, Y" }}{% else %}No estimate{% endif %}</option>{% endfor %}
+              </select>
+            {% endif %}</td>
+          </tr>
+        {% empty %}<tr><td colspan="7" class="text-center py-4">No matching products need replenishment.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if page_obj %}
+    <div id="draft-preview" class="mb-3" aria-live="polite" data-currency="{{ branch.currency_symbol }}"></div>
+    <div class="d-flex flex-wrap align-items-center gap-3">
+      <button class="btn btn-primary">Create supplier drafts</button>
+      <small class="text-body-secondary">Select suppliers on this page before continuing. Each supplier gets one draft. Review dates, prices, discounts and taxes before submitting for approval.</small>
+    </div>
+    {% endif %}
+  </form>
+  {% include "partials/_pagination.html" %}
+</section>
+{% else %}
+<p class="alert alert-info">Choose the receiving location to calculate its shortages and check existing orders.</p>
+{% endif %}
+{% endblock %}
+{% block extra_js %}
+<script>
+(() => {
+  const preview = document.getElementById('draft-preview');
+  if (!preview) return;
+  const form = document.getElementById('planned-orders');
+  function update() {
+    const drafts = new Map();
+    for (const option of form.querySelectorAll('option[data-name]:checked')) {
+      const {name, cents, due} = option.dataset;
+      const group = drafts.get(name) || {count: 0, total: 0, due};
+      group.count++;
+      group.total += Number(cents);
+      if (!due || !group.due) group.due = '';
+      else if (due > group.due) group.due = due;
+      drafts.set(name, group);
+    }
+    preview.replaceChildren();
+    for (const [name, group] of drafts) {
+      const row = document.createElement('div');
+      row.className = 'border-top py-2 fw-semibold';
+      const amount = (group.total / 100).toLocaleString('en-PH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+      row.textContent = [name, group.count + ' SKU' + (group.count === 1 ? '' : 's'),
+        preview.dataset.currency + amount, group.due ? 'Expected ' + group.due : 'Set date in draft'].join(' · ');
+      preview.append(row);
+    }
+    form.querySelector('button').disabled = !drafts.size;
+  }
+  form.addEventListener('change', update);
+  window.addEventListener('pageshow', update);
+  update();
+})();
+</script>
+{% endblock %}

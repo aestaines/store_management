@@ -108,6 +108,88 @@ class PurchasingTests(TestCase):
                      "lines-0-sku": self.variant.sku, "lines-0-quantity": "4", "lines-0-unit_cost": "5"})
         return url, data
 
+    @override_settings(ERP_INVENTORY_OVERVIEW_PILOT_ENABLED=True, ERP_STORE_INVENTORY_ENABLED=True)
+    def test_planning_checks_access_groups_drafts_and_rechecks_open_orders(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.catalog.models import ProductVariant, UnitOfMeasurement, UnitConversion
+
+        self.allow("orders")
+        self.allow("orders", "create")
+        self.allow("directory")
+        url = reverse("purchases:order_create") + f"?plan=1&location={self.warehouse.pk}"
+        self.assertEqual(self.client.get(url).status_code, 403)
+        grant = self.allow("directory", "catalogue")
+        self.assertContains(self.client.get(self.url, {"monitor": "order"}), "Plan purchases")
+        self.assertEqual(self.client.get(reverse("purchases:order_create"),
+                                         {"plan": 1, "location": self.sibling_warehouse.pk}).status_code, 403)
+        product = self.variant.product
+        case = UnitOfMeasurement.objects.create(name="Case", abbreviation="cs", business_entity=self.business)
+        product.purchase_unit = case
+        product.min_stock_level = 16
+        product.save()
+        UnitConversion.objects.create(product=product, from_unit=case, to_unit=product.base_unit, factor=6)
+        other = Supplier.objects.create(business_entity=self.business, name="Other supplier")
+        for i, supplier in enumerate((self.vendor, self.vendor, other)):
+            variant = self.variant if not i else ProductVariant.objects.create(
+                product=product, sku=f"PLAN-{i}", name=f"Variant {i}", selling_price=8)
+            supplier.catalog_items.create(variant=variant, last_cost=15, lead_time_days=2+i)
+        result = self.client.get(url)
+        self.assertContains(result, "Create supplier drafts")
+        self.assertNotContains(result, self.foreign.name)
+        data = {"workspace_revision": result.context["revision"]}
+        for row in result.context["page_obj"]:
+            self.assertEqual(row["buy"], 3)
+            data[f"line_{row['pk']}"] = row["offers"][0].token
+        self.assertEqual(len(data), 4)
+        other.catalog_items.update(last_cost=20)
+        self.assertContains(self.client.post(url, data), "plan changed")
+        self.assertFalse(PurchaseOrder.objects.exists())
+        other.catalog_items.update(last_cost=15)
+        self.assertEqual(self.client.post(url, dict(data, workspace_revision="old")).status_code, 403)
+        bad = {**data, f"line_{self.variant.pk}": "changed"}
+        self.assertContains(self.client.post(url, bad), "plan changed")
+        self.assertFalse(PurchaseOrder.objects.exists())
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertEqual(PurchaseOrder.objects.count(), 2)
+        po = PurchaseOrder.objects.get(supplier=self.vendor)
+        self.assertEqual(po.items.count(), 2)
+        self.assertEqual(po.total, 90)
+        self.assertEqual(po.expected_date, timezone.localdate() + timedelta(days=3))
+        self.assertTrue(po.is_draft)
+        self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 3)
+        self.assertContains(self.client.post(url, data), "Covered by open orders")
+        self.assertEqual(PurchaseOrder.objects.count(), 2)
+        detail_url, submit, approve, receive = [reverse("purchases:order_" + suffix, args=[po.pk])
+                                                 for suffix in ("detail", "submit", "approve", "receive")]
+        self.allow("orders", "submit")
+        self.assertEqual(self.client.post(submit, self.tokens(detail_url)).status_code, 302)
+        self.enter(self.owner)
+        self.assertEqual(self.client.post(approve, self.tokens(detail_url)).status_code, 302)
+        self.enter(self.staff)
+        self.allow("receipts")
+        self.allow("receipts", "receive")
+        key = f"{po.items.get(variant=self.variant).pk}-quantity"
+        self.assertEqual(self.client.post(receive, {**self.tokens(receive), key: "2"}).status_code, 302)
+        po.refresh_from_db()
+        self.assertEqual(po.status, "partial")
+        self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 15)
+        po.expected_date = timezone.localdate() - timedelta(days=1)
+        po.save(update_fields=["expected_date"])
+        product.min_stock_level = 28
+        product.save(update_fields=["min_stock_level"])
+        current = self.client.get(url)
+        line = next(r for r in current.context["page_obj"] if r["pk"] == self.variant.pk)
+        self.assertEqual((line["incoming"], line["planned"], line["buy"]), (6, 0, 2))
+        late = self.client.get(reverse("purchases:order_list"), {"delivery": "late", "q": self.variant.sku})
+        self.assertContains(late, po.number)
+        self.assertNotContains(late, PurchaseOrder.objects.get(supplier=other).number)
+        detail = self.client.get(reverse("purchases:order_detail", args=[po.pk]))
+        self.assertContains(detail, "Overdue")
+        self.assertContains(detail, "Remaining")
+        grant.delete()
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+
     def test_order_isolation_and_revocation(self):
         url, data = self.draft()
         listing = reverse("purchases:order_list")

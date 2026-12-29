@@ -6,9 +6,9 @@
 <a href="{% url 'purchases:order_list' %}">← Purchase orders</a>
 <section class="card card-body my-3"><div class="d-flex justify-content-between align-items-start">
 <div><h5>{{ po.supplier.name }}</h5><p>{{ branch.name }} · {{ po.warehouse.name }}</p></div><span class="badge bg-primary">{{ po.get_status_display }}</span></div>
-<p>Ordered {{ po.order_date }} · Expected {{ po.expected_date|default:"—" }}</p>
-<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Product</th><th>Ordered</th><th>Received</th><th>Unit cost</th><th class="text-end">Amount</th></tr></thead>
-<tbody>{% for i in items %}<tr><td>{{ i.variant.display_name }}<br><small>{{ i.variant.sku }}</small></td><td>{{ i.quantity|qty }} {{ i.unit.abbreviation }}</td><td>{{ i.received_quantity|qty }}</td><td>{{ i.unit_cost }}</td><td class="text-end">{% money i.line_total %}</td></tr>{% endfor %}</tbody></table></div>
+<p>Ordered {{ po.order_date }} · Expected {{ po.expected_date|default:"—" }} {% if overdue %}<span class="badge text-bg-danger">Overdue</span>{% endif %}</p>
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Product</th><th>Ordered</th><th>Received</th><th>Remaining</th><th>Unit cost</th><th class="text-end">Amount</th></tr></thead>
+<tbody>{% for i in items %}<tr><td>{{ i.variant.display_name }}<br><small>{{ i.variant.sku }}</small></td><td>{{ i.quantity|qty }} {{ i.unit.abbreviation }}</td><td>{{ i.received_quantity|qty }}</td><td>{% if po.status == "cancelled" %}—{% else %}{{ i.remaining_quantity|qty }} {{ i.unit.abbreviation }}{% endif %}</td><td>{{ i.unit_cost }}</td><td class="text-end">{% money i.line_total %}</td></tr>{% endfor %}</tbody></table></div>
 <div class="text-end">Subtotal {% money po.subtotal %} · Discount {% money po.discount_amount %} · Tax {% money po.tax_amount %}<h4 class="mt-2">Total {% money po.total %}</h4></div>
 <p>{{ po.notes }}</p><div class="d-flex gap-2 flex-wrap">
 {% if print_order %}<a class="btn btn-outline-secondary" href="{% url 'purchases:order_print' po.pk %}">Print order</a>{% endif %}

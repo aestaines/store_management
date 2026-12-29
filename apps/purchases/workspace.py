@@ -7,7 +7,8 @@ from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError
 from django.http import JsonResponse
-from django.db.models import F, Q
+from django.db.models import Case, Count, F, Q, Value, When
+from django.utils import timezone
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
@@ -20,7 +21,7 @@ from apps.core.store_purchasing import visible
 from apps.core.tables import Column, choice_filter
 from apps.suppliers.forms import SupplierForm, SUPPLIER_FIELDS
 from apps.suppliers.models import Supplier
-from . import services
+from . import planning, services
 from .forms import OrderForm
 from .models import PurchaseOrder
 from .scope import PurchaseScope
@@ -163,6 +164,8 @@ def purchasing_page(request, scope, branch, route, pk):
             ctx, receipt=receipt, items=items,
             posting=posting_check(request, scope, receipt, items, receipt=True)))
 
+    if route == "purchases:order_create" and "plan" in request.GET:
+        return planning.planner(request, scope, access, ctx)
     orders = access.orders().select_related("supplier", "warehouse")
     if route == "purchases:order_list":
         if query:
@@ -172,14 +175,41 @@ def purchasing_page(request, scope, branch, route, pk):
         if request.GET.get("status"):
             orders = orders.filter(status=request.GET["status"])
         orders, filters, dates = narrow(request, access, orders)
+        today = timezone.localdate()
+        incoming = Q(status__in=planning.INCOMING)
+        delivery = {
+            "open": ("Outstanding deliveries", incoming),
+            "late": ("Overdue", incoming & Q(expected_date__lt=today)),
+            "today": ("Due today", incoming & Q(expected_date=today)),
+            "future": ("Upcoming", incoming & Q(expected_date__gt=today)),
+            "missing": ("No expected date", incoming & Q(expected_date=None)),
+        }
+        selected = request.GET.get("delivery")
+        if selected:
+            if selected not in delivery:
+                raise PermissionDenied
+            orders = orders.filter(delivery[selected][1])
+        counts = orders.aggregate(**{key: Count("pk", filter=delivery[key][1], distinct=True)
+                                     for key in ("open", "late", "today")})
+        orders = orders.annotate(delivery_label=Case(
+            *(When(condition, then=Value(label)) for key, (label, condition) in delivery.items() if key != "open"),
+            default=Value("—")))
+        if selected:
+            orders = orders.order_by(F("expected_date").asc(nulls_last=True), "pk")
+        toolbar = []
+        if planning.allowed(request.user, scope):
+            toolbar.append({"label": "Plan purchases", "icon": "fa-list-check", "url": "purchases:order_create",
+                            "query": "?plan=1&location=" + request.GET.get("location", "")})
         return listing(orders, "Purchase orders", [
             Column("Order", "number", "link", link="purchases:order_detail"),
             Column("Supplier", "supplier.name"), Column("Location", "warehouse.name"),
             Column("Date", "order_date", "date"), Column("Total", "total", "money"),
-            Column("Status", "status", "status"),
+            Column("Status", "status", "status"), Column("Expected", "expected_date", "date"),
+            Column("Delivery", "delivery_label", "badge"),
         ], "purchases:order_detail", "purchases:order_create", "New purchase order",
             [choice_filter(request, "status", "All statuses", PurchaseOrder.Status.choices),
-             *filters], **dates)
+             choice_filter(request, "delivery", "All deliveries", [(k, v[0]) for k, v in delivery.items()]),
+             *filters], toolbar=toolbar, summary=[(delivery[k][0], counts[k]) for k in counts], **dates)
     po = get_object_or_404(orders.select_for_update() if post else orders, pk=pk) if pk else None
     ctx.update(po=po, version=check_version(request, po))
     if route in {"purchases:order_create", "purchases:order_edit"}:
@@ -202,7 +232,8 @@ def purchasing_page(request, scope, branch, route, pk):
     if route == "purchases:order_draft" and not revisable:
         raise PermissionDenied
     if route == "purchases:order_detail":
-        ctx.update(print_order=can("purchases:order_print"),
+        ctx.update(overdue=po.can_receive and po.expected_date and po.expected_date < timezone.localdate(),
+                   print_order=can("purchases:order_print"),
                    revise=revisable and can("purchases:order_draft", "POST"),
                    payments=po.receipts.exists() and can("purchases:payment_create"),
                    return_goods=po.receipts.exists() and can("purchases:return_create"),

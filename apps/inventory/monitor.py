@@ -29,6 +29,27 @@ def suggestion(available, reorder, minimum, sold, fractional):
     return max(ZERO, target - available).quantize(step, rounding=ROUND_CEILING)
 
 
+def stock_rows(variants, scope, levels, movement, today):
+    usable = quantities(levels.filter(Q(batch__expiry_date__isnull=True) | Q(batch__expiry_date__gte=today)))
+    reserved = quantities(StockReservation.objects.filter(warehouse__in=scope, variant__in=variants))
+    flows = {}
+    if movement:
+        flows = quantities(StockMovement.objects.filter(
+            matching_stock(), warehouse__in=scope, variant__in=variants,
+            movement_type__in=(StockMovement.Type.POS_SALE, StockMovement.Type.CUSTOMER_RETURN),
+            created_at__gte=day_start(today - timedelta(days=WINDOW - 1)), created_at__lt=next_day_start(today)))
+
+    # Keep lots, holds and movements separate to avoid multiplying quantities across joins.
+    fields = ("pk", "product__reorder_level", "product__min_stock_level", "product__base_unit__allow_decimal")
+    for pk, reorder, minimum, fractional in variants.order_by("product__name", "sku", "pk").values_list(*fields):
+        held = reserved.get(pk, ZERO)
+        available = usable.get(pk, ZERO) - held
+        sold = -flows.get(pk, ZERO)
+        order = suggestion(available, reorder, minimum, max(ZERO, sold), fractional)
+        state = "out" if available <= 0 else "low" if available <= reorder else "ok"
+        yield dict(pk=pk, available=available, held=held, sold=sold, order=order, state=state)
+
+
 def dashboard(request, branch, variants, warehouses, scope, warehouse_id, transfers):
     params = request.GET
     tab = params["monitor"]
@@ -60,29 +81,14 @@ def dashboard(request, branch, variants, warehouses, scope, warehouse_id, transf
     if not scope.exists():
         variants = variants.none()
     levels = StockLevel.objects.filter(matching_stock(), warehouse__in=scope, variant__in=variants)
-    usable = quantities(levels.filter(Q(batch__expiry_date__isnull=True) | Q(batch__expiry_date__gte=today)))
-    reserved = quantities(StockReservation.objects.filter(warehouse__in=scope, variant__in=variants))
-    flows = {}
-    if movement:
-        flows = quantities(StockMovement.objects.filter(
-            matching_stock(), warehouse__in=scope, variant__in=variants,
-            movement_type__in=(StockMovement.Type.POS_SALE, StockMovement.Type.CUSTOMER_RETURN),
-            created_at__gte=day_start(today - timedelta(days=WINDOW - 1)), created_at__lt=next_day_start(today)))
-
-    # Keep lots, holds and movements separate to avoid multiplying quantities across joins.
     counts = dict.fromkeys(labels, 0)
     rows = []
-    fields = ("pk", "product__reorder_level", "product__min_stock_level", "product__base_unit__allow_decimal")
-    for pk, reorder, minimum, fractional in variants.order_by("product__name", "sku", "pk").values_list(*fields):
-        held = reserved.get(pk, ZERO)
-        available = usable.get(pk, ZERO) - held
-        sold = -flows.get(pk, ZERO)
-        order = suggestion(available, reorder, minimum, max(ZERO, sold), fractional)
-        state = "out" if available <= 0 else "low" if available <= reorder else "ok"
+    for row in stock_rows(variants, scope, levels, movement, today):
+        state, available, sold = row["state"], row["available"], row["sold"]
         categories = ["stock"]
         if state != "ok":
             categories.append(state)
-        if order:
+        if row["order"]:
             categories.append("order")
         if movement and sold > 0:
             categories.append("fast")
@@ -91,7 +97,7 @@ def dashboard(request, branch, variants, warehouses, scope, warehouse_id, transf
         for key in categories:
             counts[key] += 1
         if tab in categories:
-            rows.append(dict(pk=pk, available=available, held=held, sold=sold, order=order, state=state))
+            rows.append(row)
     if tab in ("fast", "slow"):
         rows.sort(key=lambda r: r["sold"], reverse=tab == "fast")
     elif tab in ("low", "out", "order"):
@@ -120,7 +126,9 @@ def dashboard(request, branch, variants, warehouses, scope, warehouse_id, transf
             [r["pk"] for r in page])
         for row in page:
             row["variant"] = products[row["pk"]]
+    from apps.purchases.planning import allowed
     return render(request, "inventory/monitor.html", {
+        "can_plan": allowed(request.user, workspace),
         "title": "Inventory monitor", "branch": branch,
         "warehouses": warehouses, "selected": warehouse_id, "q": q, "tab": tab, "movement": movement,
         "tabs": [(key, label, counts[key]) for key, label in labels.items()],

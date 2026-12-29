@@ -41,3 +41,15 @@ Choose the operational branch, then open **Stock overview → Inventory monitor*
 - Suggested orders target the largest of the minimum stock level, the first sellable increment above a positive reorder level, and 14 days of average net demand if movement access is granted. Quantities round up to whole units or thousandths for fractional units. Check outstanding orders, lead times and incoming transfers before buying. No purchase or stock change occurs.
 - Expiry access adds positive lots grouped by batch and location. The upcoming window includes today through day 30. A lot expiring today remains sellable today.
 - Transfer access adds pending and in-transit records involving the selection and visible at both ends. Standard transfers complete immediately and appear in transfer history.
+
+## Purchase planning and replenishment
+
+Open **Inventory monitor → Plan purchases** or **Purchase orders → Plan purchases**. The planner requires the branch's Stock overview, purchase order view and create permissions, and supplier directory view and catalogue access. It uses the existing inventory and purchasing workspace features. Stock movement access adds demand-based recommendations.
+
+1. Choose one active delivery location and select **Review stock**. The planner recalculates the inventory monitor's recommendations for that location. Search by product or SKU.
+2. Check **Open orders** for each candidate. Planned quantities include drafts and orders awaiting approval. Incoming quantities include only the unreceived portion of approved and partially received orders. Both reduce the shortage, across suppliers at that location. Cancelled and fully received orders do not reduce it.
+3. Choose an active linked supplier for each SKU to buy. The planner converts the remaining shortage from base units to purchase units and rounds up to a whole unit or a thousandth for fractional units. Correct missing unit conversions or supplier catalogue links before continuing.
+4. Review the supplier subtotals and select **Create supplier drafts**. Selections apply only to the current page. Each supplier gets one draft for the selected location. The planner rechecks quantities, catalogue prices and outstanding orders when saving. A stale selection stops the entire batch. Existing manual order entry is unchanged.
+5. Review each draft. The catalogue supplies the purchase unit cost. Discounts and tax start at zero. The expected date uses the longest lead time from the draft date and remains blank if any selected line lacks a lead time. Edit these values as needed before submitting for independent approval.
+
+Drafts do not add stock or send orders to suppliers. In **Purchase orders**, filter outstanding deliveries by overdue, due today, upcoming or missing expected date. These filters cover approved and partially received orders. Open a purchase order to review ordered, received and remaining quantities. Use **Receive goods** to post the actual delivery. The next planning snapshot uses the updated stock and remaining order quantities.
