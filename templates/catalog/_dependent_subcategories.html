@@ -9,6 +9,21 @@
   const required = JSON.parse(document.getElementById("catalog-expiry").textContent);
   const options = Array.from(sub.options);
   const expiry = document.getElementById("id_track_expiry");
+  const batches = document.getElementById("id_track_batches");
+  let manualExpiry = expiry?.checked;
+  let manualBatches = batches?.checked;
+  function syncTracking() {
+    if (!expiry || !batches) return;
+    const mandatory = !!category.value && required.includes(category.value);
+    expiry.checked = mandatory || manualExpiry;
+    expiry.disabled = mandatory;
+    expiry.title = mandatory ? "Required by the selected category" : "";
+    batches.checked = expiry.checked || manualBatches;
+    batches.disabled = expiry.checked;
+    batches.title = expiry.checked ? "Expiry tracking requires a batch" : "";
+  }
+  expiry?.addEventListener("change", () => { manualExpiry = expiry.checked; syncTracking(); });
+  batches?.addEventListener("change", () => { manualBatches = batches.checked; });
   function refresh() {
     const selected = Array.from(category.selectedOptions, o => o.value).filter(Boolean);
     const allowed = options.filter(o => !o.value || selected.includes(parents[o.value]) ||
@@ -17,13 +32,7 @@
     sub.replaceChildren(...allowed);
     for (const o of allowed) o.selected = previous.includes(o.value);
     sub.disabled = !category.multiple && !selected.length;
-    if (expiry) {
-      const mandatory = required.includes(category.value) && !!category.value;
-      if (mandatory) expiry.checked = true;
-      expiry.disabled = mandatory;
-      expiry.title = mandatory ? "Required by the selected category" : "";
-      if (expiry.checked) document.getElementById("id_track_batches").checked = true;
-    }
+    syncTracking();
   }
   category.addEventListener("change", refresh);
   refresh();

@@ -215,7 +215,7 @@ def purchasing_page(request, scope, branch, route, pk):
         if po and not po.is_draft:
             raise PermissionDenied
         return draft(request, ctx, access, scope)
-    items = list(po.items.select_related("variant__product", "unit"))
+    items = list(po.items.select_related("variant__product__category", "unit"))
     ctx["items"] = items
     if route == "purchases:order_print":
         return render(request, "purchases/order_print.html", ctx)
@@ -314,9 +314,9 @@ class ReceivedLine(forms.Form):
 
     def __init__(self, *args, product, **kwargs):
         super().__init__(*args, **kwargs)
-        if not product.track_batches:
+        if not product.requires_batches:
             del self.fields["batch"]
-        if not product.track_expiry:
+        if not product.requires_expiry:
             del self.fields["expiry"]
 
     def clean(self):

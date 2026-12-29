@@ -184,6 +184,31 @@ class CatalogConfigurationTests(TestCase):
         product = form.save()
         self.assertTrue(product.track_batches and product.track_expiry)
 
+    def test_expiry_backfill_scopes_and_preserves_optional_products(self):
+        from importlib import import_module
+        from types import SimpleNamespace
+        from django.apps import apps
+        from django.db import connection
+
+        product = self.variant.product
+        product.category = self.local
+        product.save(update_fields=["category"])
+        optional = Product.objects.create(name="Other", category=self.foreign, business_entity=self.other,
+                                          base_unit=product.base_unit, track_batches=True)
+        # Recreate a pre-migration category where existing products did not inherit tracking.
+        Category.objects.filter(pk=self.local.pk).update(require_expiry=True)
+        migrate = import_module("apps.catalog.migrations.0007_align_category_expiry").align_tracking
+        migrate(apps, SimpleNamespace(connection=connection))
+        product.refresh_from_db()
+        optional.refresh_from_db()
+        self.assertTrue(product.track_expiry and product.track_batches)
+        self.assertTrue(optional.track_batches)
+        self.assertFalse(optional.track_expiry)
+        product.track_expiry = product.track_batches = False
+        product.save(update_fields=["track_expiry", "track_batches"])
+        product.refresh_from_db()
+        self.assertTrue(product.track_expiry and product.track_batches)
+
     def test_preview(self):
         out = StringIO()
         call_command("prepare_catalog_config", stdout=out)

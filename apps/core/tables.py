@@ -134,6 +134,11 @@ def render_cell(obj, col):
         return value.strftime("%b %d, %Y")
     if col.kind == "datetime":
         return timezone.localtime(value).strftime("%b %d, %Y %H:%M")
+    if col.kind == "product_category":
+        if obj.requires_batches:
+            return format_html('{} <span class="badge text-bg-info">{}</span>', value,
+                               "Expiry required" if obj.requires_expiry else "Batch only")
+        return value
     if col.kind == "status":
         return status_badge(str(value).replace("_", " ").title())
     if col.kind == "status_label":

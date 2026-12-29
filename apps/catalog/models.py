@@ -11,8 +11,8 @@ code_validator = RegexValidator(r"^[A-Z0-9]{2,6}$", "Use 2 to 6 capital letters 
 
 class Category(TimeStampedModel):
     require_expiry = models.BooleanField(
-        "Require expiry tracking on new products", default=False,
-        help_text="New products in this category track batches and expiry. Existing stock is unchanged.")
+        "Require expiry tracking", default=False,
+        help_text="Enable batch and expiry tracking for all products in this category. Existing stock dates stay unchanged. Clearing this rule keeps individual tracking settings.")
     business_entity = models.ForeignKey("stores.BusinessEntity", null=True, blank=True,
                                         on_delete=models.PROTECT, related_name="+")
     name = models.CharField(max_length=120)
@@ -32,6 +32,16 @@ class Category(TimeStampedModel):
 
     def __str__(self):
         return self.name
+
+    def save(self, *args, **kwargs):
+        using = kwargs.get("using") or self._state.db or "default"
+        fields = kwargs.get("update_fields")
+        with transaction.atomic(using=using):
+            super().save(*args, **kwargs)
+            if self.require_expiry and (fields is None or "require_expiry" in fields):
+                Product.objects.using(using).filter(
+                    category_id=self.pk, business_entity_id=self.business_entity_id,
+                ).exclude(track_expiry=True, track_batches=True).update(track_expiry=True, track_batches=True)
 
 
 class Subcategory(TimeStampedModel):
@@ -201,16 +211,32 @@ class Product(TimeStampedModel):
     def __str__(self):
         return self.name
 
+    @property
+    def requires_expiry(self):
+        return self.track_expiry or (self.category.business_entity_id == self.business_entity_id
+                                     and self.category.require_expiry)
+
+    @property
+    def requires_batches(self):
+        return self.track_batches or self.requires_expiry
+
     def save(self, *args, **kwargs):
-        if self.track_expiry:
-            self.track_batches = True
-        fields = kwargs.get("update_fields")
-        if self._state.adding or (fields and not {"business_entity", "business_entity_id"}.intersection(fields)):
-            return super().save(*args, **kwargs)
         using = kwargs.get("using") or self._state.db or "default"
+        fields = kwargs.get("update_fields")
         with transaction.atomic(using=using):
+            if self.category_id and (fields is None or {"category", "category_id", "track_expiry", "track_batches",
+                                                        "business_entity", "business_entity_id"}.intersection(fields)):
+                mandatory = Category.objects.using(using).select_for_update().filter(
+                    pk=self.category_id, business_entity_id=self.business_entity_id
+                ).values_list("require_expiry", flat=True).first()
+                if mandatory or self.track_expiry:
+                    self.track_expiry = self.track_batches = True
+                    if fields is not None:
+                        kwargs["update_fields"] = set(fields) | {"track_expiry", "track_batches"}
+            adding = self._state.adding
             super().save(*args, **kwargs)
-            _sync_product_keys(using, [self.pk])
+            if not adding and (fields is None or {"business_entity", "business_entity_id"}.intersection(fields)):
+                _sync_product_keys(using, [self.pk])
 
     @property
     def unit_for_sale(self):

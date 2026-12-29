@@ -1,6 +1,7 @@
 """Every stock change goes through post_movement(): it keeps StockLevel and the ledger in step."""
 import datetime as dt
 from decimal import Decimal
+from itertools import groupby
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q, Sum
@@ -106,7 +107,7 @@ def on_hand(variant, warehouse=None):
 
 def sellable_on_hand(variant, warehouse, today=None):
     """Stock that may be sold: expired batches do not count."""
-    today = today or dt.date.today()
+    today = today or timezone.localdate()
     qs = StockLevel.objects.filter(matching_stock(), variant=variant, warehouse=warehouse).filter(
         Q(batch__isnull=True) | Q(batch__expiry_date__isnull=True) | Q(batch__expiry_date__gte=today))
     return qs.aggregate(t=Sum("quantity"))["t"] or Decimal("0")
@@ -123,27 +124,65 @@ def available_for_sale(variant, warehouse, exclude_hold=None):
     return sellable_on_hand(variant, warehouse) - reserved_quantity(variant, warehouse, exclude_hold)
 
 
+def _expiry(level):
+    return level.batch.expiry_date if level.batch_id and level.batch.expiry_date else dt.date.max
+
+
+def _fifo_layers(levels, variant, warehouse):
+    """Within an expiry group, current balances are the newest surviving inbound units.
+
+    A lot can be replenished after other lots have arrived. Reconstruct its remaining
+    receipt layers only for ties, using this location's ledger, not a global lot date.
+    """
+    if len(levels) == 1:
+        return [(levels[0].batch, levels[0].quantity)]
+    remaining = {level.batch_id: level.quantity for level in levels}
+    lots = Q(batch_id__in=[pk for pk in remaining if pk is not None])
+    if None in remaining:
+        lots |= Q(batch_id__isnull=True)
+    incoming = StockMovement.objects.filter(
+        lots, warehouse=warehouse, variant=variant, quantity__gt=0,
+    ).order_by("-created_at", "-pk").values_list("batch_id", "quantity", "created_at", "pk")
+    layers = []
+    for batch_id, qty, when, pk in incoming.iterator(chunk_size=64):
+        if batch_id not in remaining:
+            continue
+        units = min(qty, remaining[batch_id])
+        layers.append((when, pk, batch_id, units))
+        remaining[batch_id] -= units
+        if not remaining[batch_id]:
+            del remaining[batch_id]
+        if not remaining:
+            break
+    # Imported opening balances may have no ledger history.
+    batches = {level.batch_id: level.batch for level in levels}
+    for level in levels:
+        if level.batch_id in remaining:
+            layers.append((level.created_at, level.pk, level.batch_id, remaining[level.batch_id]))
+    return [(batches[batch_id], units) for _, _, batch_id, units in sorted(layers, key=lambda r: r[:2])]
+
+
 def allocate(variant, warehouse, quantity, *, allow_negative=False, include_expired=False):
     """Choose which batches to take `quantity` from, earliest expiry first.
 
     Returns a list of (batch_or_None, quantity). Rows are locked for the caller's transaction.
     """
     quantity = q3(quantity)
-    today = dt.date.today()
+    today = timezone.localdate()
     levels = list(StockLevel.objects.select_for_update().filter(
         matching_stock(), warehouse=warehouse, variant=variant, quantity__gt=0).select_related("batch"))
     if not include_expired:
         levels = [l for l in levels if not (l.batch and l.batch.expiry_date and l.batch.expiry_date < today)]
-    levels.sort(key=lambda l: (l.batch is None or l.batch.expiry_date is None,
-                               l.batch.expiry_date if l.batch and l.batch.expiry_date else dt.date.max, l.pk))
+    levels.sort(key=_expiry)
     remaining, plan = quantity, []
-    for level in levels:
-        take = min(level.quantity, remaining)
-        if take > 0:
-            plan.append((level.batch, take))
-            remaining -= take
-        if remaining <= 0:
-            break
+    for _, group in groupby(levels, key=_expiry):
+        for batch, units in _fifo_layers(list(group), variant, warehouse):
+            take = min(units, remaining)
+            if take > 0:
+                plan.append((batch, take))
+                remaining -= take
+            if remaining <= 0:
+                return plan
     if remaining > 0:
         if not allow_negative:
             raise InsufficientStock(variant, quantity - remaining, quantity)
@@ -181,9 +220,9 @@ def get_or_create_batch(variant, batch_number, expiry_date=None):
 def resolve_batch(variant, batch_number, expiry_date):
     """Batch for incoming stock of a variant, honouring the product's tracking flags."""
     product = variant.product
-    if product.track_expiry and not expiry_date:
+    if product.requires_expiry and not expiry_date:
         raise StockError(f"{variant.display_name} needs an expiry date.")
-    if not product.track_batches:
+    if not product.requires_batches:
         return None
     return get_or_create_batch(variant, (batch_number or "").strip() or f"LOT-{dt.date.today():%Y%m%d}", expiry_date)
 
@@ -201,7 +240,7 @@ def adjust_stock(*, warehouse, variant, quantity, reason, user, batch_number="",
         warehouse = _location(warehouse, user, request)
         _check_product(warehouse, variant)
         if quantity > 0:
-            batch = resolve_batch(variant, batch_number, expiry_date) if variant.product.track_batches else None
+            batch = resolve_batch(variant, batch_number, expiry_date) if variant.product.requires_batches else None
             movements.append(post_movement(warehouse=warehouse, variant=variant, quantity=quantity, movement_type=reason,
                                            batch=batch, user=user, note=note, unit_cost=variant.cost_price))
         else:

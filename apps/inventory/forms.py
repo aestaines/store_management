@@ -125,7 +125,7 @@ class AdjustForm(BootstrapFormMixin, forms.Form):
 
             if (
                 data.get("action") == "add"
-                and variant.product.track_expiry
+                and variant.product.requires_expiry
                 and not data.get("expiry_date")
             ):
                 self.add_error(

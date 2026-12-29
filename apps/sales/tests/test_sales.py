@@ -519,6 +519,18 @@ class StockEffectTests(SalesBase):
         self.assertEqual((created1, created2, first.pk), (True, False, second.pk))
         self.assertEqual((Sale.objects.count(), on_hand(self.item)), (1, D("8")))
 
+    def test_fifo_for_equal_expiry_with_repeated_deliveries(self):
+        item = make_product("Sardines", expiry=True, tax="exempt")
+        date = timezone.localdate() + dt.timedelta(days=90)
+        for lot, qty in [("A", 2), ("B", 3), ("A", 4)]:
+            stock_in(item, self.wh, qty, batch_number=lot, expiry=date)
+        sale, _ = self.sell(lines=[{"variant": item, "quantity": D("4")}])
+        self.assertEqual([(a.batch.batch_number, a.base_quantity) for a in sale.items.get().allocations.all()],
+                         [("A", 2), ("B", 2)])
+        sale, _ = self.sell(lines=[{"variant": item, "quantity": D("2")}])
+        self.assertEqual([(a.batch.batch_number, a.base_quantity) for a in sale.items.get().allocations.all()],
+                         [("B", 1), ("A", 1)])
+
     def test_batches_are_sold_earliest_expiry_first_and_expired_ones_never(self):
         milk = make_product("Milk", price="100.00", expiry=True, tax="exempt")
         stock_in(milk, self.wh, 5, batch_number="OLD", expiry=timezone.localdate() - dt.timedelta(days=1))

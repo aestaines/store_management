@@ -167,7 +167,7 @@ def receive(po, user, lines, note="", request=None, *, branch=None):
         if po.status not in (Status.APPROVED, Status.PARTIAL):
             raise PurchaseError("Only approved orders can receive goods.")
         items = {i.pk: i for i in po.items.select_for_update().select_related(
-            "variant", "variant__product", "variant__product__base_unit", "unit")}
+            "variant", "variant__product__category", "variant__product__base_unit", "unit")}
         if any(item.variant.product.business_entity_id != access.business_id for item in items.values()):
             raise PurchaseError("A product is unavailable for the current business.")
         receipt = GoodsReceipt.objects.create(purchase_order=po, warehouse=po.warehouse, received_by=user, note=note[:255])
@@ -188,8 +188,10 @@ def receive(po, user, lines, note="", request=None, *, branch=None):
             base_qty = _base(variant, qty, item.unit)
             base_cost = (item.unit_cost * qty / base_qty).quantize(Decimal("0.0001"))
             try:
-                expiry = line.get("expiry_date") if variant.product.track_expiry else None
-                batch = stock.resolve_batch(variant, line.get("batch_number", ""), expiry)
+                expiry = line.get("expiry_date") if variant.product.requires_expiry else None
+                # Separate deliveries without a supplier lot must not share a daily default.
+                lot = (line.get("batch_number") or "").strip() or f"{receipt.number}-{item.pk}"
+                batch = stock.resolve_batch(variant, lot, expiry)
             except StockError as exc:
                 raise PurchaseError(str(exc))
             stock.update_average_cost(variant, base_qty, base_cost)

@@ -181,7 +181,7 @@ def order_receive(request, pk):
     if not po.can_receive:
         messages.error(request, "Goods can only be received on approved orders.")
         return redirect("purchases:order_detail", pk=pk)
-    items = list(po.items.select_related("variant", "variant__product", "unit").filter())
+    items = list(po.items.select_related("variant__product__category", "unit"))
     items = [i for i in items if i.remaining_quantity > 0]
     errors = []
     if request.method == "POST":

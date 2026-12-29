@@ -346,9 +346,18 @@ class PurchasingTests(TestCase):
         body = {**self.tokens(receive), prefix + "-quantity": "1", prefix + "-batch": "A", prefix + "-expiry": expiry.isoformat()}
         self.assertEqual(self.client.post(receive, body).status_code, 302)
         self.assertIsNone(StockLevel.objects.get(batch__batch_number="A").batch.expiry_date)
-        product.track_expiry = True
-        product.save()
-        self.assertContains(self.client.get(receive), f'name="{prefix}-expiry"')
+        from apps.catalog.models import Category
+        category = Category.objects.create(business_entity=product.business_entity, name="Canned goods", code="CANS")
+        product.category = category
+        product.save(update_fields=["category"])
+        category.require_expiry = True
+        category.save(update_fields=["require_expiry"])
+        product.refresh_from_db()
+        self.assertTrue(product.track_expiry and product.track_batches)
+        page = self.client.get(receive)
+        self.assertContains(page, "Expiry required")
+        self.assertContains(page, f'name="{prefix}-expiry"')
+        self.assertContains(page, f'name="{prefix}-batch"')
         body = {**self.tokens(receive), prefix + "-quantity": "2", prefix + "-batch": "B"}
         self.assertContains(self.client.post(receive, body), "Enter the expiry date")
         self.assertEqual(GoodsReceipt.objects.count(), 1)

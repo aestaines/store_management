@@ -13,13 +13,14 @@
 {% include "purchases/_posting_check.html" %}
 {% else %}
 <h5>{{ po.supplier.name }} · {{ branch.name }} · {{ po.warehouse.name }}</h5>
-<p>Enter only what arrived in this delivery. Leave undelivered items blank. For tracked items, enter the expiry date printed on the lot you receive.</p>
+<p>Enter only what arrived in this delivery. Leave undelivered items blank. For tracked items, enter the expiry date printed on the lot you receive. Leave the batch blank to generate a lot number for this receipt.</p>
 <form method="post">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
 <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Item</th><th>Remaining</th><th>Received now</th><th>Batch</th><th>Expiry date</th></tr></thead>
-<tbody>{% for i, row in rows %}<tr><td>{{ i.variant.display_name }}</td><td>{{ i.remaining_quantity|qty }} {{ i.unit.abbreviation }}</td>
+<tbody>{% for i, row in rows %}<tr><td>{{ i.variant.display_name }}<div class="small text-body-secondary">{{ i.variant.product.category.name }}
+{% if row.expiry %}<span class="badge text-bg-info">Expiry required</span>{% endif %}</div></td><td>{{ i.remaining_quantity|qty }} {{ i.unit.abbreviation }}</td>
 <td>{{ row.quantity }}{{ row.quantity.errors }}</td>
 <td>{% if row.batch %}{{ row.batch }}{{ row.batch.errors }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
-<td>{% if row.expiry %}{{ row.expiry }}<div class="small text-muted">Required when received</div>{{ row.expiry.errors }}{% else %}<span class="small text-muted">Not tracked</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+<td>{% if row.expiry %}{{ row.expiry }}{{ row.expiry.errors }}{% else %}<span class="small text-muted">Not tracked</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 <label for="note">Delivery note</label><input class="form-control mb-3" id="note" name="note" maxlength="255" value="{{ request.POST.note }}">
 <button class="btn btn-primary">Receive into stock</button></form>
 {% endif %}</section>

@@ -34,13 +34,13 @@
       {% if product.is_bnpc_5_eligible %}<span class="badge text-bg-success">Eligible</span>{% else %}<span class="badge text-bg-secondary">Not eligible</span>{% endif %}
     </div>
     <div class="col-sm-4"><div class="text-muted small">Expiry tracking</div>
-      {% if product.track_expiry %}<span class="badge text-bg-success">On</span>{% else %}<span class="badge text-bg-secondary">Off</span>{% endif %}
+      {% if product.requires_expiry %}<span class="badge text-bg-success">On</span>{% else %}<span class="badge text-bg-secondary">Off</span>{% endif %}
     </div>
     <div class="col-sm-4"><div class="text-muted small">Batch tracking</div>
-      {% if product.track_batches %}<span class="badge text-bg-success">On</span>{% else %}<span class="badge text-bg-secondary">Off</span>{% endif %}
+      {% if product.requires_batches %}<span class="badge text-bg-success">On</span>{% else %}<span class="badge text-bg-secondary">Off</span>{% endif %}
     </div>
     <div class="col-sm-4"><div class="text-muted small">Reorder level</div>{{ product.reorder_level|qty }} {{ product.base_unit.abbreviation }}</div>
-    <div class="col-sm-4"><div class="text-muted small">Tracking</div>{% if product.track_expiry %}Expiry + batches{% elif product.track_batches %}Batches{% else %}None{% endif %}</div>
+    <div class="col-sm-4"><div class="text-muted small">Tracking</div>{% if product.requires_expiry %}Expiry + batches{% elif product.requires_batches %}Batches{% else %}None{% endif %}</div>
     {% if product.description %}<div class="col-12"><div class="text-muted small">Description</div>{{ product.description }}</div>{% endif %}
   </div></div></div></div>
   <div class="col-lg-4"><div class="card h-100"><div class="card-body text-center">

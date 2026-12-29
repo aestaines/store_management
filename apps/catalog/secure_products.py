@@ -231,7 +231,7 @@ def product_list(request, workspace):
     columns = [
         Column("SKU", "default_variant.sku", "badge"),
         Column("Product", "name", "link", link="catalog:product_detail") if can_detail else Column("Product", "name"),
-        Column("Category", "category.name"),
+        Column("Category", "category.name", "product_category"),
         Column("Brand", "brand.name"),
         Column("Price", "default_variant.selling_price", "money", "end"),
     ]
@@ -353,10 +353,7 @@ class SecureProductForm(BootstrapFormMixin, forms.ModelForm):
                     self.add_error(name, "Define a conversion to the base unit first.")
         category, subcategory = data.get("category"), data.get("subcategory")
         if category and category.require_expiry:
-            if not self.instance.pk:
-                data["track_expiry"] = data["track_batches"] = True
-            elif category.pk != self.instance.category_id and not self.instance.track_expiry:
-                self.add_error("category", "This category requires expiry tracking. Existing stock cannot be converted here.")
+            data["track_expiry"] = data["track_batches"] = True
         if category and subcategory and subcategory.category_id != category.pk:
             self.add_error("subcategory", "Choose a subcategory of the selected category.")
         return data
