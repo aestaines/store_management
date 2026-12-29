@@ -121,3 +121,24 @@ Open **Inventory → Stock adjustments**. Users with direct posting access start
 Open **Store Management** for counts of pending reviews and unread decisions. These refresh on page load. Expand a history row to inspect the lines, photo and remarks. Approval posts every line together after rechecking product and stock rules. A failed approval leaves the request pending. Pending requests do not reserve stock. Use **Mark as read** to clear a decision notice.
 
 History starts with new worksheet records after this update. Use **Stock movements** for older ledger entries. A posted adjustment is corrected through a separate adjustment.
+
+## Physical stock counts
+
+Run `python manage.py migrate` to install `inventory.0004_physical_count_review`. This workflow uses the existing Stock counts page and permissions in the branch workspace.
+
+| Task | Required count actions |
+|---|---|
+| Open an existing sheet or print a blank copy | View |
+| Start a sheet | View and Create |
+| Enter quantities, save progress or submit | View and Update |
+| Approve or return a submitted sheet | View, Update and Apply, with no participation in entry or submission |
+| Cancel an open or pending sheet | View and Cancel |
+
+1. Open **Inventory → Stock counts** and start a sheet for one warehouse. Choose a category to limit the sheet. The sheet includes lots with nonzero recorded balances at the time it starts. New products or lots outside that list need a separate adjustment or count.
+2. **Blind count** is the default. The entry screen hides expected quantities and differences. Independent stock overview permissions are unchanged. The print icon opens a blank sheet in either mode.
+3. Scan into the search field using a keyboard-style scanner ending in Enter, or type the SKU or barcode and press Enter. Choose the correct batch if several lots match. Enter the actual total in base units. Press Enter in a quantity field to return to search. Scans never increment the quantity automatically.
+4. Save partial progress or complete every line and submit. Enter zero for a missing item. Submission locks the sheet without adjusting stock.
+5. A different authorized user opens **Stock counts → Pending approval** using the status filter. Review shortages and overages, then approve to post all differences together. Anyone who saved or submitted quantities on this sheet is excluded from approval and recount decisions.
+6. Sales remain available during counting. A changed balance on a listed line blocks posting. Return the sheet with a reason to refresh the listed balances and clear all entries for a recount. The audit log retains the previous figures. Use a new sheet if the set of lots has changed.
+
+Legacy counts outside the branch workspace keep their previous flow. Workspace counts cannot be posted through the legacy apply operation.

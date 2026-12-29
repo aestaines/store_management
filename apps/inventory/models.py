@@ -133,6 +133,7 @@ class StockTransferItem(models.Model):
 class StockCount(TimeStampedModel):
     class Status(models.TextChoices):
         OPEN = "open", "Open"
+        PENDING = "pending", "Pending approval"
         APPLIED = "applied", "Applied"
         CANCELLED = "cancelled", "Cancelled"
 
@@ -142,6 +143,14 @@ class StockCount(TimeStampedModel):
     note = models.CharField(max_length=255, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
     applied_at = models.DateTimeField(null=True, blank=True)
+    blind = models.BooleanField(default=False)
+    requires_review = models.BooleanField(default=False)
+    version = models.PositiveIntegerField(default=0)
+    counters = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="+", blank=True)
+    submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    submitted_at = models.DateTimeField(null=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    review_note = models.CharField(max_length=500, blank=True)
 
     class Meta:
         ordering = ["-created_at", "-id"]

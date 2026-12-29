@@ -656,7 +656,7 @@ class StoreInventoryTests(TestCase):
         url = reverse("inventory:count_detail", args=[count.pk])
         self.assertRedirects(response, url)
         line = count.items.get()
-        values = {"workspace_revision": revision, f"counted_{line.pk}": "6"}
+        values = {"workspace_revision": revision, "version": 0, f"counted_{line.pk}": "6"}
         self.assertNotContains(self.client.get(url), "Save counts")
         self.assertEqual(self.client.post(url, dict(values, action="save")).status_code, 403)
         self.grant_tool("update")
@@ -669,15 +669,95 @@ class StoreInventoryTests(TestCase):
         self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 3)
         self.grant_tool("apply")
         self.assertEqual(self.client.post(url, dict(values, action=["save", "apply"])).status_code, 403)
-        self.assertEqual(self.client.post(url, dict(values, action="apply")).status_code, 302)
+        self.assertEqual(self.client.post(url, dict(values, action="apply")).status_code, 403)
+        self.assertTrue(count.blind)
+        from apps.inventory import services
+        with self.assertRaises(services.StockError):
+            services.apply_count(count, self.staff)
+        self.assertNotContains(self.client.get(url), "System quantity")
+        self.assertNotContains(self.client.get(url, {"sheet": "1"}), "System quantity")
+        self.assertEqual(self.client.post(url, dict(values, action="submit", version=1)).status_code, 302)
         count.refresh_from_db()
+        self.assertEqual(count.status, "pending")
+        self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 3)
+        decision = dict(action="approve", version=2, workspace_revision=revision)
+        self.assertEqual(self.client.post(url, decision).status_code, 403)
+        self.login_branch(self.owner, self.branch)
+        decision["workspace_revision"] = self.client.session[KEY]["revision"]
+        self.assertContains(self.client.get(url), "Over +3")
+        self.assertEqual(self.client.post(url, {**decision, f"counted_{line.pk}": 100}).status_code, 403)
+        self.assertEqual(self.client.post(url, decision).status_code, 302)
+        self.assertEqual(self.client.post(url, decision).status_code, 302)
+        count.refresh_from_db()
+        self.assertEqual(count.reviewed_by, self.owner)
         self.assertEqual(count.status, "applied")
         self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 6)
+
+    def test_count_barcode_compact_entries_and_recount_after_sale(self):
+        import json
+        from apps.catalog.models import ProductBarcode
+        from apps.inventory.models import StockMovement
+        from apps.inventory.services import post_movement
+        for code in ("inventory:count_list", "inventory:count_create", "update"):
+            self.grant_tool(code)
+        ProductBarcode.objects.create(variant=self.variant, code="99881122")
+        revision = self.client.session[KEY]["revision"]
+        response = self.client.post(reverse("inventory:count_create"), {
+            "warehouse": self.warehouse.pk, "store": self.branch.pk,
+            "workspace_revision": revision, "counting_mode": "visible"})
+        count = StockCount.objects.get()
+        line = count.items.get()
+        url = response.url
+        page = self.client.get(url)
+        self.assertContains(page, "System quantity")
+        self.assertContains(page, "99881122")
+        self.assertContains(self.client.get(url, {"sheet": "1"}), self.variant.sku)
+        data = dict(action="submit", version=0, workspace_revision=revision)
+        def submit(qty):
+            return self.client.post(url, dict(data, entries=json.dumps({f"counted_{line.pk}": qty})))
+        self.assertContains(submit(""), "Complete every line")
+        self.assertContains(submit("2.5"), "whole number")
+        self.assertEqual(submit("0").status_code, 302)
+        self.login_branch(self.owner, self.branch)
+        review = dict(action="approve", version=1, workspace_revision=self.client.session[KEY]["revision"])
+        post_movement(warehouse=self.warehouse, variant=self.variant, quantity=-1,
+                      movement_type=StockMovement.Type.POS_SALE)
+        self.assertContains(self.client.get(url), "Stock moved")
+        self.assertEqual(self.client.post(url, review).status_code, 302)
+        self.assertEqual(self.client.post(url, dict(review, action="return")).status_code, 302)
+        count.refresh_from_db()
+        self.assertEqual(count.status, "pending")
+        self.assertFalse(StockMovement.objects.filter(reference_type="count").exists())
+        self.assertEqual(self.client.post(url, dict(review, action="return", remarks="Recheck aisle")).status_code, 302)
+        line.refresh_from_db()
+        count.refresh_from_db()
+        self.assertEqual(count.status, "open")
+        self.assertIsNone(line.counted_quantity)
+        self.assertEqual(line.expected_quantity, 2)
+        self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 2)
+        self.assertContains(self.client.get(url), "Recheck aisle")
+
+    def test_count_reviewer_requires_update_and_apply_and_cannot_have_entered_quantities(self):
+        from apps.inventory.models import StockCountItem
+        self.grant_tool("inventory:count_list")
+        self.grant_tool("apply")
+        count = StockCount.objects.create(warehouse=self.warehouse, number="CNT-REVIEW",
+                                          status="pending", submitted_by=self.owner, requires_review=True)
+        StockCountItem.objects.create(count=count, variant=self.variant, expected_quantity=3, counted_quantity=2)
+        url = reverse("inventory:count_detail", args=[count.pk])
+        data = dict(action="approve", version=0, workspace_revision=self.client.session[KEY]["revision"])
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.grant_tool("update")
+        self.assertContains(self.client.get(url), "Approve and post")
+        count.counters.add(self.staff)
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.assertNotContains(self.client.get(url), "Approve and post")
+        self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 3)
 
     def test_cancel_is_branch_scoped_and_cannot_change_quantities(self):
         self.grant_tool("inventory:count_list")
         self.grant_tool("cancel")
-        data = {"action": "cancel", "workspace_revision": self.client.session[KEY]["revision"]}
+        data = {"action": "cancel", "version": 0, "workspace_revision": self.client.session[KEY]["revision"]}
         other = StockCount.objects.create(warehouse=self.sibling_warehouse, number="CNT-OTHER")
         local = StockCount.objects.create(warehouse=self.warehouse, number="CNT-LOCAL")
         self.assertEqual(self.client.post(reverse("inventory:count_detail", args=[other.pk]), data).status_code, 404)

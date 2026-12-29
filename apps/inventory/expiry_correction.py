@@ -64,7 +64,7 @@ def correct(request, rows, pk, data):
     qty, expiry = data["quantity"], data["expiry"]
     if qty > row.quantity or (not item.product.base_unit.allow_decimal and qty % 1):
         raise stock.StockError("Check the remaining quantity and the unit’s allowed precision.")
-    if StockCount.objects.filter(warehouse=location, status=StockCount.Status.OPEN).exists():
+    if StockCount.objects.filter(warehouse=location, status__in=(StockCount.Status.OPEN, StockCount.Status.PENDING)).exists():
         raise stock.StockError("Finish the open count at this location before correcting lots.")
     if expiry < timezone.localdate() and stock.reserved_quantity(item, location) > 0:
         raise stock.StockError("Resolve reservations for this item before marking stock expired.")

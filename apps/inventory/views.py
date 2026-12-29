@@ -706,7 +706,7 @@ def count_list(request):
             Column("Started", "created_at", "datetime"),
             Column("Lines", "line_count", align="end"),
             Column("By", "created_by.username"),
-            Column("Status", "status", "status")
+            Column("Status", "get_status_display", "status")
         ],
 
         actions=[] if not can_open else [
@@ -740,14 +740,16 @@ def count_create(request):
         ).values("product__category_id"))
     if request.method == "POST" and form.is_valid():
         count = services.create_count(request=request, warehouse=form.cleaned_data["warehouse"], user=request.user,
-                                      note=form.cleaned_data["note"], category=form.cleaned_data["category"])
+                                      note=form.cleaned_data["note"], category=form.cleaned_data["category"],
+                                      blind=form.cleaned_data.get("counting_mode") != "visible")
         messages.success(request, f"Count {count.number} started with {count.items.count()} lines.")
         return redirect("inventory:count_detail", pk=count.pk)
     return render(request, "form_page.html", {
         "inventory_revision": workspace.revision if workspace else None,
         "form": form, "title": "Start a physical stock count", "submit_label": "Start count",
         "back_url": reverse("inventory:count_list"),
-        "subtitle": "The system lists what it expects to find. You then enter what you actually counted.",
+        "subtitle": ("Count all listed lots, then submit for independent approval. Choose a category for a smaller sheet."
+                     if workspace else "Enter the quantities you physically counted."),
     })
 
 
@@ -762,6 +764,11 @@ def count_detail(request, pk):
     if request.method == "POST":
         counts = counts.select_for_update()
     count = get_object_or_404(counts.select_related("warehouse", "created_by"), pk=pk)
+    if workspace:
+        from . import physical_counts
+        return physical_counts.detail(request, workspace, count)
+    if count.requires_review:
+        raise PermissionDenied
     items = list(count.items.select_related("variant", "variant__product", "variant__product__base_unit", "batch"))
     if request.method == "POST":
         action = request.POST.get("action")
@@ -772,16 +779,10 @@ def count_detail(request, pk):
             try:
                 for item in items:
                     raw = request.POST.get(f"counted_{item.pk}", "").strip()
-                    if workspace:
-                        if f"counted_{item.pk}" not in request.POST:
-                            raise PermissionDenied
-                        item.counted_quantity = _stock_quantity(raw, Decimal("0")) if raw else None
-                        if (item.counted_quantity is not None and not item.variant.product.base_unit.allow_decimal
-                                and item.counted_quantity != item.counted_quantity.to_integral_value()):
-                            raise StockError("Enter a whole number for this product.")
-                    else:
-                        item.counted_quantity = decimal_or_error(raw, f"Counted quantity for {item.variant.display_name}",
-                                                                 minimum=Decimal("0"), error=StockError) if raw != "" else None
+                    item.counted_quantity = decimal_or_error(
+                        raw, f"Counted quantity for {item.variant.display_name}",
+                        minimum=Decimal("0"), error=StockError,
+                    ) if raw != "" else None
                     item.save(update_fields=["counted_quantity"])
                 if action == "apply":
                     adjusted = services.apply_count(count, request.user, request=request)
@@ -796,14 +797,8 @@ def count_detail(request, pk):
             count.save(update_fields=["status", "updated_at"])
             messages.success(request, "Count cancelled. No stock was changed.")
         return redirect("inventory:count_detail", pk=pk)
-    permissions = {
-        "can_" + action: not workspace or store_inventory.visible(
-            request.user, workspace, "inventory:count_detail", count_action=action,
-        ) for action in store_inventory.COUNT_ACTIONS
-    }
     return render(request, "inventory/count_detail.html", {
-        "count": count, "items": items, **permissions,
-        "inventory_revision": workspace.revision if workspace else None,
+        "count": count, "items": items, "can_save": True, "can_apply": True, "can_cancel": True,
     })
 
 

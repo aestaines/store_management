@@ -1,0 +1,12 @@
+#count-search { flex: 1 1 16rem; min-width: 0; }
+#count-lines input { width: 9rem; max-width: 100%; }
+#count-lines tr[hidden] { display: none !important; }
+#count-lines tr:focus-within > td { background: var(--bs-primary-bg-subtle); }
+@media (max-width: 700px) {
+  #count-lines :is(tbody,tr,td) { display: block; }
+  #count-lines thead { display: none; }
+  #count-lines tr { padding: .65rem; border-bottom: 1px solid var(--bs-border-color); }
+  #count-lines td { padding: .3rem; border: 0; }
+  #count-lines td[data-label] { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+  #count-lines td[data-label]::before { content: attr(data-label); color: var(--bs-secondary-color); }
+}

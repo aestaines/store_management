@@ -295,10 +295,12 @@ def transfer_stock(*, from_warehouse, to_warehouse, lines, user, note="", reques
 
 
 # ------------------------------------------------------------------ physical counts
-def create_count(*, warehouse, user, note="", category=None, request=None):
+def create_count(*, warehouse, user, note="", category=None, request=None, blind=True):
     with transaction.atomic():
         warehouse = _location(warehouse, user, request)
-        count = StockCount.objects.create(warehouse=warehouse, note=note[:255], created_by=user)
+        managed = bool(getattr(request, "inventory_overview_workspace", None))
+        count = StockCount.objects.create(warehouse=warehouse, note=note[:255], created_by=user,
+                                          requires_review=managed, blind=managed and blind)
         count.number = f"CNT-{count.pk:06d}"
         count.save(update_fields=["number"])
         levels = StockLevel.objects.filter(matching_stock(), warehouse=warehouse).exclude(quantity=0).select_related("variant")
@@ -314,6 +316,8 @@ def apply_count(count, user, request=None):
     """Adjust stock to the counted figures. Differences are measured against stock right now."""
     with transaction.atomic():
         count = StockCount.objects.select_for_update().get(pk=count.pk)
+        if count.requires_review or getattr(request, "inventory_overview_workspace", None):
+            raise StockError("This count requires independent approval.")
         if count.status != StockCount.Status.OPEN:
             raise StockError("This count has already been closed.")
         count.warehouse = _location(count.warehouse, user, request)

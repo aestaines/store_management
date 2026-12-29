@@ -238,6 +238,10 @@ class TransferForm(BootstrapFormMixin, forms.Form):
 
 
 class CountForm(BootstrapFormMixin, forms.Form):
+    counting_mode = forms.ChoiceField(
+        choices=(("blind", "Blind count"), ("visible", "Show expected quantities")),
+        required=False, initial="blind", help_text="Blind counts hide expected balances during entry.",
+    )
 
     store = forms.ModelChoiceField(
         queryset=Store.objects.none(),
@@ -264,6 +268,9 @@ class CountForm(BootstrapFormMixin, forms.Form):
     def __init__(self, *args, user, workspace=None, **kwargs):
         super().__init__(*args, **kwargs)
 
+        if not workspace:
+            self.fields.pop("counting_mode")
+        self.order_fields(["store", "warehouse", "category", "counting_mode", "note"])
         self.fields["store"].queryset = tenant_stores(user, workspace_business=getattr(workspace, "business_id", None))
         self.fields["warehouse"].queryset = tenant_warehouses(user, workspace_business=getattr(workspace, "business_id", None))
 

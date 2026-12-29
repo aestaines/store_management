@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ count.number }} · Count sheet</title>
+<style>
+body{font:14px system-ui;margin:1rem;color:#111;background:white}table{width:100%;border-collapse:collapse}
+tr{break-inside:avoid}td,th{border:1px solid #777;padding:.5rem;text-align:left;overflow-wrap:anywhere}td:last-child{width:18%}
+button{padding:.65rem 1rem;cursor:pointer}thead{display:table-header-group}
+@media print{body{margin:0;font-size:10pt}button{display:none}@page{margin:14mm}}
+</style>
+</head>
+<body>
+<button onclick="window.print()">Print count sheet</button>
+<h1>Physical count · {{ count.number }}</h1>
+<p>{{ count.warehouse.store.name }} · {{ count.warehouse.name }} · Started {{ count.created_at|date:"M j, Y H:i" }}</p>
+<p>Counter _____________________ &nbsp; Date and time _____________________</p>
+<p>Signed _____________________ &nbsp; Checked by _____________________</p>
+<table><thead><tr><th>{{ count.number }} · Product / SKU</th><th>Batch / Expiry</th><th>Unit</th><th>Counted</th></tr></thead>
+<tbody>{% for item in items %}<tr><td>{{ item.variant.display_name }}<br>{{ item.variant.sku }}</td><td>{{ item.batch.batch_number|default:"—" }}{% if item.batch.expiry_date %}<br>{{ item.batch.expiry_date|date:"M j, Y" }}{% endif %}</td><td>{{ item.variant.product.base_unit.abbreviation }}</td><td></td></tr>{% endfor %}</tbody></table>
+</body></html>

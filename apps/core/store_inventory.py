@@ -32,7 +32,10 @@ PARENTS = {
     "inventory:transfer_create": "inventory:transfer_list",
 }
 ROUTES = frozenset(TOOLS) | PARENTS.keys()
-COUNT_ACTIONS = {"save": ("update",), "apply": ("update", "apply"), "cancel": ("cancel",)}
+COUNT_ACTIONS = {
+    "save": ("update",), "submit": ("update",), "approve": ("update", "apply"),
+    "return": ("update", "apply"), "cancel": ("cancel",),
+}
 
 
 TRANSFER_ACTIONS = {"request": "request", "approve": "approve", "reject": "approve", "dispatch": "dispatch",

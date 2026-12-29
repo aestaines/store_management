@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% load static ui l10n %}
+{% block title %}{{ count.number }} · Physical count{% endblock %}
+{% block heading %}{{ count.number }} <span class="badge text-bg-{% if count.status == 'pending' %}warning{% elif count.status == 'applied' %}success{% elif count.status == 'open' %}primary{% else %}secondary{% endif %}">{{ count.get_status_display }}</span>{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/physical-count.css' %}">{% endblock %}
+{% block content %}
+<section id="physical-count">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <a href="{% url 'inventory:count_list' %}">← Stock counts</a>
+    <a class="btn btn-outline-secondary" href="?sheet=1" target="_blank" rel="noopener"><i class="fa-solid fa-print"></i> Print blank count sheet</a>
+  </div>
+  <div class="card card-body mb-3">
+    <h2 class="h5">{{ count.warehouse.store.name }} · {{ count.warehouse.name }}</h2>
+    <div class="small text-body-secondary text-break">Started {{ count.created_at|date:"M j, Y H:i" }} by {{ count.created_by.username }}
+      {% if count.submitted_at %} · Submitted {{ count.submitted_at|date:"M j, Y H:i" }} by {{ count.submitted_by.username }}{% endif %}
+      {% if count.applied_at %} · Approved {{ count.applied_at|date:"M j, Y H:i" }} by {{ count.reviewed_by.username }}{% endif %}
+    </div>
+    {% if count.note %}<div class="text-break mt-2">{{ count.note }}</div>{% endif %}
+    {% if count.review_note %}<div class="alert alert-info text-break mt-2 mb-0">{{ count.reviewed_by.username }} · {{ count.review_note }}</div>{% endif %}
+    <div class="d-flex flex-wrap gap-2 mt-3">
+      {% if count.blind %}<span class="badge text-bg-info">Blind count</span>{% endif %}
+      <span class="badge text-bg-primary" id="count-progress">{{ completed }} of {{ items|length }} counted</span>
+      {% if show_expected and not editing %}<span class="badge text-bg-{% if variances %}warning{% else %}success{% endif %}">{{ variances }} with variance</span>{% endif %}
+    </div>
+    {% if editing %}<p class="small mt-2 mb-0">Enter totals in base units. Save unfinished counts, or enter zero where stock is missing. Scanning finds a row without changing its quantity.</p>
+    {% elif count.status == "pending" and not reviewing %}<p class="mt-2 mb-0">Waiting for an independent reviewer. Stock has not changed.</p>{% endif %}
+  </div>
+  {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+  {% if changed %}<div class="alert alert-warning">Stock moved since this sheet was started. Return it for a recount before posting.</div>{% endif %}
+  {% if items %}
+    <div class="d-flex gap-2 mb-2 flex-wrap">
+      <input type="search" id="count-search" class="form-control" aria-label="Find count lines" placeholder="{% if editing %}Scan barcode or {% endif %}search SKU, product or lot" autocomplete="off">
+      <select class="form-select w-auto" id="count-filter" aria-label="Filter count lines">
+        <option value="all">All lines</option>
+        {% if editing %}<option value="blank">Uncounted</option>{% endif %}
+        {% if show_expected and not editing %}<option value="variance">With variance</option>{% endif %}
+        {% if changed %}<option value="changed">Stock changed</option>{% endif %}
+      </select>
+    </div>
+    <div id="count-results" class="small text-body-secondary mb-2" role="status"></div>
+  {% endif %}
+  <form method="post" id="count-form">
+    {% csrf_token %}
+    <input type="hidden" name="workspace_revision" value="{{ revision }}">
+    <input type="hidden" name="version" value="{{ count.version }}">
+    <div class="card table-responsive">
+      <table class="table align-middle mb-0" id="count-lines">
+        <thead><tr><th>Product</th><th>Batch / Expiry</th>{% if show_expected %}<th>System quantity</th>{% endif %}<th>Counted</th>{% if show_expected and not editing %}<th>Variance</th>{% endif %}</tr></thead>
+        <tbody>{% for item in items %}
+          <tr data-variant="{{ item.variant_id }}" data-sku="{{ item.variant.sku }}" {% if show_expected and not editing and item.difference %}data-variance{% endif %} {% if item.changed %}data-changed{% endif %}>
+            <td class="text-break"><strong>{{ item.variant.display_name }}</strong><div class="small text-body-secondary">{{ item.variant.sku }} · {{ item.variant.product.base_unit.abbreviation }}</div>
+              {% if item.changed %}<span class="badge text-bg-danger">Stock changed</span>{% endif %}
+            </td>
+            <td data-label="Batch">{{ item.batch.batch_number|default:"—" }}{% if item.batch.expiry_date %} · {{ item.batch.expiry_date|date:"M j, Y" }}{% endif %}</td>
+            {% if show_expected %}<td data-label="System">{{ item.expected_quantity|qty }}</td>{% endif %}
+            <td data-label="Counted">{% if editing %}
+              <input type="number" class="form-control" aria-label="Counted {{ item.variant.sku }} {{ item.batch.batch_number }}" min="0" step="{% if item.variant.product.base_unit.allow_decimal %}0.001{% else %}1{% endif %}" name="counted_{{ item.pk }}" value="{{ item.counted_quantity|default_if_none:''|unlocalize }}">
+            {% elif item.counted_quantity != None %}{{ item.counted_quantity|qty }}{% else %}—{% endif %}</td>
+            {% if show_expected and not editing %}<td data-label="Variance">{% if item.difference == None %}—{% elif item.difference < 0 %}<span class="badge text-bg-danger">Short {{ item.difference|qty }}</span>{% elif item.difference > 0 %}<span class="badge text-bg-warning">Over +{{ item.difference|qty }}</span>{% else %}<span class="badge text-bg-success">Match</span>{% endif %}</td>{% endif %}
+          </tr>
+        {% empty %}<tr><td colspan="5">No recorded stock for this selection.</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% if reviewing %}
+      <label class="form-label mt-3 w-100">Review note (required for a recount)
+        <input class="form-control" name="remarks" maxlength="500">
+      </label>
+    {% endif %}
+    <div class="erp-actions mt-3">
+      {% if editing and items %}
+        <button class="btn btn-outline-primary" name="action" value="save"><i class="fa-solid fa-floppy-disk"></i> Save counts</button>
+        <button class="btn btn-primary" name="action" value="submit" data-confirm="Submit all counted quantities for review? This locks the sheet."><i class="fa-solid fa-paper-plane"></i> Submit for review</button>
+      {% elif reviewing %}
+        <button class="btn btn-success" name="action" value="approve" data-confirm="Approve {{ count.number }} and post all variances to inventory?" {% if changed %}disabled{% endif %}><i class="fa-solid fa-check"></i> Approve and post</button>
+        <button class="btn btn-outline-warning" name="action" value="return" data-confirm="Clear every counted quantity and refresh the balances for a new count?"><i class="fa-solid fa-rotate-left"></i> Return for recount</button>
+      {% endif %}
+    </div>
+  </form>
+  {% if can_cancel %}<form method="post" class="mt-3" data-confirm="Cancel this count? No stock will be changed.">
+    {% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ count.version }}">
+    <button class="btn btn-outline-danger" name="action" value="cancel"><i class="fa-solid fa-ban"></i> Cancel count</button>
+  </form>{% endif %}
+  {{ barcodes|json_script:"count-codes" }}
+</section>
+{% endblock %}
+{% block extra_js %}<script src="{% static 'js/physical-count.js' %}"></script>{% endblock %}
