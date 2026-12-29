@@ -188,7 +188,8 @@ def receive(po, user, lines, note="", request=None, *, branch=None):
             base_qty = _base(variant, qty, item.unit)
             base_cost = (item.unit_cost * qty / base_qty).quantize(Decimal("0.0001"))
             try:
-                batch = stock.resolve_batch(variant, line.get("batch_number", ""), line.get("expiry_date"))
+                expiry = line.get("expiry_date") if variant.product.track_expiry else None
+                batch = stock.resolve_batch(variant, line.get("batch_number", ""), expiry)
             except StockError as exc:
                 raise PurchaseError(str(exc))
             stock.update_average_cost(variant, base_qty, base_cost)

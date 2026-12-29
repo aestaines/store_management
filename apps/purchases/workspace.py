@@ -312,16 +312,30 @@ class ReceivedLine(forms.Form):
     batch = forms.CharField(required=False, max_length=60)
     expiry = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
 
+    def __init__(self, *args, product, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not product.track_batches:
+            del self.fields["batch"]
+        if not product.track_expiry:
+            del self.fields["expiry"]
+
+    def clean(self):
+        data = super().clean()
+        if data.get("quantity") and "expiry" in self.fields and "expiry" in data and data["expiry"] is None:
+            self.add_error("expiry", "Enter the expiry date printed on this lot.")
+        return data
+
 
 def receive(request, ctx):
     po = ctx["po"]
     if not po.can_receive or not po.warehouse.is_active:
         raise PermissionDenied
     data = request.POST if request.method == "POST" else None
-    rows = [(item, ReceivedLine(data, prefix=str(item.pk))) for item in ctx["items"] if item.remaining_quantity]
+    rows = [(item, ReceivedLine(data, prefix=str(item.pk), product=item.variant.product))
+            for item in ctx["items"] if item.remaining_quantity]
     if data is not None and all(line.is_valid() for item, line in rows):
-        entries = [dict(item=item, quantity=line.cleaned_data["quantity"], batch_number=line.cleaned_data["batch"],
-                        expiry_date=line.cleaned_data["expiry"]) for item, line in rows if line.cleaned_data["quantity"]]
+        entries = [dict(item=item, quantity=line.cleaned_data["quantity"], batch_number=line.cleaned_data.get("batch", ""),
+                        expiry_date=line.cleaned_data.get("expiry")) for item, line in rows if line.cleaned_data["quantity"]]
         try:
             receipt = services.receive(po, request.user, entries, note=data.get("note", ""),
                                        request=request, branch=ctx["branch"])

@@ -318,6 +318,56 @@ class PurchasingTests(TestCase):
             call_command("prepare_store_" + name, stdout=output)
             self.assertIn(expected + ", 0 changes. No grants assigned.", output.getvalue())
 
+    def test_receiving_tracks_expiry_only_for_delivered_tracked_items(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.purchases import services
+        from apps.inventory.selectors import expiring_levels
+
+        url, data = self.draft()
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        po = PurchaseOrder.objects.get()
+        services.submit(po, self.staff)
+        services.approve(po, self.owner)
+        self.allow("receipts")
+        self.allow("receipts", "receive")
+        receive = reverse("purchases:order_receive", args=[po.pk])
+        prefix = str(po.items.get().pk)
+        product = self.variant.product
+        page = self.client.get(receive)
+        self.assertNotContains(page, f'name="{prefix}-expiry"')
+        self.assertNotContains(page, f'name="{prefix}-batch"')
+        product.track_batches = True
+        product.save()
+        page = self.client.get(receive)
+        self.assertContains(page, f'name="{prefix}-batch"')
+        self.assertNotContains(page, f'name="{prefix}-expiry"')
+        expiry = timezone.localdate() + timedelta(days=10)
+        body = {**self.tokens(receive), prefix + "-quantity": "1", prefix + "-batch": "A", prefix + "-expiry": expiry.isoformat()}
+        self.assertEqual(self.client.post(receive, body).status_code, 302)
+        self.assertIsNone(StockLevel.objects.get(batch__batch_number="A").batch.expiry_date)
+        product.track_expiry = True
+        product.save()
+        self.assertContains(self.client.get(receive), f'name="{prefix}-expiry"')
+        body = {**self.tokens(receive), prefix + "-quantity": "2", prefix + "-batch": "B"}
+        self.assertContains(self.client.post(receive, body), "Enter the expiry date")
+        self.assertEqual(GoodsReceipt.objects.count(), 1)
+        body[prefix + "-expiry"] = expiry.isoformat()
+        self.assertEqual(self.client.post(receive, body).status_code, 302)
+        po.refresh_from_db()
+        self.assertEqual(po.status, "partial")
+        level = expiring_levels(warehouse_id=self.warehouse.pk).get(variant=self.variant)
+        self.assertEqual((level.quantity, level.batch.expiry_date), (2, expiry))
+        body.update(self.tokens(receive))
+        body[prefix + "-quantity"] = "1"
+        self.assertEqual(self.client.post(receive, body).status_code, 302)
+        po.refresh_from_db()
+        self.assertEqual(po.status, "received")
+        self.assertEqual(GoodsReceipt.objects.latest("pk").items.get().expiry_date, expiry)
+        level = expiring_levels(warehouse_id=self.warehouse.pk).get(variant=self.variant)
+        self.assertEqual(level.batch.expiry_date, expiry)
+        self.assertEqual(level.quantity, 3)
+
     def received(self):
         from apps.purchases import services
         url, data = self.draft()
