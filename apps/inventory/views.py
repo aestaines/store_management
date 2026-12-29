@@ -841,7 +841,7 @@ def _expiry_report_data(request):
 
     stores, store_id, warehouses, warehouse_id = _inventory_filters(request)
     status = request.GET.get("status", "30")
-    if status not in {"expired", "7", "30", "60", "90", "all"}:
+    if status not in {"quarantine", "expired", "7", "30", "60", "90", "all"}:
         status = "30"
 
     # Load all dated, positive-quantity batches in the authorized location scope.
@@ -885,7 +885,9 @@ def _expiry_report_data(request):
         ("Expiring in 30 days", sum(0 <= row.days_left <= 30 for row in rows), "fa-calendar-days", "info"),
     ]
 
-    if status == "expired":
+    if status == "quarantine":
+        filtered = [row for row in rows if row.quarantined > 0]
+    elif status == "expired":
         filtered = [row for row in rows if row.days_left < 0]
     elif status == "all":
         filtered = [row for row in rows if row.days_left >= 0]

@@ -4,7 +4,7 @@ from decimal import Decimal
 from itertools import groupby
 
 from django.db import IntegrityError, transaction
-from django.db.models import Q, Sum
+from django.db.models import F, Q, Sum
 from django.utils import timezone
 
 from apps.audit_logs import services as audit
@@ -75,7 +75,7 @@ def _lock_level(warehouse, variant, batch):
 
 
 def post_movement(*, warehouse, variant, quantity, movement_type, batch=None, unit_cost=None, user=None,
-                  reference_type="", reference_id="", reference_label="", note="", allow_negative=None):
+                  reference_type="", reference_id="", reference_label="", note="", allow_negative=None, from_quarantine=False):
     """Change stock by a signed `quantity` (base unit) and write the matching ledger row."""
     quantity = q3(quantity)
     if quantity == 0:
@@ -86,10 +86,19 @@ def post_movement(*, warehouse, variant, quantity, movement_type, batch=None, un
         if allow_negative is None:
             allow_negative = warehouse.store.allow_negative_stock
         new_balance = level.quantity + quantity
+        if from_quarantine:
+            if quantity >= 0 or movement_type not in (Type.EXPIRED, Type.ADJUSTMENT, Type.SUPPLIER_RETURN):
+                raise StockError("Invalid quarantine disposition.")
+            if -quantity > level.quarantined:
+                raise StockError("The selected batch does not have enough quarantined units.")
+            level.quarantined += quantity
+            level.quarantine_version += 1
+        elif level.quarantined and new_balance < level.quarantined:
+            raise StockError("This would use quarantined stock. Review the batch first.")
         if new_balance < 0 and not allow_negative:
             raise InsufficientStock(variant, level.quantity, -quantity)
         level.quantity = new_balance
-        level.save(update_fields=["quantity", "updated_at"])
+        level.save(update_fields=["quantity", "updated_at", "quarantined", "quarantine_version"])
         return StockMovement.objects.create(
             warehouse=warehouse, variant=variant, batch=batch, movement_type=movement_type, quantity=quantity,
             balance_after=new_balance, unit_cost=unit_cost, reference_type=reference_type,
@@ -110,7 +119,11 @@ def sellable_on_hand(variant, warehouse, today=None):
     today = today or timezone.localdate()
     qs = StockLevel.objects.filter(matching_stock(), variant=variant, warehouse=warehouse).filter(
         Q(batch__isnull=True) | Q(batch__expiry_date__isnull=True) | Q(batch__expiry_date__gte=today))
-    return qs.aggregate(t=Sum("quantity"))["t"] or Decimal("0")
+    return qs.aggregate(t=Sum(F("quantity") - F("quarantined")))["t"] or Decimal("0")
+
+
+def has_quarantine(variant, warehouse):
+    return StockLevel.objects.filter(variant=variant, warehouse=warehouse, quarantined__gt=0).exists()
 
 
 def reserved_quantity(variant, warehouse, exclude_hold=None):
@@ -171,6 +184,12 @@ def allocate(variant, warehouse, quantity, *, allow_negative=False, include_expi
     today = timezone.localdate()
     levels = list(StockLevel.objects.select_for_update().filter(
         matching_stock(), warehouse=warehouse, variant=variant, quantity__gt=0).select_related("batch"))
+    # A shortage must not turn into an unbatched negative sale while a lot is isolated.
+    if any(level.quarantined for level in levels):
+        allow_negative = False
+        for level in levels:
+            level.quantity -= level.quarantined
+        levels = [level for level in levels if level.quantity > 0]
     if not include_expired:
         levels = [l for l in levels if not (l.batch and l.batch.expiry_date and l.batch.expiry_date < today)]
     levels.sort(key=_expiry)

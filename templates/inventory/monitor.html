@@ -35,12 +35,13 @@
       <tr><td><a href="{% url 'inventory:transfer_detail' t.pk %}">{{ t }}</a></td><td>{{ t.created_at|date:"M j, Y H:i" }}</td><td>{{ t.from_warehouse.store.name }} · {{ t.from_warehouse.name }}</td><td>{{ t.to_warehouse.store.name }} · {{ t.to_warehouse.name }}</td><td>{% if t.status == "in_transit" %}In transit{% elif t.status == "discrepancy" %}Shortage reported{% else %}{{ t.status|title }}{% endif %}</td></tr>
     {% empty %}<tr><td colspan="5" class="text-center py-4">No pending transfers.</td></tr>{% endfor %}</tbody>
   </table></div>
-{% elif tab == "expired" or tab == "soon" %}
-  <p class="small text-body-secondary">Positive balances by lot and location. Items expiring today remain sellable today.</p>
+{% elif tab == "expired" or tab == "soon" or tab == "quarantine" %}
+  <p class="small text-body-secondary">On hand includes quarantined units. Quarantined and expired units are unavailable at POS.</p>
   <div class="table-responsive"><table class="table align-middle">
     <thead><tr><th>Expiry</th><th>Product</th><th>Batch</th><th>Location</th><th class="text-end">On hand</th>{% if lot_rights %}<th>Action</th>{% endif %}</tr></thead>
     <tbody>{% for lot in page_obj %}
-      <tr><td>{{ lot.batch.expiry_date|date:"M j, Y" }}</td><td>{{ lot.variant.display_name }} · {{ lot.variant.sku }}</td><td>{{ lot.batch.batch_number }}</td><td>{{ lot.warehouse.name }}</td><td class="text-end">{{ lot.quantity|floatformat:"-3" }} {{ lot.variant.product.base_unit.abbreviation }}</td>
+      <tr><td>{{ lot.batch.expiry_date|date:"M j, Y" }}</td><td>{{ lot.variant.display_name }} · {{ lot.variant.sku }}</td><td>{{ lot.batch.batch_number }}</td><td>{{ lot.warehouse.name }}</td><td class="text-end">{{ lot.quantity|floatformat:"-3" }} {{ lot.variant.product.base_unit.abbreviation }}
+        {% if lot.quarantined %}<div><span class="badge text-bg-warning">{{ lot.quarantined|floatformat:"-3" }} quarantined</span></div>{% endif %}</td>
         {% if lot_rights %}<td>{% include "inventory/_lot_action.html" with lot_id=lot.pk %}</td>{% endif %}</tr>
     {% empty %}<tr><td colspan="5" class="text-center py-4">No matching lots.</td></tr>{% endfor %}</tbody>
   </table></div>

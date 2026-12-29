@@ -298,6 +298,52 @@ class StoreInventoryTests(TestCase):
         return dict(store=self.branch.pk, warehouse=self.warehouse.pk, token=page.context["token"],
                     workspace_revision=self.client.session[KEY]["revision"], quantity="2", note="Shelf check")
 
+    def test_quarantine_release_permissions_replay_and_held_stock(self):
+        from apps.inventory import services
+        from apps.inventory.models import StockReservation, StockMovement
+        self.grant_tool("inventory:expiry")
+        self.grant_tool("adj_request")
+        level = self.dated_lot(3, quantity=5)
+        url = reverse("inventory:adjust") + f"?lot={level.pk}&quarantine=manage"
+        self.assertEqual(self.client.get(url + "&mode=request").status_code, 403)
+        self.grant_tool("inventory:adjust")
+        data = dict(self.lot_data(url), action="isolate")
+        hold = StockReservation.objects.create(variant=self.variant, warehouse=self.warehouse, quantity=7,
+                                               reference_type="hold", reference_id="1")
+        self.assertContains(self.client.post(url, data), "reserved for held sales")
+        hold.delete()
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertContains(self.client.post(url, data), "batch changed")
+        level.refresh_from_db()
+        self.assertEqual((level.quantity, level.quarantined), (5, 2))
+        self.assertEqual(services.available_for_sale(self.variant, self.warehouse), 6)
+        self.assertContains(self.client.get(self.url, {"monitor": "quarantine"}), "LOT-3")
+        self.assertContains(self.client.get(reverse("inventory:expiry"), {"status": "quarantine"}), "LOT-3")
+        data = dict(self.lot_data(url), action="release", quantity="1")
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        level.refresh_from_db()
+        self.assertEqual((level.quantity, level.quarantined), (5, 1))
+        self.assertFalse(StockMovement.objects.filter(batch=level.batch).exists())
+
+    def test_quarantine_expired_disposal_needs_current_approval(self):
+        from apps.inventory.models import StockAdjustment, StockMovement
+        for key in ("inventory:expiry", "inventory:adjust", "adj_request"):
+            self.grant_tool(key)
+        level = self.dated_lot(-2)
+        url = reverse("inventory:adjust") + f"?lot={level.pk}"
+        manage = url + "&quarantine=manage"
+        self.assertEqual(self.client.post(manage, dict(self.lot_data(manage), action="isolate")).status_code, 302)
+        self.assertContains(self.client.post(manage, dict(self.lot_data(manage), action="release")), "cannot be released")
+        self.assertContains(self.client.post(url, dict(self.lot_data(url), quantity="3")), "Exceeds")
+        send = url + "&mode=request&source=quarantine"
+        self.assertEqual(self.client.post(send, dict(self.lot_data(send), intent="submit")).status_code, 302)
+        doc = StockAdjustment.objects.get()
+        self.login_branch(self.owner, self.branch)
+        self.assertEqual(self.decision(doc, "approve").status_code, 302)
+        level.refresh_from_db()
+        self.assertEqual((level.quantity, level.quarantined), (2, 0))
+        self.assertEqual(StockMovement.objects.get(batch=level.batch).movement_type, "expired")
+
     def test_lot_pullout_never_spills_into_another_batch(self):
         from apps.inventory.models import StockAdjustment, StockMovement
         old = self.dated_lot(-1)

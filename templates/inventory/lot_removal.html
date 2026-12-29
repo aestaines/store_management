@@ -11,12 +11,18 @@
     <span class="badge text-bg-{% if days < 0 %}danger{% else %}warning{% endif %}">{{ level.batch.expiry_date|date:"M j, Y" }} · {% if days < 0 %}Expired{% elif days == 0 %}Expires today{% else %}{{ days }} days left{% endif %}</span>
     <span class="badge text-bg-primary">{{ level.quantity|qty }} {{ level.variant.product.base_unit.abbreviation }} on hand</span>
   </div>
+  {% if level.quarantined %}
+    <p><span class="badge text-bg-warning">{{ level.quarantined|qty }} quarantined</span>
+      {% if quarantined %}Removing from quarantine.{% else %}{{ available|qty }} outside quarantine.{% endif %}
+      <a href="?lot={{ level.pk }}{% if requesting %}&amp;mode=request{% endif %}{% if not quarantined %}&amp;source=quarantine{% endif %}">{% if quarantined %}Use regular stock{% else %}Use quarantined stock{% endif %}</a>
+    </p>
+  {% endif %}
   <div class="alert alert-{% if requesting %}info{% else %}warning{% endif %}">
     {% if requesting %}Stock will decrease only after independent approval.{% else %}Posting immediately reduces inventory for this batch only.{% endif %}
     {% if days >= 0 %}This records an early removal. Use a transfer if you are moving the goods to another location.{% endif %}
   </div>
-  {% if rights.request and not requesting %}<a class="mb-3" href="?mode=request&amp;lot={{ level.pk }}">Request approval instead</a>{% endif %}
-  <form method="post" {% if not requesting %}data-confirm="Deduct the entered quantity from batch {{ level.batch.batch_number }} now?"{% endif %}>
+  {% if rights.request and not requesting %}<a class="mb-3" href="?mode=request&amp;lot={{ level.pk }}{% if quarantined %}&amp;source=quarantine{% endif %}">Request approval instead</a>{% endif %}
+  {% if available > 0 %}<form method="post" {% if not requesting %}data-confirm="Deduct the entered quantity from batch {{ level.batch.batch_number }} now?"{% endif %}>
     {% csrf_token %}
     <input type="hidden" name="workspace_revision" value="{{ revision }}">
     <input type="hidden" name="store" value="{{ level.warehouse.store_id }}">
@@ -31,6 +37,6 @@
       {% if requesting %}<button class="btn btn-primary"><i class="fa-solid fa-paper-plane"></i> Submit for approval</button>
       {% else %}<button class="btn btn-danger"><i class="fa-solid fa-box-open"></i> Deduct from this batch</button>{% endif %}
     </div>
-  </form>
+  </form>{% else %}<p>No units remain in this stock selection.</p>{% endif %}
 </section>
 {% endblock %}

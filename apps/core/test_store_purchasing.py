@@ -388,6 +388,32 @@ class PurchasingTests(TestCase):
         po.refresh_from_db()
         return po
 
+    def test_quarantined_supplier_return_uses_selected_receipt(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.purchases import services
+        url, data = self.draft()
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        po = PurchaseOrder.objects.get()
+        services.submit(po, self.staff)
+        services.approve(po, self.owner)
+        product = self.variant.product
+        product.track_expiry = True
+        product.save()
+        services.receive(po, self.staff, [{"item": po.items.get(), "quantity": 4,
+                         "batch_number": "RET-1", "expiry_date": timezone.localdate() + timedelta(days=2)}])
+        level = StockLevel.objects.get(variant=self.variant, batch__batch_number="RET-1")
+        level.quarantined = 3
+        level.save()
+        self.allow("returns")
+        self.allow("returns", "create")
+        send = reverse("purchases:return_create") + f"?order={po.pk}"
+        body = dict(self.tokens(send), line=f"{po.items.get().pk}-{level.batch_id}", quantity="2", reason="Return")
+        self.assertContains(self.client.post(send, body), "quarantined stock")
+        self.assertEqual(self.client.post(send, dict(body, source="quarantine")).status_code, 302)
+        level.refresh_from_db()
+        self.assertEqual((level.quantity, level.quarantined), (2, 1))
+
     def test_order_credit_payment_and_replay(self):
         from decimal import Decimal
         from apps.purchases.models import PurchaseReturn, PurchasePayment

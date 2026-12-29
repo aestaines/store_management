@@ -69,6 +69,7 @@
         </select>
         <label class="form-label small fw-semibold" for="expiryStatus">Expiry period</label>
         <select class="form-select" id="expiryStatus" name="status">
+          <option value="quarantine" {% if status == 'quarantine' %}selected{% endif %}>Quarantined</option>
           <option value="expired" {% if status == 'expired' %}selected{% endif %}>Already expired</option>
           <option value="7" {% if status == '7' %}selected{% endif %}>Next 7 days</option>
           <option value="30" {% if status == '30' %}selected{% endif %}>Next 30 days</option>
@@ -148,6 +149,7 @@
             <div class="fw-bold">{{ row.quantity|floatformat:3 }} <span class="text-muted fw-normal small">{{ row.variant.product.base_unit.abbreviation }}</span></div>
           </div>
         </div>
+        {% if row.quarantined %}<div><span class="badge text-bg-warning">{{ row.quarantined|floatformat:"-3" }} {{ row.variant.product.base_unit.abbreviation }} quarantined</span></div>{% endif %}
         {% if lot_rights %}<div class="mt-2">{% include "inventory/_lot_action.html" with lot_id=row.pk days=row.days_left %}</div>{% endif %}
         <div class="expiry-countdown mt-3 {% if row.days_left < 0 %}is-expired{% elif row.days_left <= 7 %}is-urgent{% elif row.days_left <= 30 %}is-soon{% else %}is-upcoming{% endif %}">
           {% if row.days_left < 0 %}

@@ -38,7 +38,7 @@
         <tbody>{% for line in doc.lines %}<tr>
           <td>{{ line.name }}<br><small>{{ line.sku }}</small></td><td>{% if line.target and line.action == "remove" %}Pull-out{% else %}{{ line.action|capfirst }}{% endif %}</td>
           <td class="text-nowrap">{{ line.quantity }} {{ line.unit }}</td>
-          <td>{{ line.batch_number|default:"—" }} {{ line.expiry_date }}</td><td class="text-break">{{ line.note }}</td>
+          <td>{% if line.target.quarantine_version != None %}<span class="badge text-bg-warning">Quarantine</span>{% endif %} {{ line.batch_number|default:"—" }} {{ line.expiry_date }}</td><td class="text-break">{{ line.note }}</td>
         </tr>{% endfor %}</tbody>
       </table>
     </div>

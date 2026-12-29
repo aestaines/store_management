@@ -37,6 +37,7 @@
   {% for row, level_id in display_rows %}<tr>{% for cell in row %}<td>
       {% if report.slug == 'expiring' and forloop.counter == 6 %}
         <span class="badge text-bg-{% if cell < 0 %}danger{% elif cell <= 7 %}warning{% else %}info{% endif %}">{% if cell < 0 %}Expired {{ cell|cut:"-" }} day{{ cell|cut:"-"|pluralize }} ago{% elif cell == 0 %}Expires today{% else %}{{ cell }} day{{ cell|pluralize }}{% endif %}</span>
+      {% elif report.slug == "expiring" and forloop.counter == 9 and cell %}<span class="badge text-bg-warning">{{ cell|cellfmt }}</span>
       {% else %}{{ cell|cellfmt }}{% endif %}
     </td>{% endfor %}
     {% if lot_rights %}<td class="d-print-none">{% include "inventory/_lot_action.html" with lot_id=level_id days=row.5 %}</td>{% endif %}

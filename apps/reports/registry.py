@@ -265,11 +265,11 @@ def expiring_report(scope, start, end, params):
     if getattr(scope, "reviewed_reports", False):
         levels = levels.filter(variant__in=_inventory_variants(scope))
     rows = [[l.variant.sku, l.variant.display_name, l.warehouse.name, l.batch.batch_number, l.batch.expiry_date,
-             (l.batch.expiry_date - today).days, l.quantity, l.variant.product.base_unit.abbreviation]
+             (l.batch.expiry_date - today).days, l.quantity, l.variant.product.base_unit.abbreviation, l.quarantined]
             for l in levels]
-    return ReportData(["SKU", "Product", "Location", "Batch", "Expiry date", "Days left", "Quantity", "Unit"], rows,
+    return ReportData(["SKU", "Product", "Location", "Batch", "Expiry date", "Days left", "On hand", "Unit", "Quarantined"], rows,
                       summary=[("Batches", len(rows))], level_ids=[level.pk for level in levels],
-                      note="Items expiring today remain sellable today. Negative days in exports indicate expired batches.")
+                      note="On hand includes quarantined units. Only units outside quarantine are eligible for sale on the expiry date. Negative days in exports indicate expired batches.")
 
 
 # =================================================================== purchase reports

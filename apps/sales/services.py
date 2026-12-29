@@ -625,7 +625,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
     for p in prepared:
         variant = p["variant"]
 
-        if store.allow_negative_stock:
+        if store.allow_negative_stock and not stock.has_quarantine(variant, warehouse):
             continue
 
         sellable = stock.sellable_on_hand(variant, warehouse)
@@ -808,7 +808,7 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
                 raise SaleError(str(exc))
             if base <= 0:
                 raise SaleError("Quantities must be greater than zero.")
-            if not store.allow_negative_stock:
+            if not store.allow_negative_stock or stock.has_quarantine(v, warehouse):
                 available = stock.available_for_sale(v, warehouse)
                 if available < base:
                     raise InsufficientStock(v, available, base)

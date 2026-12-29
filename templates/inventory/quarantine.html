@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Batch quarantine{% endblock %}
+{% block heading %}Batch quarantine{% endblock %}
+{% block content %}
+<section class="card card-body mx-auto" style="max-width:42rem">
+  <h2 class="h5">{{ level.variant.display_name }}</h2>
+  <p>{{ level.variant.sku }} · {{ level.warehouse.store.name }} · {{ level.warehouse.name }}</p>
+  <div class="d-flex gap-2 flex-wrap mb-3">
+    <span class="badge text-bg-info">Batch {{ level.batch.batch_number }}</span>
+    <span class="badge text-bg-{% if expired %}danger{% else %}secondary{% endif %}">{{ level.batch.expiry_date|date:"M j, Y" }}</span>
+  </div>
+  <dl class="row">
+    <dt class="col-7">On hand</dt><dd class="col-5 text-end">{{ level.quantity|qty }} {{ level.variant.product.base_unit.abbreviation }}</dd>
+    <dt class="col-7">Outside quarantine</dt><dd class="col-5 text-end">{{ free|qty }}</dd>
+    <dt class="col-7">Quarantined</dt><dd class="col-5 text-end"><span class="badge text-bg-warning">{{ level.quarantined|qty }}</span></dd>
+  </dl>
+  <p class="alert alert-info">Set the units aside physically. Quarantine blocks sales and transfers while keeping the units in stock. {% if expired %}This batch is expired and cannot be released for sale.{% endif %}</p>
+  {% if free or level.quarantined and not expired %}
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="workspace_revision" value="{{ revision }}">
+    <input type="hidden" name="store" value="{{ level.warehouse.store_id }}">
+    <input type="hidden" name="warehouse" value="{{ level.warehouse_id }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    {{ form.non_field_errors }}
+    <label class="form-label w-100">Quantity to change ({{ level.variant.product.base_unit.abbreviation }}){{ form.quantity }}</label>{{ form.quantity.errors }}
+    <label class="form-label w-100">Reason{{ form.note }}</label>{{ form.note.errors }}
+    <div class="erp-actions mt-2">
+      {% if free %}<button class="btn btn-warning" name="action" value="isolate" data-confirm="Quarantine these units and block sale?"><i class="fa-solid fa-lock"></i> Quarantine units</button>{% endif %}
+      {% if level.quarantined and not expired %}<button class="btn btn-success" name="action" value="release" data-confirm="Release these units for sale?"><i class="fa-solid fa-unlock"></i> Release for sale</button>{% endif %}
+    </div>
+  </form>
+  {% endif %}
+  <div class="d-flex gap-3 flex-wrap mt-3">
+    <a href="{% url 'inventory:expiry' %}?status=quarantine">Quarantined batches</a>
+    {% if level.quarantined %}<a href="?lot={{ level.pk }}&amp;source=quarantine">Remove quarantined units</a>{% endif %}
+  </div>
+  {% if level.quarantined %}<p class="small text-body-secondary mt-2">For supplier credit, open Purchase returns and select the original order, batch and quarantined stock.</p>{% endif %}
+</section>
+{% endblock %}

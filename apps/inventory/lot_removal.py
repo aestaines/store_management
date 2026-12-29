@@ -35,15 +35,18 @@ def levels():
 def post(location, data, target, key, user):
     variant = data["variant"]
     level = levels().select_for_update().filter(pk=target["level"], warehouse=location, variant=variant).first()
-    if not level or identity(level) != target or level.lot_key != level.batch_id:
+    quarantined = "quarantine_version" in target
+    if not level or identity(level) != {k: v for k, v in target.items() if k != "quarantine_version"} or level.lot_key != level.batch_id:
         raise services.StockError("This batch changed. Check expiration tracking and start a new adjustment.")
     expired = level.batch.expiry_date < timezone.localdate()
     if data["action"] != ("expired" if expired else "remove"):
         raise services.StockError("The expiry status changed. Start a new adjustment for this batch.")
     qty = data["quantity"]
-    if qty > level.quantity:
+    if quarantined and target["quarantine_version"] != level.quarantine_version:
+        raise services.StockError("Quarantine changed. Review the batch and start a new request.")
+    if qty > (level.quarantined if quarantined else level.quantity - level.quarantined):
         raise services.StockError("The selected batch no longer has enough stock. Check its balance.")
-    if not expired and services.reserved_quantity(variant, location) > max(
+    if not quarantined and not expired and services.reserved_quantity(variant, location) > max(
             0, services.sellable_on_hand(variant, location) - qty):
         raise services.StockError("This removal would use reserved stock. Review held sales first.")
     services.post_movement(
@@ -51,7 +54,9 @@ def post(location, data, target, key, user):
         movement_type=StockMovement.Type.EXPIRED if expired else StockMovement.Type.ADJUSTMENT,
         unit_cost=variant.cost_price, reference_type="stock_adjustment", reference_id=key,
         reference_label=f"ADJ-{key[:10]}", allow_negative=False,
-        note=("Expired · " if expired else "Pull-out · ") + data["note"],
+        from_quarantine=quarantined,
+        note=(("Quarantine · " if quarantined else "") +
+              ("Expired · " if expired else "Pull-out · ") + data["note"])[:255],
     )
 
 
@@ -73,12 +78,21 @@ def page(request, workspace, header):
     items = header.fields["variant"].queryset
     level = get_object_or_404(levels(), pk=pk, warehouse__in=header.fields["warehouse"].queryset,
                               variant__in=items)
+    if "quarantine" in request.GET:
+        from .quarantine import page as manage
+        return manage(request, workspace, level)
+    if "source" in request.GET and request.GET.getlist("source") != ["quarantine"]:
+        raise PermissionDenied
+    quarantined = "source" in request.GET
+    available = level.quarantined if quarantined else level.quantity - level.quarantined
     today = timezone.localdate()
     days = (level.batch.expiry_date - today).days
     target = identity(level)
+    if quarantined:
+        target["quarantine_version"] = level.quarantine_version
     token = signing.dumps([target, days < 0, uuid4().hex], salt="lot-removal")
     form = RemovalForm(request.POST or None)
-    form.fields["quantity"].widget.attrs.update(max=level.quantity,
+    form.fields["quantity"].widget.attrs.update(max=available,
         step="0.001" if level.variant.product.base_unit.allow_decimal else "1")
     if request.method == "POST":
         token = request.POST.get("token", "")
@@ -96,7 +110,7 @@ def page(request, workspace, header):
             qty = form.cleaned_data["quantity"]
             line = Line(dict(variant=level.variant_id, action="expired" if days < 0 else "remove",
                              quantity=qty, note=form.cleaned_data["note"]), items=items)
-            if qty > level.quantity:
+            if qty > available:
                 form.add_error("quantity", "Exceeds the quantity in this batch.")
             elif not line.is_valid():
                 form.add_error("quantity", "Enter a whole number for this unit.")
@@ -111,5 +125,5 @@ def page(request, workspace, header):
                     return redirect(adjustment_review.history_url())
     return render(request, "inventory/lot_removal.html", {
         "level": level, "days": days, "token": token, "form": form, "revision": workspace.revision,
-        "requesting": requesting, "rights": rights,
+        "quarantined": quarantined, "available": available, "requesting": requesting, "rights": rights,
     })

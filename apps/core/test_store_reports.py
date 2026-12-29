@@ -157,7 +157,7 @@ class StoreReportsTests(TestCase):
                                       ("Later", 31, self.warehouse), ("Sibling", 1, self.sibling_warehouse)):
             batch = Batch.objects.create(variant=self.variant, batch_number=label,
                                          expiry_date=today + timedelta(days=days))
-            StockLevel.objects.create(warehouse=location, variant=self.variant, batch=batch, quantity=1)
+            StockLevel.objects.create(warehouse=location, variant=self.variant, batch=batch, quantity=1, quarantined=int(days == 30))
         url = reverse("reports:report", args=["expiring"])
         self.allow("expiring")
         self.assertEqual(self.client.get(url).status_code, 403)
@@ -169,6 +169,8 @@ class StoreReportsTests(TestCase):
         response = self.client.get(url, {"days": "30"})
         self.assertContains(response, "Write off expired batch")
         self.assertContains(response, "Pull out batch")
+        self.assertContains(response, "Manage quarantine")
+        self.assertEqual([row[8] for row in data.rows], [0, 1])
         for level_id in data.level_ids:
             self.assertContains(response, reverse("inventory:adjust") + "?lot=" + str(level_id))
         self.assertEqual(self.client.get(url, {"days": "31"}).status_code, 403)

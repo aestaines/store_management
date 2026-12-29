@@ -153,3 +153,13 @@ In **Reports → Expiring products**, **Inventory → Expiration tracking** or t
 - A pull-out reduces inventory. Use a stock transfer for a location change and a purchase return for a supplier return.
 
 The batch actions require expiration viewing and either direct stock adjustment or adjustment request access. Users with both can choose **Request approval instead**. Requests do not reserve or deduct stock. Approval rechecks the lot, quantity, expiry status and held stock before posting. Find the record by batch number in **Stock adjustment history**. The ordinary adjustment worksheet continues to allocate removals automatically.
+
+### Batch quarantine
+
+Apply `python manage.py migrate inventory` through `0005_batch_quarantine` before restarting the app. Existing batches start with zero units in quarantine.
+
+1. Open Expiring products, Expiration tracking or the Inventory monitor. Choose **Manage quarantine** for the exact SKU, location and dated batch. This requires expiration tracking access and direct stock adjustment permission in the current branch.
+2. Set aside the physical units, enter their quantity in base units and give a reason. Quarantine and release are audited. They preserve the physical count and stock value. Include isolated units when counting the warehouse. Sale, hold and automatic transfer allocation exclude these units. Negative stock cannot override the limit while this SKU has quarantined stock in the location.
+3. Review **Quarantined** in Expiration tracking. Release only eligible units. A batch may be released on its expiry date but never afterward.
+4. For disposal, choose **Remove quarantined units** or **Use quarantined stock** on a batch adjustment. Submit for approval where applicable. If quarantine changes before approval, review the balance and create a fresh request.
+5. For supplier credit, use Purchase returns with the original order and batch. Choose **Quarantined stock in this batch**. Enter the return in purchase units and compare with the isolated balance shown in base units. A return or disposal reduces both the physical and quarantined quantities.

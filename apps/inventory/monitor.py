@@ -3,7 +3,7 @@ from datetime import timedelta
 from decimal import Decimal, ROUND_CEILING
 
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q, Sum
+from django.db.models import F, Q, Sum
 from django.shortcuts import render
 from django.utils import timezone
 
@@ -18,9 +18,9 @@ COVER = 14
 ZERO = Decimal(0)
 
 
-def quantities(rows):
+def quantities(rows, amount="quantity"):
     return dict(rows.order_by().values("variant_id").annotate(
-        amount=Sum("quantity")).values_list("variant_id", "amount"))
+        amount=Sum(amount)).values_list("variant_id", "amount"))
 
 
 def suggestion(available, reorder, minimum, sold, fractional):
@@ -31,7 +31,8 @@ def suggestion(available, reorder, minimum, sold, fractional):
 
 
 def stock_rows(variants, scope, levels, movement, today):
-    usable = quantities(levels.filter(Q(batch__expiry_date__isnull=True) | Q(batch__expiry_date__gte=today)))
+    usable = quantities(levels.filter(Q(batch__expiry_date__isnull=True) | Q(batch__expiry_date__gte=today)),
+                        F("quantity") - F("quarantined"))
     reserved = quantities(StockReservation.objects.filter(warehouse__in=scope, variant__in=variants))
     flows = {}
     if movement:
@@ -69,7 +70,7 @@ def dashboard(request, branch, variants, warehouses, scope, warehouse_id, transf
     if movement:
         labels.update(fast="Fastest moving", slow="Slowest moving")
     if expiry:
-        labels.update(expired="Expired lots", soon="Expiring in 30 days")
+        labels.update(expired="Expired lots", soon="Expiring in 30 days", quarantine="Quarantined")
     if transfer:
         labels["pending"] = "Pending transfers"
     if tab not in labels:
@@ -106,7 +107,8 @@ def dashboard(request, branch, variants, warehouses, scope, warehouse_id, transf
 
     if expiry:
         lots = levels.filter(quantity__gt=0, batch__expiry_date__lte=today + timedelta(days=30))
-        for key, query in (("expired", lots.filter(batch__expiry_date__lt=today)),
+        for key, query in (("quarantine", levels.filter(quarantined__gt=0)),
+                           ("expired", lots.filter(batch__expiry_date__lt=today)),
                            ("soon", lots.filter(batch__expiry_date__gte=today))):
             counts[key] = query.count()
             if tab == key:
@@ -121,7 +123,7 @@ def dashboard(request, branch, variants, warehouses, scope, warehouse_id, transf
         if tab == "pending":
             rows = pending.order_by("-created_at", "-pk")
     paging = listing_pagination(request, rows)
-    if tab not in ("expired", "soon", "pending"):
+    if tab not in ("expired", "soon", "pending", "quarantine"):
         page = paging["page_obj"]
         products = variants.select_related("product__base_unit").defer("cost_price").in_bulk(
             [r["pk"] for r in page])
@@ -130,7 +132,7 @@ def dashboard(request, branch, variants, warehouses, scope, warehouse_id, transf
     from .lot_removal import access
     from apps.purchases.planning import allowed
     return render(request, "inventory/monitor.html", {
-        "lot_rights": access(request.user, workspace) if tab in ("soon", "expired") else {},
+        "lot_rights": access(request.user, workspace) if tab in ("soon", "expired", "quarantine") else {},
         "can_plan": allowed(request.user, workspace),
         "title": "Inventory monitor", "branch": branch,
         "warehouses": warehouses, "selected": warehouse_id, "q": q, "tab": tab, "movement": movement,

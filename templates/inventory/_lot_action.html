@@ -3,3 +3,8 @@
    title="{% if not lot_rights.direct %}Request adjustment · {% endif %}{% if days < 0 or tab == 'expired' %}Write off expired batch{% else %}Pull out batch{% endif %}">
   {% if days < 0 or tab == 'expired' %}<i class="fa-solid fa-calendar-xmark"></i> Write off expired batch{% else %}<i class="fa-solid fa-box-open"></i> Pull out batch{% endif %}
 </a>
+{% if lot_rights.direct %}
+<a class="btn btn-sm btn-outline-secondary" href="{% url 'inventory:adjust' %}?lot={{ lot_id }}&amp;quarantine=manage" title="Manage quarantine">
+  <i class="fa-solid fa-lock"></i> Manage quarantine
+</a>
+{% endif %}

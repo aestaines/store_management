@@ -7,7 +7,7 @@ from django.db import transaction
 
 from apps.audit_logs import services as audit
 from apps.inventory import services as stock
-from apps.inventory.models import StockMovement
+from apps.inventory.models import StockLevel, StockMovement
 from .models import GoodsReceiptItem, PurchaseReturn, PurchaseReturnItem
 from .services import PurchaseError, money
 
@@ -29,7 +29,7 @@ def returnable(po):
         key = (movement.variant_id, movement.batch_id)
         remaining[key] += movement.quantity
         lots[key] = movement.batch
-    items = list(po.items.select_related("unit", "variant__product"))
+    items = list(po.items.select_related("unit", "variant__product__base_unit"))
     returned = defaultdict(Decimal)
     for entry in PurchaseReturnItem.objects.filter(purchase_return__in=returns):
         returned[entry.variant_id] += entry.quantity
@@ -40,6 +40,9 @@ def returnable(po):
         factor = delivery.base_quantity / delivery.quantity
         if factors.setdefault(delivery.po_item_id, factor) != factor:
             raise PurchaseError("Review inconsistent purchase unit conversions before returning goods.")
+    isolated = {(v, b): q for v, b, q in StockLevel.objects.filter(
+        warehouse=po.warehouse, variant_id__in=[item.variant_id for item in items],
+        quarantined__gt=0).values_list("variant_id", "batch_id", "quarantined")}
     rows = {}
     for item in items:
         left = item.received_quantity - returned[item.variant_id]
@@ -58,7 +61,8 @@ def returnable(po):
             quantity = stock.q3(base / factor)
             accounted += quantity
             rows[f"{item.pk}-{batch_id or 0}"] = dict(item=item, batch=batch, factor=factor,
-                                                       quantity=quantity, base=base)
+                                                       quantity=quantity, base=base,
+                                                       quarantined=isolated.get((variant_id, batch_id), 0))
         if accounted != left:
             raise PurchaseError("Received quantities and stock movements do not reconcile.")
     return rows
@@ -99,13 +103,14 @@ def post_credit(po, rows, request):
     ret.save(update_fields=["number"])
     PurchaseReturnItem.objects.create(purchase_return=ret, variant=item.variant, quantity=qty, unit=item.unit,
                                       base_quantity=base, unit_cost=unit_cost)
-    stock.post_movement(warehouse=po.warehouse, variant=item.variant, batch=row["batch"], quantity=-base,
+    quarantined = request.POST.get("source") == "quarantine"
+    stock.post_movement(warehouse=po.warehouse, from_quarantine=quarantined, variant=item.variant, batch=row["batch"], quantity=-base,
                         movement_type=StockMovement.Type.SUPPLIER_RETURN, user=request.user,
                         unit_cost=item.variant.cost_price, reference_type="purchase_return",
                         reference_id=ret.pk, reference_label=ret.number, note=reason, allow_negative=False)
     if stock.available_for_sale(item.variant, po.warehouse) < 0:
         raise PurchaseError("This return would leave insufficient stock for existing reservations.")
     audit.record(audit.Action.PURCHASE, "purchases", request=request, instance=ret,
-                 new={"order": po.number, "credit": credit, "quantity": qty},
+                 new={"order": po.number, "credit": credit, "quantity": qty, "quarantined": quarantined},
                  message=f"Supplier credit recorded for {po.number}")
     return ret

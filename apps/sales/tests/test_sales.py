@@ -531,6 +531,26 @@ class StockEffectTests(SalesBase):
         self.assertEqual([(a.batch.batch_number, a.base_quantity) for a in sale.items.get().allocations.all()],
                          [("B", 1), ("A", 1)])
 
+    def test_quarantine_protects_sale_and_hold_even_with_negative_stock(self):
+        milk = make_product("Milk", price="10.00", expiry=True, tax="exempt")
+        for name, days in (("A", 1), ("B", 4)):
+            stock_in(milk, self.wh, 5, batch_number=name, expiry=timezone.localdate() + dt.timedelta(days=days))
+        level = StockLevel.objects.get(variant=milk, batch__batch_number="A")
+        level.quarantined = 4
+        level.save()
+        self.store.allow_negative_stock = True
+        self.store.save()
+        lines = [{"variant": milk, "quantity": D("7")}]
+        with self.assertRaises(InsufficientStock):
+            self.sell(lines=lines)
+        with self.assertRaises(InsufficientStock):
+            services.hold_sale(user=self.cashier, store=self.store, warehouse=self.wh, label="Check", lines=lines)
+        sale, _ = self.sell(lines=[{"variant": milk, "quantity": D("6")}])
+        used = {a.batch.batch_number: a.base_quantity for a in sale.items.get().allocations.all()}
+        self.assertEqual(used, {"A": D("1"), "B": D("5")})
+        level.refresh_from_db()
+        self.assertEqual((level.quantity, level.quarantined), (4, 4))
+
     def test_batches_are_sold_earliest_expiry_first_and_expired_ones_never(self):
         milk = make_product("Milk", price="100.00", expiry=True, tax="exempt")
         stock_in(milk, self.wh, 5, batch_number="OLD", expiry=timezone.localdate() - dt.timedelta(days=1))

@@ -10,7 +10,12 @@
 {% if rows %}<form method="post">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
 <label for="line" class="form-label">Product · batch · remaining quantity</label>
 <select class="form-select mb-3" id="line" name="line" required><option value="">Select a product</option>
-{% for key, row in rows.items %}<option value="{{ key }}" {% if request.POST.line == key %}selected{% endif %}>{{ row.item.variant.sku }} · {{ row.item.variant.display_name }} · {{ row.batch.batch_number|default:"No batch" }} · {{ row.quantity|qty }} {{ row.item.unit.abbreviation }}</option>{% endfor %}</select>
+{% for key, row in rows.items %}<option value="{{ key }}" {% if request.POST.line == key %}selected{% endif %}>{{ row.item.variant.sku }} · {{ row.item.variant.display_name }} · {{ row.batch.batch_number|default:"No batch" }} · {{ row.quantity|qty }} {{ row.item.unit.abbreviation }}{% if row.quarantined %} · Quarantined {{ row.quarantined|qty }} {{ row.item.variant.product.base_unit.abbreviation }}{% endif %}</option>{% endfor %}</select>
+<label class="form-label" for="source">Remove from</label>
+<select class="form-select mb-3" id="source" name="source">
+  <option value="regular">Regular stock</option>
+  <option value="quarantine" {% if request.POST.source == 'quarantine' %}selected{% endif %}>Quarantined stock in this batch</option>
+</select>
 <div class="row g-3"><div class="col-md-3"><label class="form-label" for="quantity">Return quantity</label>
 <input class="form-control" type="number" min="0.001" step="0.001" name="quantity" id="quantity" required value="{{ request.POST.quantity }}"></div>
 <div class="col-md-9"><label class="form-label" for="reason">Reason</label><input class="form-control" maxlength="255" name="reason" id="reason" required value="{{ request.POST.reason }}"></div></div>
