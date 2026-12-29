@@ -86,9 +86,9 @@
             <td><strong>1 {{ row.from_unit }}</strong></td><td>{{ row.factor|floatformat:"-6" }} {{ row.to_unit }}</td>
           {% else %}
             <td><strong>{{ row.name }}</strong></td>
-            {% if resource == 'categories' %}<td><span class="org-pill">{{ row.code }}</span>{% if row.require_expiry %} <span class="badge text-bg-info">Expiry required</span>{% endif %}</td>
+            {% if resource == 'categories' %}<td><span class="org-pill">{{ row.code }}</span>{% if row.require_expiry %} <span class="badge text-bg-info"><i class="fa-solid fa-calendar-days me-1" aria-hidden="true"></i>Expiry required</span>{% endif %}</td>
             {% elif resource == 'subcategories' %}<td>{{ row.category }}</td>{% endif %}
-            {% if resource == 'units' %}<td>{{ row.abbreviation }}</td><td>{{ row.allow_decimal|yesno:"Fractions allowed,Whole numbers" }}</td>
+            {% if resource == 'units' %}<td>{{ row.abbreviation }}</td><td><span class="badge text-bg-info">{{ row.allow_decimal|yesno:"Fractions allowed,Whole numbers" }}</span></td>
             {% else %}<td class="text-break">{{ row.description|default:"—" }}</td>{% endif %}
             <td><span class="org-pill {% if row.is_active %}is-active{% else %}is-inactive{% endif %}">{{ row.is_active|yesno:"Active,Inactive" }}</span></td>
           {% endif %}

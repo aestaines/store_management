@@ -204,7 +204,7 @@ def purchasing_page(request, scope, branch, route, pk):
             Column("Supplier", "supplier.name"), Column("Location", "warehouse.name"),
             Column("Date", "order_date", "date"), Column("Total", "total", "money"),
             Column("Status", "status", "status"), Column("Expected", "expected_date", "date"),
-            Column("Delivery", "delivery_label", "badge"),
+            Column("Delivery", "delivery_label", "status_label"),
         ], "purchases:order_detail", "purchases:order_create", "New purchase order",
             [choice_filter(request, "status", "All statuses", PurchaseOrder.Status.choices),
              choice_filter(request, "delivery", "All deliveries", [(k, v[0]) for k, v in delivery.items()]),

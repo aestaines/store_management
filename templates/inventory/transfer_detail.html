@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load ui %}
 {% block title %}{{ transfer.number }}{% endblock %}
-{% block heading %}{{ transfer.number }} · {{ state }}{% endblock %}
+{% block heading %}{{ transfer.number }} {% status_badge state transfer.status %}{% endblock %}
 {% block heading_actions %}<a href="{% url 'inventory:transfer_list' %}" class="btn btn-light btn-sm">Stock transfers</a>{% endblock %}
 {% block content %}
 <section class="card card-body mb-3">

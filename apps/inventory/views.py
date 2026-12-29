@@ -92,8 +92,8 @@ def overview(request):
     qs = (variants.select_related("product", "product__category", "product__base_unit")
           .annotate(qty=variant_stock_total(warehouses=scope))
           .annotate(state=Case(When(qty__lte=0, then=Value("Out of stock")),
-                               When(qty__lte=F("product__reorder_level"), then=Value("Low")),
-                               default=Value("OK"), output_field=CharField())))
+                               When(qty__lte=F("product__reorder_level"), then=Value("Low stock")),
+                               default=Value("In stock"), output_field=CharField())))
     if not scope.exists():
         qs = qs.none()
 
@@ -136,7 +136,7 @@ def overview(request):
         Column("Product", "display_name"), Column("Category", "product.category.name"),
         Column("In stock", "qty", "qty", "end", suffix="product.base_unit.abbreviation"),
         Column("Reorder at", "product.reorder_level", "qty", "end"), 
-        Column("Level", "state", "badge")
+        Column("Level", "state", "status_label")
     ]
     summary = []
     cost = (store_inventory.report_allowed(request, "stock", "view_cost") if pilot

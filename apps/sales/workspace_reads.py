@@ -74,7 +74,7 @@ def sales_page(request, workspace, route, wide, pk=None):
         return listing(sales.select_related("cashier", "terminal"), "Sales transactions", [
             Column("Receipt", "number"), Column("Invoice", "issued_number"), when, Column("Cashier", "cashier.username"),
             Column("Terminal", "terminal.name"), Column("Price type", "get_price_type_display"),
-            Column("Total", "total", "money"), Column("Status", "get_status_display"),
+            Column("Total", "total", "money"), Column("Status", "get_status_display", "status_label"),
         ], detail="sales:sale_detail", filters=filters, search="Receipt, invoice, customer, SKU or product", **dates)
 
     if route == "sales:hold_list":
@@ -148,7 +148,7 @@ def sales_page(request, workspace, route, wide, pk=None):
         return listing(rows, "Sales returns", [
             Column("Return", "number"), Column("Receipt", "sale.number"), when,
             Column("Processed by", "created_by.username"), Column("Refund", "refund_amount", "money"),
-            Column("Method", "get_refund_method_display"), Column("Drawer payout", "payout_status"),
+            Column("Method", "get_refund_method_display"), Column("Drawer payout", "payout_status", "status_label"),
         ], detail="sales:return_detail", search="Search return or receipt number",
            create_url=queue, create_label="Return requests", filters=filters, **dates)
 
@@ -169,7 +169,7 @@ def sales_page(request, workspace, route, wide, pk=None):
         rows, dates = local_dates(request, rows)
         return listing(rows, "Payment proofs", [
             Column("Receipt", "payment.sale.number"), when, Column("Method", "get_method_display"),
-            Column("Amount", "amount", "money"), Column("Status", "get_status_display"),
+            Column("Amount", "amount", "money"), Column("Status", "get_status_display", "status_label"),
         ], detail=detail if visible(request.user, workspace, detail) else None,
            filters=[choice_filter(request, "status", "All statuses", PaymentProof.Status.choices),
                     choice_filter(request, "method", "All payment methods", Payment.Method.choices)], **dates)
@@ -197,7 +197,7 @@ def sales_page(request, workspace, route, wide, pk=None):
         return listing(rows.select_related("terminal"), "Invoice series", [
             Column("Scope", "get_scope_display"), Column("Document", "document_type"), Column("POS usage", "pos_document"),
             Column("Terminal", "terminal.name"), Column("Prefix", "prefix"), Column("Start", "number_start"), Column("End", "number_end"),
-            Column("Next", "next_number"), Column("Remaining", "numbers_left"), Column("Status", "get_status_display"),
+            Column("Next", "next_number"), Column("Remaining", "numbers_left"), Column("Status", "get_status_display", "status_label"),
         ], search="Search document type or prefix",
            detail=DETAIL if manager else None,
            create_url=reverse("sales:invoice_series_create") if manager else None,

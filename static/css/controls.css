@@ -1,0 +1,97 @@
+/* Status colors stay stable when the workspace accent changes. */
+:root {
+  --tag-muted: #374151; --tag-muted-bg: #edf0f5;
+  --tag-good: #075c40; --tag-good-bg: #dcf8e9;
+  --tag-warn: #784000; --tag-warn-bg: #ffedbf;
+  --tag-bad: #a11c32; --tag-bad-bg: #ffe4e8;
+  --tag-info: #124e91; --tag-info-bg: #deefff;
+  --tag-brand: var(--ink-accent); --tag-brand-bg: var(--tint);
+}
+:root[data-bs-theme="dark"] {
+  --tag-muted: #e0e5ee; --tag-muted-bg: #383d47;
+  --tag-good: #87f4bf; --tag-good-bg: #103e30;
+  --tag-warn: #ffda82; --tag-warn-bg: #493411;
+  --tag-bad: #ffabb6; --tag-bad-bg: #521e2b;
+  --tag-info: #a6d6ff; --tag-info-bg: #153858;
+}
+html[data-palette][data-bs-theme] body :is(.badge,.org-pill,.org-count) {
+  color: var(--tag-fg, var(--tag-muted)) !important;
+  background: var(--tag-bg, var(--tag-muted-bg)) !important;
+  border: 1px solid color-mix(in srgb,currentColor 34%,transparent) !important;
+  border-radius: 1rem;
+  font-weight: 650;
+  font-size: .78rem;
+  line-height: 1.25;
+  letter-spacing: normal;
+  padding: .23rem .56rem;
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.badge, .org-count, .org-pill { --tag-fg: var(--tag-muted); --tag-bg: var(--tag-muted-bg); }
+.badge:is(.bg-primary,.text-bg-primary), .org-count, .org-pill:not([class*="is-"]) {
+  --tag-fg: var(--tag-brand); --tag-bg: var(--tag-brand-bg);
+}
+.badge:is(.bg-info,.text-bg-info,.text-bg-info-subtle), .org-pill:is(.is-invited,.is-scheduled) {
+  --tag-fg: var(--tag-info); --tag-bg: var(--tag-info-bg);
+}
+.badge:is(.bg-success,.text-bg-success,.text-bg-success-subtle), .org-pill:is(.is-active,.is-approved,.is-completed) {
+  --tag-fg: var(--tag-good); --tag-bg: var(--tag-good-bg);
+}
+.badge:is(.bg-warning,.text-bg-warning,.text-bg-warning-subtle), .org-pill:is(.is-pending,.is-paused) {
+  --tag-fg: var(--tag-warn); --tag-bg: var(--tag-warn-bg);
+}
+.badge:is(.bg-danger,.text-bg-danger,.text-bg-danger-subtle), .org-pill:is(.is-rejected,.is-expired,.is-suspended,.is-revoked) {
+  --tag-fg: var(--tag-bad); --tag-bg: var(--tag-bad-bg);
+}
+html[data-palette][data-bs-theme] .badge:is(.rounded-circle,.position-absolute,.btn .badge) {
+  padding: .1rem .34rem;
+  font-size: .72rem;
+}
+main .d-flex > form:has(> :is(.erp-action,.erp-disabled)):not(:has(input:not([type=hidden]),textarea,select)) {
+  margin-block: 0;
+  align-self: center;
+}
+html[data-palette] .btn.erp-action {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  vertical-align: middle;
+  width: 2.3rem !important;
+  min-width: 2.3rem;
+  height: 2.3rem;
+  align-self: center;
+  flex: none;
+  padding: .4rem !important;
+  border-radius: .55rem;
+  font-size: 0 !important;
+  letter-spacing: 0;
+}
+html[data-palette] .btn.erp-action > i { margin: 0 !important; font-size: .96rem; pointer-events: none; }
+html[data-palette] .btn.erp-action:disabled { opacity: .65; color: var(--tag-muted); background: var(--tag-muted-bg); }
+html[data-palette] .btn.erp-action.btn-outline-danger:not(:hover,:disabled,:active) { color: var(--tag-bad); background: var(--tag-bad-bg); }
+html[data-palette] .btn.erp-action.btn-outline-secondary:not(:hover,:disabled,:active) { color: var(--tag-muted); background: var(--tag-muted-bg); }
+.erp-action:focus-visible, .erp-disabled:focus-visible { outline: 3px solid var(--ink-accent); outline-offset: 2px; }
+.erp-disabled { align-self: center; display: inline-flex; cursor: not-allowed; border-radius: .55rem; }
+.erp-tip {
+  position: fixed;
+  pointer-events: none;
+  z-index: 1095;
+  padding: .42rem .7rem;
+  border-radius: .45rem;
+  max-width: min(22rem, 94vw);
+  background: #161a24;
+  color: #fff;
+  border: 1px solid #747b89;
+  box-shadow: 0 3px 12px #0003;
+  overflow-wrap: anywhere;
+  font: 500 .85rem/1.4 system-ui,sans-serif;
+}
+[data-bs-theme="dark"] .erp-tip { background: #f3f5fa; color: #161a24; }
+@media (pointer: coarse) {
+  main .d-flex > form:has(> :is(.erp-action,.erp-disabled)):not(:has(input:not([type=hidden]),textarea,select)) {
+  margin-block: 0;
+  align-self: center;
+}
+html[data-palette] .btn.erp-action { width: 44px !important; min-width: 44px; height: 44px; }
+}

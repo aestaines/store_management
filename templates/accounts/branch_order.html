@@ -1,10 +1,11 @@
 {% extends "base.html" %}
+{% load ui %}
 {% block title %}Purchase order · {{ branch.name }}{% endblock %}
 {% block heading %}Purchase order · {{ branch.name }}{% endblock %}
 {% block content %}
 <a href="{% url 'accounts:branch_records' 'purchases' %}?branch={{ branch.pk }}">← Purchase orders</a>
 <section class="card card-body mt-3">
-  <h2 class="h5">{{ po.number|default:"Draft" }} · {{ po.get_status_display }}</h2>
+  <h2 class="h5">{{ po.number|default:"Draft" }} {% status_badge po.get_status_display po.status %}</h2>
   <p>{{ po.order_date }} · {{ po.warehouse.name }}{% if "view_suppliers" in live %} · {{ po.supplier.name }}{% endif %}</p>
   <div class="table-responsive"><table class="table">
     <thead><tr><th>SKU</th><th>Product</th><th>Quantity</th>{% if "view_cost_price" in live %}<th>Unit cost</th>{% endif %}</tr></thead>

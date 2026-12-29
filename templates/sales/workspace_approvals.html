@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load ui %}
 {% block title %}Regulatory approvals{% endblock %}
 {% block heading %}Regulatory approvals{% endblock %}
 {% block content %}
@@ -25,7 +26,7 @@
 <article class="card card-body p-4 mb-3">
   <div class="d-flex align-items-center flex-wrap gap-2">
     <h3 class="h6 mb-0 me-auto text-break">{{ row.approval_type }} · {{ row.reference_number|default:"Missing reference" }}</h3>
-    <span class="badge text-bg-secondary">{{ row.get_status_display }}</span>
+    {% status_badge row.get_status_display row.status %}
     {% if row.days_to_expiry != None and row.days_to_expiry < 0 %}<span class="badge text-bg-danger">Expired</span>
     {% elif row.is_active %}<span class="badge text-bg-success">Active</span>
     {% elif row.status == "verified" %}<span class="badge text-bg-warning">Inactive</span>{% endif %}

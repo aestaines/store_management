@@ -54,7 +54,7 @@
         <td>{{ r.variant.product.reorder_level|floatformat:"-3" }}</td>
         {% if movement %}<td>{{ r.sold|floatformat:"-3" }}</td>{% endif %}
         <td>{% if r.order %}<strong>{{ r.order|floatformat:"-3" }}</strong>{% else %}—{% endif %}</td>
-        <td>{% if r.state == 'out' %}<span class="badge text-bg-danger">Out of stock</span>{% elif r.state == 'low' %}<span class="badge text-bg-warning">Low</span>{% else %}<span class="badge text-bg-success">In stock</span>{% endif %}</td>
+        <td>{% if r.state == 'out' %}<span class="badge text-bg-danger">Out of stock</span>{% elif r.state == 'low' %}<span class="badge text-bg-warning">Low stock</span>{% else %}<span class="badge text-bg-success">In stock</span>{% endif %}</td>
       </tr>
     {% empty %}<tr><td colspan="8" class="text-center py-4">No matching products.</td></tr>{% endfor %}</tbody>
   </table></div>
