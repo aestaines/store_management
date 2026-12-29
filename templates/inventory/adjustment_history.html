@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Stock adjustment history{% endblock %}
+{% block heading %}Stock adjustment history{% endblock %}
+{% block content %}
+<div class="card card-body">
+  <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+    <h2 class="h5 mb-0">{% if request.GET.queue == 'review' %}Awaiting your review{% elif request.GET.queue == 'unread' %}New decisions{% elif rights.view or rights.approve %}Branch adjustments{% else %}My adjustments{% endif %} <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
+    <div class="erp-actions">
+      {% if rights.request %}<a class="btn btn-primary" href="?mode=request"><i class="fa-solid fa-paper-plane"></i> Request adjustment</a>{% endif %}
+      {% if rights.direct %}<a class="btn btn-outline-primary" href="{% url 'inventory:adjust' %}"><i class="fa-solid fa-sliders"></i> Post directly</a>{% endif %}
+    </div>
+  </div>
+  <form class="d-flex gap-2 flex-wrap mb-3" method="get">
+    <input type="hidden" name="mode" value="history">
+    {% if request.GET.queue %}<input type="hidden" name="queue" value="{{ request.GET.queue }}">{% endif %}
+    <input name="q" type="search" class="form-control flex-fill" style="flex-basis:16rem!important" aria-label="Search adjustments" placeholder="Reference, product, SKU, reason, user or warehouse" value="{{ q }}" maxlength="100">
+    <select class="form-select w-auto" name="status" aria-label="Status">
+      <option value="">All statuses</option>
+      {% for code,label in statuses %}<option value="{{ code }}" {% if status == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-primary" type="submit"><i class="fa-solid fa-filter"></i> Filter</button>
+    <a class="btn btn-outline-secondary" href="?mode=history"><i class="fa-solid fa-rotate-left"></i> Reset</a>
+  </form>
+  {% for doc in page_obj %}
+  <details class="border-top py-3">
+    <summary class="text-break">
+      <strong class="me-2">{{ doc.reference }}</strong>
+      <span class="badge text-bg-{% if doc.status == 'approved' or doc.status == 'direct' %}success{% elif doc.status == 'pending' %}warning{% elif doc.status == 'rejected' %}danger{% elif doc.status == 'draft' %}info{% else %}secondary{% endif %}">{{ doc.get_status_display }}</span>
+      {{ doc.warehouse.name }} · {{ doc.creator.username }} · {{ doc.lines|length }} item{{ doc.lines|length|pluralize }}
+      <span class="small text-body-secondary">{{ doc.updated_at|date:"M j, Y H:i" }}</span>
+    </summary>
+    <p class="small mt-3">Created {{ doc.created_at|date:"M j, Y H:i" }}{% if doc.submitted_at %} · Submitted {{ doc.submitted_at|date:"M j, Y H:i" }}{% endif %}{% if doc.reviewer %} · Reviewed by {{ doc.reviewer.username }}{% endif %}
+      {% if doc.has_photo %} · <a href="?mode=history&amp;photo={{ doc.key }}" target="_blank" rel="noopener">View photo</a>{% endif %}</p>
+    {% if doc.remarks %}<p class="text-break">Remarks · {{ doc.remarks }}</p>{% endif %}
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead><tr><th>Product</th><th>Action</th><th>Quantity</th><th>Lot / Expiry</th><th>Reason</th></tr></thead>
+        <tbody>{% for line in doc.lines %}<tr>
+          <td>{{ line.name }}<br><small>{{ line.sku }}</small></td><td>{{ line.action|capfirst }}</td>
+          <td class="text-nowrap">{{ line.quantity }} {{ line.unit }}</td>
+          <td>{{ line.batch_number|default:"—" }} {{ line.expiry_date }}</td><td class="text-break">{{ line.note }}</td>
+        </tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    <form action="?mode=history" method="post" class="d-flex align-items-center gap-2 flex-wrap">
+      {% csrf_token %}
+      <input name="store" type="hidden" value="{{ workspace.branch_id }}">
+      <input name="workspace_revision" type="hidden" value="{{ workspace.revision }}">
+      <input name="key" type="hidden" value="{{ doc.key }}">
+      <input name="version" type="hidden" value="{{ doc.updated_at.isoformat }}">
+      {% if doc.creator_id == request.user.pk %}
+        {% if rights.request %}
+          {% if doc.status == "draft" %}
+            <a href="?mode=request&amp;draft={{ doc.key }}" class="btn btn-outline-primary"><i class="fa-solid fa-pen"></i> Edit draft</a>
+            <button class="btn btn-primary" name="decision" value="submit"><i class="fa-solid fa-paper-plane"></i> Submit for approval</button>
+          {% endif %}
+          {% if doc.status == "draft" or doc.status == "pending" %}
+            <button class="btn btn-outline-danger" name="decision" value="cancel" data-confirm="Cancel this adjustment?"><i class="fa-solid fa-ban"></i> Cancel adjustment</button>
+          {% elif doc.reviewer_id and not doc.acknowledged %}
+            <button class="btn btn-outline-secondary" name="decision" value="acknowledge"><i class="fa-solid fa-envelope-open"></i> Mark as read</button>
+          {% endif %}
+        {% endif %}
+      {% elif rights.approve and doc.status == "pending" %}
+        <label class="flex-grow-1">Remarks (required for rejection)<input class="form-control" name="remarks" maxlength="500"></label>
+        <button class="btn btn-success" name="decision" value="approve" data-confirm="Approve {{ doc.reference }} and post all items to stock?"><i class="fa-solid fa-check"></i> Approve and post</button>
+        <button class="btn btn-outline-danger" name="decision" value="reject"><i class="fa-solid fa-xmark"></i> Reject</button>
+      {% endif %}
+    </form>
+  </details>
+  {% empty %}<p class="text-body-secondary py-4 text-center">No adjustments match this view.</p>{% endfor %}
+  {% include "partials/_pagination.html" %}
+</div>
+{% endblock %}

@@ -21,7 +21,7 @@
     byId('adjust-count').textContent = count;
     byId('adjust-empty').hidden = count > 0;
     table.hidden = count === 0;
-    form.querySelector('[type=submit]').disabled = !count || !warehouse.value;
+    form.querySelectorAll('[type=submit]').forEach(button => button.disabled = !count || !warehouse.value);
     Array.from(body.rows).forEach((row, index) => {
       row.querySelectorAll('[name]').forEach(input => {
         input.name = input.name.replace(/^rows-(?:__prefix__|\d+)-/, 'rows-' + index + '-');
@@ -72,7 +72,9 @@
     if (!warehouse.value || !q) return;
     const params = new URLSearchParams({lookup:q, warehouse:warehouse.value});
     try {
-      const response = await fetch(form.action + '?' + params);
+      const url = new URL(form.action);
+      params.forEach((value, key) => url.searchParams.set(key, value));
+      const response = await fetch(url);
       if (!response.ok) throw new Error();
       const {items} = await response.json();
       if (token !== generation) return;

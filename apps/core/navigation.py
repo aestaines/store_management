@@ -172,6 +172,9 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
         if item["url"] in store_sales.TOOLS and store_sales.enabled():
             return store_sales.visible(user, operational_workspace, item["url"])
         if item["url"] in store_inventory.TOOLS and store_inventory.enabled():
+            if item["url"] == "inventory:adjust":
+                return any(store_inventory.adjustment_allowed(user, operational_workspace, code)
+                           for code in ("direct", *store_inventory.ADJUSTMENT_ACTIONS))
             return store_inventory.visible(user, operational_workspace, item["url"])
         if catalog_enabled() and item["url"].startswith("catalog:"):
             return item["url"] == "catalog:product_list" and products_visible(user, operational_workspace)

@@ -45,7 +45,7 @@ class PageActionRegistryTests(SimpleTestCase):
                 key.startswith(INVENTORY + ".")
                 for key in PAGE_BY_ACTION
             ),
-            19,
+            22,
         )
 
     def test_catalog_action_count(self):

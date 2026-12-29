@@ -50,6 +50,7 @@ PAGE_ACTION_BINDINGS = (
         "stock",
         ("view", "view_cost", "export"),
     ),
+    ("inventory.adjustments", INVENTORY, "adjustments", ("request", "approve", "view")),
     (
         "inventory.adjustments",
         INVENTORY,

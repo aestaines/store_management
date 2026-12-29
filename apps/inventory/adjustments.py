@@ -7,12 +7,12 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Case, IntegerField, Q, Value, When
 from django.http import JsonResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 
 from apps.core import store_inventory
 from apps.core.inventory_overview_pilot import overview_visible
 from apps.core.tables import format_qty
-from . import services
+from . import adjustment_review, services
 from .forms import AdjustmentLine
 from .models import StockMovement
 from .selectors import variant_stock_total
@@ -63,8 +63,7 @@ Lines = forms.formset_factory(Line, extra=0, min_num=0, max_num=100, validate_ma
 
 
 @transaction.atomic
-def post(request, header, lines, key):
-    location = header.fields["warehouse"].queryset.select_for_update().get(pk=request.POST["warehouse"])
+def post(request, location, lines, key):
     if StockMovement.objects.filter(reference_type="stock_adjustment", reference_id=key).exists():
         raise services.StockError("This adjustment was already posted. Open a new form.")
     for index, line in enumerate(lines, 1):
@@ -82,6 +81,14 @@ def post(request, header, lines, key):
 
 def worksheet(request, workspace, header):
     data = request.POST.copy() if request.method == "POST" else None
+    requesting = request.GET.get("mode") == "request"
+    draft_version = request.POST.get("draft_version", "")
+    draft = None
+    if requesting and data is None and "draft" in request.GET and "lookup" not in request.GET:
+        draft = get_object_or_404(adjustment_review.branch_records(workspace), creator=request.user,
+                                  status="draft", key=request.GET["draft"])
+        header.initial["warehouse"] = draft.warehouse_id
+        draft_version = draft.updated_at.isoformat()
     warehouses = header.fields["warehouse"].queryset
     if data is None and not header.initial.get("warehouse"):
         first = warehouses.order_by("-is_default", "pk").first()
@@ -109,19 +116,25 @@ def worksheet(request, workspace, header):
             raise PermissionDenied
         if not 0 <= total <= 100 or data.get("rows-INITIAL_FORMS") != "0":
             raise PermissionDenied
+    elif draft:
+        key = draft.key
+        data = adjustment_review.form_data(draft)
     elif header.initial.get("variant"):
         initial = info(items.get(pk=header.initial["variant"]))
     rows = Lines(data, prefix="rows", form_kwargs={"items": items})
     error = ""
-    if data is not None and rows.is_valid():
+    if data is not None and rows.is_valid() and not draft:
         if not rows.forms:
             error = "Add at least one product."
         else:
             try:
-                post(request, header, rows, key)
+                doc = adjustment_review.save(request, workspace, header, rows, key, requesting)
             except services.StockError as exc:
                 error = str(exc)
             else:
+                if requesting:
+                    messages.success(request, "Draft saved." if doc.status == "draft" else "Adjustment submitted for approval.")
+                    return redirect(adjustment_review.history_url())
                 messages.success(request, f"Adjustments posted. Reference ADJ-{key[:10]}.")
                 if store_inventory.visible(request.user, workspace, "inventory:movement_list"):
                     return redirect("inventory:movement_list")
@@ -130,4 +143,6 @@ def worksheet(request, workspace, header):
         item = row.cleaned_data.get("variant")
         row.item = info(item) if item else None
     return render(request, "inventory/adjustments.html", dict(
+        requesting=requesting, draft_version=draft_version,
+        can_request=store_inventory.adjustment_allowed(request.user, workspace, "request"),
         header=header, rows=rows, initial=initial, show_stock=show_stock, revision=workspace.revision, key=key, error=error))

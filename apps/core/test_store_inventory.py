@@ -36,6 +36,13 @@ class StoreInventoryTests(TestCase):
                 code=contract.action, defaults={"name": contract.action})
             self.caps[route], _ = ResourceCapability.objects.update_or_create(
                 resource=resource, action=action, defaults={"is_active": True})
+        resource, _ = ModuleResource.objects.get_or_create(
+            module=self.module, code="adjustments", defaults={"name": "Adjustments"})
+        for code in ("request", "approve", "view"):
+            action, _ = CapabilityAction.objects.get_or_create(code=code, defaults={"name": code})
+            self.caps["adj_" + code], _ = ResourceCapability.objects.update_or_create(
+                resource=resource, action=action, defaults={"is_active": True})
+            self.pages["adj_" + code] = self.pages["inventory:adjust"]
         counts = self.caps["inventory:count_list"].resource
         for code in ("update", "apply", "cancel"):
             action, _ = CapabilityAction.objects.get_or_create(code=code, defaults={"name": code})
@@ -275,6 +282,120 @@ class StoreInventoryTests(TestCase):
         self.assertEqual(self.client.post(url, data).status_code, 302)
         self.assertEqual(StockLevel.objects.get(warehouse=self.sibling_warehouse, batch=lot).quantity, 91)
         self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, batch=lot).quantity, 1)
+
+    def adjustment_data(self, url):
+        page = self.client.get(url)
+        self.assertContains(page, "Submit for approval")
+        return {"store": self.branch.pk, "warehouse": self.warehouse.pk,
+                "workspace_revision": self.client.session[KEY]["revision"], "adjustment_key": page.context["key"],
+                "rows-TOTAL_FORMS": "1", "rows-INITIAL_FORMS": "0", "intent": "submit",
+                "rows-0-variant": self.variant.pk, "rows-0-action": "add", "rows-0-quantity": "4",
+                "rows-0-note": "Found box"}
+
+    def decision(self, doc, decision, **extra):
+        return self.client.post(reverse("inventory:adjust") + "?mode=history", {
+            "key": doc.key, "store": self.branch.pk, "version": doc.updated_at.isoformat(),
+            "workspace_revision": self.client.session[KEY]["revision"], "decision": decision, **extra})
+
+    def test_adjustment_draft_review_and_once_only_post(self):
+        from apps.inventory.models import StockAdjustment, StockMovement
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        from io import BytesIO
+        url = reverse("inventory:adjust")
+        create = url + "?mode=request"
+        history = url + "?mode=history"
+        self.assertEqual(self.client.get(create).status_code, 403)
+        self.grant_tool("adj_request")
+        self.assertRedirects(self.client.get(url), history, fetch_redirect_response=False)
+        data = self.adjustment_data(create)
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.assertEqual(self.client.post(create, dict(data, warehouse=self.sibling_warehouse.pk)).status_code, 403)
+        image = BytesIO()
+        Image.new("RGB", (16, 16)).save(image, "PNG")
+        photo = SimpleUploadedFile("evidence.png", image.getvalue())
+        self.assertEqual(self.client.post(create, dict(data, intent="draft", photo=photo)).status_code, 302)
+        doc = StockAdjustment.objects.get()
+        self.assertEqual(doc.status, "draft")
+        self.assertContains(self.client.get(create + "&draft=" + doc.key), "Found box")
+        self.assertEqual(self.client.get(history + "&photo=" + doc.key)["Content-Type"], "image/jpeg")
+        self.assertContains(self.client.get(history + "&q=Found"), doc.reference)
+        self.assertEqual(self.decision(doc, "submit").status_code, 302)
+        doc.refresh_from_db()
+        self.assertEqual(doc.status, "pending")
+        self.assertEqual(self.decision(doc, "approve").status_code, 403)
+        self.grant_tool("adj_approve")
+        self.assertEqual(self.decision(doc, "approve").status_code, 403)
+        self.assertFalse(StockMovement.objects.filter(reference_id=doc.key).exists())
+        self.login_branch(self.owner, self.branch)
+        self.assertContains(self.client.get(self.home), "Stock adjustments awaiting your review")
+        self.assertContains(self.client.get(history), "Found box")
+        self.assertEqual(self.decision(doc, "approve", remarks="Verified").status_code, 302)
+        self.assertEqual(self.decision(doc, "approve").status_code, 302)
+        doc.refresh_from_db()
+        self.assertEqual(doc.status, "approved")
+        self.assertEqual(doc.reviewer, self.owner)
+        self.assertEqual(StockMovement.objects.filter(reference_id=doc.key).count(), 1)
+        self.assertEqual(StockLevel.objects.get(variant=self.variant, warehouse=self.warehouse).quantity, 7)
+        self.login_branch(self.staff, self.branch)
+        self.assertContains(self.client.get(self.home), "Decisions on your stock adjustments")
+        self.assertContains(self.client.get(history + "&queue=unread"), "Verified")
+        self.assertEqual(self.decision(doc, "acknowledge").status_code, 302)
+        self.assertNotContains(self.client.get(history + "&queue=unread"), doc.reference)
+
+    def test_adjustment_cancel_reject_and_rollback(self):
+        from apps.inventory.models import StockAdjustment, StockMovement
+        self.grant_tool("adj_request")
+        url = reverse("inventory:adjust") + "?mode=request"
+        data = self.adjustment_data(url)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        first = StockAdjustment.objects.get()
+        self.assertEqual(self.decision(first, "cancel").status_code, 302)
+        first.refresh_from_db()
+        self.assertEqual(first.status, "cancelled")
+        data = self.adjustment_data(url)
+        data.update({"rows-TOTAL_FORMS": "2", "rows-1-variant": self.variant.pk, "rows-1-action": "remove",
+                     "rows-1-quantity": "100", "rows-1-note": "Short"})
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        doc = StockAdjustment.objects.get(status="pending")
+        self.login_branch(self.staff, self.sibling)
+        self.assertIn(self.decision(doc, "approve", store=self.sibling.pk).status_code, (403, 404))
+        self.login_branch(self.owner, self.branch)
+        self.assertEqual(self.decision(doc, "approve").status_code, 302)
+        self.assertEqual(self.decision(doc, "reject").status_code, 302)
+        doc.refresh_from_db()
+        self.assertEqual(doc.status, "pending")
+        self.assertFalse(StockMovement.objects.filter(reference_id=doc.key).exists())
+        self.assertEqual(StockLevel.objects.get(variant=self.variant, warehouse=self.warehouse).quantity, 3)
+        self.assertEqual(self.decision(doc, "reject", remarks="Recount").status_code, 302)
+        doc.refresh_from_db()
+        self.assertEqual(doc.status, "rejected")
+
+    def test_adjustment_draft_edit_stale_version_and_visibility(self):
+        from apps.inventory.models import StockAdjustment
+        create = reverse("inventory:adjust") + "?mode=request"
+        history = reverse("inventory:adjust") + "?mode=history"
+        grant = self.grant_tool("adj_request")
+        data = self.adjustment_data(create)
+        data["intent"] = "draft"
+        self.assertEqual(self.client.post(create, data).status_code, 302)
+        doc = StockAdjustment.objects.get()
+        self.login_branch(self.owner, self.branch)
+        self.assertEqual(self.client.get(history).context["page_obj"].paginator.count, 0)
+        self.login_branch(self.staff, self.branch)
+        data.update({"workspace_revision": self.client.session[KEY]["revision"],
+                     "draft_version": doc.updated_at.isoformat(), "rows-0-note": "Recounted"})
+        self.assertEqual(self.client.post(create, data).status_code, 302)
+        self.assertContains(self.client.post(create, dict(data, intent="submit")), "draft changed")
+        doc.refresh_from_db()
+        self.assertEqual(doc.lines[0]["note"], "Recounted")
+        self.assertEqual(doc.status, "draft")
+        grant.delete()
+        self.assertEqual(self.decision(doc, "submit").status_code, 403)
+        self.grant_tool("adj_view")
+        self.assertContains(self.client.get(history), doc.reference)
+        self.assertEqual(self.client.post(create, data).status_code, 403)
+        self.assertEqual(self.decision(doc, "approve").status_code, 403)
 
     def test_adjustment_worksheet_search_scope_and_atomic_post(self):
         from apps.catalog.models import ProductBarcode, ProductVariant

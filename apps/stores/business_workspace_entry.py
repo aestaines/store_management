@@ -157,4 +157,7 @@ def store_management(request):
         pending = _visible_transfers(request.user, workspace).filter(
             Q(from_warehouse__store_id=workspace.branch_id) | Q(to_warehouse__store_id=workspace.branch_id),
             status__in=ACTIVE).count()
-    return render(request, "stores/store_management.html", {"title": "Store Management", "open_transfers": pending})
+    from apps.inventory.adjustment_review import alerts
+    return render(request, "stores/store_management.html", {
+        "title": "Store Management", "open_transfers": pending, **alerts(request.user, workspace),
+    })

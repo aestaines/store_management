@@ -1,10 +1,20 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Stock adjustments{% endblock %}
-{% block heading %}Stock adjustments{% endblock %}
+{% block heading %}{% if requesting %}Request a stock adjustment{% else %}Stock adjustments{% endif %}{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="{% static 'css/adjustments.css' %}">{% endblock %}
 {% block content %}
-<form id="adjustments" method="post" action="{% url 'inventory:adjust' %}" data-confirm="Post all listed changes to the selected warehouse?" autocomplete="off">
+<div class="d-flex flex-wrap gap-3 mb-3">
+  <a href="?mode=history"><i class="fa-solid fa-clock-rotate-left me-1"></i>Adjustment history</a>
+  {% if can_request and not requesting %}<a href="?mode=request">Request approval instead</a>{% endif %}
+</div>
+<form id="adjustments" method="post" enctype="multipart/form-data" autocomplete="off"
+  action="{% url 'inventory:adjust' %}{% if requesting %}?mode=request{% endif %}"
+  {% if not requesting %}data-confirm="Post all listed changes to the selected warehouse?"{% endif %}>
+  {% if requesting %}
+    <div class="alert alert-info">Stock stays unchanged until another authorized person approves this request.</div>
+    <input type="hidden" name="draft_version" value="{{ draft_version }}">
+  {% else %}<div class="alert alert-warning">Direct posting updates stock immediately.</div>{% endif %}
   {% csrf_token %}
   <input type="hidden" name="workspace_revision" value="{{ revision }}">
   <input type="hidden" name="adjustment_key" value="{{ key }}">
@@ -31,13 +41,23 @@
       <thead><tr><th>Product{% if show_stock %} / On hand{% endif %}</th><th>Action</th><th>Quantity</th><th>Lot / Expiry</th><th>Reason</th><th>Remove</th></tr></thead>
       <tbody>{% for line in rows %}{% include "inventory/_adjust_line.html" %}{% endfor %}</tbody>
     </table>
+    {% if requesting %}
+      <label class="form-label mt-3" for="adjust-photo">Supporting photo (optional)</label>
+      <input id="adjust-photo" class="form-control" type="file" name="photo" accept="image/jpeg,image/png,image/webp">
+      <p class="form-text">JPEG, PNG or WebP up to 5 MB and 16 MP. {% if draft_version %}Leave blank to keep the existing photo.{% endif %}</p>
+    {% endif %}
     <div class="erp-actions justify-content-end">
       <a href="{% url 'stores:store_management' %}" class="btn btn-outline-secondary">Cancel</a>
+      {% if requesting %}
+        <button type="submit" name="intent" value="draft" class="btn btn-outline-primary" disabled><i class="fa-solid fa-floppy-disk"></i> Save draft</button>
+        <button type="submit" name="intent" value="submit" class="btn btn-primary" disabled><i class="fa-solid fa-paper-plane"></i> Submit for approval</button>
+      {% else %}
       <button type="submit" class="btn btn-primary" disabled><i class="fa-solid fa-floppy-disk"></i> Save adjustments</button>
+      {% endif %}
     </div>
   </section>
 </form>
 <template id="adjust-template">{% include "inventory/_adjust_line.html" with line=rows.empty_form %}</template>
 {{ initial|json_script:"adjust-initial" }}
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/adjustments.js' %}"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/adjustments.js' %}?v=2"></script>{% endblock %}

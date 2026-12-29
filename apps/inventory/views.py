@@ -23,7 +23,7 @@ from apps.core.tables import Column, choice_filter
 from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines, paginate
 from apps.core.exporting import export_response
 
-from . import adjustments, expiry_correction, monitor, replenishment, reporting, services
+from . import adjustment_review, adjustments, expiry_correction, monitor, replenishment, reporting, services
 from .forms import AdjustForm, CountForm, TransferForm
 from .models import StockCount, StockCountItem, StockMovement, StockTransfer, StockTransferItem
 from .selectors import expiring_levels, inventory_valuation, matching_stock, variant_stock_total
@@ -341,7 +341,12 @@ def movement_list(request):
 @store_inventory.inventory_access("inventory:adjust", MANAGE)
 def adjust(request):
     workspace = getattr(request, "inventory_overview_workspace", None)
-    if request.GET.get("mode") == "expiry":
+    mode = request.GET.get("mode")
+    if not workspace and mode in ("request", "history"):
+        raise PermissionDenied
+    if workspace and not mode and request.adjustment_access != "direct":
+        return redirect(adjustment_review.history_url())
+    if mode == "expiry":
         return expiry_correction.page(request, workspace)
     initial = {"store": workspace.branch_id} if workspace else {}
     if not workspace and request.GET.get("variant"):
@@ -366,7 +371,9 @@ def adjust(request):
                 if selected:
                     form.initial[key] = selected
 
-        if request.method == "GET" or "rows-TOTAL_FORMS" in request.POST:
+        if mode == "history":
+            return adjustment_review.history(request, workspace, form)
+        if mode == "request" or request.method == "GET" or "rows-TOTAL_FORMS" in request.POST:
             return adjustments.worksheet(request, workspace, form)
 
     if request.method == "POST" and form.is_valid():

@@ -96,3 +96,28 @@ The setup commands register and activate capability definitions without granting
 If the missing items arrive before closure, record another receipt. A full receipt completes the transfer. Refresh after any stale-form warning. For excess deliveries, receive only the dispatched quantity and investigate the excess separately.
 
 **Store Management** shows an in-app notice for open transfers on page load. Follow **Review transfers** or filter Stock transfers by status, branch, dates or transfer number. Open the detail page to see the actors, timestamps, quantities, lots and reasons in newest-first order. The Inventory monitor also links to pending, approved, in-transit and disputed transfers.
+
+## Stock adjustment approvals
+
+For the local development workspace, pull the branch and run the following commands.
+
+```powershell
+python manage.py migrate
+python manage.py sync_operational_capabilities --apply
+python manage.py prepare_store_inventory --apply
+```
+
+These commands register and enable the definitions. Personnel still need the **Stock adjustments** page and the appropriate actions for their branch.
+
+| Action | Access |
+|---|---|
+| Draft, submit and cancel own stock adjustments | Create or edit a private draft, submit it for approval, cancel a draft or pending request, and read decisions on your requests. |
+| Approve or reject branch stock adjustments | Review submitted requests and branch history. A different person must review each request. Rejections require remarks. |
+| View branch adjustment history | Read submitted and posted branch records, including attached photos. Drafts are private to their creators. |
+| Adjust stock directly without approval | Post changes immediately. Existing direct permissions remain in effect. Remove this permission from positions and individual overrides that require approval. |
+
+Open **Inventory → Stock adjustments**. Users with direct posting access start on the immediate posting form. Use **Request approval instead** to start a request when both actions are available. Other users start on history. A requester can include one optional JPEG, PNG or WebP photo up to 5 MB and 16 megapixels. Saving a draft requires at least one complete row.
+
+Open **Store Management** for counts of pending reviews and unread decisions. These refresh on page load. Expand a history row to inspect the lines, photo and remarks. Approval posts every line together after rechecking product and stock rules. A failed approval leaves the request pending. Pending requests do not reserve stock. Use **Mark as read** to clear a decision notice.
+
+History starts with new worksheet records after this update. Use **Stock movements** for older ledger entries. A posted adjustment is corrected through a separate adjustment.

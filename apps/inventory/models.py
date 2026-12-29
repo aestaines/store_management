@@ -163,3 +163,35 @@ class StockCountItem(models.Model):
     @property
     def difference(self):
         return None if self.counted_quantity is None else self.counted_quantity - self.expected_quantity
+
+
+class StockAdjustment(TimeStampedModel):
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PENDING = "pending", "Pending approval"
+        APPROVED = "approved", "Approved and posted"
+        REJECTED = "rejected", "Rejected"
+        CANCELLED = "cancelled", "Cancelled"
+        DIRECT = "direct", "Posted directly"
+
+    key = models.CharField(max_length=32, unique=True)
+    branch = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
+    warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT)
+    creator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    status = models.CharField(max_length=12, choices=Status.choices)
+    submitted_at = models.DateTimeField(null=True)
+    acknowledged = models.BooleanField(default=False)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+")
+    remarks = models.CharField(max_length=500, blank=True)
+    photo = models.BinaryField(null=True)
+    # Preserve the quantities, units, tracking rules and labels the requester saw.
+    lines = models.JSONField()
+    search_text = models.TextField()
+
+    class Meta:
+        ordering = ["-updated_at", "-pk"]
+        indexes = [models.Index(fields=["branch", "status", "updated_at"], name="adj_branch_queue")]
+
+    @property
+    def reference(self):
+        return f"ADJ-{self.key[:10]}"

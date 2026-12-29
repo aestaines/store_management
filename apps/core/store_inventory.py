@@ -79,8 +79,59 @@ def report_visible(actor, workspace, resource, code):
     ).granted
 
 
+ADJUSTMENT_ACTIONS = ("request", "approve", "view")
+
+
+def adjustment_contract(code):
+    if code == "direct":
+        return action_for(INVENTORY, "stock", "adjust")
+    if code not in ADJUSTMENT_ACTIONS:
+        raise PermissionDenied
+    return action_for(INVENTORY, "adjustments", code)
+
+
+def adjustment_allowed(actor, workspace, code):
+    if not enabled() or not workspace or not workspace.branch_id:
+        return False
+    page = page_for_route("inventory:adjust")
+    return synchronized("inventory:adjust", page) and resolve_combined_actions(
+        actor=actor, business_id=workspace.business_id, branch_id=workspace.branch_id,
+        page_key=page.key, contracts=(adjustment_contract(code),),
+    ).granted
+
+
+def adjustment_access(request, workspace):
+    modes = request.GET.getlist("mode")
+    if len(modes) > 1 or request.method not in ("GET", "POST"):
+        raise PermissionDenied
+    mode = modes[0] if modes else ""
+    if request.method == "POST":
+        if mode != "request" and ("intent" in request.POST or "draft_version" in request.POST):
+            raise PermissionDenied
+        if mode != "history" and "decision" in request.POST:
+            raise PermissionDenied
+    if mode == "request":
+        return "request"
+    if mode == "history" and request.method == "POST":
+        action = request.POST.get("decision")
+        if action in ("approve", "reject"):
+            return "approve"
+        if action in ("cancel", "submit", "acknowledge"):
+            return "request"
+        raise PermissionDenied
+    if mode == "history" or (not mode and request.method == "GET" and "lookup" not in request.GET):
+        for code in ("direct", *ADJUSTMENT_ACTIONS):
+            if adjustment_allowed(request.user, workspace, code):
+                return code
+        raise PermissionDenied
+    if mode in ("", "expiry"):
+        return "direct"
+    raise PermissionDenied
+
+
 def reviewed_keys():
     keys = {c.key for route in ROUTES for c in operation(route, "GET")[1]}
+    keys.update(adjustment_contract(a).key for a in ADJUSTMENT_ACTIONS)
     keys.update(c.key for c in reporting_contracts())
     keys.update(transfer_contract(a).key for a in TRANSFER_ACTIONS)
     return keys | {c.key for action in COUNT_ACTIONS for c in count_contracts(action)}
@@ -189,6 +240,10 @@ def inventory_access(route, permission):
                         continue
                     if len(request.POST.getlist(key)) > 1:
                         raise PermissionDenied
+            if route == "inventory:adjust":
+                code = adjustment_access(request, workspace)
+                request.adjustment_access = code
+                contracts = (adjustment_contract(code),)
             with authorized_runtime_transaction(
                 actor=request.user, business_id=workspace.business_id,
                 branch_id=workspace.branch_id, page_key=page.key, contracts=contracts,
