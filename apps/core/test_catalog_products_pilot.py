@@ -105,6 +105,34 @@ class CatalogProductsPilotTests(TestCase):
         data.update(values)
         return data
 
+    def test_touch_product_photo_and_creation_mode(self):
+        from tempfile import TemporaryDirectory
+        from io import BytesIO
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        self.choose()
+        self.grant_action("create")
+        self.grant_action("update")
+        create = self.url("product_create")
+        with TemporaryDirectory() as root, self.settings(MEDIA_ROOT=root):
+            self.assertContains(self.client.get(create), "multipart/form-data")
+            photo = BytesIO()
+            Image.new("RGB", (16, 16)).save(photo, "PNG")
+            data = self.form_data(image=SimpleUploadedFile("latte.png", photo.getvalue(), "image/png"),
+                                  made_to_order="on", featured="on")
+            response = self.client.post(create, data)
+            self.assertEqual(response.status_code, 302, getattr(response, "context", None) and response.context["form"].errors)
+            product = Product.objects.get(name=data["name"])
+            self.assertTrue(product.made_to_order and product.featured and product.image)
+            self.assertTrue(product.image.name.endswith(".webp"))
+            edit = self.url("product_edit", product)
+            self.assertContains(self.client.get(edit), 'name="image-clear"')
+            self.assertEqual(self.client.post(edit, self.form_data(**{"image-clear": "on"})).status_code, 302)
+            product.refresh_from_db()
+            self.assertFalse(product.image)
+            self.assertTrue(product.made_to_order)
+
     @override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=True)
     def test_sole_assignment_auto_selects_and_clearing_blocks_catalog(self):
         self.client.force_login(self.staff)

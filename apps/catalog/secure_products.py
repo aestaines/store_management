@@ -57,10 +57,10 @@ REVIEWED = {
 
 # Product-level fields, not ownership or lifecycle. On edit, preserve existing
 # units, tracking, tax and identifiers until their dependent workflows are reviewed.
-EDIT_FIELDS = ("name", "description", "category", "subcategory", "brand")
+EDIT_FIELDS = ("name", "description", "category", "subcategory", "brand", "image", "featured")
 CREATE_FIELDS = EDIT_FIELDS + (
     "base_unit", "purchase_unit", "selling_unit", "tax_type", "is_sc_pwd_20_eligible", "is_bnpc_5_eligible",
-    "min_stock_level", "reorder_level", "track_batches", "track_expiry",
+    "min_stock_level", "reorder_level", "track_batches", "track_expiry", "made_to_order",
 )
 
 
@@ -341,6 +341,30 @@ class SecureProductForm(BootstrapFormMixin, forms.ModelForm):
             if edit_cost:
                 self.fields["cost_price"].initial = variant.cost_price
 
+    def clean_image(self):
+        from django.core.files.uploadedfile import UploadedFile
+        from django.core.files.base import ContentFile
+        from io import BytesIO
+        from PIL import Image, ImageOps
+        from uuid import uuid4
+
+        upload = self.cleaned_data.get("image")
+        if not isinstance(upload, UploadedFile):
+            return upload
+        if upload.size > 5 * 1024 * 1024:
+            raise forms.ValidationError("Choose an image up to 5 MB.")
+        try:
+            upload.seek(0)
+            with Image.open(upload) as photo:
+                if photo.format not in {"JPEG", "PNG", "WEBP"} or photo.width * photo.height > 25000000:
+                    raise forms.ValidationError("Use a JPEG, PNG or WebP photo up to 25 megapixels.")
+                photo.thumbnail((960, 960))
+                buffer = BytesIO()
+                ImageOps.exif_transpose(photo).save(buffer, format="WEBP", quality=85)
+                return ContentFile(buffer.getvalue(), name=f"{uuid4().hex}.webp")
+        except (OSError, ValueError, Image.DecompressionBombError):
+            raise forms.ValidationError("Choose a readable JPEG, PNG or WebP image.")
+
     def clean(self):
         data = super().clean()
         from .services import ConversionError, conversion_factor
@@ -352,7 +376,9 @@ class SecureProductForm(BootstrapFormMixin, forms.ModelForm):
                 except ConversionError:
                     self.add_error(name, "Define a conversion to the base unit first.")
         category, subcategory = data.get("category"), data.get("subcategory")
-        if category and category.require_expiry:
+        if data.get("made_to_order"):
+            data["track_expiry"] = data["track_batches"] = False
+        elif category and category.require_expiry and "track_expiry" in self.fields:
             data["track_expiry"] = data["track_batches"] = True
         if category and subcategory and subcategory.category_id != category.pk:
             self.add_error("subcategory", "Choose a subcategory of the selected category.")
@@ -395,12 +421,12 @@ def _form(request, workspace, product=None):
     if request.method == "POST" and "cost_price" in request.POST and not edit_cost:
         raise PermissionDenied("Cost editing is not authorized.")
     fields = CREATE_FIELDS if creating else EDIT_FIELDS
-    old = {} if creating else audit.snapshot(product, fields)
+    old = {} if creating else {**audit.snapshot(product, fields), "image": str(product.image)}
     price_fields = ("selling_price", "wholesale_price") + (("cost_price",) if edit_cost else ())
     old_prices = audit.snapshot(variant, price_fields) if variant else {}
     form = SecureProductForm(
         request.POST if request.method == "POST" else None,
-        instance=product, variant=variant, edit_cost=edit_cost,
+        files=request.FILES or None, instance=product, variant=variant, edit_cost=edit_cost,
     )
     if request.method == "POST" and form.is_valid():
         try:
@@ -424,7 +450,7 @@ def _form(request, workspace, product=None):
                     variant.save()
                 else:
                     variant.save(update_fields=[*price_fields, "updated_at"])
-                new = audit.snapshot(saved, fields)
+                new = {**audit.snapshot(saved, fields), "image": str(saved.image)}
                 if creating:
                     audit.record(audit.Action.CREATE, "catalog", request=request, instance=saved,
                                  new={**new, "business_entity_id": workspace.business_id,

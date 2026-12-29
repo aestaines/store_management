@@ -139,7 +139,7 @@ def find_variant_by_code(code, *, active_only=True, business_entity=None):
     return qs.filter(sku__iexact=code).first()
 
 
-def search_variants(text, *, field="all", limit=10, active_only=True, warehouse=None, business_entity=None, products=None):
+def search_variants(text, *, field="all", limit=10, active_only=True, warehouse=None, business_entity=None, products=None, pos_menu=False):
     """Search an authorized product queryset or one business, defaulting to unassigned."""
     text = (text or "").strip()
     qs = ProductVariant.objects.select_related(
@@ -153,7 +153,10 @@ def search_variants(text, *, field="all", limit=10, active_only=True, warehouse=
     if products is not None:
         qs = qs.filter(product__in=products)
     if warehouse is not None:
-        qs = qs.filter(stock_levels__warehouse=warehouse).distinct()
+        condition = Q(stock_levels__warehouse=warehouse)
+        if pos_menu:
+            condition |= Q(product__made_to_order=True)
+        qs = qs.filter(condition).distinct()
     if len(text) < 2:
         return qs.none()
 

@@ -21,6 +21,10 @@
       <button {% if blocker %}disabled title="{{ blocker }}"{% endif %} class="btn btn-outline-secondary" type="submit"><i class="fa-solid {% if product.is_active %}fa-box-archive{% else %}fa-box-open{% endif %} me-1"></i>{% if product.is_active %}Archive{% else %}Restore{% endif %}</button></form></div>{% endif %}
 </div>
 
+{% if product.featured or product.made_to_order %}<div class="d-flex gap-2 mb-3">
+  {% if product.featured %}<span class="badge text-bg-primary">Featured on POS menu</span>{% endif %}
+  {% if product.made_to_order %}<span class="badge text-bg-info">Made to order · sales only</span>{% endif %}
+</div>{% endif %}
 <div class="row g-3 mb-3">
   <div class="col-lg-8"><div class="card h-100"><div class="card-body"><div class="row g-3">
     <div class="col-sm-4"><div class="text-muted small">Base unit (stock)</div>{{ product.base_unit }}</div>
@@ -44,7 +48,7 @@
     {% if product.description %}<div class="col-12"><div class="text-muted small">Description</div>{{ product.description }}</div>{% endif %}
   </div></div></div></div>
   <div class="col-lg-4"><div class="card h-100"><div class="card-body text-center">
-    {% if product.image %}<img src="{{ product.image.url }}" class="img-fluid rounded" style="max-height:170px" alt="{{ product.name }}">{% else %}<i class="fa-solid fa-image fa-4x text-secondary-emphasis opacity-25"></i><div class="text-muted small mt-2">No image</div>{% endif %}
+    {% if product.image %}<img src="{{ product.image.url }}" class="img-fluid rounded" style="max-height:170px" alt="{{ product.name }}">{% else %}<i class="fa-solid fa-image fa-4x text-secondary-emphasis opacity-25"></i><div class="text-muted small mt-2">No image</div>{% if can_product_edit %}<a class="btn btn-outline-primary mt-2" href="{% url 'catalog:product_edit' product.pk %}#id_image"><i class="fa-solid fa-camera"></i> Upload image</a>{% endif %}{% endif %}
   </div></div></div>
 </div>
 
@@ -104,7 +108,7 @@
         </form>
         {% elif can_manage %}<form method="post" action="{% url 'catalog:conversion_delete' c.pk %}" class="d-inline" data-confirm="Delete this conversion?">{% csrf_token %}<button class="btn btn-sm btn-outline-danger" type="submit"><i class="fa-solid fa-trash"></i></button></form>{% endif %}</td></tr>
       {% empty %}<tr><td class="text-muted p-3">None. General conversions from the Units page still apply.</td></tr>{% endfor %}</table></div></div>
-  {% if can_inventory %}<div class="col-lg-6"><div class="card h-100"><div class="card-header"><i class="fa-solid fa-boxes-stacked me-1"></i>Stock by location</div>
+  {% if can_inventory and not product.made_to_order %}<div class="col-lg-6"><div class="card h-100"><div class="card-header"><i class="fa-solid fa-boxes-stacked me-1"></i>Stock by location</div>
     <table class="table table-sm mb-0">{% for s in stock_rows %}<tr><td>{{ s.warehouse.name }} {% if s.variant.is_default == False %}<span class="text-muted small">({{ s.variant.name }})</span>{% endif %}</td>
       <td>{% if s.batch %}<span class="badge text-bg-light border">{{ s.batch.batch_number }}{% if s.batch.expiry_date %} &middot; exp {{ s.batch.expiry_date|date:"M d, Y" }}{% endif %}</span>{% endif %}</td>
       <td class="text-end fw-semibold">{{ s.quantity|qty }} {{ product.base_unit.abbreviation }}</td></tr>

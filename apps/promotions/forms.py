@@ -64,6 +64,17 @@ class PromotionForm(BootstrapFormMixin, forms.ModelForm):
                 self.fields["stores"].help_text = "This promotion applies to the selected branch only."
 
     
+    def preview_prices(self):
+        from apps.catalog.models import ProductVariant
+        from apps.catalog.business_scope import business_variants
+        variants = business_variants(ProductVariant.objects.all(), self.scope.business_id).filter(
+            product__in=self.fields["products"].queryset, is_active=True,
+        ).order_by("product_id", "sku")
+        prices = {}
+        for pk, sku, price in variants.values_list("product_id", "sku", "selling_price"):
+            prices.setdefault(str(pk), []).append([sku, str(price)])
+        return prices
+
     def clean(self):
         cleaned_data = super().clean()
 

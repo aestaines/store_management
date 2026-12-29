@@ -575,6 +575,82 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             browser.close()
 
 
+    def test_touch_order_and_promotion_picker(self):
+        from django.template import Context, Template
+        root = Path(settings.BASE_DIR)
+        source = (root / "templates/sales/pos.html").read_text(encoding="utf-8")
+
+        def block(name):
+            return source.split("{% block " + name + " %}")[1].split("{% endblock %}")[0]
+
+        html = Template("<div class='main'><header>" + block("topbar_extra")
+                        + "</header><main>" + block("content") + "</main></div>").render(Context({
+            "restricted_workspace": True,
+            "store": {"name": "Cafe", "currency_symbol": "₱"}, "warehouse": {"name": "Floor"},
+            "config": {"initial": {"items": []}, "currency": "₱", "methods": [["cash", "Cash"]],
+                       "canHold": True, "canViewHolds": True, "workspaceRevision": "test", "canCheckout": True,
+                       "urls": {"terminals": "terminals", "terminalAcquire": "acquire", "terminalHeartbeat": "heartbeat",
+                                "terminalRelease": "release", "search": "menu", "preview": "preview"}},
+        }))
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            with self.traced_page(browser, "touch-menu", 1320, 685) as page:
+                pos = self.live_server_url + reverse("sales:pos")
+                page.route(pos, lambda route: route.fulfill(content_type="text/html", body=html))
+                page.goto(pos)
+                page.add_style_tag(content="""
+                    * {box-sizing:border-box} .d-none {display:none!important} .card {display:flex;flex-direction:column}
+                    .row,.d-flex,.input-group {display:flex} .input-group input {min-width:0;flex:1}
+                    .btn,input,select {min-height:30px} .card-body {min-width:0}
+                """)
+                for name in ("app.css", "pos-terminal.css"):
+                    page.add_style_tag(path=str(root / "static/css" / name))
+                page.evaluate("""() => {
+                    window.fetch = async url => {
+                        const terminal = {id:1, name:'Main', code:'01', owned_by_me:true};
+                        let data = {ok:true, terminal, terminals:[terminal], token:'mock'};
+                        if (String(url).includes('panel=holds')) data = {total:1,page:1,rows:[
+                            {id:2,label:"Counter 2",date:"Today",lines:1,resume:"/resume"}]};
+                        if (String(url).startsWith('menu?')) data = {categories:[[1,'Coffee']],page:1,results:[
+                            {id:1,name:'Latte',price:70,unit:'cup',made_to_order:true,available:null},
+                            {id:2,name:'Cookies',price:30,unit:'pc',available:0}]};
+                        return {ok:true, json:async () => data};
+                    };
+                }""")
+                for name in ("app.js", "receipt-printer.js", "pos.js"):
+                    page.add_script_tag(path=str(root / "static/js" / name))
+                page.locator("#menuToggle").click()
+                expect(page.locator("#menuTiles button").last).to_be_disabled()
+                page.locator("#posHeld").click()
+                expect(page.locator("#heldRows")).to_contain_text("Counter 2")
+                page.keyboard.press("Escape")
+                page.locator("#menuTiles button").first.click()
+                expect(page.locator("#cartBody")).to_contain_text("Made to order")
+                expect(page.locator("#cartBody")).to_contain_text("Latte")
+                for width in (1320, 390):
+                    page.set_viewport_size({"width": width, "height": 800})
+                    if width == 390 and not page.locator("#chargeBtn").is_visible():
+                        page.locator("#mobileCartToggle").click()
+                    difference = page.locator(".pos-action-grid").evaluate(
+                        "el => el.clientWidth - el.querySelector('#chargeBtn').offsetWidth")
+                    self.assertAlmostEqual(difference, 0, delta=2)
+                page.set_content("""
+                    <div><select id="id_products" multiple><option value="1">Coffee</option></select></div>
+                    <select id="id_discount_type"><option>percent</option><option>amount</option></select>
+                    <input id="id_discount_value" value="10"><span id="promoCount"></span>
+                    <table id="promoPreview"><tbody id="promoRows"></tbody></table>
+                    <script type="application/json" id="promotion-prices">{"1":[["BEAN","24.00"]]}</script>
+                """)
+                page.add_script_tag(path=str(root / "static/js/promotion-picker.js"))
+                page.locator("#promoSearch").fill("bean")
+                page.locator("#promoSearch").press("Enter")
+                expect(page.locator("#promoRows")).to_contain_text("21.60")
+                page.locator("#id_discount_type").select_option("amount")
+                expect(page.locator("#promoRows")).to_contain_text("14.00")
+                page.locator("#promoRows button").click()
+                expect(page.locator("#promoCount")).to_have_text("0")
+            browser.close()
+
     def test_pos_compact_discounted_rows_and_details(self):
         from django.template import Context, Template
         root = Path(settings.BASE_DIR)
@@ -737,7 +813,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(panel.locator("button[data-op]")).to_have_count(0)
                 page.locator("#shiftDismiss").click()
                 page.locator("#closeShift").click()
-                expect(page.locator("#shiftError")).to_contain_text("Complete, hold or clear")
+                expect(page.locator("#shiftError")).to_contain_text("Complete or clear this cart")
                 page.locator("#shiftDismiss").click()
                 expect(page.locator("#cartBody .pos-saving")).to_have_count(15)
                 expect(page.locator("#posSaleTools #posHeld")).to_be_visible()

@@ -53,7 +53,7 @@ def page(request, workspace, level):
     if request.GET.getlist("quarantine") != ["manage"] or request.GET.get("mode"):
         raise PermissionDenied
     form = RemovalForm(request.POST or None)
-    form.fields["quantity"].widget.attrs["step"] = "0.001" if level.variant.product.base_unit.allow_decimal else "1"
+    form.configure_quantity(level.variant.product.base_unit)
     token = signing.dumps([identity(level), level.quarantine_version], salt=SALT)
     if request.method == "POST":
         try:

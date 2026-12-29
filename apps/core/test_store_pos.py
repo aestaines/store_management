@@ -647,6 +647,15 @@ class StorePosTests(TestCase):
         data = {"terminal_id": self.terminal.pk}
         acquired = owner.post(reverse("sales:api_terminal_acquire"), data, content_type="application/json", **headers)
         self.assertEqual(acquired.status_code, 200)
+        # The recovery operator cannot bypass unresolved sales from before the migration.
+        SuspendedSale.objects.create(store=self.branch, warehouse=self.warehouse, cashier=self.staff, cart=[])
+        recovery = dict(headers, HTTP_X_POS_TERMINAL=str(self.terminal.pk), HTTP_X_POS_LEASE=acquired.json()["token"])
+        api = reverse("sales:api_shift")
+        status = owner.post(api, {"action": "status"}, content_type="application/json", **recovery).json()
+        self.assertEqual(status["pending_holds"], 1)
+        close = {"action": "begin_close", "shift": shift.pk, "version": status["version"]}
+        blocked = owner.post(api, close, content_type="application/json", **recovery)
+        self.assertContains(blocked, "held sale", status_code=400)
         options = reverse("sales:api_terminal_options")
         cards = {t["id"]: t for t in self.client.get(options).json()["terminals"]}
         self.assertTrue(cards[self.terminal.pk]["owner_recovery"])
@@ -903,6 +912,49 @@ class StorePosTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content[:300])
         self.assertEqual(response.json()["url"], self.pos)
         return SuspendedSale.objects.get(pk=response.json()["hold_id"])
+
+    def test_touch_menu_held_and_checkout_without_inventory(self):
+        from apps.inventory.models import StockLevel, StockMovement
+        self.allow("checkout")
+        self.held_access("hold", "resume")
+        product = self.variant.product
+        product.made_to_order = product.featured = True
+        product.save()
+        StockLevel.objects.filter(variant=self.variant).delete()
+        menu = self.client.get(reverse("sales:api_search"), {"menu": "1"}).json()
+        self.assertEqual(menu["results"][0]["id"], self.variant.pk)
+        search = self.client.get(reverse("sales:api_search"), {"q": self.variant.sku})
+        self.assertEqual(search.json()["results"][0]["id"], self.variant.pk)
+        self.assertIsNone(menu["results"][0]["available"])
+        hold = self.park()
+        self.assertFalse(StockReservation.objects.filter(variant=self.variant).exists())
+        payload = dict(self.data, hold_id=hold.pk, hold_version=hold.updated_at.isoformat())
+        response = self.post("checkout", payload)
+        self.assertEqual(response.status_code, 200, response.content[:320])
+        self.assertTrue(Sale.objects.exists())
+        self.assertFalse(StockMovement.objects.filter(variant=self.variant).exists())
+        from apps.sales.models import SaleItem
+        self.assertEqual(SaleItem.objects.get(variant=self.variant).quantity, 1)
+
+    def test_touch_shift_requires_clearing_holds(self):
+        from apps.sales.models import ShiftPolicy
+        self.held_access("hold", "resume", "discard")
+        self.allow("shift_open")
+        self.allow("shift_close")
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
+        state = self.post("shift", dict(action="shift_open", ack=True, reference="first",
+                                         amount="0", key=str(uuid4()))).json()
+        self.headers["HTTP_X_POS_SHIFT"] = str(state["shift"])
+        hold = self.park()
+        self.assertEqual(hold.shift_id, state["shift"])
+        row = self.client.get(self.pos, {"panel": "holds"}).json()["rows"][0]
+        close = dict(action="begin_close", shift=state["shift"], version=state["version"])
+        self.assertIn("held sale", self.post("shift", close).json()["error"])
+        response = self.client.post(row["discard"], {"hold_version": row["version"],
+            "workspace_revision": self.headers["HTTP_X_POS_WORKSPACE"]}, HTTP_ACCEPT="application/json")
+        self.assertTrue(response.json()["ok"])
+        self.assertEqual(self.post("shift", close).status_code, 200)
+        self.assertEqual(self.post("hold", self.data).status_code, 409)
 
     def test_hold_resume_update_and_checkout(self):
         self.allow("checkout")

@@ -52,7 +52,7 @@ def _location(warehouse, user, request, *, transfer_destination=False):
 def _check_product(warehouse, variant, batch=None):
     business_id = Warehouse.objects.values_list("store__business_entity_id", flat=True).get(pk=warehouse.pk)
     if not ProductVariant.objects.select_for_update().filter(
-        pk=variant.pk, product__business_entity_id=business_id,
+        pk=variant.pk, product__business_entity_id=business_id, product__made_to_order=False,
     ).exists():
         raise StockError("This product is unavailable at this location.")
     if batch is not None and not Batch.objects.filter(pk=batch.pk, variant=variant).exists():

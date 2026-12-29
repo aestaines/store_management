@@ -163,3 +163,15 @@ Apply `python manage.py migrate inventory` through `0005_batch_quarantine` befor
 3. Review **Quarantined** in Expiration tracking. Release only eligible units. A batch may be released on its expiry date but never afterward.
 4. For disposal, choose **Remove quarantined units** or **Use quarantined stock** on a batch adjustment. Submit for approval where applicable. If quarantine changes before approval, review the balance and create a fresh request.
 5. For supplier credit, use Purchase returns with the original order and batch. Choose **Quarantined stock in this batch**. Enter the return in purchase units and compare with the isolated balance shown in base units. A return or disposal reduces both the physical and quarantined quantities.
+
+### Tap menu and made-to-order sales
+
+Apply catalog migration 0008 and sales migration 0022 with `python manage.py migrate`. Existing products remain stocked and start outside the featured menu. Product settings apply across the business.
+
+- In Catalog → Products create a drink with the cup unit, retail price, optional image and **Made to order** enabled. Leave the SKU blank to generate one. This choice is available only at creation. Prepared drinks have no finished-stock balance, reservation or return-to-stock operation. Track ingredients separately until recipes are configured in a future release.
+- Turn on **Featured on POS menu** for drinks or existing stocked products. Every active variant has its own tile. The photo field accepts JPEG, PNG and WebP up to 5 MB and 25 megapixels. Edit to replace or clear the photo.
+- At POS select the grid beside Current sale. Filter by category and tap once per unit. Continue to use scanning or product search in the same cart. Stocked items remain subject to availability and batch checks.
+- Use Reports → Sales by product to see sold and returned quantities. Only posted transactions count toward sales.
+- A cashier who holds sales needs permission to resume or discard them. Use Held sales inside POS to search the cashier's eligible carts. Finish or clear the current cart before resuming another. The separate Held sales page remains available for branch oversight.
+- Close requires clearing the shift's holds, including older unassigned carts for this branch and cashier. During owner recovery release the terminal so the original cashier can resolve them. Restore missing permissions if necessary.
+- In Promotions search by product name or SKU. Each selected product shows its active variants, retail price, discount and promotional price per unit. Checkout still compares eligible discounts.

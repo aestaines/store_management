@@ -6,7 +6,7 @@
   <div class="col-xl-9">
     <div class="card"><div class="card-body p-4">
       <p class="text-muted">Products are shared across the selected business. Stock and branch assignments are not changed here.</p>
-      <form method="post" novalidate>
+      <form method="post" enctype="multipart/form-data" novalidate>
         {% csrf_token %}
         <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
         {% if version %}<input type="hidden" name="version" value="{{ version }}">{% endif %}
@@ -18,4 +18,32 @@
     </div></div>
   </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{% if form.image %}
+<script>
+(() => {
+  const input = document.getElementById('id_image');
+  const preview = document.createElement('img');
+  preview.alt = 'Product preview';
+  preview.className = 'rounded mt-2';
+  preview.width = 144;
+  preview.hidden = true;
+  input.after(preview);
+  const clear = document.getElementById('image-clear_id');
+  let temporary;
+  function update() {
+    if (temporary) URL.revokeObjectURL(temporary);
+    const src = input.files[0] ? (temporary = URL.createObjectURL(input.files[0])) :
+      (clear?.checked ? '' : '{% if form.instance.image %}{{ form.instance.image.url|escapejs }}{% endif %}');
+    preview.hidden = !src;
+    if (src) preview.src = src;
+  }
+  input.addEventListener('change', () => { if (clear) clear.checked = false; update(); });
+  clear?.addEventListener('change', () => { input.value = ''; update(); });
+  update();
+})();
+</script>
+{% endif %}
 {% endblock %}

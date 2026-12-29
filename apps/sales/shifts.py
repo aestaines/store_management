@@ -95,6 +95,15 @@ def payable(scope):
     ).exclude(returned__proposal__reviewer_id=F("returned__proposal__requester_id"))
 
 
+def pending_holds(shift):
+    from .models import SuspendedSale
+    from django.db.models import Q
+    # Include pre-upgrade carts owned by this cashier in the same branch.
+    return SuspendedSale.objects.filter(
+        Q(shift=shift) | Q(shift__isnull=True), store=shift.store, cashier=shift.cashier,
+    )
+
+
 def dispatch(request):
     from . import collections, pickups, drawer_activity
     # The POS guard supplies workspace, page authorization and transaction.
@@ -181,6 +190,11 @@ def dispatch(request):
                 raise PermissionDenied
             if data.get("shift") != shift.pk or data.get("version") != version(shift):
                 return error("The shift changed. Refresh before continuing.")
+        if op in ("begin_close", "review_close", "shift_close"):
+            count = pending_holds(shift).count()
+            if count:
+                return error(f"Resolve {count} held sale{'s' if count != 1 else ''} before closing this shift. "
+                             "Resume and charge each sale or discard it from Held sales.")
         if op in ("begin_close", "cancel_close"):
             if closing == (op == "begin_close"):
                 return error("Refresh to see the current closing stage.")
@@ -340,6 +354,7 @@ def dispatch(request):
                   "waiting": job.waiting_for_collector, "paused": bool(job.accepted_at), "personal": job.collector_id == actor.pk}
     return JsonResponse({"pickup": pickup, "recipients": recipients, "read_at": timezone.localtime().strftime("%Y-%m-%d %H:%M:%S"),
                          "branch": store.name, "refunds": refunds, "closing": closing, "closed": closing_receipt,
+                         "pending_holds": pending_holds(shift).count() if shift and (mine or owner) else 0,
                          "sales_count": shift.sale_set.count() if mine or (owner and shift) else 0,
                          "handover": transfer if enabled and not shift and "shift_open" in rights else None,
                          "owner": owner, "enabled": enabled, "mine": mine, "rights": sorted(rights),

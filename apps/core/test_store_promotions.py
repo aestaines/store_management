@@ -100,6 +100,7 @@ class StorePromotionTests(TestCase):
         self.allow("offers", "create")
         url = reverse("promotions:create")
         self.assertContains(self.client.get(url), self.revision)
+        self.assertContains(self.client.get(url), "promotion-prices")
         data = {"workspace_revision": self.revision, "name": "Draft", "discount_type": "amount",
                 "discount_value": "1", "starts_on": self.today, "ends_on": self.today,
                 "products": [self.variant.product_id], "stores": [self.branch.pk]}

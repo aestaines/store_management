@@ -74,7 +74,7 @@ def overview(request):
 
     variants = ProductVariant.objects.filter(
         product__business_entity_id__in=scope.values("store__business_entity_id"),
-        is_active=True, product__is_active=True,
+        product__made_to_order=False, is_active=True, product__is_active=True,
     )
     categories = Category.objects.filter(
         Q(business_entity_id__in=scope.values("store__business_entity_id")) | Q(business_entity__isnull=True))
@@ -364,7 +364,7 @@ def adjust(request):
         field = form.fields["variant"]
         field.widget = forms.Select(attrs={"class": "form-select"})
         field.queryset = business_variants(field.queryset, workspace.business_id).filter(
-            product__is_active=True, is_active=True,
+            product__made_to_order=False, product__is_active=True, is_active=True,
         ).order_by("product__name", "sku")
         if request.method == "GET":
             for key in ("variant", "warehouse"):
@@ -550,7 +550,7 @@ def transfer_create(request):
         choices = business_variants(ProductVariant.objects.all(), workspace.business_id).select_related(
             "product", "product__base_unit",
         ).filter(
-            product__is_active=True, is_active=True,
+            product__made_to_order=False, product__is_active=True, is_active=True,
         ).order_by("product__name", "sku")
     if workspace and request.method == "GET" and "lookup" in request.GET:
         return adjustments.lookup(request, choices.select_related("product__category"), workspace)
@@ -571,7 +571,7 @@ def transfer_create(request):
                 raise PermissionDenied
     elif source:
         variants = ProductVariant.objects.select_related("product", "product__base_unit").filter(
-            product__business_entity_id=source.store.business_entity_id,
+            product__made_to_order=False, product__business_entity_id=source.store.business_entity_id,
         )
     if valid:
         try:
@@ -739,7 +739,7 @@ def count_create(request):
         if not catalog_config.enabled():
             categories = categories | Category.objects.filter(business_entity__isnull=True)
         form.fields["category"].queryset = categories.filter(pk__in=ProductVariant.objects.filter(
-            product__business_entity_id=workspace.business_id,
+            product__made_to_order=False, product__business_entity_id=workspace.business_id,
         ).values("product__category_id"))
     if request.method == "POST" and form.is_valid():
         count = services.create_count(request=request, warehouse=form.cleaned_data["warehouse"], user=request.user,

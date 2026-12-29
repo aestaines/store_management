@@ -358,6 +358,8 @@ class StoreInventoryTests(TestCase):
         self.assertEqual(self.client.get(base + str(sibling.pk)).status_code, 404)
         self.assertContains(self.client.get(reverse("inventory:expiry")), url)
         self.assertContains(self.client.get(self.url, {"monitor": "soon"}), url)
+        attrs = self.client.get(url).context["form"]["quantity"].field.widget.attrs
+        self.assertEqual((attrs["min"], attrs["step"]), ("1", "1"))
         self.assertContains(self.client.get(base + str(today.pk)), "Expires today")
         data = self.lot_data(url)
         self.assertContains(self.client.post(url, dict(data, quantity=5)), "Exceeds the quantity")

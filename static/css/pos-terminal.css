@@ -119,3 +119,29 @@ body.pos-expanded .main { margin-left:0 !important; }
   #activeTerminalNav #posPrinterTest { display:none; }
   #activeTerminalNav button { font-size:.74rem; }
 }
+
+/* Keep checkout independent of the shared icon toolbar layout. */
+#posCheckoutPanel .pos-action-grid {
+  display:grid !important;
+  grid-template-columns:minmax(0,1fr) max-content;
+  align-items:stretch;
+}
+#posCheckoutPanel .pos-action-grid > #chargeBtn {
+  grid-column:1/-1;
+  width:100% !important;
+  max-width:none !important;
+  justify-content:center;
+}
+#posCheckoutPanel .pos-action-grid .input-group { min-width:0; flex-wrap:nowrap; }
+#heldPanel { width:min(32rem,96vw); max-height:85dvh; }
+#heldPanel::backdrop { background:rgb(0 0 0 / .5); }
+#heldRows .held-label { overflow-wrap:anywhere; min-width:0; }
+#touchMenu:not([hidden]) { display:flex; flex:0 1 42%; min-height:9rem; max-height:42dvh; }
+#menuTiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(8rem,100%),1fr)); gap:.5rem; overflow:auto; }
+#menuTiles .menu-item { border:1px solid var(--bs-border-color); border-radius:.6rem; background:var(--bs-tertiary-bg); color:var(--bs-body-color); padding:.4rem; text-align:start; overflow-wrap:anywhere; }
+#menuTiles .menu-item:is(:hover,:focus-visible) { border-color:var(--bs-primary); }
+#menuTiles .menu-item:disabled { opacity:.55; }
+#menuTiles :is(img,.menu-placeholder) { width:100%; height:4rem; object-fit:cover; border-radius:.35rem; display:grid; place-items:center; }
+#menuToggle[aria-pressed=true] { background:var(--bs-primary); color:white; }
+#menuTiles p { grid-column:1/-1; }
+#menuPrev,#menuNext,#heldPrev,#heldNext { min-width:2.5rem; min-height:2.5rem; }

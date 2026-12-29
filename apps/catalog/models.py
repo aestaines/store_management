@@ -40,7 +40,7 @@ class Category(TimeStampedModel):
             super().save(*args, **kwargs)
             if self.require_expiry and (fields is None or "require_expiry" in fields):
                 Product.objects.using(using).filter(
-                    category_id=self.pk, business_entity_id=self.business_entity_id,
+                    category_id=self.pk, business_entity_id=self.business_entity_id, made_to_order=False,
                 ).exclude(track_expiry=True, track_batches=True).update(track_expiry=True, track_batches=True)
 
 
@@ -198,6 +198,10 @@ class Product(TimeStampedModel):
     )
 
     image = models.ImageField(upload_to="products/", blank=True)
+    featured = models.BooleanField("Featured on POS menu", default=False)
+    made_to_order = models.BooleanField("Made to order", default=False, help_text=(
+        "Record sales without stocking the finished product. Applies to all branches and variants. "
+        "Choose at creation. Ingredients are not deducted."))
     min_stock_level = models.DecimalField(max_digits=14, decimal_places=3, default=0, validators=[MinValueValidator(0)])
     reorder_level = models.DecimalField(max_digits=14, decimal_places=3, default=0, validators=[MinValueValidator(0)],
                                         help_text="Flagged as low stock at or below this quantity.")
@@ -213,8 +217,8 @@ class Product(TimeStampedModel):
 
     @property
     def requires_expiry(self):
-        return self.track_expiry or (self.category.business_entity_id == self.business_entity_id
-                                     and self.category.require_expiry)
+        return not self.made_to_order and (self.track_expiry or (
+            self.category.business_entity_id == self.business_entity_id and self.category.require_expiry))
 
     @property
     def requires_batches(self):
@@ -229,7 +233,9 @@ class Product(TimeStampedModel):
                 mandatory = Category.objects.using(using).select_for_update().filter(
                     pk=self.category_id, business_entity_id=self.business_entity_id
                 ).values_list("require_expiry", flat=True).first()
-                if mandatory or self.track_expiry:
+                if self.made_to_order:
+                    self.track_batches = self.track_expiry = False
+                elif mandatory or self.track_expiry:
                     self.track_expiry = self.track_batches = True
                     if fields is not None:
                         kwargs["update_fields"] = set(fields) | {"track_expiry", "track_batches"}

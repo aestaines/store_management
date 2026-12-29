@@ -191,9 +191,17 @@
 
   function confirmClose() {
     if (busy || shiftPending || !shift?.shift) return;
+    if (shift.pending_holds && shift.mine && cfg.canViewHolds && !cart.length && !holdId) {
+      return openHolds('Complete or discard all held sales before closing this shift.');
+    }
+    if (shift.pending_holds && !shift.mine) {
+      openShiftDialog();
+      $('shiftError').textContent = 'The cashier must clear their held sales before this shift can close.';
+      return;
+    }
     if (cart.length || holdId) {
       if (!drawer.open) drawShift();
-      $('shiftError').textContent = 'Complete, hold or clear this cart before closing the shift.';
+      $('shiftError').textContent = 'Complete or clear this cart, then resolve any held sales before closing.';
       return;
     }
     openShiftDialog();
@@ -614,6 +622,7 @@
     const workspace = $('posWorkspace');
     if (!workspace) return;
     workspace.querySelectorAll('input, button, select, textarea').forEach(el => {
+      if (el.closest("#touchMenu")) return;
       el.disabled = !enabled;
     });
     workspace.classList.toggle('opacity-50', !enabled);
@@ -988,6 +997,7 @@
         unit: i.unit,
         allow_decimal: i.allow_decimal,
         tax: i.tax,
+        madeToOrder: !!i.made_to_order,
         available: parseFloat(i.available) || 0,
 
         // Promotion information from the backend.
@@ -1100,14 +1110,14 @@
     c.rows.forEach(function (r) {
       const l = r.l, tr = document.createElement('tr');
 
-      const over = l.quantity > l.available;
+      const over = !l.madeToOrder && l.quantity > l.available;
       const actualPrice = r.unitPrice !== undefined ? r.unitPrice : unitPrice(l);
       const hasDiscount = r.discount > 0;
       const promoWon = r.discountType === 'promotion';
 
       const net = (r.gross - r.discount) / l.quantity;
       const discountName = promoWon ? (r.promotionName || 'Promotion') : (r.discountType || 'Discount');
-      const stock = l.available + ' ' + l.unit + ' available';
+      const stock = l.madeToOrder ? 'Made to order' : l.available + ' ' + l.unit + ' available';
       const priceHtml = (hasDiscount
         ? '<del class="text-body-secondary small me-1">' + money(actualPrice) + '</del>' +
           '<strong class="text-success-emphasis">' + money(net) + '</strong>'
@@ -1116,7 +1126,7 @@
         '<span class="pos-item-name">' + esc(l.name) + '</span>' +
         (hasDiscount ? '<span class="pos-saving">−' + money(r.discount) + '</span>' : '') +
         '<span class="pos-stock ' + (over ? 'text-danger-emphasis fw-bold' : 'text-body-secondary') + '">' +
-        (over ? 'Low · ' : '') + esc(l.available) + ' ' + esc(l.unit) + '</span></button></td>' +
+        (l.madeToOrder ? 'Made to order' : (over ? 'Low · ' : '') + esc(l.available) + ' ' + esc(l.unit)) + '</span></button></td>' +
         '<td class="pos-price text-end">' + priceHtml + '</td>' +
         '<td><div class="input-group input-group-sm"><button class="btn btn-outline-secondary" type="button" data-d="-1">-</button>' +
         '<input type="number" class="form-control text-center ' + (over ? 'is-invalid' : '') + '" min="1" step="' + (l.allow_decimal ? '1' : '1') + '" value="' + l.quantity + '">' +
@@ -1559,7 +1569,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
 
       if (key !== searchKey || input.value.trim() !== q) return;
       data.results.forEach(function (p) {
-        if (Number(p.available) <= 0) return;
+        if (!p.made_to_order && Number(p.available) <= 0) return;
 
         const b = document.createElement('button');
         b.type = 'button';
@@ -1578,7 +1588,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
             '<small class="text-muted d-block">' + esc(identifiers) + '</small>' +
           '</span>' +
           '<span class="text-end flex-shrink-0">' + priceDisplay +
-            '<small class="text-muted d-block">(' + esc(p.available) + ' ' + esc(p.unit) + ')</small>' +
+            '<small class="text-muted d-block">(' + (p.made_to_order ? 'Made to order' : esc(p.available) + ' ' + esc(p.unit)) + ')</small>' +
           '</span>';
         b.onclick = function () {
           addItem(p);
@@ -1874,8 +1884,10 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     $('discType').value = 'percent';
     cfg.initial = {items: []};
     resetCart();
+    if (!$("touchMenu").hidden) loadMenu(menuPage);
     setMobileCartView(false);
     if (resumed) {
+      if (shift?.pending_holds) shift.pending_holds--;
       const count = document.querySelector('#posHeld .badge');
       if (count) count.textContent = Math.max(0, Number(count.textContent) - 1);
       $('holdBtn').lastChild.textContent = 'Hold';
@@ -1986,6 +1998,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     })) return;
     if (busy) return;
     resetCart();
+    if (!$("touchMenu").hidden) loadMenu(menuPage);
     $('scan').focus();
   });
   $('addPay').addEventListener('click', function () {
@@ -2014,6 +2027,132 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'F2') { e.preventDefault(); $('scan').focus(); } });
 
+  // Tap menu uses the same cart and server-side pricing as a scan.
+  let menuRequest = 0, menuPage = 1;
+  const menuPref = 'pos.menu.' + cfg.workspaceRevision;
+  async function loadMenu(page) {
+    const request = ++menuRequest;
+    const category = $('menuCategory').value;
+    const params = new URLSearchParams({menu: '1', page, category});
+    const tiles = $('menuTiles');
+    tiles.innerHTML = '<p>Loading menu…</p>';
+    try {
+      const response = await fetch(cfg.urls.search + '?' + params, {cache:'no-store'});
+      const data = await response.json();
+      if (request !== menuRequest) return;
+      if (!response.ok) throw Error();
+      const select = $('menuCategory');
+      select.replaceChildren(new Option('All featured', ''));
+      for (const [id, name] of data.categories) select.add(new Option(name, id));
+      select.value = category;
+      menuPage = data.page;
+      $('menuPage').textContent = menuPage;
+      $('menuPrev').disabled = menuPage === 1;
+      $('menuNext').disabled = !data.more;
+      tiles.replaceChildren();
+      if (!data.results.length) tiles.innerHTML = '<p>Choose “Featured on POS menu” when adding or editing products in Catalog.</p>';
+      for (const item of data.results) {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = 'menu-item';
+        tile.disabled = !item.made_to_order && Number(item.available) <= 0;
+        const picture = item.image ? '<img alt="" loading="lazy" src="' + esc(item.image) + '">' :
+          '<span class="menu-placeholder"><i class="fa-solid fa-mug-hot fs-3"></i></span>';
+        tile.innerHTML = picture + '<span class="d-block small mt-1">' + esc(item.name) +
+          '</span><strong>' + (tile.disabled ? 'Sold out' : esc(money(unitPrice(normalise(item, 1))))) + '</strong>';
+        tile.onclick = () => { if (!busy && activeTerminal && !shiftBlocked()) addItem(item); };
+        tiles.append(tile);
+      }
+    } catch {
+      if (request === menuRequest) tiles.innerHTML = '<p>Menu unavailable. Reopen the menu to retry.</p>';
+    }
+  }
+  function toggleMenu(on) {
+    $('touchMenu').hidden = !on;
+    $('menuToggle').setAttribute('aria-pressed', String(on));
+    if (on) loadMenu(1);
+    try { localStorage.setItem(menuPref, on ? '1' : '0'); } catch {}
+  }
+  $('menuToggle').onclick = () => toggleMenu($('touchMenu').hidden);
+  $('menuCategory').onchange = () => loadMenu(1);
+  $('menuPrev').onclick = () => loadMenu(menuPage - 1);
+  $('menuNext').onclick = () => loadMenu(menuPage + 1);
+  $('priceType').addEventListener('change', () => { if (!$('touchMenu').hidden) loadMenu(menuPage); });
+  try { if (localStorage.getItem(menuPref) === '1') toggleMenu(true); } catch {}
+
+  let heldRequest = 0, heldPage = 1, heldTimer;
+  const heldPanel = $('heldPanel');
+  function openHolds(message = '') {
+    if (busy) return;
+    if (drawer.open) drawer.close();
+    $('heldHint').textContent = message || (cart.length || holdId ?
+      'Finish or clear the current cart before resuming another sale.' : 'Resume a sale or discard it to release reserved stock.');
+    $('heldQuery').value = '';
+    heldPanel.showModal();
+    listHolds(1);
+  }
+  async function listHolds(page) {
+    const request = ++heldRequest;
+    const rows = $('heldRows');
+    rows.textContent = 'Loading…';
+    const url = new URL(location.pathname, location.origin);
+    url.search = new URLSearchParams({panel:'holds', q:$('heldQuery').value, page});
+    try {
+      const response = await fetch(url, {cache:'no-store'});
+      const data = await response.json();
+      if (heldRequest !== request) return;
+      if (!response.ok) throw Error();
+      heldPage = data.page;
+      $('heldPrev').disabled = data.page === 1;
+      $('heldNext').disabled = !data.more;
+      $('heldPage').textContent = data.total + ' held · Page ' + data.page;
+      if (!$('heldQuery').value) document.querySelector('#posHeld .badge').textContent = data.total;
+      rows.textContent = data.rows.length ? '' : 'No matching held sales.';
+      for (const row of data.rows) {
+        const line = document.createElement('div');
+        line.className = 'd-flex align-items-center gap-2 border-bottom py-2';
+        line.innerHTML = '<div class="held-label me-auto"><strong>' + esc(row.label || 'Sale #' + row.id) +
+          '</strong><small class="d-block">' + esc(row.date) + ' · ' + row.lines + ' lines</small></div>';
+        if (row.resume && !cart.length && !holdId) {
+          const link = document.createElement('a');
+          link.href = row.resume;
+          link.className = 'btn btn-outline-success';
+          link.title = 'Resume sale';
+          link.setAttribute('aria-label', link.title);
+          link.innerHTML = '<i class="fa-solid fa-play"></i>';
+          line.append(link);
+        }
+        if (row.discard && row.id !== holdId) {
+          const discard = document.createElement('button');
+          discard.className = 'btn btn-outline-danger';
+          discard.title = 'Discard sale';
+          discard.setAttribute('aria-label', discard.title);
+          discard.innerHTML = '<i class="fa-solid fa-trash"></i>';
+          discard.onclick = async () => {
+            if (!window.confirm('Discard ' + (row.label || '#' + row.id) + ' and release its reserved stock?')) return;
+            discard.disabled = true;
+            try {
+              const result = await fetch(row.discard, {method:'POST', headers:{Accept:'application/json','X-CSRFToken':cfg.csrf},
+                body:new URLSearchParams({hold_version:row.version, workspace_revision:cfg.workspaceRevision})});
+              const status = await result.json();
+              if (!result.ok || !status.ok) throw Error();
+              if (shift?.pending_holds) shift.pending_holds--;
+              $('heldQuery').value = '';
+              listHolds(1);
+            } catch { $('heldHint').textContent = 'Discard was not confirmed. Reopen Held sales to check the cart.'; }
+          };
+          line.append(discard);
+        }
+        rows.append(line);
+      }
+    } catch { if (heldRequest === request) rows.textContent = 'Unable to load held sales. Refresh POS and check your permissions.'; }
+  }
+  if ($('posHeld') && cfg.workspaceRevision && cfg.canViewHolds) {
+    $('posHeld').onclick = e => { e.preventDefault(); openHolds(); };
+    $('heldQuery').oninput = () => { clearTimeout(heldTimer); heldTimer = setTimeout(() => listHolds(1), 200); };
+    $('heldPrev').onclick = () => listHolds(heldPage - 1);
+    $('heldNext').onclick = () => listHolds(heldPage + 1);
+  }
   showCustomer(); render();
   setWorkspaceEnabled(false);
   refreshTerminalOptions();

@@ -49,6 +49,7 @@
             <script defer src="{% static 'js/searchable-select.js' %}?v=2"></script>
           {% endif %}
           {% include "partials/_form_fields.html" %}
+          {% if form.products and form.discount_type %}{% include "promotions/_price_preview.html" %}{% endif %}
           {% if form.receipt_format and form.printer_label %}
           <div class="bg-body-tertiary border rounded-3 p-3 mb-4">
             <button id="printerTest" type="button" class="btn btn-outline-primary"><i class="fa-solid fa-print me-2"></i>Test print</button>

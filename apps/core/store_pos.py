@@ -188,6 +188,7 @@ def guard(route, legacy):
                     request.operational_access.add("apply_discounts")
             if route in HOLD_ROUTES or route in {"sales:pos", "sales:api_hold", "sales:api_checkout"}:
                 rights = held_permissions(request.user, scope)
+                request.pos_can_discard = "discard" in rights
                 request.pos_view_holds = bool(rights)
                 if not rights and route == "sales:pos":
                     from .store_sales import visible as sales_visible

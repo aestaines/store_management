@@ -40,7 +40,7 @@ class PurchaseScope:
                 warehouses = warehouses.filter(store=store)
         self.warehouses = warehouses if branch is not None else scope_store(warehouses, user, "store")
         self.suppliers = Supplier.objects.filter(business_entity_id=self.business_id)
-        self.variants = business_variants(ProductVariant.objects.all(), self.business_id)
+        self.variants = business_variants(ProductVariant.objects.filter(product__made_to_order=False), self.business_id)
 
     def orders(self):
         invalid = PurchaseOrderItem.objects.exclude(

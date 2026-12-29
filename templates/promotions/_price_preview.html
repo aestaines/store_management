@@ -1,0 +1,11 @@
+{% load static %}
+{{ form.preview_prices|json_script:"promotion-prices" }}
+<section id="promoPreview" class="mb-3" hidden>
+  <h2 class="h6">Selected products <span class="badge bg-secondary" id="promoCount"></span></h2>
+  <p class="small text-body-secondary">Retail prices per selling unit. Each selected product includes all active variants. Checkout applies the best eligible discount.</p>
+  <div class="table-responsive"><table class="table align-middle">
+    <thead><tr><th>Product / SKU</th><th>Retail</th><th>Discount</th><th>Promo price</th><th></th></tr></thead>
+    <tbody id="promoRows"></tbody>
+  </table></div>
+</section>
+<script defer src="{% static 'js/promotion-picker.js' %}"></script>

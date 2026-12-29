@@ -625,7 +625,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
     for p in prepared:
         variant = p["variant"]
 
-        if store.allow_negative_stock and not stock.has_quarantine(variant, warehouse):
+        if variant.product.made_to_order or (store.allow_negative_stock and not stock.has_quarantine(variant, warehouse)):
             continue
 
         sellable = stock.sellable_on_hand(variant, warehouse)
@@ -700,7 +700,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
     for p in prepared:
         variant = p["variant"]
 
-        plan = stock.allocate(
+        plan = [] if variant.product.made_to_order else stock.allocate(
             variant,
             warehouse,
             p["base_qty"],
@@ -778,11 +778,13 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
 
 # ------------------------------------------------------------------ held (suspended) sales
 def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_type="retail", discount_type="",
-              discount_value=0, hold=None, request=None):
+              discount_value=0, hold=None, request=None, terminal=None):
     """Park a cart and reserve its stock. Pass `hold` to update an existing held sale."""
     if not lines:
         raise SaleError("The cart is empty.")
     with transaction.atomic():
+        from .shifts import checkout_shift
+        shift = checkout_shift(store, terminal, user, request)
         if customer is not None:
             customer = _lock_customer(store, customer)
         if hold is not None:
@@ -808,13 +810,13 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
                 raise SaleError(str(exc))
             if base <= 0:
                 raise SaleError("Quantities must be greater than zero.")
-            if not store.allow_negative_stock or stock.has_quarantine(v, warehouse):
+            if not v.product.made_to_order and (not store.allow_negative_stock or stock.has_quarantine(v, warehouse)):
                 available = stock.available_for_sale(v, warehouse)
                 if available < base:
                     raise InsufficientStock(v, available, base)
             reservations.append((v, base, line["quantity"]))
         cart = [{"variant_id": v.pk, "quantity": str(q)} for v, _, q in reservations]
-        data = dict(store=store, warehouse=warehouse, cashier=user, customer=customer, label=label[:80],
+        data = dict(store=store, warehouse=warehouse, shift=shift, cashier=user, customer=customer, label=label[:80],
                     price_type=price_type, discount_type=discount_type, discount_value=Decimal(discount_value or 0), cart=cart)
         if hold is None:
             hold = SuspendedSale.objects.create(**data)
@@ -824,7 +826,7 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
             hold.save()
         StockReservation.objects.bulk_create([
             StockReservation(warehouse=warehouse, variant=v, quantity=base, reference_type="hold", reference_id=str(hold.pk))
-            for v, base, _ in reservations])
+            for v, base, _ in reservations if not v.product.made_to_order])
     return hold
 
 
@@ -873,7 +875,10 @@ def process_return(*, sale, user, items, reason, refund_method, request=None):
                 raise SaleError("Choose the condition of the returned goods.")
             restock = bool(entry.get("restock")) and condition == SaleReturnItem.Condition.RESELLABLE
             base_qty = q3(qty * item.base_per_unit)
-            _give_back(sale, item, base_qty, restock, ret, user)
+            if item.variant.product.made_to_order:
+                restock = False
+            else:
+                _give_back(sale, item, base_qty, restock, ret, user)
             item.returned_quantity += qty
             item.refunded_total += amount
             item.refunded_net += net

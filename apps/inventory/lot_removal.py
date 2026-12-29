@@ -65,6 +65,10 @@ class RemovalForm(forms.Form):
                                   widget=forms.NumberInput(attrs={"class": "form-control"}))
     note = forms.CharField(max_length=240, widget=forms.TextInput(attrs={"class": "form-control"}))
 
+    def configure_quantity(self, unit):
+        step = "0.001" if unit.allow_decimal else "1"
+        self.fields["quantity"].widget.attrs.update(min=step, step=step)
+
 
 def page(request, workspace, header):
     from .adjustments import Line
@@ -92,8 +96,8 @@ def page(request, workspace, header):
         target["quarantine_version"] = level.quarantine_version
     token = signing.dumps([target, days < 0, uuid4().hex], salt="lot-removal")
     form = RemovalForm(request.POST or None)
-    form.fields["quantity"].widget.attrs.update(max=available,
-        step="0.001" if level.variant.product.base_unit.allow_decimal else "1")
+    form.configure_quantity(level.variant.product.base_unit)
+    form.fields["quantity"].widget.attrs["max"] = available
     if request.method == "POST":
         token = request.POST.get("token", "")
         try:

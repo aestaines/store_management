@@ -10,10 +10,18 @@
   const options = Array.from(sub.options);
   const expiry = document.getElementById("id_track_expiry");
   const batches = document.getElementById("id_track_batches");
+  const made = document.getElementById("id_made_to_order");
+  made?.addEventListener("change", syncTracking);
   let manualExpiry = expiry?.checked;
   let manualBatches = batches?.checked;
   function syncTracking() {
     if (!expiry || !batches) return;
+    if (made?.checked) {
+      expiry.checked = batches.checked = false;
+      expiry.disabled = batches.disabled = true;
+      expiry.title = batches.title = "Made to order";
+      return;
+    }
     const mandatory = !!category.value && required.includes(category.value);
     expiry.checked = mandatory || manualExpiry;
     expiry.disabled = mandatory;

@@ -516,6 +516,7 @@ class SuspendedSale(TimeStampedModel):
     """A cart put on hold at the POS. Its quantities are reserved until it is resumed or discarded."""
 
     store = models.ForeignKey("stores.Store", on_delete=models.CASCADE, related_name="held_sales")
+    shift = models.ForeignKey(CashierShift, null=True, blank=True, on_delete=models.PROTECT, related_name="held_sales")
     warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.CASCADE, related_name="held_sales")
     cashier = models.ForeignKey(USER, null=True, on_delete=models.SET_NULL, related_name="held_sales")
     customer = models.ForeignKey("customers.Customer", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")

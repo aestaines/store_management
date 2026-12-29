@@ -185,7 +185,7 @@ def sales_by_payment(scope, start, end, params):
 
 # =================================================================== inventory reports
 def _inventory_variants(scope):
-    rows = ProductVariant.objects.filter(product__business_entity_id=scope.business_id)
+    rows = ProductVariant.objects.filter(product__made_to_order=False, product__business_entity_id=scope.business_id)
     if getattr(scope, "reviewed_reports", False):
         return business_variants(rows, scope.business_id)
     return rows
