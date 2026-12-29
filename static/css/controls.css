@@ -88,10 +88,23 @@ html[data-palette] .btn.erp-action.btn-outline-secondary:not(:hover,:disabled,:a
   font: 500 .85rem/1.4 system-ui,sans-serif;
 }
 [data-bs-theme="dark"] .erp-tip { background: #f3f5fa; color: #161a24; }
-@media (pointer: coarse) {
-  main .d-flex > form:has(> :is(.erp-action,.erp-disabled)):not(:has(input:not([type=hidden]),textarea,select)) {
-  margin-block: 0;
-  align-self: center;
+/* Keep action-only groups inline, even when their original layout was a grid. */
+:root { --action-gap: .5rem; }
+.erp-actions:not([hidden],.d-none),
+:is(.d-grid,.drawer-actions,.d-flex,.card-footer,.modal-footer):not([hidden],.d-none):has(> :is(.erp-action,.erp-disabled,.org-icon)):not(:has(> :not(.erp-action,.erp-disabled,.org-icon,[hidden],input[type=hidden]))) {
+  display: flex !important;
+  flex-flow: row wrap !important;
+  align-items: center;
+  gap: var(--action-gap) !important;
 }
-html[data-palette] .btn.erp-action { width: 44px !important; min-width: 44px; height: 44px; }
+:is(.erp-actions,.d-grid,.d-flex,.card-footer,.modal-footer) > :is(.erp-action,.erp-disabled,.org-icon):not(.ms-auto,.me-auto) {
+  margin: 0 !important;
+}
+:is(td,.card-body,form):not(.d-flex,.d-grid,.erp-actions,.input-group) > :is(.erp-action,.erp-disabled,.org-icon) + :is(.erp-action,.erp-disabled,.org-icon) {
+  margin-inline-start: var(--action-gap);
+}
+.erp-actions[hidden], .erp-action[hidden], .erp-actions.d-none { display: none !important; }
+@media (pointer: coarse), (max-width: 767px) {
+  :root { --action-gap: .625rem; }
+  html[data-palette] .btn:is(.erp-action,.org-icon) { width: 44px !important; min-width: 44px; height: 44px; }
 }

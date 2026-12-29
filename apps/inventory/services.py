@@ -228,13 +228,16 @@ def resolve_batch(variant, batch_number, expiry_date):
 
 
 # ------------------------------------------------------------------ adjustments
-def adjust_stock(*, warehouse, variant, quantity, reason, user, batch_number="", expiry_date=None, note="", request=None):
+def adjust_stock(*, warehouse, variant, quantity, reason, user, batch_number="", expiry_date=None, note="", request=None,
+                 adjustment_key=None):
     """Manual stock change. `reason` is adjustment (signed), damaged or expired (always removes stock)."""
     quantity = q3(quantity)
     if reason in (Type.DAMAGED, Type.EXPIRED):
         quantity = -abs(quantity)
     if quantity == 0:
         raise StockError("The quantity cannot be zero.")
+    reference = dict(reference_type="stock_adjustment", reference_id=adjustment_key,
+                     reference_label=f"ADJ-{adjustment_key[:10]}") if adjustment_key else {}
     movements = []
     with transaction.atomic():
         warehouse = _location(warehouse, user, request)
@@ -242,14 +245,14 @@ def adjust_stock(*, warehouse, variant, quantity, reason, user, batch_number="",
         if quantity > 0:
             batch = resolve_batch(variant, batch_number, expiry_date) if variant.product.requires_batches else None
             movements.append(post_movement(warehouse=warehouse, variant=variant, quantity=quantity, movement_type=reason,
-                                           batch=batch, user=user, note=note, unit_cost=variant.cost_price))
+                                           batch=batch, user=user, note=note, unit_cost=variant.cost_price, **reference))
         else:
             allow = warehouse.store.allow_negative_stock
             for batch, part in allocate(variant, warehouse, -quantity, allow_negative=allow, include_expired=True):
                 movements.append(post_movement(warehouse=warehouse, variant=variant, quantity=-part, movement_type=reason,
-                                               batch=batch, user=user, note=note, unit_cost=variant.cost_price))
+                                               batch=batch, user=user, note=note, unit_cost=variant.cost_price, **reference))
         audit.record(audit.Action.INVENTORY, "inventory", request=request, user=user, instance=variant,
-                     new={"change": quantity, "reason": reason, "warehouse": str(warehouse)},
+                     new={"change": quantity, "reason": reason, "warehouse": str(warehouse), **reference},
                      message=f"{dict(Type.choices)[reason]}: {format_qty(quantity)} {variant.product.base_unit.abbreviation} of {variant.display_name}")
     return movements
 

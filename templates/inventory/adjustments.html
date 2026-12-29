@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Stock adjustments{% endblock %}
+{% block heading %}Stock adjustments{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/adjustments.css' %}">{% endblock %}
+{% block content %}
+<form id="adjustments" method="post" action="{% url 'inventory:adjust' %}" data-confirm="Post all listed changes to the selected warehouse?" autocomplete="off">
+  {% csrf_token %}
+  <input type="hidden" name="workspace_revision" value="{{ revision }}">
+  <input type="hidden" name="adjustment_key" value="{{ key }}">
+  {{ rows.management_form }}
+  {% if error %}<div class="alert alert-danger">{{ error }} No changes were made.</div>{% endif %}
+  {{ rows.non_form_errors }}
+  <section class="card card-body mb-3">
+    <div class="row g-3">
+      <div class="col-md-3"><label for="id_store" class="form-label">Store</label>{{ header.store }}</div>
+      <div class="col-md-3"><label for="id_warehouse" class="form-label">Warehouse</label>{{ header.warehouse }}</div>
+      <div class="col-md-6 position-relative">
+        <label for="adjust-search" class="form-label">Find a product</label>
+        <input type="search" id="adjust-search" class="form-control" placeholder="Search by name, SKU or barcode" aria-controls="adjust-results">
+        <div id="adjust-results" class="list-group shadow" hidden></div>
+      </div>
+    </div>
+    <div id="adjust-message" class="small text-body-secondary mt-2" role="status"></div>
+  </section>
+  <section class="card card-body">
+    <h2 class="h5">Items to adjust <span id="adjust-count" class="org-count">0</span></h2>
+    <p class="small text-body-secondary">Use base units. {% if show_stock %}On hand shows the balance before these changes.{% endif %} Removals use automatic lot allocation.</p>
+    <div id="adjust-empty" class="text-center py-4 text-body-secondary">Choose a search result to add the first item.</div>
+    <table class="table align-middle" id="adjust-table" hidden>
+      <thead><tr><th>Product{% if show_stock %} / On hand{% endif %}</th><th>Action</th><th>Quantity</th><th>Lot / Expiry</th><th>Reason</th><th>Remove</th></tr></thead>
+      <tbody>{% for line in rows %}{% include "inventory/_adjust_line.html" %}{% endfor %}</tbody>
+    </table>
+    <div class="erp-actions justify-content-end">
+      <a href="{% url 'stores:store_management' %}" class="btn btn-outline-secondary">Cancel</a>
+      <button type="submit" class="btn btn-primary" disabled><i class="fa-solid fa-floppy-disk"></i> Save adjustments</button>
+    </div>
+  </section>
+</form>
+<template id="adjust-template">{% include "inventory/_adjust_line.html" with line=rows.empty_form %}</template>
+{{ initial|json_script:"adjust-initial" }}
+{% endblock %}
+{% block extra_js %}<script src="{% static 'js/adjustments.js' %}"></script>{% endblock %}

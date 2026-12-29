@@ -1,0 +1,15 @@
+<tr data-batch="{{ line.item.batch|yesno:'1,0' }}" data-expiry="{{ line.item.expiry|yesno:'1,0' }}" data-fraction="{{ line.item.fractional|yesno:'1,0' }}">
+  <td>{{ line.variant }}<strong data-name>{{ line.item.name }}</strong>
+    <div class="text-body-secondary small" data-sku>{{ line.item.sku }}</div>
+    <span class="badge text-bg-info" data-stock>{{ line.item.stock }} {{ line.item.unit }}</span>
+    {{ line.variant.errors }}{{ line.non_field_errors }}
+  </td>
+  <td><label>Action{{ line.action }}</label>{{ line.action.errors }}</td>
+  <td><label>Quantity{{ line.quantity }}</label>{{ line.quantity.errors }}</td>
+  <td><span data-unused>—</span>
+    <label>Batch / lot{{ line.batch_number }}</label>{{ line.batch_number.errors }}
+    <label>Expiry date{{ line.expiry_date }}</label>{{ line.expiry_date.errors }}
+  </td>
+  <td><label>Reason{{ line.note }}</label>{{ line.note.errors }}</td>
+  <td><button type="button" data-remove class="btn btn-sm btn-outline-danger" aria-label="Remove item"><i class="fa-solid fa-trash-can"></i> Remove</button></td>
+</tr>

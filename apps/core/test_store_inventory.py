@@ -276,6 +276,65 @@ class StoreInventoryTests(TestCase):
         self.assertEqual(StockLevel.objects.get(warehouse=self.sibling_warehouse, batch=lot).quantity, 91)
         self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, batch=lot).quantity, 1)
 
+    def test_adjustment_worksheet_search_scope_and_atomic_post(self):
+        from apps.catalog.models import ProductBarcode, ProductVariant
+        from apps.inventory.models import StockMovement
+        self.grant_tool("inventory:adjust")
+        url = reverse("inventory:adjust")
+        other = ProductVariant.objects.create(product=self.variant.product, sku="ALT-001",
+                                              name="Second", selling_price=10)
+        ProductBarcode.objects.create(variant=other, code="99881122")
+        StockLevel.objects.create(variant=other, warehouse=self.warehouse, quantity=2)
+        page = self.client.get(url)
+        self.assertContains(page, "adjust-search")
+        self.assertNotContains(page, self.sibling_warehouse.name)
+        def search(q, warehouse=None):
+            return self.client.get(url, {"lookup": q, "warehouse": warehouse or self.warehouse.pk})
+        self.assertEqual(search("99881122").json()["items"][0]["id"], other.pk)
+        self.assertEqual(search(self.variant.sku).json()["items"][0]["stock"], "3")
+        self.assertEqual(search("Pilot foreign").json()["items"], [])
+        self.assertEqual(search("ALT", self.sibling_warehouse.pk).status_code, 403)
+        self.grant.delete()
+        self.assertEqual(search(self.variant.sku).json()["items"][0]["stock"], "")
+        data = {"store": self.branch.pk, "warehouse": self.warehouse.pk,
+                "workspace_revision": self.client.session[KEY]["revision"], "adjustment_key": page.context["key"],
+                "rows-TOTAL_FORMS": "2", "rows-INITIAL_FORMS": "0",
+                "rows-0-variant": self.variant.pk, "rows-0-action": "add", "rows-0-quantity": "4",
+                "rows-0-note": "Found", "rows-1-variant": other.pk, "rows-1-action": "damaged",
+                "rows-1-quantity": "10", "rows-1-note": "Damaged box"}
+        response = self.client.post(url, data)
+        self.assertContains(response, "Not enough stock")
+        self.assertContains(response, "Damaged box")
+        def balance(item):
+            return StockLevel.objects.get(variant=item, warehouse=self.warehouse).quantity
+        self.assertEqual(balance(self.variant), 3)
+        self.assertFalse(StockMovement.objects.filter(reference_type="stock_adjustment").exists())
+        data["rows-1-quantity"] = "1"
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertContains(self.client.post(url, data), "already posted")
+        self.assertEqual((balance(self.variant), balance(other)), (7, 1))
+        self.assertEqual(StockMovement.objects.filter(reference_id=data["adjustment_key"]).count(), 2)
+
+    def test_worksheet_expiry_and_quantity_rules(self):
+        product = self.variant.product
+        product.track_expiry = True
+        product.save()
+        self.grant_tool("inventory:adjust")
+        url = reverse("inventory:adjust")
+        page = self.client.get(url, {"variant": self.variant.pk})
+        self.assertTrue(page.context["initial"]["expiry"])
+        data = {"store": self.branch.pk, "warehouse": self.warehouse.pk,
+                "workspace_revision": self.client.session[KEY]["revision"], "adjustment_key": page.context["key"],
+                "rows-TOTAL_FORMS": "1", "rows-INITIAL_FORMS": "0",
+                "rows-0-variant": self.variant.pk, "rows-0-action": "add", "rows-0-quantity": "2",
+                "rows-0-note": "Count correction"}
+        self.assertContains(self.client.post(url, data), "expiry date is required")
+        data["rows-0-expiry_date"] = "2031-01-01"
+        self.assertContains(self.client.post(url, {**data, "rows-0-quantity": "0.5"}), "whole number")
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        added = StockLevel.objects.get(variant=self.variant, warehouse=self.warehouse, batch__isnull=False)
+        self.assertEqual((added.quantity, str(added.batch.expiry_date)), (2, "2031-01-01"))
+
     def test_adjustment_rechecks_scope_and_revocation(self):
         route = "inventory:adjust"
         url = reverse(route)

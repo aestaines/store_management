@@ -23,7 +23,7 @@ from apps.core.tables import Column, choice_filter
 from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines, paginate
 from apps.core.exporting import export_response
 
-from . import expiry_correction, monitor, replenishment, reporting, services
+from . import adjustments, expiry_correction, monitor, replenishment, reporting, services
 from .forms import AdjustForm, CountForm, TransferForm
 from .models import StockCount, StockCountItem, StockMovement, StockTransfer, StockTransferItem
 from .selectors import expiring_levels, inventory_valuation, matching_stock, variant_stock_total
@@ -365,6 +365,9 @@ def adjust(request):
                 selected = _selected(request, key, form.fields[key].queryset)
                 if selected:
                     form.initial[key] = selected
+
+        if request.method == "GET" or "rows-TOTAL_FORMS" in request.POST:
+            return adjustments.worksheet(request, workspace, form)
 
     if request.method == "POST" and form.is_valid():
         cd = form.cleaned_data

@@ -202,7 +202,7 @@
       '<p>' + esc(activeTerminal.name) + ' · ' + esc(shift.cashier) + '</p>' +
       '<p>Completed sales · ' + esc(shift.sales_count || 0) + '</p>' +
       '<p>Sales and cash movements will pause while you count the drawer. You can cancel before finalizing.</p>' +
-      '<div class="d-grid gap-2"><button class="btn btn-primary" data-op="begin_close">Proceed to reconciliation</button>' +
+      '<div class="erp-actions justify-content-end gap-2"><button class="btn btn-primary" data-op="begin_close"><i class="fa-solid fa-calculator"></i> Proceed to reconciliation</button>' +
       '<button class="btn btn-outline-secondary" data-op="continue">Cancel</button></div>';
   }
 
@@ -230,7 +230,7 @@
       (personal ? '<p class="alert alert-info mt-2">By finalizing, I confirm I am taking personal custody of the collected cash.</p>' :
         recipient ? '<p class="mt-2">Assign to ' + esc(recipient) + '</p>' : '') +
       '<p class="small mt-3">Finalizing closes this shift and releases the terminal immediately.</p>' +
-      '<div class="d-grid gap-2"><button class="btn btn-primary" data-op="finalize">Finalize & release terminal</button>' +
+      '<div class="erp-actions justify-content-end gap-2"><button class="btn btn-primary" data-op="finalize">Finalize & release terminal</button>' +
       '<button class="btn btn-outline-secondary" data-op="edit_count">Edit count</button></div>';
   }
 
@@ -259,7 +259,7 @@
     $('shiftContent').innerHTML = '<div id="closingSummary"><h5>Shift #' + info.id + ' · ' + esc(info.terminal) +
       '</h5><p>' + esc(info.branch) + ' · ' + esc(info.cashier) + ' · ' + esc(info.time) + '</p>' +
       statement(result.report) + (info.personal ? '<p>Personal custody confirmed at close.</p>' : info.recipient ? '<p>Awaiting receipt by ' + esc(info.recipient) + '</p>' : '') +
-      '</div><div class="d-grid gap-2 mt-3"><button class="btn btn-primary" data-op="return">Return to terminal selection</button>' +
+      '</div><div class="erp-actions justify-content-end gap-2 mt-3"><button class="btn btn-primary" data-op="return">Return to terminal selection</button>' +
       '<button class="btn btn-outline-secondary" data-op="print">Print closing report</button></div>';
     $('shiftContent').querySelector('button').focus();
   }
