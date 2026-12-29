@@ -66,7 +66,7 @@ PAGE_ACTION_BINDINGS = (
         "inventory.transfers",
         INVENTORY,
         "transfers",
-        ("view", "create"),
+        ("view", "create", "request", "approve", "dispatch", "receive"),
     ),
     (
         "inventory.counts",

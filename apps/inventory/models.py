@@ -94,6 +94,7 @@ class StockReservation(models.Model):
 
 
 class StockTransfer(TimeStampedModel):
+    request_key = models.UUIDField(null=True, unique=True, editable=False)
     number = models.CharField(max_length=20, unique=True, null=True, blank=True)
     from_warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT, related_name="transfers_out")
     to_warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT, related_name="transfers_in")
@@ -108,11 +109,25 @@ class StockTransfer(TimeStampedModel):
         return self.number or f"Transfer {self.pk}"
 
 
+class TransferEvent(models.Model):
+    transfer = models.ForeignKey(StockTransfer, on_delete=models.PROTECT, related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    action = models.CharField(max_length=16)
+    note = models.CharField(max_length=255, blank=True)
+    lines = models.JSONField(default=list)
+
+
 class StockTransferItem(models.Model):
     transfer = models.ForeignKey(StockTransfer, on_delete=models.CASCADE, related_name="items")
     variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT, related_name="+")
     batch = models.ForeignKey(Batch, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    received = models.DecimalField(max_digits=14, decimal_places=3, default=0)
+
+    @property
+    def remaining(self):
+        return self.quantity - self.received
 
 
 class StockCount(TimeStampedModel):

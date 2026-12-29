@@ -146,4 +146,15 @@ def store_management(request):
     if not context.get("strict_workspace_branch") or not context.get("store_links"):
         return redirect("stores:business_workspace_home")
     request._store_entry_context = context
-    return render(request, "stores/store_management.html", {"title": "Store Management"})
+    from apps.core import store_inventory
+    from apps.stores.business_workspace_session import current_workspace
+    from apps.inventory.views import _visible_transfers
+    from apps.inventory.replenishment import ACTIVE
+    from django.db.models import Q
+    workspace = current_workspace(request.user, request.session)
+    pending = 0
+    if store_inventory.visible(request.user, workspace, "inventory:transfer_list"):
+        pending = _visible_transfers(request.user, workspace).filter(
+            Q(from_warehouse__store_id=workspace.branch_id) | Q(to_warehouse__store_id=workspace.branch_id),
+            status__in=ACTIVE).count()
+    return render(request, "stores/store_management.html", {"title": "Store Management", "open_transfers": pending})

@@ -1,4 +1,5 @@
 import datetime as dt
+from uuid import uuid4
 from decimal import Decimal
 
 from django.contrib import messages
@@ -22,7 +23,7 @@ from apps.core.tables import Column, choice_filter
 from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines, paginate
 from apps.core.exporting import export_response
 
-from . import monitor, reporting, services
+from . import monitor, replenishment, reporting, services
 from .forms import AdjustForm, CountForm, TransferForm
 from .models import StockCount, StockCountItem, StockMovement, StockTransfer, StockTransferItem
 from .selectors import expiring_levels, inventory_valuation, matching_stock, variant_stock_total
@@ -442,19 +443,34 @@ def transfer_list(request):
         )
 
     can_open = not workspace or store_inventory.visible(request.user, workspace, "inventory:transfer_detail")
+    toolbar = []
+    if workspace and can_open and store_inventory.visible(
+            request.user, workspace, "inventory:transfer_create", transfer_action="request"):
+        toolbar.append({"url": "inventory:transfer_create", "query": "?mode=request",
+                        "label": "Request stock", "icon": "fa-truck-ramp-box"})
+    if request.GET.get("status"):
+        qs = qs.filter(status=request.GET["status"])
+    if request.GET.get("queue") == "active":
+        qs = qs.filter(status__in=replenishment.ACTIVE)
+    qs = _created_dates(request, qs)
+    totals = qs.aggregate(**{state: Count("pk", filter=Q(status=state), distinct=True)
+                             for state in replenishment.ACTIVE})
     can_create = can_open and (not workspace or store_inventory.visible(request.user, workspace, "inventory:transfer_create"))
     return render_list(
         request,
-        _created_dates(request, qs),
+        qs, toolbar=toolbar,
+        summary=[(replenishment.STATES[k], v) for k, v in totals.items()] if workspace else [],
         title="Stock transfers",
         date_filters=True, date_from=request.GET.get("from", ""), date_to=request.GET.get("to", ""),
         icon="fa-truck-ramp-box",
         search_placeholder="Search transfer number or note",
 
         create_url=None if not can_create else reverse("inventory:transfer_create"),
-        create_label="New transfer",
+        create_label="Immediate transfer" if workspace else "New transfer",
 
         filters=[
+            choice_filter(request, "status", "All statuses", list(replenishment.STATES.items())),
+            choice_filter(request, "queue", "All transfers", [("active", "Still open")]),
             {
                 "name": "from_store",
                 "label": "All source stores",
@@ -497,16 +513,24 @@ def transfer_list(request):
 @store_inventory.inventory_access("inventory:transfer_create", MANAGE)
 def transfer_create(request):
     workspace = getattr(request, "inventory_overview_workspace", None)
+    requested = store_inventory.requesting(request)
+    if not workspace and ("mode" in request.GET or "request_key" in request.POST):
+        raise PermissionDenied
+    if not requested and "request_key" in request.POST:
+        raise PermissionDenied
     form = TransferForm(request.POST or None, user=request.user, workspace=workspace)
     choices = None
     if workspace:
-        form.initial["from_store"] = workspace.branch_id
+        fixed = "to" if requested else "from"
+        form.initial[fixed + "_store"] = workspace.branch_id
         for prefix in ("from", "to"):
             stores = form.fields[prefix + "_store"]
             locations = form.fields[prefix + "_warehouse"]
             stores.queryset = stores.queryset.filter(business_entity_id=workspace.business_id, is_active=True)
-            if prefix == "from":
+            if prefix == fixed:
                 stores.queryset = stores.queryset.filter(pk=workspace.branch_id)
+            elif requested:
+                stores.queryset = stores.queryset.exclude(pk=workspace.branch_id)
             locations.queryset = locations.queryset.filter(store__in=stores.queryset, is_active=True)
         choices = business_variants(ProductVariant.objects.all(), workspace.business_id).select_related(
             "product", "product__base_unit",
@@ -542,13 +566,18 @@ def transfer_create(request):
                 if not variant.product.base_unit.allow_decimal and qty != qty.to_integral_value():
                     raise StockError(f"{variant.display_name} cannot be split; use a whole number.")
                 lines.append((variant, qty))
-            transfer = services.transfer_stock(from_warehouse=form.cleaned_data["from_warehouse"],
-                                               to_warehouse=form.cleaned_data["to_warehouse"], lines=lines,
-                                               user=request.user, note=form.cleaned_data["note"], request=request)
+            if requested:
+                transfer = replenishment.submit(request, form.cleaned_data["from_warehouse"],
+                                                form.cleaned_data["to_warehouse"], lines, form.cleaned_data["note"])
+            else:
+                transfer = services.transfer_stock(from_warehouse=form.cleaned_data["from_warehouse"],
+                                                   to_warehouse=form.cleaned_data["to_warehouse"], lines=lines,
+                                                   user=request.user, note=form.cleaned_data["note"], request=request)
         except StockError as exc:
             form.add_error(None, str(exc))
         else:
-            messages.success(request, f"Transfer {transfer.number} completed.")
+            messages.success(request, f"Stock request {transfer.number} submitted." if requested
+                             else f"Transfer {transfer.number} completed.")
             return redirect("inventory:transfer_detail", pk=transfer.pk)
     initial_lines = []
     for row in rows:
@@ -558,6 +587,7 @@ def transfer_create(request):
                                   "values": {"quantity": row.get("quantity", "1")}})
     return render(request, "inventory/transfer_form.html", {
         "form": form, "initial_lines": initial_lines, "transfer_variants": choices,
+        "requested": requested, "request_key": request.POST.get("request_key") or uuid4(),
         "inventory_revision": workspace.revision if workspace else None,
     })
 
@@ -571,9 +601,29 @@ def transfer_detail(request, pk):
             Q(from_warehouse__store_id=workspace.branch_id) | Q(to_warehouse__store_id=workspace.branch_id),
             from_warehouse__store__business_entity_id=workspace.business_id,
         )
-    transfer = get_object_or_404(transfers, pk=pk)
+    post = request.method == "POST"
+    if post and not workspace:
+        raise PermissionDenied
+    transfer = get_object_or_404(transfers.select_for_update() if post else transfers, pk=pk)
+    if post:
+        try:
+            replenishment.transition(request, transfer)
+        except StockError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, f"{transfer.number} · {replenishment.STATES[transfer.status]}")
+        return redirect("inventory:transfer_detail", pk=pk)
     items = transfer.items.select_related("variant", "variant__product", "variant__product__base_unit", "batch")
-    return render(request, "inventory/transfer_detail.html", {"transfer": transfer, "items": items})
+    actions = []
+    if workspace and transfer.request_key:
+        actions = [a for a in replenishment.actions(transfer, workspace, request.user)
+                   if store_inventory.visible(request.user, workspace, "inventory:transfer_detail", transfer_action=a)]
+    events = list(transfer.events.select_related("actor").order_by("-pk")) if transfer.request_key else []
+    return render(request, "inventory/transfer_detail.html", {
+        "transfer": transfer, "items": items, "events": events, "steps": actions,
+        "revision": workspace.revision if workspace else None,
+        "state": replenishment.STATES.get(transfer.status, transfer.status),
+    })
 
 
 # ================================================================== physical counts

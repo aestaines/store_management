@@ -11,6 +11,7 @@ from apps.core import store_inventory
 from apps.core.utils import day_start, listing_pagination, next_day_start
 from .models import StockLevel, StockMovement, StockReservation
 from .selectors import matching_stock
+from .replenishment import ACTIVE
 
 WINDOW = 30
 COVER = 14
@@ -113,7 +114,7 @@ def dashboard(request, branch, variants, warehouses, scope, warehouse_id, transf
                     "batch__expiry_date", "pk")
     if transfer:
         pending = transfers(request.user, workspace).filter(
-            Q(from_warehouse__in=scope) | Q(to_warehouse__in=scope), status__in=("pending", "in_transit"))
+            Q(from_warehouse__in=scope) | Q(to_warehouse__in=scope), status__in=ACTIVE)
         if q:
             pending = pending.filter(items__variant__in=variants).distinct()
         counts["pending"] = pending.count()

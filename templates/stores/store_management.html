@@ -8,6 +8,10 @@
   <a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_home' %}"><i class="fa-solid fa-grip me-2" aria-hidden="true"></i>All Applications</a>
 {% endblock %}
 {% block content %}
+{% if open_transfers %}<div class="alert alert-warning d-flex justify-content-between align-items-center">
+  <span>Open transfers · {{ open_transfers }}</span>
+  <a class="alert-link" href="{% url 'inventory:transfer_list' %}?queue=active">Review transfers</a>
+</div>{% endif %}
 {% url "dashboard:index" as dashboard_url %}
 {% url "catalog:product_list" as products_url %}
 <section aria-labelledby="store-tools">

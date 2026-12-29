@@ -1,15 +1,19 @@
 
 {% extends "base.html" %}
 
-{% block title %}New stock transfer{% endblock %}
+{% block title %}{% if requested %}Request stock{% else %}New stock transfer{% endif %}{% endblock %}
 
-{% block heading %}New stock transfer{% endblock %}
+{% block heading %}{% if requested %}Request stock{% else %}New stock transfer{% endif %}{% endblock %}
 {% block content %}
 
 
 
 <form method="post" novalidate>
     {% csrf_token %}
+    {% if requested %}
+    <input type="hidden" name="request_key" value="{{ request_key }}">
+    <p class="alert alert-info">The source branch reviews and dispatches your request. Stock changes only on dispatch and receipt.</p>
+    {% elif inventory_revision %}<p class="alert alert-warning">Immediate transfer moves stock to the destination as soon as you submit.</p>{% endif %}
     {% if inventory_revision %}<input type="hidden" name="workspace_revision" value="{{ inventory_revision }}">{% endif %}
 
     <div class="row g-3">
@@ -143,7 +147,7 @@
 
     <button class="btn btn-primary" type="submit">
         <i class="fa-solid fa-truck-ramp-box me-1"></i>
-        Complete Transfer
+        {% if requested %}Send request{% else %}Complete Transfer{% endif %}
     </button>
 
     <a class="btn btn-light"

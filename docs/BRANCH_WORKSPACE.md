@@ -40,7 +40,7 @@ Choose the operational branch, then open **Stock overview → Inventory monitor*
 - With movement access, the monitor ranks the last 30 local calendar days of POS sales minus customer returns in base units. Fastest moving ranks positive net sales from highest to lowest. Slowest moving ranks SKUs still available from lowest to highest, including items with no sales. Compare products with similar units.
 - Suggested orders target the largest of the minimum stock level, the first sellable increment above a positive reorder level, and 14 days of average net demand if movement access is granted. Quantities round up to whole units or thousandths for fractional units. Check outstanding orders, lead times and incoming transfers before buying. No purchase or stock change occurs.
 - Expiry access adds positive lots grouped by batch and location. The upcoming window includes today through day 30. A lot expiring today remains sellable today.
-- Transfer access adds pending and in-transit records involving the selection and visible at both ends. Standard transfers complete immediately and appear in transfer history.
+- Transfer access shows open requests and shipments involving the selection and visible at both ends. Immediate transfers appear in transfer history.
 
 ## Purchase planning and replenishment
 
@@ -63,3 +63,30 @@ The form suggests the selected supplier’s positive catalogue price if you can 
 **Add low stock** adds positive balances at or below the reorder level. **Add out of stock** includes zero and negative balances. Both search the whole location, including products without a supplier link. Check that the supplier carries the selected SKUs. The buttons skip duplicates and shortages already covered by other open orders. Quantities use the same recommendations as purchase planning. If there is no configured target or demand, enter a quantity manually. The form supports 100 lines.
 
 **Remove** takes a line out of the form immediately. Save the draft to persist changes. Removing a line never deletes the product or changes physical inventory.
+
+## Branch stock requests
+
+In the inventory workspace, **Stock transfers** offers two paths. **Immediate transfer** retains the existing permission to move both balances at once. **Request stock** provides separate review, dispatch and receiving steps for transfers between branches. To require the staged process for staff, grant only the required workflow actions and leave immediate transfer creation disabled.
+
+For an existing local development environment with inventory enabled, run these commands after pulling the branch.
+
+```powershell
+python manage.py migrate
+python manage.py sync_operational_capabilities --apply
+python manage.py prepare_store_inventory --apply
+```
+
+The setup commands register and activate capability definitions without granting them to personnel. Staff need access to both branches and the Stock transfers page with View. Assign the relevant actions by position or personnel permissions.
+
+| Selected branch | Action | Effect |
+|---|---|---|
+| Destination | Request | Choose a different source branch, both locations and base-unit quantities. No stock moves. |
+| Source | Approve | A different user approves. Rejecting before dispatch requires a reason. Approval does not reserve stock. |
+| Source | Dispatch | Checks available stock excluding holds and expired lots. Deducts the full shipment, earliest expiry first. |
+| Destination | Receive | Enter only newly arrived quantities for each lot. Each receipt adds to destination stock. Blank lines remain outstanding. |
+| Destination | Receive → Report a shortage | First save any goods that arrived. Record a reason for the remaining shortage. |
+| Source | Approve → Confirm shortage and close | A reviewer other than the reporter confirms loss with a reason. This closes the outstanding amount without adding stock. |
+
+If the missing items arrive before closure, record another receipt. A full receipt completes the transfer. Refresh after any stale-form warning. For excess deliveries, receive only the dispatched quantity and investigate the excess separately.
+
+**Store Management** shows an in-app notice for open transfers on page load. Follow **Review transfers** or filter Stock transfers by status, branch, dates or transfer number. Open the detail page to see the actors, timestamps, quantities, lots and reasons in newest-first order. The Inventory monitor also links to pending, approved, in-transit and disputed transfers.

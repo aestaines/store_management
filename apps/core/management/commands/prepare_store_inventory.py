@@ -5,6 +5,7 @@ from django.db import connection, transaction
 
 from apps.audit_logs import services as audit
 from apps.core.action_registry import INVENTORY
+from apps.core.store_inventory import TRANSFER_ACTIONS, transfer_contract
 from apps.core.models import (
     AdministratorCapabilityGrant, AdministratorPageGrant, RegisteredModule,
     RegisteredPage, ResourceCapability,
@@ -29,6 +30,9 @@ class Command(BaseCommand):
             pages[definition.key] = definition
             for contract in contracts:
                 actions[contract.key] = contract
+        for action in TRANSFER_ACTIONS:
+            contract = transfer_contract(action)
+            actions[contract.key] = contract
         for action in COUNT_ACTIONS:
             for contract in count_contracts(action):
                 actions[contract.key] = contract

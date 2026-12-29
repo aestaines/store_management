@@ -35,6 +35,20 @@ ROUTES = frozenset(TOOLS) | PARENTS.keys()
 COUNT_ACTIONS = {"save": ("update",), "apply": ("update", "apply"), "cancel": ("cancel",)}
 
 
+TRANSFER_ACTIONS = {"request": "request", "approve": "approve", "reject": "approve", "dispatch": "dispatch",
+                    "receive": "receive", "report": "receive", "confirm": "approve"}
+
+
+def transfer_contract(action):
+    if action not in TRANSFER_ACTIONS:
+        raise PermissionDenied
+    return action_for(INVENTORY, "transfers", TRANSFER_ACTIONS[action])
+
+
+def requesting(request):
+    return request.GET.getlist("mode") == ["request"]
+
+
 def count_contracts(action):
     if action not in COUNT_ACTIONS:
         raise PermissionDenied
@@ -68,6 +82,7 @@ def report_visible(actor, workspace, resource, code):
 def reviewed_keys():
     keys = {c.key for route in ROUTES for c in operation(route, "GET")[1]}
     keys.update(c.key for c in reporting_contracts())
+    keys.update(transfer_contract(a).key for a in TRANSFER_ACTIONS)
     return keys | {c.key for action in COUNT_ACTIONS for c in count_contracts(action)}
 
 
@@ -105,10 +120,13 @@ def synchronized(route, page):
     return True
 
 
-def visible(actor, workspace, route, *, count_action=None):
+def visible(actor, workspace, route, *, count_action=None, transfer_action=None):
     if not enabled() or not workspace or not workspace.branch_id:
         return False
     page, contracts = operation(route, "GET")
+    if transfer_action:
+        page, contracts = operation("inventory:transfer_detail", "GET")
+        contracts += (transfer_contract(transfer_action),)
     if count_action:
         contracts += count_contracts(count_action)
     return synchronized(route, page) and resolve_combined_actions(
@@ -132,7 +150,20 @@ def inventory_access(route, permission):
             if (not request.resolver_match or request.resolver_match.view_name != route
                     or args or set(kwargs) != ({"pk"} if detail else set())):
                 raise PermissionDenied
-            if route == "inventory:count_detail" and request.method == "POST":
+            if route == "inventory:transfer_create" and "mode" in request.GET and not requesting(request):
+                raise PermissionDenied
+            if route == "inventory:transfer_create" and requesting(request):
+                if request.method not in ("GET", "POST"):
+                    raise PermissionDenied
+                page, contracts = operation("inventory:transfer_detail", "GET")
+                contracts += (transfer_contract("request"),)
+            elif route == "inventory:transfer_detail" and request.method == "POST":
+                action = request.POST.get("action")
+                if action == "request" or request.GET:
+                    raise PermissionDenied
+                page, contracts = operation(route, "GET")
+                contracts += (transfer_contract(action),)
+            elif route == "inventory:count_detail" and request.method == "POST":
                 actions = request.POST.getlist("action")
                 if len(actions) != 1:
                     raise PermissionDenied
@@ -150,7 +181,8 @@ def inventory_access(route, permission):
                     if request.POST.getlist("store") != [str(workspace.branch_id)]:
                         raise PermissionDenied
                 if route == "inventory:transfer_create":
-                    if request.POST.getlist("from_store") != [str(workspace.branch_id)]:
+                    key = "to_store" if requesting(request) else "from_store"
+                    if request.POST.getlist(key) != [str(workspace.branch_id)]:
                         raise PermissionDenied
                 for key in request.POST:
                     if route == "inventory:transfer_create" and key in {"variant", "quantity"}:

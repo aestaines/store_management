@@ -1,13 +1,71 @@
 {% extends "base.html" %}
 {% load ui %}
 {% block title %}{{ transfer.number }}{% endblock %}
-{% block heading %}{{ transfer.number }} <span class="badge text-bg-success">{{ transfer.status|title }}</span>{% endblock %}
+{% block heading %}{{ transfer.number }} · {{ state }}{% endblock %}
+{% block heading_actions %}<a href="{% url 'inventory:transfer_list' %}" class="btn btn-light btn-sm">Stock transfers</a>{% endblock %}
 {% block content %}
-<div class="mb-3"><a href="{% url 'inventory:transfer_list' %}" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i>Transfers</a>
-
-  <div class="text-muted">{{ transfer.from_warehouse }} <i class="fa-solid fa-arrow-right mx-1"></i> {{ transfer.to_warehouse }} &middot; {{ transfer.created_at|date:"M d, Y H:i" }} &middot; {{ transfer.created_by.username|default:"-" }}</div>
-  {% if transfer.note %}<div class="small mt-1">{{ transfer.note }}</div>{% endif %}</div>
-<div class="card"><table class="table mb-0"><thead><tr><th>Product</th><th>SKU</th><th>Batch</th><th class="text-end">Quantity</th></tr></thead>
-  {% for i in items %}<tr><td>{{ i.variant.display_name }}</td><td>{{ i.variant.sku }}</td><td>{% if i.batch %}{{ i.batch.batch_number }}{% else %}-{% endif %}</td>
-    <td class="text-end">{{ i.quantity|qty }} {{ i.variant.product.base_unit.abbreviation }}</td></tr>{% endfor %}</table></div>
+<section class="card card-body mb-3">
+  <div class="d-flex flex-wrap align-items-center gap-3">
+    <div><small class="text-body-secondary">Source</small><h3 class="h6">{{ transfer.from_warehouse.store.name }} · {{ transfer.from_warehouse.name }}</h3></div>
+    <i class="fa-solid fa-arrow-right"></i>
+    <div><small class="text-body-secondary">Destination</small><h3 class="h6">{{ transfer.to_warehouse.store.name }} · {{ transfer.to_warehouse.name }}</h3></div>
+  </div>
+  <div class="small text-body-secondary">{{ transfer.created_at|date:"M j, Y H:i" }} · {{ transfer.created_by.username|default:"—" }}</div>
+  {% if transfer.note %}<p class="mb-0">{{ transfer.note }}</p>{% endif %}
+</section>
+{% if transfer.status == "discrepancy" %}
+<p class="alert alert-warning">Shortage reported. Record any later delivery at the destination or confirm the outstanding loss at the source.</p>
+{% endif %}
+<form method="post" class="card card-body mb-3">
+  {% if steps %}{% csrf_token %}
+    <input type="hidden" name="workspace_revision" value="{{ revision }}">
+    <input type="hidden" name="version" value="{{ events.0.pk }}">
+  {% endif %}
+  <div class="table-responsive">
+    <table class="table align-middle text-nowrap">
+      <thead><tr><th>Product / SKU</th><th>Batch</th><th class="text-end">Quantity</th>
+        {% if transfer.request_key %}<th class="text-end">Received</th><th class="text-end">{% if transfer.status == 'short_closed' %}Short{% else %}Remaining{% endif %}</th>{% endif %}
+        {% if 'receive' in steps %}<th>Received now</th>{% endif %}
+      </tr></thead>
+      <tbody>{% for i in items %}
+        <tr><td>{{ i.variant.display_name }}<div class="small text-body-secondary">{{ i.variant.sku }}</div></td>
+          <td>{{ i.batch.batch_number|default:"—" }}{% if i.batch.expiry_date %} · {{ i.batch.expiry_date|date:"M j, Y" }}{% endif %}</td>
+          <td class="text-end">{{ i.quantity|qty }} {{ i.variant.product.base_unit.abbreviation }}</td>
+          {% if transfer.request_key %}<td class="text-end">{{ i.received|qty }}</td><td class="text-end">{% if transfer.status == 'rejected' %}—{% else %}{{ i.remaining|qty }}{% endif %}</td>{% endif %}
+          {% if 'receive' in steps %}<td>{% if i.remaining %}<input type="number" name="qty_{{ i.pk }}" class="form-control" style="min-width:7rem" aria-label="Receive {{ i.variant.sku }} {{ i.batch.batch_number }}" min="0" max="{{ i.remaining|qty }}" step="{% if i.variant.product.base_unit.allow_decimal %}0.001{% else %}1{% endif %}" placeholder="0">{% endif %}</td>{% endif %}
+        </tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+  {% if steps %}
+    <label class="mb-3">Note or reason<input class="form-control" name="note" maxlength="255" {% if 'confirm' in steps %}required{% endif %}></label>
+    <div class="d-flex flex-wrap gap-2">
+      {% if 'approve' in steps %}<button class="btn btn-primary" name="action" value="approve">Approve request</button>{% endif %}
+      {% if 'dispatch' in steps %}<button class="btn btn-primary" name="action" value="dispatch">Dispatch and deduct stock</button>{% endif %}
+      {% if 'reject' in steps %}<button class="btn btn-outline-danger" name="action" value="reject">Reject with reason</button>{% endif %}
+      {% if 'receive' in steps %}<button class="btn btn-primary" name="action" value="receive">Record receipt</button>{% endif %}
+      {% if 'confirm' in steps %}<button class="btn btn-danger" name="action" value="confirm">Confirm shortage and close</button>{% endif %}
+    </div>
+    {% if 'confirm' in steps %}<small class="mt-2">This closes the outstanding quantity as a loss. No additional stock will be credited.</small>{% endif %}
+  {% endif %}
+</form>
+{% if 'report' in steps %}
+<details class="card card-body mb-3"><summary>Report a shortage</summary>
+  <p class="small mt-2">Record any goods received first. This reports all remaining units as missing.</p>
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ events.0.pk }}">
+    <input name="note" required maxlength="255" class="form-control mb-2" placeholder="Explain the discrepancy" aria-label="Shortage reason">
+    <button class="btn btn-outline-danger" name="action" value="report">Report shortage</button>
+  </form>
+</details>
+{% endif %}
+{% if events %}
+<section class="card card-body"><h2 class="h5">Transfer history</h2>
+  {% for event in events %}<div class="border-top py-2">
+    <strong>{{ event.action|capfirst }}</strong> · {{ event.actor.username }} · {{ event.created_at|date:"M j, Y H:i:s" }}
+    {% if event.note %}<div>{{ event.note }}</div>{% endif %}
+    {% for line in event.lines %}<div class="small text-body-secondary">{{ line.sku }} {% if line.batch %}· {{ line.batch }}{% endif %} · {{ line.quantity|qty }} {{ line.unit }}</div>{% endfor %}
+  </div>{% endfor %}
+</section>
+{% endif %}
 {% endblock %}

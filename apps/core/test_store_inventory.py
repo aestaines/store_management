@@ -42,6 +42,12 @@ class StoreInventoryTests(TestCase):
             self.caps[code], _ = ResourceCapability.objects.update_or_create(
                 resource=counts, action=action, defaults={"is_active": True})
             self.pages[code] = self.pages["inventory:count_list"]
+        transfers = self.caps["inventory:transfer_list"].resource
+        for code in ("request", "approve", "dispatch", "receive"):
+            action, _ = CapabilityAction.objects.get_or_create(code=code, defaults={"name": code})
+            self.caps[code], _ = ResourceCapability.objects.update_or_create(
+                resource=transfers, action=action, defaults={"is_active": True})
+            self.pages[code] = self.pages["inventory:transfer_list"]
         self.client.force_login(self.staff)
         self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
         self.client.post(self.switch, {"branch": self.branch.pk})
@@ -207,6 +213,126 @@ class StoreInventoryTests(TestCase):
         ResourceCapability.objects.filter(pk=cap.pk).update(is_active=False)
         with self.assertRaises(CommandError):
             call_command("prepare_store_inventory", stdout=StringIO())
+
+    def request_stock(self, quantity=2, approve=True):
+        self.grant_tool("inventory:transfer_list")
+        self.grant_tool("request")
+        self.client.post(self.switch, {"branch": self.sibling.pk})
+        url = reverse("inventory:transfer_create") + "?mode=request"
+        response = self.client.get(url)
+        self.assertContains(response, "Send request")
+        body = dict(from_store=self.branch.pk, from_warehouse=self.warehouse.pk,
+                    to_store=self.sibling.pk, to_warehouse=self.sibling_warehouse.pk,
+                    variant=self.variant.pk, quantity=quantity, workspace_revision=self.client.session[KEY]["revision"],
+                    request_key=str(response.context["request_key"]))
+        self.assertEqual(self.client.post(url, body).status_code, 302)
+        self.assertContains(self.client.post(url, body), "already submitted")
+        self.transfer = StockTransfer.objects.get()
+        self.detail = reverse("inventory:transfer_detail", args=[self.transfer.pk])
+        self.assertEqual(self.transfer.status, "pending")
+        self.assertContains(self.client.get(self.home), "Open transfers")
+        self.assertEqual(self.step("approve").status_code, 403)
+        self.client.post(self.switch, {"branch": self.branch.pk})
+        self.grant_tool("approve")
+        self.assertEqual(self.step("approve").status_code, 403)
+        self.login_branch(self.owner, self.branch)
+        self.assertContains(self.client.get(self.detail), "Approve request")
+        if not approve:
+            return
+        self.assertEqual(self.step("approve").status_code, 302)
+        self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 3)
+
+    def login_branch(self, user, branch):
+        self.client.force_login(user)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(self.switch, {"branch": branch.pk})
+
+    def step(self, action, **kwargs):
+        data = {"workspace_revision": self.client.session[KEY]["revision"], "action": action,
+                "version": self.transfer.events.latest("pk").pk}
+        return self.client.post(self.detail, {**data, **kwargs})
+
+    def test_replenishment_dispatch_partial_receipt_and_replay(self):
+        from apps.inventory.models import StockMovement, StockReservation
+        self.request_stock()
+        hold = StockReservation.objects.create(warehouse=self.warehouse, variant=self.variant, quantity=2,
+                                               reference_type="hold", reference_id="1")
+        self.assertEqual(self.step("dispatch").status_code, 302)
+        self.transfer.refresh_from_db()
+        self.assertEqual(self.transfer.status, "approved")
+        self.assertFalse(StockMovement.objects.exists())
+        hold.delete()
+        self.assertEqual(self.step("dispatch").status_code, 302)
+        self.assertEqual(self.step("dispatch").status_code, 403)
+        self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 1)
+        self.assertEqual(StockLevel.objects.get(warehouse=self.sibling_warehouse, variant=self.variant).quantity, 91)
+        self.login_branch(self.staff, self.sibling)
+        self.assertEqual(self.step("receive").status_code, 403)
+        self.grant_tool("receive")
+        self.assertContains(self.client.get(self.detail), "Record receipt")
+        key = f"qty_{self.transfer.items.get().pk}"
+        version = self.transfer.events.latest("pk").pk
+        for invalid in ["3", "0.5", "-1", "NaN"]:
+            self.step("receive", **{key: invalid})
+        self.assertEqual(self.transfer.items.get().received, 0)
+        self.step("receive", **{key: "1"})
+        self.step("receive", version=version, **{key: "1"})
+        self.assertEqual(self.transfer.items.get().remaining, 1)
+        self.step("report", note="One missing")
+        self.assertContains(self.client.get(self.detail), "Shortage reported")
+        self.step("receive", **{key: "1"})
+        self.transfer.refresh_from_db()
+        self.assertEqual(self.transfer.status, "completed")
+        self.assertEqual(StockLevel.objects.get(warehouse=self.sibling_warehouse, variant=self.variant).quantity, 93)
+        self.assertEqual(StockMovement.objects.count(), 3)
+        self.assertEqual(self.transfer.events.filter(action="receive", actor=self.staff).count(), 2)
+
+    def test_replenishment_rejection_requires_reason_and_never_moves_stock(self):
+        from apps.inventory.models import StockMovement
+        self.request_stock(approve=False)
+        self.step("reject", note=" ")
+        self.transfer.refresh_from_db()
+        self.assertEqual(self.transfer.status, "pending")
+        self.step("reject", note="Insufficient supply")
+        self.transfer.refresh_from_db()
+        self.assertEqual(self.transfer.status, "rejected")
+        self.assertEqual(self.step("dispatch").status_code, 403)
+        self.assertFalse(StockMovement.objects.exists())
+
+    def test_replenishment_preserves_lots_and_rolls_back_invalid_receipt(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.inventory.models import Batch
+        self.request_stock()
+        for days in (-1, 5):
+            lot = Batch.objects.create(variant=self.variant, batch_number=f"LOT-{days}",
+                                       expiry_date=timezone.localdate() + timedelta(days=days))
+            StockLevel.objects.create(warehouse=self.warehouse, variant=self.variant, batch=lot, quantity=1)
+        self.step("dispatch")
+        first, second = self.transfer.items.order_by("pk")
+        self.assertEqual(first.batch, lot)
+        self.assertIsNone(second.batch)
+        self.login_branch(self.staff, self.sibling)
+        self.grant_tool("receive")
+        self.step("receive", **{f"qty_{first.pk}": "1", f"qty_{second.pk}": "2"})
+        self.assertFalse(StockLevel.objects.filter(batch=lot, warehouse=self.sibling_warehouse).exists())
+        self.step("receive", **{f"qty_{first.pk}": "1", f"qty_{second.pk}": "1"})
+        self.assertEqual(StockLevel.objects.get(batch=lot, warehouse=self.sibling_warehouse).quantity, 1)
+        self.assertEqual(StockLevel.objects.get(warehouse=self.sibling_warehouse, variant=self.variant,
+                                               batch=None).quantity, 92)
+
+    def test_replenishment_confirmed_shortage(self):
+        self.request_stock()
+        self.step("dispatch")
+        self.login_branch(self.staff, self.sibling)
+        self.grant_tool("receive")
+        self.step("report", note="Missing shipment")
+        self.login_branch(self.owner, self.branch)
+        self.step("confirm", note="Confirmed lost by carrier")
+        self.transfer.refresh_from_db()
+        self.assertEqual(self.transfer.status, "short_closed")
+        self.assertEqual(StockLevel.objects.get(warehouse=self.sibling_warehouse, variant=self.variant).quantity, 91)
+        self.assertEqual(self.step("confirm").status_code, 403)
 
     def test_transfer_requires_source_workspace_and_independent_create_grant(self):
         self.grant_tool("inventory:transfer_list")
