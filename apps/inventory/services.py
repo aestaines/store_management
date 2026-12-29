@@ -114,11 +114,29 @@ def on_hand(variant, warehouse=None):
     return qs.aggregate(t=Sum("quantity"))["t"] or Decimal("0")
 
 
+def _sellable_levels(warehouse, today):
+    return StockLevel.objects.filter(matching_stock(), warehouse=warehouse).filter(
+        Q(batch__isnull=True) | Q(batch__expiry_date__isnull=True) | Q(batch__expiry_date__gte=today))
+
+
+def available_quantities(ids, warehouse, exclude_hold=None):
+    from collections import defaultdict
+    levels = _sellable_levels(warehouse, timezone.localdate()).filter(variant_id__in=ids)
+    reservations = StockReservation.objects.filter(warehouse=warehouse, variant_id__in=ids)
+    if exclude_hold is not None:
+        reservations = reservations.exclude(reference_type="hold", reference_id=str(exclude_hold))
+    balances = defaultdict(Decimal)
+    for row in levels.values("variant_id").annotate(qty=Sum(F("quantity") - F("quarantined"))):
+        balances[row["variant_id"]] = row["qty"]
+    for row in reservations.values("variant_id").annotate(qty=Sum("quantity")):
+        balances[row["variant_id"]] -= row["qty"]
+    return balances
+
+
 def sellable_on_hand(variant, warehouse, today=None):
     """Stock that may be sold: expired batches do not count."""
     today = today or timezone.localdate()
-    qs = StockLevel.objects.filter(matching_stock(), variant=variant, warehouse=warehouse).filter(
-        Q(batch__isnull=True) | Q(batch__expiry_date__isnull=True) | Q(batch__expiry_date__gte=today))
+    qs = _sellable_levels(warehouse, today).filter(variant=variant)
     return qs.aggregate(t=Sum(F("quantity") - F("quarantined")))["t"] or Decimal("0")
 
 

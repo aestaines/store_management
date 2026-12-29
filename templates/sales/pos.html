@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=9">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=10">{% endblock %}
 {% block topbar_extra %}
   <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
@@ -209,6 +209,7 @@
       <input id="orderNote" maxlength="120" class="form-control" placeholder="Less ice">
     </div>
     <footer class="border-top p-3">
+      <div id="orderAvailability" aria-live="polite"></div>
       <button type="submit" class="btn btn-primary w-100" data-keep-label>Add to cart · <span id="orderPrice"></span></button>
     </footer>
   </form>
@@ -316,5 +317,5 @@
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=1"></script>
-<script src="{% static 'js/pos.js' %}?v=50"></script>
+<script src="{% static 'js/pos.js' %}?v=51"></script>
 {% endblock %}

@@ -89,11 +89,12 @@ def variant_json(variant, store, warehouse, *, exclude_hold=None, show_wholesale
     product = variant.product
     unit = product.unit_for_sale
 
-    try:
-        factor = conversion_factor(unit, product.base_unit, product)
-        available = stock.available_for_sale(variant, warehouse, exclude_hold=exclude_hold) / factor
-    except ConversionError:
-        available = Decimal("0")
+    if not product.made_to_order:
+        try:
+            factor = conversion_factor(unit, product.base_unit, product)
+            available = stock.available_for_sale(variant, warehouse, exclude_hold=exclude_hold) / factor
+        except ConversionError:
+            available = Decimal("0")
 
     promotion = get_best_promotion(
         variant=variant,
@@ -115,6 +116,7 @@ def variant_json(variant, store, warehouse, *, exclude_hold=None, show_wholesale
         "tax": product.tax_type,
         "available": None if product.made_to_order else format_qty(available),
         "made_to_order": product.made_to_order,
+        "has_recipe": product.made_to_order and product.recipe.exists(),
         "menu_groups": product.menu_groups,
         "menu_revision": menu_revision(product.menu_groups),
         "promotion": {
@@ -320,7 +322,7 @@ def api_search(request):
         category = request.GET.get("category")
         if category and category in {str(pk) for pk, _ in categories}:
             menu = menu.filter(product__category_id=category)
-        menu = menu.select_related("product__category", "product__brand").prefetch_related("barcodes")
+        menu = menu.select_related("product__category", "product__brand").prefetch_related("barcodes", "product__recipe")
         page = Paginator(menu.order_by("product__name", "name", "pk"), 12).get_page(request.GET.get("page"))
         return JsonResponse({"categories": categories, "page": page.number, "more": page.has_next(),
             "results": [{**variant_json(v, store, warehouse, **price_options(request)),
@@ -499,6 +501,25 @@ def api_preview(request):
 
         if warehouse is None:
             raise SaleError("No sales location is set up.")
+
+        if "servings" in data:
+            from .recipes import serving_counts
+            hold_id = data.get("hold_id")
+            if hold_id is not None:
+                if hasattr(request, "pos_revision"):
+                    from apps.core.store_pos import held_permissions
+                    if "resume" not in held_permissions(request.user, request.shift_workspace):
+                        raise PermissionDenied
+                    request.operational_access.add("resume_sale")
+                if (not valid_hold_id(hold_id) or not own_holds(request, warehouse).filter(
+                        pk=hold_id, store=store).exists()):
+                    raise SaleError("This held sale is unavailable.")
+            items = data.get("items", [])
+            if not isinstance(items, list) or any(not isinstance(i, dict) for i in items):
+                raise SaleError("Invalid cart.")
+            counts = serving_counts(data["servings"], staff_cart(request, data, warehouse),
+                                    store, warehouse, exclude_hold=hold_id)
+            return JsonResponse({"ok": True, "servings": counts})
 
         customer = pos_customer(request, store, data.get("customer_id"))
 

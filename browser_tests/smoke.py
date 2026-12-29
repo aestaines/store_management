@@ -672,7 +672,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 for name in ("app.css", "pos-terminal.css"):
                     page.add_style_tag(path=str(root / "static/css" / name))
                 page.evaluate("""() => {
-                    window.fetch = async url => {
+                    window.fetch = async (url, options) => {
                         const terminal = {id:1, name:'Main', code:'01', owned_by_me:true};
                         let data = {ok:true, terminal, terminals:[terminal], token:'mock'};
                         if (String(url).includes('panel=holds')) data = {total:1,page:1,rows:[
@@ -682,11 +682,18 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             data = {categories:[[1,'Coffee']],page,more:page===1,results:page===2 ?
                                 [{id:3,name:'Mocha',price:75,unit:'cup',made_to_order:true}] : [
                             {id:1,name:'Latte',price:70,unit:'cup',made_to_order:true,available:null,
-                             menu_revision:'abc',menu_groups:[
+                             has_recipe:true, menu_revision:'abc',menu_groups:[
                                 {name:'Size',mode:'one',choices:[{name:'Regular',price:'0.00'},{name:'Large',price:'15.00'}]},
                                 {name:'Extras',mode:'many',choices:[{name:'Shot',price:'5.00'}]}]},
                             {id:2,name:'Cookies',price:30,unit:'pc',available:0},
                             ...Array.from({length:40}, (_,i)=>({id:i+4,name:'Tea '+i,price:20,made_to_order:true}))]};
+                        }
+                        if (url === 'preview') {
+                            const body = JSON.parse(options.body);
+                            if (body.servings) data.servings = body.servings.map(({selection}) => ({
+                                left:selection?.picks[1]?.length ? 2 : selection?.picks[0]?.[0] === 1 ? 0 : 5,
+                                limited_by:'Beans'
+                            }));
                         }
                         return {ok:true, json:async () => data};
                     };
@@ -703,12 +710,17 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(page.locator("#heldRows")).to_contain_text("Counter 2")
                 page.keyboard.press("Escape")
                 latte = page.locator("#menuTiles button").first
+                latte.scroll_into_view_if_needed()
+                expect(latte).to_contain_text("Up to 5 servings left")
                 latte.click()
                 add = page.locator("#orderForm button[type=submit]")
                 add.click()
                 expect(page.locator("#orderOptions")).to_be_visible()
                 page.locator("#orderGroups label").nth(1).click()
+                expect(page.locator("#orderAvailability")).to_contain_text("Sold out")
+                expect(add).to_be_disabled()
                 page.locator("#orderGroups label").last.click()
+                expect(page.locator("#orderAvailability")).to_contain_text("2 servings left · Limited by Beans")
                 page.locator("#orderNote").fill("Less ice")
                 expect(page.locator("#orderGroups")).to_contain_text("+₱15.00")
                 expect(page.locator("#orderPrice")).to_have_text("₱90.00")
@@ -722,7 +734,8 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     add.click()
                 expect(page.locator("#cartBody tr")).to_have_count(2)
                 expect(page.locator("#cartBody tr").last.locator("input")).to_have_value("2")
-                expect(page.locator("#cartBody")).to_contain_text("Made to order")
+                expect(page.locator("#cartBody tr").last).to_contain_text("5 more available")
+                expect(page.locator("#cartBody tr").last.get_by_role("button", name="Item details · Latte · Made to order")).to_be_visible()
                 expect(page.locator("#cartBody")).to_contain_text("Latte")
                 for width in (1320, 820, 390):
                     page.set_viewport_size({"width": width, "height": 800})

@@ -16,6 +16,90 @@ def selected(product, selection):
             for group, indexes in zip(product.menu_groups, selection["picks"]) for index in indexes}
 
 
+def requirements(components, picks):
+    quantities = defaultdict(Decimal)
+    for part in components:
+        if not part.group or (part.group, part.choice) in picks:
+            quantities[part.variant_id] += part.quantity
+    return quantities
+
+
+def capacity(product, components, selection, balances, names):
+    """Largest number of identical servings. Optional extras apply only when selected."""
+    from itertools import product as combinations
+    from math import prod
+    from .services import menu_selection
+
+    if selection is not None:
+        menu_selection(product, selection)
+        possibilities = [selected(product, selection)]
+    else:
+        linked = {part.group for part in components if part.group}
+        required = [[(group["name"], choice["name"]) for choice in group["choices"]]
+                    for group in product.menu_groups if group["mode"] == "one" and group["name"] in linked]
+        # A large option matrix is evaluated only after the cashier makes a selection.
+        if prod(map(len, required)) > 256:
+            return {"left": None, "choose": True}
+        possibilities = combinations(*required)
+    best = None
+    for picks in possibilities:
+        needs = requirements(components, picks)
+        if not needs:
+            return {"left": None, "choose": bool(components and selection is None)}
+        count, key = min((int(balances[k] // amount) if balances[k] >= 0 else -1, k)
+                         for k, amount in needs.items())
+        count = max(0, count)
+        if best is None or count > best["left"]:
+            best = {"left": count, "limited_by": names.get(key, "Unavailable ingredient"),
+                    "short": balances[key] < 0}
+    return best
+
+
+def serving_counts(targets, cart, store, warehouse, exclude_hold=None):
+    """Read only. Share stock and reservation queries across visible products."""
+    from apps.catalog.services import conversion_factor, ConversionError
+    from apps.core.authorization_scope import valid_scope_id
+    from .services import merge_lines
+
+    if (not isinstance(targets, list) or not 1 <= len(targets) <= 64
+            or any(not isinstance(t, dict) or not valid_scope_id(t.get("id")) for t in targets)):
+        raise stock.StockError("Invalid menu request.")
+    ids = {t["id"] for t in targets}
+    menu = business_variants(ProductVariant.objects.all(), store.business_entity_id).filter(
+        pk__in=ids, product__made_to_order=True, is_active=True, product__is_active=True,
+    ).select_related("product").in_bulk()
+    if len(menu) != len(ids):
+        raise stock.StockError("Menu changed. Refresh the POS.")
+    products = {v.product_id for v in menu.values()}
+    products.update(line["variant"].product_id for line in cart if line["variant"].product.made_to_order)
+    recipes = defaultdict(list)
+    keys = set()
+    for part in RecipeIngredient.objects.filter(product_id__in=products):
+        recipes[part.product_id].append(part)
+        keys.add(part.variant_id)
+    names = {v.pk: v.display_name for v in business_variants(
+        ProductVariant.objects.all(), store.business_entity_id).filter(
+            pk__in=keys, is_active=True, product__is_active=True, product__made_to_order=False,
+        ).select_related("product")}
+    balances = stock.available_quantities(names.keys(), warehouse, exclude_hold)
+    for row in merge_lines(cart).values():
+        v = row["variant"]
+        p = v.product
+        qty = stock.q3(row["quantity"])
+        if not qty.is_finite() or qty <= 0:
+            raise stock.StockError("Check cart quantities.")
+        if p.made_to_order:
+            for key, amount in requirements(recipes[p.pk], selected(p, row["selection"])).items():
+                balances[key] -= amount * qty
+        elif v.pk in keys:
+            try:
+                balances[v.pk] -= stock.q3(qty * conversion_factor(p.unit_for_sale, p.base_unit, p))
+            except ConversionError as exc:
+                raise stock.StockError(str(exc))
+    return [capacity(menu[t["id"]].product, recipes[menu[t["id"]].product_id],
+                     t.get("selection"), balances, names) for t in targets]
+
+
 def plan_stock(lines, warehouse, store, exclude_hold=None):
     # The caller already holds the product locks and validated menu selections.
     products = {row["variant"].product_id for row in lines if row["variant"].product.made_to_order}
@@ -34,12 +118,9 @@ def plan_stock(lines, warehouse, store, exclude_hold=None):
             variants[variant.pk] = variant
             continue
         picks = selected(product, row.get("selection"))
-        for component in recipes[product.pk]:
-            if component.group and (component.group, component.choice) not in picks:
-                continue
-            key = component.variant_id
+        for key, per_serving in requirements(recipes[product.pk], picks).items():
             ingredients.add(key)
-            amount = component.quantity * row["quantity"]
+            amount = per_serving * row["quantity"]
             row["ingredients"][key] += amount
             amounts[key] += amount
 

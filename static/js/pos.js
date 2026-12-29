@@ -627,6 +627,7 @@
     });
     workspace.classList.toggle('opacity-50', !enabled);
     workspace.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+    if (enabled) queueServings();
     workspace.classList.toggle('d-none', !enabled);
     arrangeHeader();
     if (!enabled) {
@@ -649,6 +650,7 @@
       ? 'fa-solid fa-arrow-left me-2'
       : 'fa-solid fa-basket-shopping me-2';
     if (showCart) workspace.scrollTop = 0;
+    queueServings();
   }
 
   $('mobileCartToggle').addEventListener('click', function () {
@@ -1015,6 +1017,76 @@
     return {description:labels.join(' · '), extra:r2(extra)};
   }
 
+  // Only request counts for recipes in view. The server keeps the recipe and costs private.
+  let servingTimer, servingVersion = 0;
+  function watchServings(container, item, control, context, selection) {
+    const label = document.createElement('span');
+    label.className = 'serving-count';
+    label.textContent = 'Checking stock…';
+    label.query = {id:item.id, selection};
+    label.context = context;
+    label.control = control;
+    container.append(label);
+    if (control) control.disabled = true;
+    queueServings();
+  }
+
+  function queueServings() {
+    const version = ++servingVersion;
+    clearTimeout(servingTimer);
+    servingTimer = setTimeout(() => refreshServings(version), 100);
+  }
+
+  function paintServing(label, info) {
+    const {context, control} = label;
+    const dialog = context === 'dialog';
+    const cartRow = context === 'cart';
+    const count = info?.left;
+    const limit = info?.limited_by ? 'Limited by ' + info.limited_by : '';
+    const varying = context === 'options';
+    let text = 'Stock check failed';
+    if (info) {
+      if (info.short) text = 'Insufficient stock';
+      else if (count === null) text = info.choose ? 'Select options' : 'No stock limit';
+      else if (cartRow) text = count + ' more available';
+      else if (!count) text = 'Sold out';
+      else text = (varying ? 'Up to ' : '') + count + (count === 1 ? ' serving left' : ' servings left');
+    }
+    label.textContent = text + (dialog && limit ? ' · ' + limit : '');
+    label.title = limit;
+    label.dataset.level = !info || count === 0 ? 'empty' : count === null ? 'neutral' : count <= 3 ? 'low' : 'ok';
+    if (control) control.disabled = !info || count === 0;
+  }
+
+  async function refreshServings(version) {
+    if (!$('posWorkspace') || !activeTerminal || document.hidden || $('posWorkspace').classList.contains('d-none')) return;
+    const bounds = $('menuTiles').getBoundingClientRect();
+    const labels = [...document.querySelectorAll('.serving-count')].filter(label => {
+      const box = label.getBoundingClientRect();
+      return box.width && (!label.closest('#menuTiles') ||
+        (box.bottom >= bounds.top - 160 && box.top <= bounds.bottom + 160));
+    });
+    while (labels.length && version === servingVersion) {
+      const group = labels.splice(0, 64);
+      let counts;
+      try {
+        const result = await post(cfg.urls.preview, {
+          servings:group.map(label => label.query), items:cart.map(cartLine), hold_id:holdId || null
+        });
+        if (result.ok) counts = result.data.servings;
+      } catch { /* Keep the cart editable and retry automatically. */ }
+      if (version !== servingVersion) return;
+      group.forEach((label, index) => paintServing(label, counts?.[index]));
+    }
+  }
+
+  $('menuTiles').addEventListener('scroll', queueServings, {passive:true});
+  document.addEventListener('visibilitychange', queueServings);
+  window.addEventListener('resize', queueServings);
+  setInterval(() => {
+    if (document.querySelector('.serving-count')) queueServings();
+  }, 15000);
+
   function configureOrder(item) {
     const dialog = $('orderOptions');
     if (dialog.open) return;
@@ -1038,13 +1110,25 @@
       return {revision:item.menu_revision, note:$('orderNote').value.trim(),
         picks:item.menu_groups.map((_, g) => data.getAll('group' + g).map(Number))};
     }
-    form.onchange = () => {
+    const submit = form.querySelector('[type=submit]');
+    const availability = $('orderAvailability');
+    form.onchange = event => {
+      if (event?.target === $('orderNote')) return;
+      submit.disabled = false;
+      availability.replaceChildren();
+      if (item.has_recipe) {
+        if (form.querySelector('input[type=radio]:invalid')) {
+          availability.textContent = 'Select required options to check servings.';
+        } else {
+          watchServings(availability, item, submit, 'dialog', selected());
+        }
+      }
       $('orderPrice').textContent = money(unitPrice(normalise({...item, selection:selected()}, 1)));
     };
     form.onchange();
     form.onsubmit = event => {
       event.preventDefault();
-      if (busy || !activeTerminal || shiftBlocked()) return;
+      if (submit.disabled || busy || !activeTerminal || shiftBlocked()) return;
       const selection = selected();
       dialog.close();
       addItem({...item, selection});
@@ -1070,6 +1154,7 @@
         allow_decimal: i.allow_decimal,
         tax: i.tax,
         madeToOrder: !!i.made_to_order,
+        recipe: !!i.has_recipe,
         available: parseFloat(i.available) || 0,
 
         // Promotion information from the backend.
@@ -1240,8 +1325,14 @@
         render();
       }));
       tr.querySelector('.text-danger').addEventListener('click', function () { cart = cart.filter(x => x !== l); render(); });
+      if (l.recipe) {
+        const status = tr.querySelector('.pos-stock');
+        status.textContent = '';
+        watchServings(status, l, tr.querySelector('[data-d="1"]'), 'cart', l.selection);
+      }
       body.appendChild(tr);
     });
+    queueServings();
     $('cartEmpty').style.display = cart.length ? 'none' : '';
     const itemCount = cart.reduce((sum, line) => sum + line.quantity, 0);
     $('mobileCartToggleCount').textContent = itemCount.toLocaleString('en-US') + (itemCount === 1 ? ' item' : ' items');
@@ -1672,6 +1763,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
           input.value = '';
           $('scan').focus();
         };
+        if (p.has_recipe) watchServings(b.firstElementChild, p, b, p.menu_groups?.length ? 'options' : 'base');
         box.appendChild(b);
       });
     } catch (err) {
@@ -2153,6 +2245,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
         tile.innerHTML = picture + '<span class="d-block small mt-1">' + esc(item.name) +
           '</span><strong>' + (tile.disabled ? 'Sold out' : esc(money(unitPrice(normalise(item, 1))))) + '</strong>';
         tile.onclick = () => { if (!busy && activeTerminal && !shiftBlocked()) addItem(item); };
+        if (item.has_recipe) watchServings(tile, item, tile, item.menu_groups?.length ? 'options' : 'base');
         tiles.append(tile);
       }
       if (data.more && data.results.length) {

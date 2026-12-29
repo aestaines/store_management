@@ -914,6 +914,29 @@ class StorePosTests(TestCase):
         self.assertEqual(response.json()["url"], self.pos)
         return SuspendedSale.objects.get(pk=response.json()["hold_id"])
 
+    def test_recipe_required_size_capacity(self):
+        from types import SimpleNamespace
+        from apps.catalog.menu import revision
+        from apps.sales.recipes import capacity
+        from apps.sales.services import SaleError
+
+        product = self.variant.product
+        product.made_to_order = True
+        product.menu_groups = [{"name": "Size", "mode": "one", "choices": [
+            {"name": "Large", "price": "5.00"}, {"name": "Regular", "price": "0.00"}]}]
+        parts = [SimpleNamespace(variant_id=1, quantity=10, group="", choice=""),
+                 SimpleNamespace(variant_id=2, quantity=20, group="Size", choice="Large"),
+                 SimpleNamespace(variant_id=2, quantity=5, group="Size", choice="Regular")]
+        names = {1: "Coffee", 2: "Milk"}
+        balances = {1: 30, 2: 19}
+        self.assertEqual(capacity(product, parts, None, balances, names),
+                         {"left": 3, "limited_by": "Coffee", "short": False})
+        large = dict(revision=revision(product.menu_groups), picks=[[0]])
+        self.assertEqual(capacity(product, parts, large, balances, names),
+                         {"left": 0, "limited_by": "Milk", "short": False})
+        with self.assertRaises(SaleError):
+            capacity(product, parts, dict(large, picks=[[]]), balances, names)
+
     def test_recipe_checkout_hold_and_replay(self):
         from datetime import timedelta
         from django.utils import timezone
@@ -941,6 +964,17 @@ class StorePosTests(TestCase):
         expired, later, first = lot(-1, 90), lot(10, 40), lot(3, 20, 5)
         line = self.data["items"][0]
         line.update(quantity=2, selection=dict(revision=revision(product.menu_groups), picks=[[0]]))
+        def capacity(items, **extra):
+            payload = dict(items=items, servings=[{"id": self.variant.pk},
+                           {"id": self.variant.pk, "selection": line["selection"]}], **extra)
+            response = self.post("preview", payload)
+            self.assertEqual(response.status_code, 200, response.content[:250])
+            return [entry["left"] for entry in response.json()["servings"]]
+        self.assertEqual(capacity([]), [3, 2])
+        self.assertEqual(capacity([dict(line, quantity=1)]), [1, 1])
+        self.assertEqual(capacity([{"variant_id": ingredient.pk, "quantity": 20}]), [1, 1])
+        self.assertEqual(capacity([line]), [0, 0])
+        self.assertEqual(self.post("preview", {"servings": [{"id": ingredient.pk}]}).status_code, 400)
         too_many = dict(self.data, items=[dict(line, quantity=3)])
         self.assertEqual(self.post("checkout", too_many).status_code, 400)
         self.assertFalse(Sale.objects.exists())
@@ -949,6 +983,9 @@ class StorePosTests(TestCase):
         self.assertEqual(StockReservation.objects.get(variant=ingredient).quantity, 54)
         from apps.catalog.fulfillment import on_hold
         self.assertTrue(on_hold(product))
+        self.assertEqual(capacity([]), [0, 0])
+        self.assertEqual(capacity([], hold_id=hold.pk), [3, 2])
+        self.assertEqual(capacity([line], hold_id=hold.pk), [0, 0])
         self.assertEqual(self.post("checkout", self.data).status_code, 400)
         payload = dict(self.data, hold_id=hold.pk, hold_version=hold.updated_at.isoformat())
         for duplicate in (False, True):
