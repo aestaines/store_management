@@ -16,7 +16,7 @@ from apps.inventory.models import StockMovement
 from apps.inventory.selectors import expiring_levels, matching_stock, variant_stock_total
 from apps.purchases.models import PurchaseOrder
 from apps.purchases.selectors import annotate_order_balance, annotate_supplier_balance
-from apps.sales.models import Payment, SaleItem, SaleItemAllocation, SaleReturnItem
+from apps.sales.models import IngredientUsage, Payment, SaleItem, SaleItemAllocation, SaleReturnItem
 
 ZERO = Decimal("0")
 BIG = DecimalField(max_digits=30, decimal_places=8)
@@ -373,6 +373,8 @@ def profit_and_loss(scope, start, end, params):
     sold_net = SaleItem.objects.filter(sale__in=sales).aggregate(n=Sum("net_amount"))["n"] or ZERO
     cogs_sold = SaleItemAllocation.objects.filter(item__sale__in=sales).aggregate(
         c=Sum(ExpressionWrapper(F("base_quantity") * F("item__unit_cost"), output_field=BIG)))["c"] or ZERO
+    cogs_sold += IngredientUsage.objects.filter(item__sale__in=sales).aggregate(
+        c=Sum(ExpressionWrapper(F("quantity") * F("unit_cost"), output_field=BIG)))["c"] or ZERO
     cogs_back = SaleReturnItem.objects.filter(sale_return__in=returns).aggregate(
         c=Sum(ExpressionWrapper(F("restocked_base_quantity") * F("sale_item__unit_cost"), output_field=BIG)))["c"] or ZERO
     expenses = _expenses(scope, start, end).aggregate(t=Sum("amount"))["t"] or ZERO

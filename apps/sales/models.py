@@ -858,3 +858,11 @@ class KitchenTicket(models.Model):
     @property
     def number(self):
         return f"K{self.pk:03d}"
+
+
+class IngredientUsage(models.Model):
+    """Immutable allocation of a recipe ingredient to a particular paid order line."""
+    item = models.ForeignKey(SaleItem, on_delete=models.PROTECT, related_name="ingredients")
+    movement = models.OneToOneField("inventory.StockMovement", on_delete=models.PROTECT)
+    quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    unit_cost = models.DecimalField(max_digits=14, decimal_places=4)

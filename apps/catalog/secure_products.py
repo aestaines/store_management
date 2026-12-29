@@ -276,13 +276,16 @@ def product_detail(request, workspace, pk):
             code.token = _version(code, workspace)
     can_edit = _button(request, workspace, "catalog:product_edit", "update")
     from .workspace_tools import detail_tools
+    from . import recipes
+    can_cost = _allowed(request.user, workspace, _contract("view_cost"))
     toggle = "deactivate" if product.is_active else "activate"
     return render(request, "catalog/product_detail.html", {
         "product": product,
         "variants": variants, "variant_rights": rights,
         **detail_tools(request, workspace, product),
         "can_manage": False,
-        "can_cost": _allowed(request.user, workspace, _contract("view_cost")),
+        "can_cost": can_cost,
+        "recipe_editor": recipes.editor(product, can_cost) if can_edit and product.made_to_order else None,
         "secure_catalog": True,
         "can_variant_create": rights.get("create"),
         "can_product_edit": can_edit,
@@ -379,8 +382,6 @@ class SecureProductForm(BootstrapFormMixin, forms.ModelForm):
                 except ConversionError:
                     self.add_error(name, "Define a conversion to the base unit first.")
         category, subcategory = data.get("category"), data.get("subcategory")
-        if self.instance.menu_groups and not data.get("made_to_order"):
-            self.add_error(None, "Remove POS choices before switching to stocked fulfillment.")
         if data.get("made_to_order"):
             data["track_expiry"] = data["track_batches"] = False
         elif category and category.require_expiry and "track_expiry" in self.fields:
@@ -496,10 +497,40 @@ def product_create(request, workspace):
 def product_edit(request, workspace, pk):
     product = get_object_or_404(_products(workspace).select_for_update(), pk=pk)
     if request.method == "POST" and "operation" in request.POST:
+        if request.POST.get("operation") == "recipe":
+            return _save_recipe(request, workspace, product)
         return _save_pos_settings(request, workspace, product)
     if request.method == "POST" and "version" in request.POST:
         _require_current(request, workspace, product)
     return _form(request, workspace, product)
+
+
+def _save_recipe(request, workspace, product):
+    from . import recipes
+    post = request.POST
+    fields = ("variant_id", "quantity", "group", "choice")
+    allowed = {"csrfmiddlewaretoken", "operation", "version", "workspace_revision",
+               "ingredient", "amount", "condition", "clear_recipe"}
+    if not product.made_to_order or set(post) - allowed or post.getlist("operation") != ["recipe"]:
+        raise PermissionDenied
+    destination = _product_destination(product.pk) + "#recipe"
+    if post.getlist("version") != [_version(product, workspace)]:
+        messages.warning(request, "Product changed. Review the latest recipe before saving.")
+        return redirect(destination)
+    if fulfillment.on_hold(product):
+        messages.warning(request, "Complete or discard held sales of this product before changing its recipe.")
+        return redirect(destination)
+    before = list(product.recipe.values(*fields))
+    try:
+        recipes.replace(product, post)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect(destination)
+    audit.record(audit.Action.UPDATE, "catalog", request=request, instance=product,
+                 old={"recipe": before}, new={"recipe": list(product.recipe.values(*fields))},
+                 message="Updated product recipe")
+    messages.success(request, "Recipe saved.")
+    return redirect(destination)
 
 
 def _save_pos_settings(request, workspace, product):
@@ -523,6 +554,10 @@ def _save_pos_settings(request, workspace, product):
             raise ValueError("Enable made to order or remove all menu choices.")
     except ValueError as exc:
         messages.error(request, str(exc))
+        return redirect(destination)
+    from .recipes import choices
+    if set(product.recipe.exclude(group="").values_list("group", "choice")) - set(choices(groups)):
+        messages.error(request, "Remove linked recipe rows before renaming or removing a choice.")
         return redirect(destination)
     desired["menu_groups"] = groups
     if desired == before:

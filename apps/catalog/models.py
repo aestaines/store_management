@@ -354,3 +354,18 @@ class ProductBarcode(TimeStampedModel):
 
     def __str__(self):
         return self.code
+
+
+class RecipeIngredient(models.Model):
+    """One serving, expressed in the ingredient's inventory base unit."""
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="recipe")
+    variant = models.ForeignKey(ProductVariant, on_delete=models.PROTECT, related_name="recipe_uses")
+    quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    group = models.CharField(max_length=40, blank=True)
+    choice = models.CharField(max_length=40, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(quantity__gt=0), name="positive_recipe_quantity"),
+            models.UniqueConstraint(fields=("product", "variant", "group", "choice"), name="unique_recipe_component"),
+        ]

@@ -61,6 +61,7 @@ def rules(model, deleting=False):
                 ("inventory.StockCount", path, {"status": "open"}, "Finish open stock counts first."),
                 ("purchases.PurchaseOrder", path, {"status__in": pending}, "Resolve open purchase orders first.")])
         else:
+            checks.append(("catalog.RecipeIngredient", path, {}, "Remove this ingredient from recipes first."))
             checks.append(("inventory.StockCountItem", path, {"count__status": "open"}, "Finish open stock counts first."))
             checks.append(("purchases.PurchaseOrderItem", path, {"purchase_order__status__in": pending}, "Resolve open purchase orders first."))
     for name, field, filters, reason in checks:

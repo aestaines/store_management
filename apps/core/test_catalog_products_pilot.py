@@ -105,6 +105,40 @@ class CatalogProductsPilotTests(TestCase):
         data.update(values)
         return data
 
+    def test_recipe_catalog_editor(self):
+        self.choose()
+        self.grant_action("update")
+        drink = Product.objects.create(business_entity=self.business, name="Latte", category=self.category,
+                                       base_unit=self.unit, made_to_order=True, menu_groups=[
+                                           {"name": "Size", "mode": "one", "choices": [{"name": "Large", "price": "10.00"}]}])
+        ProductVariant.objects.create(product=drink, sku="LATTE", selling_price=50, is_default=True)
+        detail = self.url("product_detail", drink)
+        edit = self.url("product_edit", drink)
+        page = self.client.get(detail)
+        self.assertContains(page, 'id="recipe"')
+        self.assertNotContains(page, "Foreign catalog item")
+        self.assertNotContains(page, "18.4321")
+        data = dict(operation="recipe", workspace_revision=self.form_data()["workspace_revision"],
+                    version=page.context["pos_version"], ingredient=self.foreign.default_variant.pk,
+                    amount="1", condition="0")
+        self.client.post(edit, data)
+        self.assertFalse(drink.recipe.exists())
+        v = self.product.default_variant
+        self.client.post(edit, dict(data, ingredient=[v.pk, v.pk], amount=["18", "9"], condition=["0", "1"]))
+        self.assertEqual(drink.recipe.count(), 2)
+        self.assertEqual(drink.recipe.get(choice="Large").quantity, 9)
+        from apps.core.lifecycle import reason
+        self.assertIn("recipes", reason(v))
+        from apps.catalog import fulfillment
+        self.assertTrue(fulfillment.blocker(drink))
+        current = self.client.get(detail).context["pos_version"]
+        self.client.post(edit, dict(data, version=current, ingredient=v.pk, amount="0"))
+        self.client.post(edit, dict(data, version=current, ingredient=v.pk, condition="99"))
+        self.client.post(edit, dict(data, ingredient=v.pk))
+        self.assertEqual(drink.recipe.count(), 2)
+        self.grant_action("view_cost")
+        self.assertContains(self.client.get(detail), "18.4321")
+
     def test_pos_settings_menu_choices(self):
         self.choose()
         self.grant_action("update")

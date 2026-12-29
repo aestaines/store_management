@@ -914,6 +914,66 @@ class StorePosTests(TestCase):
         self.assertEqual(response.json()["url"], self.pos)
         return SuspendedSale.objects.get(pk=response.json()["hold_id"])
 
+    def test_recipe_checkout_hold_and_replay(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.catalog.menu import revision
+        from apps.catalog.models import Product, ProductVariant, RecipeIngredient
+        from apps.inventory.models import Batch, StockLevel, StockMovement
+        from apps.sales.models import IngredientUsage
+        self.allow("checkout")
+        self.held_access("hold", "resume")
+        product = self.variant.product
+        product.made_to_order = True
+        product.menu_groups = [{"name": "Extras", "mode": "many",
+                                "choices": [{"name": "Shot", "price": "5.00"}]}]
+        product.save()
+        beans = Product.objects.create(name="Beans", category=product.category, base_unit=product.base_unit,
+                                       business_entity=self.business)
+        ingredient = ProductVariant.objects.create(product=beans, sku="BEANS", cost_price="0.50", selling_price=1)
+        RecipeIngredient.objects.create(product=product, variant=ingredient, quantity=18)
+        RecipeIngredient.objects.create(product=product, variant=ingredient, quantity=9, group="Extras", choice="Shot")
+        def lot(days, qty, quarantined=0):
+            batch = Batch.objects.create(variant=ingredient, batch_number=str(days),
+                                         expiry_date=timezone.localdate() + timedelta(days=days))
+            return StockLevel.objects.create(variant=ingredient, warehouse=self.warehouse, batch=batch,
+                                             quantity=qty, quarantined=quarantined)
+        expired, later, first = lot(-1, 90), lot(10, 40), lot(3, 20, 5)
+        line = self.data["items"][0]
+        line.update(quantity=2, selection=dict(revision=revision(product.menu_groups), picks=[[0]]))
+        too_many = dict(self.data, items=[dict(line, quantity=3)])
+        self.assertEqual(self.post("checkout", too_many).status_code, 400)
+        self.assertFalse(Sale.objects.exists())
+        self.assertFalse(StockMovement.objects.filter(variant=ingredient).exists())
+        hold = self.park()
+        self.assertEqual(StockReservation.objects.get(variant=ingredient).quantity, 54)
+        from apps.catalog.fulfillment import on_hold
+        self.assertTrue(on_hold(product))
+        self.assertEqual(self.post("checkout", self.data).status_code, 400)
+        payload = dict(self.data, hold_id=hold.pk, hold_version=hold.updated_at.isoformat())
+        for duplicate in (False, True):
+            response = self.post("checkout", payload)
+            self.assertEqual(response.status_code, 200, response.content[:300])
+            self.assertEqual(response.json()["duplicate"], duplicate)
+        self.assertFalse(StockReservation.objects.filter(variant=ingredient).exists())
+        for level, expected in [(expired, 90), (first, 5), (later, 1)]:
+            level.refresh_from_db()
+            self.assertEqual(level.quantity, expected)
+        item = Sale.objects.get().items.get()
+        self.assertEqual(item.unit_cost, 13.5)
+        self.assertEqual(IngredientUsage.objects.filter(item=item).count(), 2)
+        self.assertEqual(sum(i.quantity * i.unit_cost for i in item.ingredients.all()), 27)
+        from types import SimpleNamespace
+        from apps.reports.registry import profit_and_loss
+        from apps.sales.models import SaleReturn
+        scope = SimpleNamespace(stores=[self.branch], business_id=self.business.pk,
+                                sales=Sale.objects.all(), returns=SaleReturn.objects.all)
+        ingredient.cost_price = 2
+        ingredient.save()
+        today = timezone.localdate()
+        report = profit_and_loss(scope, today, today, {})
+        self.assertEqual(dict(report.rows)["Less: cost of goods sold"], -27)
+
     def test_kitchen_paid_order(self):
         from apps.sales.models import KitchenTicket
         self.allow("checkout")

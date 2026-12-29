@@ -5,8 +5,10 @@ def blocker(product):
     from apps.inventory.models import (StockAdjustment, StockCountItem, StockLevel,
                                        StockMovement, StockReservation, StockTransferItem)
     from apps.purchases.models import PurchaseOrderItem
-    from apps.sales.models import SaleItem, SuspendedSale
+    from apps.sales.models import SaleItem
 
+    if product.recipe.exists() or product.variants.filter(recipe_uses__isnull=False).exists():
+        return "Remove recipe ingredients before changing fulfillment."
     variants = set(product.variants.values_list("pk", flat=True))
     if StockLevel.objects.filter(variant_id__in=variants).exclude(quantity=0).exists():
         return "This product has a stock balance. Check all variants and branches."
@@ -25,15 +27,22 @@ def blocker(product):
     if StockCountItem.objects.filter(variant_id__in=variants, count__status__in=["open", "pending"]).exists():
         return "Finish or cancel the open stock count first."
 
-    # Made-to-order holds do not create reservations. Check their saved cart lines too.
     ids = {str(pk) for pk in variants}
-    holds = SuspendedSale.objects.filter(store__business_entity_id=product.business_entity_id)
-    for cart in holds.order_by().values_list("cart", flat=True).iterator():
-        if any(str(line.get("variant_id")) in ids for line in cart if isinstance(line, dict)):
-            return "Complete or discard the held sale first."
+    if on_hold(product):
+        return "Complete or discard the held sale first."
     drafts = StockAdjustment.objects.filter(branch__business_entity_id=product.business_entity_id,
                                             status__in=["draft", "pending"])
     for lines in drafts.order_by().values_list("lines", flat=True).iterator():
         if any(str(line.get("variant")) in ids for line in lines if isinstance(line, dict)):
             return "Resolve the pending stock adjustment first."
     return ""
+
+
+def on_hold(product):
+    from apps.sales.models import SuspendedSale
+
+    ids = {str(pk) for pk in product.variants.values_list("pk", flat=True)}
+    holds = SuspendedSale.objects.filter(store__business_entity_id=product.business_entity_id)
+    return any(str(line.get("variant_id")) in ids
+               for cart in holds.order_by().values_list("cart", flat=True).iterator()
+               for line in cart if isinstance(line, dict))

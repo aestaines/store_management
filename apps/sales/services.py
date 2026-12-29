@@ -21,7 +21,7 @@ from apps.inventory import services as stock
 from apps.inventory.models import StockMovement, StockReservation
 from apps.inventory.services import InsufficientStock, StockError, q3
 
-from . import invoice_allocation
+from . import invoice_allocation, recipes
 from .models import (
     Payment,
     PaymentProof,
@@ -176,6 +176,7 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
 
         prepared.append({
             "customization": line["customization"],
+            "selection": line["selection"],
             "variant": variant,
             "product": product,
             "unit": unit,
@@ -672,28 +673,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         if hasattr(request, "pos_revision") and request.hold_version != hold.updated_at.isoformat():
             raise SaleError("This cart changed. Resume the latest version before checkout.")
 
-    # Validate stock before payment validation or creating the sale.
-    for p in prepared:
-        variant = p["variant"]
-
-        if variant.product.made_to_order or (store.allow_negative_stock and not stock.has_quarantine(variant, warehouse)):
-            continue
-
-        sellable = stock.sellable_on_hand(variant, warehouse)
-        reserved = stock.reserved_quantity(
-            variant,
-            warehouse,
-            exclude_hold=hold.pk if hold else None,
-        )
-
-        available = sellable - reserved
-
-        if available < p["base_qty"]:
-            raise InsufficientStock(
-                variant,
-                available,
-                p["base_qty"],
-            )
+    variants, _ = recipes.plan_stock(prepared, warehouse, store, exclude_hold=hold.pk if hold else None)
 
     # Only validate payments after stock availability is confirmed.
     rows, tendered, change = settle_payments(totals["total"], payments)
@@ -762,7 +742,8 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
             needs_preparation=variant.product.made_to_order,
             customization=p["customization"],
             sale=sale, variant=variant, product_name=variant.display_name, sku=variant.sku, unit=p["unit"].abbreviation,
-            quantity=p["quantity"], base_per_unit=p["factor"], unit_price=p["price"], unit_cost=variant.cost_price,
+            quantity=p["quantity"], base_per_unit=p["factor"], unit_price=p["price"],
+            unit_cost=recipes.cost_per_base(p, variants),
             
             gross_amount=p["gross"],
             discount_amount=p["discount"],
@@ -785,6 +766,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
             line_total=p["line_total"],
             )
         
+        recipes.consume(p, variants, item, sale, warehouse, user)
         for batch, part in plan:
             stock.post_movement(warehouse=warehouse, variant=variant, quantity=-part,
                                 movement_type=StockMovement.Type.POS_SALE, batch=batch, unit_cost=variant.cost_price,
@@ -853,7 +835,6 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
                 raise SaleError("This cart changed. Resume the latest version before updating.")
             StockReservation.objects.filter(reference_type="hold", reference_id=str(hold.pk)).delete()
         merged = merge_lines(lines)
-        reservations = []
         for line in merged.values():
             v = line["variant"]
             unit = v.product.unit_for_sale
@@ -863,11 +844,8 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
                 raise SaleError(str(exc))
             if base <= 0:
                 raise SaleError("Quantities must be greater than zero.")
-            if not v.product.made_to_order and (not store.allow_negative_stock or stock.has_quarantine(v, warehouse)):
-                available = stock.available_for_sale(v, warehouse)
-                if available < base:
-                    raise InsufficientStock(v, available, base)
-            reservations.append((v, base, line["quantity"]))
+            line["base_qty"] = base
+        variants, required = recipes.plan_stock(merged.values(), warehouse, store)
         cart = [{"variant_id": row["variant"].pk, "quantity": str(row["quantity"]),
                  **({"selection": row["selection"]} if row["selection"] else {})}
                 for row in merged.values()]
@@ -880,8 +858,8 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
                 setattr(hold, k, v)
             hold.save()
         StockReservation.objects.bulk_create([
-            StockReservation(warehouse=warehouse, variant=v, quantity=base, reference_type="hold", reference_id=str(hold.pk))
-            for v, base, _ in reservations if not v.product.made_to_order])
+            StockReservation(warehouse=warehouse, variant=variants[key], quantity=qty, reference_type="hold", reference_id=str(hold.pk))
+            for key, qty in required.items()])
     return hold
 
 

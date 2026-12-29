@@ -59,8 +59,12 @@ def stock_check(request, scope, sale, items, returned=None):
         if returned:
             if line.restocked_base_quantity:
                 expected[line.sale_item.variant_id] += line.restocked_base_quantity
-        else:
+        elif not line.needs_preparation:
             expected[line.variant_id] -= line.base_quantity
+    if not returned:
+        from .models import IngredientUsage
+        for variant, qty in IngredientUsage.objects.filter(item__sale=sale).values_list("movement__variant_id", "quantity"):
+            expected[variant] -= qty
     document = returned or sale
     movements = StockMovement.objects.filter(
         matching_stock(), warehouse=warehouse, warehouse__store_id=scope.branch_id,

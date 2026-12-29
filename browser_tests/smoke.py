@@ -575,6 +575,33 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             browser.close()
 
 
+    def test_recipe_editor(self):
+        from django.template.loader import render_to_string
+        data = {"canCost": True, "options": [["Extras", "Shot"]],
+                "ingredients": [{"id": 11, "label": "BEAN · Coffee beans", "unit": "g",
+                                 "decimal": False, "cost": "0.50"}],
+                "rows": [{"id": 11, "quantity": "18", "condition": 0}]}
+        html = render_to_string("catalog/_recipe.html", {"recipe_editor": data, "product": {"pk": 1}})
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            with self.traced_page(browser, "recipe", 390, 800) as page:
+                page.set_content(html)
+                page.add_script_tag(path=str(Path(settings.BASE_DIR) / "static/js/recipe.js"))
+                expect(page.locator("#baseCost")).to_contain_text("9.00")
+                page.locator("#addIngredient").click()
+                page.locator("#ingredientRows [list]").last.fill("BEAN · Coffee beans")
+                page.locator("#ingredientRows [name=amount]").last.fill("9")
+                page.locator("#ingredientRows select").last.select_option("1")
+                expect(page.locator("#baseCost")).to_contain_text("9.00")
+                expect(page.locator("[data-price]").last).to_have_text("4.5000")
+                self.assertTrue(page.locator("#recipe").evaluate("el => el.checkValidity()"))
+                page.locator("#ingredientRows button").last.click()
+                page.locator("#ingredientRows button").last.click()
+                self.assertFalse(page.locator("#recipe").evaluate("el => el.checkValidity()"))
+                page.locator("#clearRecipe input").check()
+                self.assertTrue(page.locator("#recipe").evaluate("el => el.checkValidity()"))
+            browser.close()
+
     def test_kitchen_preparation_and_pickup(self):
         from django.template import Context, Template
         root = Path(settings.BASE_DIR)
