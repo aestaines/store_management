@@ -611,29 +611,42 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         let data = {ok:true, terminal, terminals:[terminal], token:'mock'};
                         if (String(url).includes('panel=holds')) data = {total:1,page:1,rows:[
                             {id:2,label:"Counter 2",date:"Today",lines:1,resume:"/resume"}]};
-                        if (String(url).startsWith('menu?')) data = {categories:[[1,'Coffee']],page:1,results:[
+                        if (String(url).startsWith('menu?')) {
+                            const page = Number(new URL(String(url), location.href).searchParams.get('page'));
+                            data = {categories:[[1,'Coffee']],page,more:page===1,results:page===2 ?
+                                [{id:3,name:'Mocha',price:75,unit:'cup',made_to_order:true}] : [
                             {id:1,name:'Latte',price:70,unit:'cup',made_to_order:true,available:null},
-                            {id:2,name:'Cookies',price:30,unit:'pc',available:0}]};
+                            {id:2,name:'Cookies',price:30,unit:'pc',available:0},
+                            ...Array.from({length:40}, (_,i)=>({id:i+4,name:'Tea '+i,price:20,made_to_order:true}))]};
+                        }
                         return {ok:true, json:async () => data};
                     };
                 }""")
                 for name in ("app.js", "receipt-printer.js", "pos.js"):
                     page.add_script_tag(path=str(root / "static/js" / name))
                 page.locator("#menuToggle").click()
-                expect(page.locator("#menuTiles button").last).to_be_disabled()
+                expect(page.locator("#menuTiles button").nth(1)).to_be_disabled()
+                expect(page.locator("#posCheckoutPanel")).to_be_hidden()
+                page.locator("#menuTiles").evaluate("el => el.scrollTop = el.scrollHeight")
+                expect(page.locator("#menuTiles button").last).to_contain_text("Mocha")
+                expect(page.locator("#menuTiles button")).to_have_count(43)
                 page.locator("#posHeld").click()
                 expect(page.locator("#heldRows")).to_contain_text("Counter 2")
                 page.keyboard.press("Escape")
                 page.locator("#menuTiles button").first.click()
                 expect(page.locator("#cartBody")).to_contain_text("Made to order")
                 expect(page.locator("#cartBody")).to_contain_text("Latte")
-                for width in (1320, 390):
+                for width in (1320, 820, 390):
                     page.set_viewport_size({"width": width, "height": 800})
-                    if width == 390 and not page.locator("#chargeBtn").is_visible():
-                        page.locator("#mobileCartToggle").click()
+                    expect(page.locator("#mobileCartToggle")).to_be_in_viewport()
+                    expect(page.locator("#posCheckoutPanel")).to_be_hidden()
+                    page.locator("#mobileCartToggle").click()
+                    expect(page.locator("#chargeBtn")).to_be_visible()
                     difference = page.locator(".pos-action-grid").evaluate(
                         "el => el.clientWidth - el.querySelector('#chargeBtn').offsetWidth")
                     self.assertAlmostEqual(difference, 0, delta=2)
+                    page.locator("#mobileCartToggle").click()
+                    expect(page.locator("#cartBody")).to_contain_text("Latte")
                 page.set_content("""
                     <div><select id="id_products" multiple><option value="1">Coffee</option></select></div>
                     <select id="id_discount_type"><option>percent</option><option>amount</option></select>
@@ -822,7 +835,11 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 self.assertLessEqual(row.bounding_box()["height"], 50)
                 expect(row.locator(".pos-item-name")).to_be_visible()
                 self.assertTrue(page.locator(".pos-cart").evaluate("el => el.scrollWidth <= el.clientWidth + 1"))
+                expect(page.locator("#posCheckoutPanel")).to_be_hidden()
+                page.locator("#mobileCartToggle").click()
                 expect(page.locator("#chargeBtn")).to_be_in_viewport()
+                page.keyboard.press("Escape")
+                expect(page.locator("#posCheckoutPanel")).to_be_hidden()
                 row.locator(".pos-line-info").click()
                 expect(page.locator("#posLineFacts")).to_contain_text("Rice special")
                 expect(page.locator("#posLineFacts")).to_contain_text("SM-006")
@@ -846,6 +863,10 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 self.assertTrue(page.locator(".pos-cart").evaluate("el => el.scrollWidth <= el.clientWidth + 1"))
                 page.set_viewport_size({"width": 1320, "height": 685})
                 page.locator(".pay-amount").fill("1000")
+                page.locator("#mobileCartToggle").click()
+                expect(page.locator("#posCheckoutPanel")).to_be_hidden()
+                page.locator("#mobileCartToggle").click()
+                expect(page.locator(".pay-amount")).to_have_value("1000")
                 page.locator("#chargeBtn").click()
                 expect(page.locator("#saleComplete")).to_be_visible()
                 expect(page.locator("#paidChange")).to_have_text("₱2.50")
@@ -865,12 +886,14 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.locator("#nextSale").click()
                 expect(page.locator("#scan")).to_be_focused()
                 expect(page.locator("#cartItemCount")).to_have_text("0 items")
+                expect(page.locator("#posCheckoutPanel")).to_be_hidden()
                 expect(page.locator("#chargeBtn")).to_be_disabled()
                 expect(page.locator(".pay-amount")).to_have_value("")
                 page.evaluate("window.failPaper = true")
                 page.locator("#scan").fill("SM-006")
                 page.locator("#scan").press("Enter")
                 expect(page.locator("#cartBody .pos-saving")).to_have_count(1)
+                page.locator("#mobileCartToggle").click()
                 page.locator(".pay-amount").fill("1000")
                 page.locator("#chargeBtn").click()
                 expect(page.locator("#printReceipt")).to_have_text("Retry receipt")
@@ -897,6 +920,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.locator("#scan").fill("SM-006")
                 page.locator("#scan").press("Enter")
                 expect(page.locator("#cartBody .pos-saving")).to_have_count(1)
+                page.locator("#mobileCartToggle").click()
                 page.locator(".pay-amount").fill("1000")
                 page.locator("#autoPrint").click()
                 expect(page.locator("#autoPrint")).to_have_text("Auto-print on")

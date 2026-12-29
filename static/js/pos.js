@@ -630,6 +630,7 @@
     workspace.classList.toggle('d-none', !enabled);
     arrangeHeader();
     if (!enabled) {
+      setCheckoutOpen(false);
       if ($('posLineInfo').open) $('posLineInfo').close();
       setFocusMode(false);
       if (document.fullscreenElement === document.documentElement) document.exitFullscreen().catch(() => {});
@@ -638,11 +639,11 @@
     $('terminalGate').classList.toggle('d-none', enabled);
   }
 
-  function setMobileCartView(showCart) {
+  function setCheckoutOpen(showCart) {
     const workspace = $('posWorkspace');
     workspace.classList.toggle('mobile-cart-view', showCart);
     $('mobileCartToggle').setAttribute('aria-expanded', showCart ? 'true' : 'false');
-    $('mobileCartToggleLabel').textContent = showCart ? 'Back to products' : 'View cart & checkout';
+    $('mobileCartToggleLabel').textContent = showCart ? 'Back to products' : 'Checkout';
     $('mobileCartToggle').querySelector('i').className = showCart
       ? 'fa-solid fa-arrow-left me-2'
       : 'fa-solid fa-basket-shopping me-2';
@@ -650,7 +651,16 @@
   }
 
   $('mobileCartToggle').addEventListener('click', function () {
-    setMobileCartView(!$('posWorkspace').classList.contains('mobile-cart-view'));
+    if (busy) return;
+    setCheckoutOpen(!$('posWorkspace').classList.contains('mobile-cart-view'));
+  });
+
+  document.addEventListener('keydown', event => {
+    if (busy || event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open], :popover-open')) return;
+    if ($('posWorkspace').classList.contains('mobile-cart-view')) {
+      setCheckoutOpen(false);
+      $('mobileCartToggle').focus();
+    }
   });
 
   function showTerminalMessage(message, isError) {
@@ -1884,8 +1894,8 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     $('discType').value = 'percent';
     cfg.initial = {items: []};
     resetCart();
-    if (!$("touchMenu").hidden) loadMenu(menuPage);
-    setMobileCartView(false);
+    if (!$("touchMenu").hidden) loadMenu(1);
+    setCheckoutOpen(false);
     if (resumed) {
       if (shift?.pending_holds) shift.pending_holds--;
       const count = document.querySelector('#posHeld .badge');
@@ -1998,7 +2008,8 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     })) return;
     if (busy) return;
     resetCart();
-    if (!$("touchMenu").hidden) loadMenu(menuPage);
+    setCheckoutOpen(false);
+    if (!$("touchMenu").hidden) loadMenu(1);
     $('scan').focus();
   });
   $('addPay').addEventListener('click', function () {
@@ -2028,29 +2039,44 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   document.addEventListener('keydown', function (e) { if (e.key === 'F2') { e.preventDefault(); $('scan').focus(); } });
 
   // Tap menu uses the same cart and server-side pricing as a scan.
-  let menuRequest = 0, menuPage = 1;
+  let menuRequest = 0;
+  const tiles = $('menuTiles');
+  const menuEnd = document.createElement('div');
+  menuEnd.className = 'menu-end';
+  menuEnd.setAttribute('role', 'status');
+  const moreMenu = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting) && menuEnd.dataset.next && !$('touchMenu').hidden) {
+      loadMenu(Number(menuEnd.dataset.next));
+    }
+  }, {root: tiles, rootMargin: '0px 0px 100px'});
+
   const menuPref = 'pos.menu.' + cfg.workspaceRevision;
   async function loadMenu(page) {
     const request = ++menuRequest;
     const category = $('menuCategory').value;
     const params = new URLSearchParams({menu: '1', page, category});
-    const tiles = $('menuTiles');
-    tiles.innerHTML = '<p>Loading menu…</p>';
+    moreMenu.disconnect();
+    delete menuEnd.dataset.next;
+    if (page === 1) {
+      tiles.replaceChildren();
+      tiles.scrollTop = 0;
+    }
+    menuEnd.textContent = 'Loading menu…';
+    tiles.append(menuEnd);
     try {
       const response = await fetch(cfg.urls.search + '?' + params, {cache:'no-store'});
       const data = await response.json();
       if (request !== menuRequest) return;
       if (!response.ok) throw Error();
-      const select = $('menuCategory');
-      select.replaceChildren(new Option('All featured', ''));
-      for (const [id, name] of data.categories) select.add(new Option(name, id));
-      select.value = category;
-      menuPage = data.page;
-      $('menuPage').textContent = menuPage;
-      $('menuPrev').disabled = menuPage === 1;
-      $('menuNext').disabled = !data.more;
-      tiles.replaceChildren();
-      if (!data.results.length) tiles.innerHTML = '<p>Choose “Featured on POS menu” when adding or editing products in Catalog.</p>';
+      menuEnd.remove();
+      if (page === 1) {
+        const select = $('menuCategory');
+        select.replaceChildren(new Option('All featured', ''));
+        for (const [id, name] of data.categories) select.add(new Option(name, id));
+        select.value = category;
+        if (!data.results.length) tiles.innerHTML = '<p>Choose “Featured on POS menu” when adding or editing products in Catalog.</p>';
+      }
+      if (data.page !== page) return;
       for (const item of data.results) {
         const tile = document.createElement('button');
         tile.type = 'button';
@@ -2063,21 +2089,37 @@ $('scanBtn').addEventListener('click', lookupBarcode);
         tile.onclick = () => { if (!busy && activeTerminal && !shiftBlocked()) addItem(item); };
         tiles.append(tile);
       }
+      if (data.more && data.results.length) {
+        menuEnd.textContent = '';
+        menuEnd.dataset.next = page + 1;
+        tiles.append(menuEnd);
+        moreMenu.observe(menuEnd);
+      }
     } catch {
-      if (request === menuRequest) tiles.innerHTML = '<p>Menu unavailable. Reopen the menu to retry.</p>';
+      if (request !== menuRequest) return;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn btn-outline-primary';
+      retry.dataset.keepLabel = '';
+      retry.textContent = 'Retry loading products';
+      retry.onclick = () => loadMenu(page);
+      menuEnd.replaceChildren(retry);
+      tiles.append(menuEnd);
     }
   }
   function toggleMenu(on) {
     $('touchMenu').hidden = !on;
     $('menuToggle').setAttribute('aria-pressed', String(on));
     if (on) loadMenu(1);
+    else {
+      menuRequest++;
+      moreMenu.disconnect();
+    }
     try { localStorage.setItem(menuPref, on ? '1' : '0'); } catch {}
   }
   $('menuToggle').onclick = () => toggleMenu($('touchMenu').hidden);
   $('menuCategory').onchange = () => loadMenu(1);
-  $('menuPrev').onclick = () => loadMenu(menuPage - 1);
-  $('menuNext').onclick = () => loadMenu(menuPage + 1);
-  $('priceType').addEventListener('change', () => { if (!$('touchMenu').hidden) loadMenu(menuPage); });
+  $('priceType').addEventListener('change', () => { if (!$('touchMenu').hidden) loadMenu(1); });
   try { if (localStorage.getItem(menuPref) === '1') toggleMenu(true); } catch {}
 
   let heldRequest = 0, heldPage = 1, heldTimer;

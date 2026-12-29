@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=7">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=8">{% endblock %}
 {% block topbar_extra %}
   <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
@@ -77,7 +77,7 @@
     </div>
   </section>
   <div class="row g-2 d-none pos-workspace-row" id="posWorkspace">
-    <div class="col-xl-8 pos-cart-column">
+    <div class="pos-cart-column">
       <div class="card pos-search-card">
         <div class="card-body p-2">
           <div class="pos-search-toolbar">
@@ -114,9 +114,6 @@
       <section id="touchMenu" class="card p-2" hidden aria-label="Featured products">
         <div class="d-flex gap-2 align-items-center">
           <select id="menuCategory" class="form-select form-select-sm" aria-label="Menu category"><option value="">All featured</option></select>
-          <button type="button" class="btn btn-sm btn-outline-secondary" id="menuPrev" title="Previous products" aria-label="Previous products">‹</button>
-          <span id="menuPage">1</span>
-          <button type="button" class="btn btn-sm btn-outline-secondary" id="menuNext" title="Next products" aria-label="Next products">›</button>
         </div>
         <div id="menuTiles" class="mt-2"></div>
       </section>
@@ -142,7 +139,7 @@
       </div>
     </div>
 
-    <div class="col-xl-4 pos-checkout-column">
+    <div class="pos-checkout-column">
       <div class="card pos-checkout-card" id="posCheckoutPanel">
         <div class="card-header py-2 px-3 d-flex justify-content-between align-items-center">
           <strong><i class="fa-solid fa-receipt me-2 text-primary"></i>Checkout</strong>
@@ -195,8 +192,8 @@
       </div>
     </div>
   </div>
-  <button type="button" id="mobileCartToggle" class="pos-mobile-cart-toggle d-none" aria-controls="posWorkspace" aria-expanded="false">
-    <span class="pos-mobile-cart-label"><i class="fa-solid fa-basket-shopping me-2"></i><span id="mobileCartToggleLabel">View cart &amp; checkout</span><small id="mobileCartToggleCount" class="ms-2 opacity-75">0 items</small></span>
+  <button type="button" id="mobileCartToggle" data-keep-label class="pos-mobile-cart-toggle d-none" aria-controls="posCheckoutPanel" aria-expanded="false">
+    <span class="pos-mobile-cart-label"><i class="fa-solid fa-basket-shopping me-2"></i><span id="mobileCartToggleLabel">Checkout</span><small id="mobileCartToggleCount" class="ms-2 opacity-75">0 items</small></span>
     <strong id="mobileCartToggleTotal">₱0.00</strong>
   </button>
 </div>
@@ -302,5 +299,5 @@
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=1"></script>
-<script src="{% static 'js/pos.js' %}?v=47"></script>
+<script src="{% static 'js/pos.js' %}?v=48"></script>
 {% endblock %}

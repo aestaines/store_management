@@ -144,4 +144,35 @@ body.pos-expanded .main { margin-left:0 !important; }
 #menuTiles :is(img,.menu-placeholder) { width:100%; height:4rem; object-fit:cover; border-radius:.35rem; display:grid; place-items:center; }
 #menuToggle[aria-pressed=true] { background:var(--bs-primary); color:white; }
 #menuTiles p { grid-column:1/-1; }
-#menuPrev,#menuNext,#heldPrev,#heldNext { min-width:2.5rem; min-height:2.5rem; }
+#heldPrev,#heldNext { min-width:2.5rem; min-height:2.5rem; }
+
+/* Keep the order visible while the checkout sidebar is collapsed. */
+#posWorkspace:not(.mobile-cart-view) .pos-checkout-column { display:none; }
+#posWorkspace:not(.mobile-cart-view) .pos-cart-column { width:100%; max-width:none; min-width:0; }
+#menuTiles { min-height:0; align-content:start; overscroll-behavior:contain; }
+#menuTiles .menu-end { grid-column:1/-1; text-align:center; padding:.4rem; }
+@media (min-width:768px) {
+  #mobileCartToggle {
+    display:flex; flex:0 0 auto; align-self:flex-end; justify-content:space-between;
+    align-items:center; gap:1rem; min-height:2.75rem; padding:.55rem 1rem;
+    width:min(100%,clamp(21rem,32vw,29rem)); border:0; border-radius:.65rem;
+    background:var(--brand); color:white; font-weight:600;
+  }
+  #mobileCartToggle[aria-expanded=true] { background:var(--bs-secondary-bg); color:var(--bs-body-color); }
+}
+@media (min-width:768px) and (max-width:899.98px) {
+  #posWorkspace { flex-wrap:nowrap; }
+  #posWorkspace .pos-cart-column { flex:1 1 0; min-width:0; }
+  #posWorkspace .pos-checkout-column { flex:0 0 21rem; }
+  #mobileCartToggle { position:sticky; bottom:.5rem; z-index:4; }
+}
+@media (max-width:767.98px) {
+  #posWorkspace:not(.mobile-cart-view) .pos-cart-card { display:flex; min-height:7rem; }
+  #posWorkspace:not(.mobile-cart-view) .pos-cart-column { overflow-y:auto; }
+  #posWorkspace.mobile-cart-view #touchMenu { display:none; }
+  #posWorkspace.mobile-cart-view #menuToggle { display:none; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #posWorkspace.mobile-cart-view .pos-checkout-column { animation:checkout-enter .18s ease-out; }
+  @keyframes checkout-enter { from { transform:translateX(2rem); opacity:0; } }
+}
