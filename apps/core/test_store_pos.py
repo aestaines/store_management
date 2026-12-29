@@ -913,6 +913,55 @@ class StorePosTests(TestCase):
         self.assertEqual(response.json()["url"], self.pos)
         return SuspendedSale.objects.get(pk=response.json()["hold_id"])
 
+    def test_touch_menu_choices(self):
+        from decimal import Decimal
+        self.allow("checkout")
+        self.held_access("hold", "resume")
+        product = self.variant.product
+        product.made_to_order = product.featured = True
+        product.menu_groups = [
+            {"name": "Size", "mode": "one", "choices": [
+                {"name": "Small", "price": "0.00"}, {"name": "Large", "price": "5.00"}]},
+            {"name": "Extras", "mode": "many", "choices": [{"name": "Shot", "price": "2.50"}]},
+        ]
+        product.save()
+        menu = self.client.get(reverse("sales:api_search"), {"menu": "1"}).json()
+        revision = menu["results"][0]["menu_revision"]
+        line = self.data["items"][0]
+        for picks in ([[], []], [[0, 1], []], [[0], [0, 0]], [[-1], []]):
+            bad = dict(line, selection=dict(revision=revision, picks=picks))
+            self.assertEqual(self.post("preview", dict(self.data, items=[bad])).status_code, 400)
+        self.assertEqual(self.post("checkout", self.data).status_code, 400)
+        small = dict(line, selection=dict(revision=revision, picks=[[0], []]))
+        large = dict(line, selection=dict(revision=revision, picks=[[1], [0]], note="Less ice", price=0))
+        self.data["items"] = [small, large, small]
+        response = self.post("preview", self.data)
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        response_preview = response.json()
+        items = response_preview["items"]
+        self.assertEqual(len(items), 2)
+        self.assertEqual(Decimal(items[0]["quantity"]), 2)
+        self.assertEqual(Decimal(items[1]["unit_price"]), self.variant.selling_price + Decimal("7.50"))
+        hold = self.park()
+        self.assertEqual(len(hold.cart), 2)
+        initial = self.client.get(self.pos + "?hold=" + str(hold.pk)).context["config"]["initial"]
+        self.assertEqual(initial["items"][1]["selection"]["note"], "Less ice")
+        payload = dict(self.data, hold_id=hold.pk, hold_version=hold.updated_at.isoformat())
+        payload["payments"] = [{"method": "cash", "amount": "1000.00"}]
+        response = self.post("checkout", payload)
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        sale = Sale.objects.get()
+        self.assertEqual(sale.items.count(), 2)
+        item = sale.items.get(customization__contains="Large")
+        self.assertEqual(item.unit_price, self.variant.selling_price + Decimal("7.50"))
+        self.assertIn("Shot · Note: Less ice", item.customization)
+        self.assertEqual(sale.total, Decimal(response_preview["totals"]["total"]))
+        product.menu_groups[1]["choices"][0]["price"] = "5.00"
+        product.save()
+        self.assertEqual(self.post("preview", self.data).status_code, 400)
+        receipt = self.client.get(response.json()["receipt_url"])
+        self.assertContains(receipt, "Shot · Note: Less ice")
+
     def test_touch_menu_held_and_checkout_without_inventory(self):
         from apps.inventory.models import StockLevel, StockMovement
         self.allow("checkout")

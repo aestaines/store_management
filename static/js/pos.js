@@ -631,6 +631,7 @@
     arrangeHeader();
     if (!enabled) {
       setCheckoutOpen(false);
+      if ($('orderOptions').open) $('orderOptions').close();
       if ($('posLineInfo').open) $('posLineInfo').close();
       setFocusMode(false);
       if (document.fullscreenElement === document.documentElement) document.exitFullscreen().catch(() => {});
@@ -997,9 +998,70 @@
   $('discType').disabled = $('discValue').disabled = !cfg.canDiscount;
   $('taxLabel').textContent = cfg.includeTax ? 'VAT included in prices' : 'VAT ' + cfg.vatRate + '%';
 
+  function describeOrder(item) {
+    const selection = item.selection;
+    if (!selection) return {description:'', extra:0};
+    if (selection.revision !== item.menu_revision) return {description:'Options changed. Remove and re-add.', extra:0};
+    let extra = 0;
+    const labels = [];
+    selection.picks.forEach((indexes, g) => {
+      if (!indexes.length) return;
+      const group = item.menu_groups[g];
+      const choices = indexes.map(index => group.choices[index]);
+      for (const choice of choices) extra += Number(choice.price);
+      labels.push(group.name + ': ' + choices.map(c => c.name).join(', '));
+    });
+    if (selection.note) labels.push('Note: ' + selection.note);
+    return {description:labels.join(' · '), extra:r2(extra)};
+  }
+
+  function configureOrder(item) {
+    const dialog = $('orderOptions');
+    if (dialog.open) return;
+    const form = $('orderForm');
+    $('orderNote').value = '';
+    $('orderTitle').textContent = item.name;
+    $('orderGroups').innerHTML = item.menu_groups.map((group, g) => {
+      const single = group.mode === 'one';
+      return '<fieldset class="mb-3"><legend class="fs-6 fw-semibold">' + esc(group.name) +
+        '<small class="ms-2 text-body-secondary">' + (single ? 'Pick one' : 'Optional') + '</small></legend>' +
+        group.choices.map((choice, index) =>
+          '<label class="d-flex align-items-center gap-2 border rounded p-2 mb-1">' +
+          '<input class="form-check-input mt-0" name="group' + g + '" value="' + index +
+          '" type="' + (single ? 'radio" required' : 'checkbox"') + '>' +
+          esc(choice.name) + '<span class="ms-auto text-nowrap">' +
+          (Number(choice.price) ? '+' + esc(money(Number(choice.price))) : 'Included') +
+          '</span></label>').join('') + '</fieldset>';
+    }).join('');
+    function selected() {
+      const data = new FormData(form);
+      return {revision:item.menu_revision, note:$('orderNote').value.trim(),
+        picks:item.menu_groups.map((_, g) => data.getAll('group' + g).map(Number))};
+    }
+    form.onchange = () => {
+      $('orderPrice').textContent = money(unitPrice(normalise({...item, selection:selected()}, 1)));
+    };
+    form.onchange();
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (busy || !activeTerminal || shiftBlocked()) return;
+      const selection = selected();
+      dialog.close();
+      addItem({...item, selection});
+    };
+    $('orderCancel').onclick = () => dialog.close();
+    dialog.showModal();
+  }
+
+  function cartLine(line) {
+    return {variant_id:line.id, quantity:line.quantity, selection:line.selection};
+  }
+
   function normalise(i, qty) {
     return {
         id: i.id,
+        selection:i.selection || undefined,
+        ...describeOrder(i),
         name: i.name,
         sku: i.sku,
         price: parseFloat(i.price),
@@ -1021,22 +1083,25 @@
     const el = $('scanMsg'); el.className = 'small mt-1 ' + (ok ? 'text-success' : 'text-danger'); el.textContent = text;
     clearTimeout(flash.t); flash.t = setTimeout(() => { el.textContent = ''; }, 3500);
   }
+  function orderKey(selection) {
+    return selection ? JSON.stringify([selection.revision, selection.picks, selection.note || ""]) : "";
+  }
+
   function addItem(item) {
-    const found = cart.find(l => l.id === item.id);
+    if (item.menu_groups?.length && !item.selection) return configureOrder(item);
+    const found = cart.find(l => l.id === item.id && orderKey(l.selection) === orderKey(item.selection));
     if (found) found.quantity = r2(found.quantity + 1); else cart.push(normalise(item, 1));
     flash('Added: ' + item.name, true);
     render();
   }
-  const unitPrice = l => ($('priceType').value === 'wholesale' && l.wholesale > 0) ? l.wholesale : l.price;
+  const unitPrice = l => r2((($('priceType').value === 'wholesale' && l.wholesale > 0) ? l.wholesale : l.price) + l.extra);
 
   
   function compute() {
     // Prefer the backend-calculated preview when available.
     if (serverPreview && serverPreview.ok) {
-      const rows = cart.map(l => {
-        const p = serverPreview.items.find(
-          x => Number(x.variant_id) === Number(l.id)
-        );
+      const rows = cart.map((l, index) => {
+        const p = serverPreview.items[index];
 
         if (!p) return null;
 
@@ -1134,6 +1199,7 @@
         : money(actualPrice)) + '<small class="pos-unit text-body-secondary">/' + esc(l.unit) + '</small>';
       tr.innerHTML = '<td><button class="pos-line-info" type="button" aria-haspopup="dialog">' +
         '<span class="pos-item-name">' + esc(l.name) + '</span>' +
+        (l.description ? '<span class="order-description">' + esc(l.description) + '</span>' : '') +
         (hasDiscount ? '<span class="pos-saving">−' + money(r.discount) + '</span>' : '') +
         '<span class="pos-stock ' + (over ? 'text-danger-emphasis fw-bold' : 'text-body-secondary') + '">' +
         (l.madeToOrder ? 'Made to order' : (over ? 'Low · ' : '') + esc(l.available) + ' ' + esc(l.unit)) + '</span></button></td>' +
@@ -1668,7 +1734,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   function payload() {
     return { key: key, hold_id: holdId, hold_version: cfg.initial.hold_version, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
              discount_type: $('discType').value, discount_value: $('discValue').value || 0, label: $('holdLabel').value,
-             items: cart.map(l => ({ variant_id: l.id, quantity: l.quantity })),
+             items: cart.map(cartLine),
              payments: pays
               .filter(p => parseFloat(p.amount) > 0)
               .map(p => ({
@@ -1765,10 +1831,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
               price_type: $('priceType').value,
               discount_type: $('discType').value,
               discount_value: $('discValue').value || 0,
-              items: cart.map(l => ({
-                  variant_id: l.id,
-                  quantity: l.quantity
-              }))
+              items: cart.map(cartLine)
           };
 
           try {
@@ -1778,7 +1841,8 @@ $('scanBtn').addEventListener('click', lookupBarcode);
               if (requestId !== previewRequestId) return;
 
               if (!response.ok || !response.data.ok || !response.data.totals ||
-                  !cart.every(line => response.data.items?.some(item => Number(item.variant_id) === Number(line.id)))) {
+                  response.data.items?.length !== cart.length ||
+                  !cart.every((line, i) => Number(response.data.items[i].variant_id) === Number(line.id))) {
                 serverPreview = null;
                 pricingStatus(response.data.error || 'Could not confirm prices.', true);
                 flash(response.data.error || 'Preview failed.', false);

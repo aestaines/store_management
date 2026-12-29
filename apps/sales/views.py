@@ -24,6 +24,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from apps.catalog.models import ProductVariant
+from apps.catalog.menu import revision as menu_revision
 from apps.catalog.business_scope import business_variants
 from apps.catalog.services import ConversionError, conversion_factor, find_variant_by_code, search_variants
 from apps.core.crud import render_list
@@ -114,6 +115,8 @@ def variant_json(variant, store, warehouse, *, exclude_hold=None, show_wholesale
         "tax": product.tax_type,
         "available": None if product.made_to_order else format_qty(available),
         "made_to_order": product.made_to_order,
+        "menu_groups": product.menu_groups,
+        "menu_revision": menu_revision(product.menu_groups),
         "promotion": {
             "name": promotion["promotion"].name,
             "discount": str(promotion["discount"]),
@@ -194,7 +197,7 @@ def parse_cart(data, warehouse=None, store=None):
             variant = variants.get(pk=int(it.get("variant_id")))
         except (InvalidOperation, TypeError, ValueError, ProductVariant.DoesNotExist):
             raise SaleError("The cart contains an item that could not be found.")
-        lines.append({"variant": variant, "quantity": qty})
+        lines.append({"variant": variant, "quantity": qty, "selection": it.get("selection")})
     return lines
 
 
@@ -244,7 +247,7 @@ def pos(request):
             v = variants.get(c["variant_id"])
             if v and v.is_active and v.product.is_active:
                 initial["items"].append({**variant_json(v, store, warehouse, exclude_hold=hold.pk, **price_options(request)),
-                                         "quantity": c["quantity"]})
+                                         "quantity": c["quantity"], "selection": c.get("selection")})
         if hasattr(request, "pos_revision") and len(initial["items"]) != len(hold.cart):
             messages.error(request, "Some held products are unavailable. The original cart is still reserved.")
             return redirect("sales:hold_list")

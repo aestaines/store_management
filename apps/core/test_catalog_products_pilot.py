@@ -105,6 +105,25 @@ class CatalogProductsPilotTests(TestCase):
         data.update(values)
         return data
 
+    def test_pos_settings_menu_choices(self):
+        self.choose()
+        self.grant_action("update")
+        detail = self.url("product_detail", self.product)
+        edit = self.url("product_edit", self.product)
+        page = self.client.get(detail)
+        data = dict(operation="pos_settings", workspace_revision=self.form_data()["workspace_revision"],
+                    version=page.context["pos_version"], made_to_order="on", menu_editor="1",
+                    group_name=["Size", "Size"], group_mode=["one", "one"],
+                    choice_name=["Regular", "Large"], choice_price=["0", "-5"])
+        self.client.post(edit, data)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.menu_groups, [])
+        data["choice_price"] = ["0", "15"]
+        self.client.post(edit, data)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.menu_groups[0]["choices"][1], {"name": "Large", "price": "15.00"})
+        self.assertContains(self.client.get(detail), 'value="Large"')
+
     def test_pos_settings_are_independent_versioned_and_authorized(self):
         self.choose()
         detail = self.url("product_detail", self.product)

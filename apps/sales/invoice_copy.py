@@ -37,9 +37,9 @@ def invoice_pdf(context):
     ]
     data = [["Product", "Quantity", "Price", "Discount", "Total"]]
     for item in context["items"]:
-        data.append([line(item.product_name), line(f"{item.quantity:f} {item.unit}"),
+        data.append([line(item.order_label), line(f"{item.quantity:f} {item.unit}"),
                      f"{item.unit_price:,.2f}", f"{item.discount_amount:,.2f}", f"{item.line_total:,.2f}"])
-    table = LongTable(data, colWidths=[155, 80, 90, 90, 96], repeatRows=1)
+    table = LongTable(data, colWidths=[155, 80, 90, 90, 96], repeatRows=1, splitInRow=1)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#19355b")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),

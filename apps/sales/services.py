@@ -80,6 +80,53 @@ def _lock_customer(store, customer):
     return customer
 
 
+def menu_selection(product, selection):
+    from apps.catalog.menu import revision
+    groups = product.menu_groups
+    if not groups and selection is None:
+        return (), Decimal("0"), ""
+    if (not groups or not product.made_to_order or not isinstance(selection, dict)
+            or selection.get("revision") != revision(groups)):
+        raise SaleError(f"Remove and re-add {product.name} to review current choices.")
+    picks = selection.get("picks")
+    note = selection.get("note", "")
+    if (not isinstance(picks, list) or len(picks) != len(groups)
+            or not isinstance(note, str) or len(note) > 120 or not note.isprintable()):
+        raise SaleError("Invalid product choices or instructions.")
+    extra = Decimal("0")
+    labels = []
+    for group, indexes in zip(groups, picks):
+        choices = group["choices"]
+        if (not isinstance(indexes, list) or len(indexes) > len(choices)
+                or any(type(i) is not int or not 0 <= i < len(choices) for i in indexes)
+                or sorted(set(indexes)) != indexes
+                or (group["mode"] == "one" and len(indexes) != 1)):
+            raise SaleError(f"Review your choices for {group['name']}.")
+        if indexes:
+            labels.append(group["name"] + ": " + ", ".join(choices[i]["name"] for i in indexes))
+            extra += sum(Decimal(choices[i]["price"]) for i in indexes)
+    if note.strip():
+        labels.append("Note: " + note.strip())
+    return (tuple(map(tuple, picks)), note.strip()), extra, " · ".join(labels)
+
+
+def merge_lines(lines):
+    merged = {}
+    for line in lines:
+        variant = line["variant"]
+        selection = line.get("selection")
+        identity, extra, description = menu_selection(variant.product, selection)
+        if selection is not None:
+            selection = dict(revision=selection["revision"], note=selection.get("note", "").strip(),
+                             picks=selection["picks"])
+        key = (variant.pk, identity)
+        if key not in merged:
+            merged[key] = dict(variant=variant, quantity=Decimal("0"), extra=extra,
+                               customization=description, selection=selection)
+        merged[key]["quantity"] += Decimal(line["quantity"])
+    return merged
+
+
 def prepare_lines(store, lines, price_type, discount_type, discount_value, customer=None, *, standing=False):
     """Calculate line pricing, compare eligible discounts, and calculate totals."""
     if not lines:
@@ -88,17 +135,7 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
     if price_type not in dict(Sale.PriceType.choices):
         raise SaleError("Unknown price type.")
 
-    merged = {}
-
-    for line in lines:
-        key = line["variant"].pk
-        if key in merged:
-            merged[key]["quantity"] += Decimal(line["quantity"])
-        else:
-            merged[key] = {
-                "variant": line["variant"],
-                "quantity": Decimal(line["quantity"]),
-            }
+    merged = merge_lines(lines)
 
     prepared = []
 
@@ -134,9 +171,10 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
         except ConversionError as exc:
             raise SaleError(str(exc))
 
-        price = unit_price(variant, price_type)
+        price = unit_price(variant, price_type) + line["extra"]
 
         prepared.append({
+            "customization": line["customization"],
             "variant": variant,
             "product": product,
             "unit": unit,
@@ -561,9 +599,10 @@ def _allowed_hold(request, hold, store):
 def _lock_fulfillment(lines):
     """Serialize first sale/hold with catalog conversions, even without stock rows."""
     from apps.catalog.models import Product
-    expected = {line["variant"].product_id: line["variant"].product.made_to_order for line in lines}
-    current = dict(Product.objects.select_for_update().filter(pk__in=expected).order_by("pk")
-                   .values_list("pk", "made_to_order"))
+    expected = {line["variant"].product_id: (line["variant"].product.made_to_order, line["variant"].product.menu_groups)
+                for line in lines}
+    current = {p.pk: (p.made_to_order, p.menu_groups) for p in
+               Product.objects.select_for_update().filter(pk__in=expected).order_by("pk").only("made_to_order", "menu_groups")}
     if current != expected:
         raise SaleError("Product fulfillment changed. Refresh the cart and try again.")
 
@@ -719,6 +758,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         )
             
         item = SaleItem.objects.create(
+            customization=p["customization"],
             sale=sale, variant=variant, product_name=variant.display_name, sku=variant.sku, unit=p["unit"].abbreviation,
             quantity=p["quantity"], base_per_unit=p["factor"], unit_price=p["price"], unit_cost=variant.cost_price,
             
@@ -808,10 +848,7 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
             if hasattr(request, "pos_revision") and request.hold_version != hold.updated_at.isoformat():
                 raise SaleError("This cart changed. Resume the latest version before updating.")
             StockReservation.objects.filter(reference_type="hold", reference_id=str(hold.pk)).delete()
-        merged = {}
-        for line in lines:
-            v = line["variant"]
-            merged.setdefault(v.pk, {"variant": v, "quantity": Decimal("0")})["quantity"] += Decimal(line["quantity"])
+        merged = merge_lines(lines)
         reservations = []
         for line in merged.values():
             v = line["variant"]
@@ -827,7 +864,9 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
                 if available < base:
                     raise InsufficientStock(v, available, base)
             reservations.append((v, base, line["quantity"]))
-        cart = [{"variant_id": v.pk, "quantity": str(q)} for v, _, q in reservations]
+        cart = [{"variant_id": row["variant"].pk, "quantity": str(row["quantity"]),
+                 **({"selection": row["selection"]} if row["selection"] else {})}
+                for row in merged.values()]
         data = dict(store=store, warehouse=warehouse, shift=shift, cashier=user, customer=customer, label=label[:80],
                     price_type=price_type, discount_type=discount_type, discount_value=Decimal(discount_value or 0), cart=cart)
         if hold is None:

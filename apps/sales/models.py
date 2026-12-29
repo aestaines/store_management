@@ -345,6 +345,11 @@ class InvoiceSeries(TimeStampedModel):
 
 
 class SaleItem(models.Model):
+    @property
+    def order_label(self):
+        return f"{self.product_name} · {self.customization}" if self.customization else self.product_name
+
+    customization = models.TextField(blank=True, default="", editable=False)
     sale = models.ForeignKey(Sale, on_delete=models.CASCADE, related_name="items")
     variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT, related_name="sale_items")
     product_name = models.CharField(max_length=255)

@@ -156,7 +156,7 @@ def proposal(sale, scope, data):
             raise SaleError("Refund exceeds the remaining paid amount.")
         total += amount
         lines.append(dict(sale_item_id=item.pk, quantity=str(qty), condition=condition, restock=restock,
-                          name=item.product_name, sku=item.sku, unit=item.unit, amount=str(amount)))
+                          name=item.order_label, sku=item.sku, unit=item.unit, amount=str(amount)))
     if set(data) - fields or any(len(data.getlist(k)) != 1 for k in data):
         raise PermissionDenied
     if not lines:

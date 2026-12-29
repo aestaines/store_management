@@ -71,6 +71,7 @@
     {% if mode_blocker %}<i class="fa-solid fa-lock me-1"></i>{{ mode_blocker }}
     {% else %}Made-to-order sales skip finished-stock deduction. Changes apply to all variants and branches.{% endif %}
   </div>
+  {% include "catalog/_menu_editor.html" %}
 </form>
 {% endif %}
     {% if product.image %}<img src="{{ product.image.url }}" class="img-fluid rounded" style="max-height:170px" alt="{{ product.name }}">{% else %}<i class="fa-solid fa-image fa-4x text-secondary-emphasis opacity-25"></i><div class="text-muted small mt-2">No image</div>{% if can_product_edit %}<a class="btn btn-outline-primary mt-2" href="{% url 'catalog:product_edit' product.pk %}#id_image"><i class="fa-solid fa-camera"></i> Upload image</a>{% endif %}{% endif %}

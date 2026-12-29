@@ -1,0 +1,14 @@
+<div class="border rounded p-2 mb-2" data-choice>
+  <div class="d-flex gap-1 mb-1">
+    <input class="form-control form-control-sm" name="group_name" aria-label="Group name" maxlength="40" placeholder="Size" required value="{{ group.name }}">
+    <select class="form-select form-select-sm" aria-label="Selection rule" name="group_mode">
+      <option value="one">Pick one</option>
+      <option value="many" {% if group.mode == 'many' %}selected{% endif %}>Optional extras</option>
+    </select>
+  </div>
+  <div class="d-flex gap-1">
+    <input class="form-control form-control-sm" name="choice_name" aria-label="Choice name" maxlength="40" placeholder="Large" required value="{{ choice.name }}">
+    <input class="form-control form-control-sm" type="number" min="0" max="999999.99" step="0.01" name="choice_price" aria-label="Extra price" required value="{{ choice.price|default:'0.00' }}">
+    <button class="btn btn-sm btn-outline-danger" type="button" data-remove-choice title="Remove choice" aria-label="Remove choice"><i class="fa-solid fa-trash"></i></button>
+  </div>
+</div>

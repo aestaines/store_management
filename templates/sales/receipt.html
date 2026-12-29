@@ -56,7 +56,7 @@
     {% if sale.customer %}Customer: {{ sale.customer.name }}<br>{% endif %}{% if sale.status != 'completed' %}<strong>{{ sale.get_status_display|upper }}</strong>{% endif %}</div>
   <hr>
   <table>{% for i in items %}
-    <tr><td colspan="2">{{ i.product_name }}</td></tr>
+    <tr><td colspan="2">{{ i.product_name }}{% if i.customization %}<div class="small" style="overflow-wrap:anywhere">{{ i.customization }}</div>{% endif %}</td></tr>
     <tr><td>&nbsp;&nbsp;{{ i.quantity|qty }} {{ i.unit }} x {{ i.unit_price|floatformat:2 }}</td><td class="r">{{ i.gross_amount|floatformat:2 }}</td></tr>
     {% if i.discount_amount %}<tr><td>&nbsp;&nbsp;&nbsp;Discount</td><td class="r">-{{ i.discount_amount|floatformat:2 }}</td></tr>{% endif %}
     <tr><td>&nbsp;&nbsp;&nbsp;Line total</td><td class="r">{{ i.line_total|floatformat:2 }}</td></tr>

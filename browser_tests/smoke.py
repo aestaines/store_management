@@ -615,7 +615,10 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             const page = Number(new URL(String(url), location.href).searchParams.get('page'));
                             data = {categories:[[1,'Coffee']],page,more:page===1,results:page===2 ?
                                 [{id:3,name:'Mocha',price:75,unit:'cup',made_to_order:true}] : [
-                            {id:1,name:'Latte',price:70,unit:'cup',made_to_order:true,available:null},
+                            {id:1,name:'Latte',price:70,unit:'cup',made_to_order:true,available:null,
+                             menu_revision:'abc',menu_groups:[
+                                {name:'Size',mode:'one',choices:[{name:'Regular',price:'0.00'},{name:'Large',price:'15.00'}]},
+                                {name:'Extras',mode:'many',choices:[{name:'Shot',price:'5.00'}]}]},
                             {id:2,name:'Cookies',price:30,unit:'pc',available:0},
                             ...Array.from({length:40}, (_,i)=>({id:i+4,name:'Tea '+i,price:20,made_to_order:true}))]};
                         }
@@ -633,7 +636,26 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.locator("#posHeld").click()
                 expect(page.locator("#heldRows")).to_contain_text("Counter 2")
                 page.keyboard.press("Escape")
-                page.locator("#menuTiles button").first.click()
+                latte = page.locator("#menuTiles button").first
+                latte.click()
+                add = page.locator("#orderForm button[type=submit]")
+                add.click()
+                expect(page.locator("#orderOptions")).to_be_visible()
+                page.locator("#orderGroups label").nth(1).click()
+                page.locator("#orderGroups label").last.click()
+                page.locator("#orderNote").fill("Less ice")
+                expect(page.locator("#orderGroups")).to_contain_text("+₱15.00")
+                expect(page.locator("#orderPrice")).to_have_text("₱90.00")
+                add.click()
+                expect(page.locator("#cartBody")).to_contain_text("Shot · Note: Less ice")
+                page.set_viewport_size({"width": 390, "height": 800})
+                for _ in range(2):
+                    latte.click()
+                    page.locator("#orderGroups label").first.click()
+                    expect(add).to_be_in_viewport()
+                    add.click()
+                expect(page.locator("#cartBody tr")).to_have_count(2)
+                expect(page.locator("#cartBody tr").last.locator("input")).to_have_value("2")
                 expect(page.locator("#cartBody")).to_contain_text("Made to order")
                 expect(page.locator("#cartBody")).to_contain_text("Latte")
                 for width in (1320, 820, 390):

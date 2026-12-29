@@ -13,7 +13,7 @@
 <input type="hidden" name="snapshot" value="{{ snapshot }}">{% endif %}
 <div class="card mb-3"><div class="table-responsive"><table class="table align-middle mb-0">
   <thead><tr><th>Item</th><th class="text-end">Sold</th><th class="text-end">Can return</th><th style="width:150px">Return qty</th><th style="width:230px">Condition</th><th>Restock</th></tr></thead>
-  {% for i in items %}<tr><td>{{ i.product_name }}<div class="small text-muted">{{ i.sku }}</div></td>
+  {% for i in items %}<tr><td>{{ i.product_name }}{% if i.customization %}<div class="small" style="overflow-wrap:anywhere">{{ i.customization }}</div>{% endif %}<div class="small text-muted">{{ i.sku }}</div></td>
     <td class="text-end">{{ i.quantity|qty }} {{ i.unit }}</td><td class="text-end">{{ i.returnable_quantity|qty }}</td>
     <td><input type="number" min="0" max="{{ i.returnable_quantity }}" step="{% if revision %}0.001{% else %}1{% endif %}" class="form-control form-control-sm" name="qty_{{ i.pk }}" placeholder="0"></td>
     <td><select class="form-select form-select-sm" name="condition_{{ i.pk }}"><option value="resellable">Good condition (resellable)</option><option value="damaged">Damaged / not resellable</option></select></td>

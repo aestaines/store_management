@@ -45,7 +45,7 @@ def sales_page(request, workspace, route, wide, pk=None):
             if not receipt:
                 subtitle += " · Receipt access is unavailable for this transaction."
             return listing(items, f"Transaction {sale.number or sale.pk}", [
-                Column("SKU", "sku"), Column("Product", "product_name"), Column("Quantity", "quantity", "qty"),
+                Column("SKU", "sku"), Column("Product", "order_label"), Column("Quantity", "quantity", "qty"),
                 Column("Unit", "unit"), Column("Price", "unit_price", "money"),
                 Column("Line total", "line_total", "money"),
             ], search=None, sales_receipt=receipt,
@@ -131,7 +131,7 @@ def sales_page(request, workspace, route, wide, pk=None):
                 else:
                     subtitle += " · POS → Shift → Cash refunds"
             return listing(items, f"Return {record.number or record.pk}", [
-                Column("SKU", "sale_item.sku"), Column("Product", "sale_item.product_name"),
+                Column("SKU", "sale_item.sku"), Column("Product", "sale_item.order_label"),
                 Column("Quantity", "quantity", "qty"), Column("Condition", "get_condition_display"),
                 Column("Refund", "refund_amount", "money"),
             ], search=None, sales_posting=stock_check(request, workspace, record.sale, items, record))

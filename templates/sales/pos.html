@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=8">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=9">{% endblock %}
 {% block topbar_extra %}
   <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
@@ -197,6 +197,22 @@
     <strong id="mobileCartToggleTotal">₱0.00</strong>
   </button>
 </div>
+<dialog id="orderOptions" class="rounded-4 shadow border bg-body text-body p-0" aria-labelledby="orderTitle">
+  <form id="orderForm">
+    <header class="d-flex align-items-center justify-content-between gap-3 p-3 border-bottom">
+      <h2 class="h5 mb-0" id="orderTitle"></h2>
+      <button type="button" class="btn-close" aria-label="Cancel customization" id="orderCancel"></button>
+    </header>
+    <div class="p-3 overflow-auto">
+      <div id="orderGroups"></div>
+      <label for="orderNote" class="form-label">Special instructions (optional)</label>
+      <input id="orderNote" maxlength="120" class="form-control" placeholder="Less ice">
+    </div>
+    <footer class="border-top p-3">
+      <button type="submit" class="btn btn-primary w-100" data-keep-label>Add to cart · <span id="orderPrice"></span></button>
+    </footer>
+  </form>
+</dialog>
 <dialog id="saleComplete" aria-labelledby="saleHeading" aria-describedby="drawerReminder"
         class="rounded-4 shadow border bg-body text-body p-0">
   <div class="drawer-summary">
@@ -299,5 +315,5 @@
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=1"></script>
-<script src="{% static 'js/pos.js' %}?v=48"></script>
+<script src="{% static 'js/pos.js' %}?v=49"></script>
 {% endblock %}

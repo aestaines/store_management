@@ -379,6 +379,8 @@ class SecureProductForm(BootstrapFormMixin, forms.ModelForm):
                 except ConversionError:
                     self.add_error(name, "Define a conversion to the base unit first.")
         category, subcategory = data.get("category"), data.get("subcategory")
+        if self.instance.menu_groups and not data.get("made_to_order"):
+            self.add_error(None, "Remove POS choices before switching to stocked fulfillment.")
         if data.get("made_to_order"):
             data["track_expiry"] = data["track_batches"] = False
         elif category and category.require_expiry and "track_expiry" in self.fields:
@@ -501,10 +503,11 @@ def product_edit(request, workspace, pk):
 
 
 def _save_pos_settings(request, workspace, product):
+    from .menu import ROW_FIELDS, read_groups
     fields = ("featured", "made_to_order")
-    allowed = {"csrfmiddlewaretoken", "operation", "version", "workspace_revision", *fields}
+    allowed = {"csrfmiddlewaretoken", "operation", "version", "workspace_revision", "menu_editor", *fields, *ROW_FIELDS}
     if (request.POST.get("operation") != "pos_settings" or set(request.POST) - allowed
-            or any(len(values) != 1 for _, values in request.POST.lists())
+            or any(len(values) != 1 for name, values in request.POST.lists() if name not in ROW_FIELDS)
             or any(request.POST.get(k, "on") != "on" for k in fields)):
         raise PermissionDenied
     destination = _product_destination(product.pk)
@@ -513,6 +516,15 @@ def _save_pos_settings(request, workspace, product):
         return redirect(destination)
     before = audit.snapshot(product, fields)
     desired = {key: key in request.POST for key in fields}
+    before["menu_groups"] = product.menu_groups
+    try:
+        groups = read_groups(request.POST) if "menu_editor" in request.POST else product.menu_groups
+        if groups and not desired["made_to_order"]:
+            raise ValueError("Enable made to order or remove all menu choices.")
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect(destination)
+    desired["menu_groups"] = groups
     if desired == before:
         messages.info(request, "POS settings are already up to date.")
         return redirect(destination)
@@ -525,6 +537,8 @@ def _save_pos_settings(request, workspace, product):
             return redirect(destination)
         updated.extend(["made_to_order", "track_expiry", "track_batches"])
         product.made_to_order = desired["made_to_order"]
+    product.menu_groups = groups
+    updated.append("menu_groups")
     product.featured = desired["featured"]
     product.save(update_fields=updated)
     audit.record(audit.Action.UPDATE, "catalog", request=request, instance=product,

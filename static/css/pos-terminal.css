@@ -176,3 +176,12 @@ body.pos-expanded .main { margin-left:0 !important; }
   #posWorkspace.mobile-cart-view .pos-checkout-column { animation:checkout-enter .18s ease-out; }
   @keyframes checkout-enter { from { transform:translateX(2rem); opacity:0; } }
 }
+
+#orderOptions { width:min(28rem,94vw); overflow-wrap:anywhere; }
+#orderOptions::backdrop { background:rgb(0 0 0 / .55); }
+#orderForm { display:flex; flex-direction:column; max-height:85dvh; }
+#orderGroups label { cursor:pointer; min-height:2.8rem; }
+#orderGroups label:has(:checked) { background:var(--bs-primary-bg-subtle); border-color:var(--bs-primary)!important; }
+#cartBody .order-description { display:block; font-size:.8rem; white-space:normal; overflow-wrap:anywhere; }
+#cartBody .pos-line-info:has(.order-description) { flex-wrap:wrap; row-gap:.1rem; }
+#cartBody .order-description { order:1; flex-basis:100%; }
