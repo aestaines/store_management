@@ -105,6 +105,66 @@ class CatalogProductsPilotTests(TestCase):
         data.update(values)
         return data
 
+    def test_pos_settings_are_independent_versioned_and_authorized(self):
+        self.choose()
+        detail = self.url("product_detail", self.product)
+        edit = self.url("product_edit", self.product)
+        data = self.form_data()
+        data = dict(operation="pos_settings", workspace_revision=data["workspace_revision"], featured="on")
+        self.assertNotContains(self.client.get(detail), 'id="posMade"')
+        self.assertEqual(self.client.post(edit, data).status_code, 403)
+        self.grant_action("update")
+        page = self.client.get(detail)
+        self.assertContains(page, 'id="posMade"')
+        data["version"] = page.context["pos_version"]
+        self.assertEqual(self.client.post(self.url("product_edit", self.foreign), data).status_code, 404)
+        response = self.client.post(edit, dict(data, made_to_order="on"))
+        self.assertRedirects(response, detail, fetch_redirect_response=False)
+        self.product.refresh_from_db()
+        self.assertTrue(self.product.featured and self.product.made_to_order)
+        self.assertContains(self.client.get(self.url()), "Made to order")
+        self.client.post(edit, data)
+        self.product.refresh_from_db()
+        self.assertTrue(self.product.made_to_order)
+        data["version"] = self.client.get(detail).context["pos_version"]
+        self.client.post(edit, data)
+        self.product.refresh_from_db()
+        self.assertFalse(self.product.made_to_order)
+        self.assertTrue(self.product.featured)
+
+    def test_pos_settings_block_stock_and_unreserved_carts(self):
+        from apps.sales.models import SuspendedSale
+        self.choose()
+        self.grant_action("update")
+        detail = self.url("product_detail", self.product)
+        edit = self.url("product_edit", self.product)
+        data = dict(operation="pos_settings", workspace_revision=self.client.session[KEY]["revision"],
+                    version=self.client.get(detail).context["pos_version"], made_to_order="on")
+        variant = self.product.variants.get()
+        level = StockLevel.objects.create(warehouse=self.warehouse, variant=variant, quantity=1)
+        self.assertContains(self.client.get(detail), "stock balance")
+        self.client.post(edit, data)
+        self.product.refresh_from_db()
+        self.assertFalse(self.product.made_to_order)
+        level.quantity = 0
+        level.save()
+        self.client.post(edit, data)
+        self.product.refresh_from_db()
+        self.assertTrue(self.product.made_to_order)
+        SuspendedSale.objects.create(store=self.branch, warehouse=self.warehouse,
+                                     cart=[{"variant_id": variant.pk, "quantity": "1"}])
+        response = self.client.get(detail)
+        self.assertContains(response, "held sale")
+        data.update(version=response.context["pos_version"], featured="on")
+        self.client.post(edit, data)
+        self.product.refresh_from_db()
+        self.assertTrue(self.product.featured and self.product.made_to_order)
+        data.pop("made_to_order")
+        data["version"] = self.client.get(detail).context["pos_version"]
+        self.client.post(edit, data)
+        self.product.refresh_from_db()
+        self.assertTrue(self.product.made_to_order)
+
     def test_touch_product_photo_and_creation_mode(self):
         from tempfile import TemporaryDirectory
         from io import BytesIO

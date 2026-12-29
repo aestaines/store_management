@@ -123,6 +123,10 @@
                   <a href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.number }}&amp;detail={{ obj.pk }}" aria-label="Stock balances for {{ obj.sku }}">{{ obj.sku }}</a>
                 {% else %}
                   {% render_cell obj c %}
+                  {% if product_badges and c.attr == "name" %}
+                    {% if obj.featured %}<span class="badge text-bg-primary">Featured</span>{% endif %}
+                    {% if obj.made_to_order %}<span class="badge text-bg-info">Made to order</span>{% else %}<span class="badge text-bg-secondary">Stocked</span>{% endif %}
+                  {% endif %}
                 {% endif %}
               </td>
             {% endfor %}

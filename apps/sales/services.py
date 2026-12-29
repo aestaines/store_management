@@ -558,6 +558,16 @@ def _allowed_hold(request, hold, store):
                                         pk=hold.pk, store=store).exists()
 
 
+def _lock_fulfillment(lines):
+    """Serialize first sale/hold with catalog conversions, even without stock rows."""
+    from apps.catalog.models import Product
+    expected = {line["variant"].product_id: line["variant"].product.made_to_order for line in lines}
+    current = dict(Product.objects.select_for_update().filter(pk__in=expected).order_by("pk")
+                   .values_list("pk", "made_to_order"))
+    if current != expected:
+        raise SaleError("Product fulfillment changed. Refresh the cart and try again.")
+
+
 def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, customer, price_type, discount_type,
                  discount_value, hold_id, can_discount, request, terminal=None,
                  terminal_session_key=None, terminal_token=None):
@@ -587,6 +597,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
 
     from .shifts import checkout_shift
     shift = checkout_shift(store, terminal, user, request)
+    _lock_fulfillment(lines)
     if warehouse.store_id != store.pk or not warehouse.is_active:
         raise SaleError("This sales location is not available.")
     
@@ -785,6 +796,7 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
     with transaction.atomic():
         from .shifts import checkout_shift
         shift = checkout_shift(store, terminal, user, request)
+        _lock_fulfillment(lines)
         if customer is not None:
             customer = _lock_customer(store, customer)
         if hold is not None:

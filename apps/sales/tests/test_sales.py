@@ -585,6 +585,14 @@ class HoldTests(SalesBase):
         return services.hold_sale(user=self.cashier, store=self.store, warehouse=self.wh, label="Table 3",
                                   lines=[{"variant": self.item, "quantity": D(qty)}])
 
+    def test_fulfillment_changed_while_cart_was_open(self):
+        product = self.item.product
+        type(product).objects.filter(pk=product.pk).update(made_to_order=True)
+        with self.assertRaisesMessage(services.SaleError, "fulfillment changed"):
+            self.hold()
+        with self.assertRaisesMessage(services.SaleError, "fulfillment changed"):
+            self.sell()
+
     def test_held_items_are_reserved(self):
         hold = self.hold()
         self.assertEqual(stock.available_for_sale(self.item, self.wh), D("4"))

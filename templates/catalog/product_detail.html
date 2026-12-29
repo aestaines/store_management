@@ -48,6 +48,31 @@
     {% if product.description %}<div class="col-12"><div class="text-muted small">Description</div>{{ product.description }}</div>{% endif %}
   </div></div></div></div>
   <div class="col-lg-4"><div class="card h-100"><div class="card-body text-center">
+{% if secure_catalog and can_product_edit %}
+<form method="post" action="{% url 'catalog:product_edit' product.pk %}" class="text-start border-bottom pb-3 mb-3">
+  {% csrf_token %}
+  <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
+  <input type="hidden" name="version" value="{{ pos_version }}">
+  <input type="hidden" name="operation" value="pos_settings">
+  <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+    <h2 class="h6 mb-0">Product fulfillment</h2>
+    <button class="btn btn-sm btn-primary" type="submit" title="Save POS settings" aria-label="Save POS settings"><i class="fa-solid fa-floppy-disk"></i></button>
+  </div>
+  <div class="form-check form-switch mb-2">
+    <input class="form-check-input" type="checkbox" role="switch" id="posFeatured" name="featured" {% if product.featured %}checked{% endif %}>
+    <label class="form-check-label" for="posFeatured">Featured on POS menu</label>
+  </div>
+  <div class="form-check form-switch">
+    <input class="form-check-input" type="checkbox" role="switch" id="posMade" name="made_to_order" aria-describedby="modeHelp" {% if product.made_to_order %}checked{% endif %} {% if mode_blocker %}disabled{% endif %}>
+    <label class="form-check-label" for="posMade">Made to order</label>
+    {% if mode_blocker and product.made_to_order %}<input type="hidden" name="made_to_order" value="on">{% endif %}
+  </div>
+  <div id="modeHelp" class="small text-body-secondary mt-2">
+    {% if mode_blocker %}<i class="fa-solid fa-lock me-1"></i>{{ mode_blocker }}
+    {% else %}Made-to-order sales skip finished-stock deduction. Changes apply to all variants and branches.{% endif %}
+  </div>
+</form>
+{% endif %}
     {% if product.image %}<img src="{{ product.image.url }}" class="img-fluid rounded" style="max-height:170px" alt="{{ product.name }}">{% else %}<i class="fa-solid fa-image fa-4x text-secondary-emphasis opacity-25"></i><div class="text-muted small mt-2">No image</div>{% if can_product_edit %}<a class="btn btn-outline-primary mt-2" href="{% url 'catalog:product_edit' product.pk %}#id_image"><i class="fa-solid fa-camera"></i> Upload image</a>{% endif %}{% endif %}
   </div></div></div>
 </div>

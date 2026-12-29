@@ -30,7 +30,7 @@ from apps.stores.business_workspace_session import current_workspace
 from .forms import SubcategoryChoice
 from .business_scope import business_products
 from .models import Product, ProductVariant, ProductBarcode, Subcategory, Category, Brand
-from . import ean
+from . import ean, fulfillment
 from .services import generate_sku, generate_internal_barcode
 
 PAGE = "catalog.products"
@@ -246,7 +246,7 @@ def product_list(request, workspace):
         actions.append({"label": "Edit", "url": "catalog:product_edit", "icon": "fa-pen"})
     return render_list(
         request, qs, **filter_context,
-        title="Products", subtitle="Business catalog • Stock quantities are in Inventory.",
+        product_badges=True, title="Products", subtitle="Business catalog • Stock quantities are in Inventory.",
         icon="fa-box-open", search_placeholder="Search name, SKU, barcode or brand",
         create_url=reverse("catalog:product_create") if _button(
             request, workspace, "catalog:product_create", "create",
@@ -274,6 +274,7 @@ def product_detail(request, workspace, pk):
         variant.can_toggle = not variant.is_default and rights.get("deactivate" if variant.is_active else "activate")
         for code in variant.barcodes.all():
             code.token = _version(code, workspace)
+    can_edit = _button(request, workspace, "catalog:product_edit", "update")
     from .workspace_tools import detail_tools
     toggle = "deactivate" if product.is_active else "activate"
     return render(request, "catalog/product_detail.html", {
@@ -284,7 +285,9 @@ def product_detail(request, workspace, pk):
         "can_cost": _allowed(request.user, workspace, _contract("view_cost")),
         "secure_catalog": True,
         "can_variant_create": rights.get("create"),
-        "can_product_edit": _button(request, workspace, "catalog:product_edit", "update"),
+        "can_product_edit": can_edit,
+        "mode_blocker": fulfillment.blocker(product) if can_edit else "",
+        "pos_version": _version(product, workspace),
         "can_product_toggle": _button(request, workspace, "catalog:product_toggle", toggle),
         "workspace_revision": workspace.revision,
         "catalog_blocker": reason(product),
@@ -477,6 +480,7 @@ def _form(request, workspace, product=None):
                          form.fields["subcategory"].queryset.values_list("pk", "category_id")},
         "expiry_categories": [str(pk) for pk in form.fields["category"].queryset.filter(
             require_expiry=True).values_list("pk", flat=True)],
+        "version": _version(product, workspace) if not creating else "",
         "form": form, "title": "Add product" if creating else f"Edit product: {product.name}",
         "back_url": _product_destination(product.pk),
         "workspace_revision": workspace.revision,
@@ -489,7 +493,44 @@ def product_create(request, workspace):
 
 def product_edit(request, workspace, pk):
     product = get_object_or_404(_products(workspace).select_for_update(), pk=pk)
+    if request.method == "POST" and "operation" in request.POST:
+        return _save_pos_settings(request, workspace, product)
+    if request.method == "POST" and "version" in request.POST:
+        _require_current(request, workspace, product)
     return _form(request, workspace, product)
+
+
+def _save_pos_settings(request, workspace, product):
+    fields = ("featured", "made_to_order")
+    allowed = {"csrfmiddlewaretoken", "operation", "version", "workspace_revision", *fields}
+    if (request.POST.get("operation") != "pos_settings" or set(request.POST) - allowed
+            or any(len(values) != 1 for _, values in request.POST.lists())
+            or any(request.POST.get(k, "on") != "on" for k in fields)):
+        raise PermissionDenied
+    destination = _product_destination(product.pk)
+    if request.POST.get("version") != _version(product, workspace):
+        messages.warning(request, "This product changed. Review its current settings before saving again.")
+        return redirect(destination)
+    before = audit.snapshot(product, fields)
+    desired = {key: key in request.POST for key in fields}
+    if desired == before:
+        messages.info(request, "POS settings are already up to date.")
+        return redirect(destination)
+    updated = ["featured", "updated_at"]
+    if desired["made_to_order"] != product.made_to_order:
+        # product_edit locks the product inside the authorized transaction.
+        reason = fulfillment.blocker(product)
+        if reason:
+            messages.error(request, "Settings unchanged. " + reason)
+            return redirect(destination)
+        updated.extend(["made_to_order", "track_expiry", "track_batches"])
+        product.made_to_order = desired["made_to_order"]
+    product.featured = desired["featured"]
+    product.save(update_fields=updated)
+    audit.record(audit.Action.UPDATE, "catalog", request=request, instance=product,
+                 old=before, new=desired, message="Updated product POS settings")
+    messages.success(request, "POS settings saved.")
+    return redirect(destination)
 
 
 def product_toggle(request, workspace, pk):
