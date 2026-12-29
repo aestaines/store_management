@@ -53,3 +53,13 @@ Open **Inventory monitor → Plan purchases** or **Purchase orders → Plan purc
 5. Review each draft. The catalogue supplies the purchase unit cost. Discounts and tax start at zero. The expected date uses the longest lead time from the draft date and remains blank if any selected line lacks a lead time. Edit these values as needed before submitting for independent approval.
 
 Drafts do not add stock or send orders to suppliers. In **Purchase orders**, filter outstanding deliveries by overdue, due today, upcoming or missing expected date. These filters cover approved and partially received orders. Open a purchase order to review ordered, received and remaining quantities. Use **Receive goods** to post the actual delivery. The next planning snapshot uses the updated stock and remaining order quantities.
+
+## Adding items to a purchase order
+
+In **New purchase order** or **Edit draft**, select the supplier and delivery location. Search by SKU or product name. With Stock overview access, the list shows the location’s available quantity in base units after expired stock and reservations are excluded.
+
+The form suggests the selected supplier’s positive catalogue price if you can view the catalogue. If unavailable, users with stock cost access see product cost converted to the purchase unit. Otherwise, enter the quoted unit cost. Manual prices stay editable and are preserved when switching supplier or location. Check the price before saving.
+
+**Add low stock** adds positive balances at or below the reorder level. **Add out of stock** includes zero and negative balances. Both search the whole location, including products without a supplier link. Check that the supplier carries the selected SKUs. The buttons skip duplicates and shortages already covered by other open orders. Quantities use the same recommendations as purchase planning. If there is no configured target or demand, enter a quantity manually. The form supports 100 lines.
+
+**Remove** takes a line out of the form immediately. Save the draft to persist changes. Removing a line never deletes the product or changes physical inventory.

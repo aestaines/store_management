@@ -190,6 +190,62 @@ class PurchasingTests(TestCase):
         grant.delete()
         self.assertEqual(self.client.post(url, data).status_code, 403)
 
+    @override_settings(ERP_INVENTORY_OVERVIEW_PILOT_ENABLED=True, ERP_STORE_INVENTORY_ENABLED=True)
+    def test_draft_stock_and_cost_choices(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.inventory.models import Batch, StockReservation
+        from apps.catalog.models import UnitConversion, UnitOfMeasurement, ProductVariant
+
+        url, data = self.draft()
+        headers = {"HTTP_X_WORKSPACE_REVISION": data["workspace_revision"]}
+        params = {"supplier": self.vendor.pk, "location": self.warehouse.pk}
+
+        def choices(**kwargs):
+            return self.client.get(url, {**params, **kwargs}, **headers)
+
+        product = self.variant.product
+        product.reorder_level = 9
+        case = UnitOfMeasurement.objects.create(name="Case", abbreviation="cs", business_entity=self.business)
+        product.purchase_unit = case
+        product.save()
+        UnitConversion.objects.create(product=product, from_unit=case, to_unit=product.base_unit, factor=6)
+        empty = ProductVariant.objects.create(product=product, sku="EMPTY", name="Empty", selling_price=10)
+        expired = Batch.objects.create(variant=self.variant, batch_number="Old",
+                                       expiry_date=timezone.localdate() - timedelta(days=1))
+        StockLevel.objects.create(variant=self.variant, warehouse=self.warehouse, batch=expired, quantity=50)
+        StockReservation.objects.create(variant=self.variant, warehouse=self.warehouse, quantity=1,
+                                        reference_type="hold", reference_id="test")
+        self.vendor.catalog_items.create(variant=self.variant, last_cost="49.76")
+        self.assertContains(self.client.get(url), "Add low stock")
+        self.assertNotContains(self.client.get(url), 'type="checkbox"')
+        low = choices(populate="low").json()["results"]
+        self.assertEqual([i["sku"] for i in low], [self.variant.sku])
+        self.assertIn("Available 2 pu", low[0]["label"])
+        self.assertEqual(low[0]["quantity"], "2")
+        self.assertEqual(low[0]["cost"], "")
+        self.assertEqual([i["sku"] for i in choices(populate="out").json()["results"]], [empty.sku])
+        self.allow("directory")
+        catalogue = self.allow("directory", "catalogue")
+        item = choices(lookup=self.variant.sku).json()["results"][0]
+        self.assertEqual((item["cost"], item["unit"]), ("49.76", "cs"))
+        self.assertEqual(choices(skus='["PIL-LOCAL"]').json()["results"][0], item)
+        self.assertEqual(choices(lookup="", supplier=self.foreign.pk).status_code, 403)
+        self.assertEqual(choices(populate="out", location=self.sibling_warehouse.pk).status_code, 403)
+        self.assertEqual(choices(populate="low", location="").status_code, 403)
+        self.assertEqual(self.client.get(url, {"populate": "low", **params}).status_code, 403)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertEqual(choices(populate="low").json()["results"], [])
+        catalogue.delete()
+        self.assertEqual(choices(lookup=self.variant.sku).json()["results"][0]["cost"], "")
+        from .test_store_inventory import StoreInventoryTests
+        StoreInventoryTests.grant_report(self, "stock", "view_cost")
+        converted = choices(lookup=self.variant.sku).json()["results"][0]
+        self.assertEqual((converted["source"], converted["cost"]), ("Product cost", "30"))
+        self.page_grant.delete()
+        self.assertEqual(choices(populate="out").status_code, 403)
+        self.assertNotIn("Available", choices(lookup=self.variant.sku).json()["results"][0]["label"])
+
     def test_order_isolation_and_revocation(self):
         url, data = self.draft()
         listing = reverse("purchases:order_list")

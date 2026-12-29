@@ -37,22 +37,18 @@ def allowed(actor, scope):
             and store_purchasing.visible(actor, scope, "suppliers:supplier_product_add"))
 
 
-def prepare(rows, access, location, revision, today):
+def prepare_quantities(rows, access, location, *, exclude_order=None):
     ids = [row["pk"] for row in rows]
     products = access.variants.select_related("product__base_unit", "product__purchase_unit").in_bulk(ids)
-    offers = defaultdict(list)
-    for offer in SupplierProduct.objects.filter(
-            supplier__in=access.suppliers.filter(is_active=True), variant_id__in=ids
-    ).select_related("supplier").order_by("supplier__name", "pk"):
-        offers[offer.variant_id].append(offer)
     outstanding = defaultdict(list)
     orders = access.orders().filter(warehouse=location, status__in=OPEN)
+    if exclude_order:
+        orders = orders.exclude(pk=exclude_order.pk)
     for item in PurchaseOrderItem.objects.filter(
             purchase_order__in=orders, variant_id__in=ids, received_quantity__lt=F("quantity")
     ).select_related("purchase_order", "unit"):
         outstanding[item.variant_id].append(item)
 
-    signer = signing.Signer(salt="purchase-planning")
     for row in rows:
         pk = row["pk"]
         variant = row["variant"] = products[pk]
@@ -67,6 +63,8 @@ def prepare(rows, access, location, revision, today):
                 row["incoming" if line.purchase_order.status in INCOMING else "planned"] += q3(
                     line.remaining_quantity * factor)
             gap = row["order"] - row["planned"] - row["incoming"]
+            if not row["order"] and not outstanding[pk]:
+                continue
             if gap <= 0:
                 row["reason"] = "Covered by open orders"
                 continue
@@ -79,7 +77,22 @@ def prepare(rows, access, location, revision, today):
         except ConversionError:
             row["reason"] = "Review unit conversions"
             continue
-        row["buy"] = qty
+        row["buy"], row["factor"] = qty, factor
+
+
+def prepare(rows, access, location, revision, today):
+    prepare_quantities(rows, access, location)
+    ids = [row["pk"] for row in rows]
+    offers = defaultdict(list)
+    for offer in SupplierProduct.objects.filter(
+            supplier__in=access.suppliers.filter(is_active=True), variant_id__in=ids
+    ).select_related("supplier").order_by("supplier__name", "pk"):
+        offers[offer.variant_id].append(offer)
+    signer = signing.Signer(salt="purchase-planning")
+    for row in rows:
+        if "buy" not in row:
+            continue
+        pk, unit, qty, factor = row["pk"], row["unit"], row["buy"], row["factor"]
         if not offers[pk]:
             row["reason"] = "Link an active supplier in the supplier catalogue"
         row["offers"] = offers[pk]

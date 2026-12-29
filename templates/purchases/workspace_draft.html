@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load ui %}
+{% load static %}
 {% block title %}{% if po %}Edit {{ po.number }}{% else %}New purchase order{% endif %}{% endblock %}
 {% block heading %}{% if po %}Edit {{ po.number }}{% else %}New purchase order{% endif %}{% endblock %}
 {% block content %}
@@ -9,51 +9,21 @@
 <div class="col-md-6 col-xl-4"><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
 {{ field }}{{ field.errors }}{% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}</div>
 {% endfor %}</div></section>
-<section class="card card-body mb-3"><h5>Order items</h5>
-<p class="text-body-secondary small">Choose a SKU and enter quantity and cost per purchase unit. Saving a draft leaves stock unchanged.</p>
+<section class="card card-body mb-3"><div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+<h5 class="me-auto mb-0">Order items</h5>
+{% if show_stock %}
+<button type="button" class="btn btn-sm btn-outline-primary" data-populate="low">Add low stock</button>
+<button type="button" class="btn btn-sm btn-outline-primary" data-populate="out">Add out of stock</button>
+{% endif %}
+</div>
+<p class="text-body-secondary small">{% if show_stock %}Choose a delivery location to see available stock. Stock buttons add matching SKUs across the location. Review supplier suitability and quantities before saving. {% endif %}Unit costs are editable. Saving a draft leaves stock unchanged.</p>
+<div id="draft-note" class="small mb-2" role="status"></div>
 {{ lines.management_form }}{{ lines.non_form_errors }}
 <datalist id="choices"></datalist>
-<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Product SKU</th><th>Quantity</th><th>Unit cost</th><th>Remove</th></tr></thead>
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th style="width:43%">Product SKU</th><th>Quantity</th><th>Unit cost</th><th class="text-center">Action</th></tr></thead>
 <tbody id="rows">{% for row in lines %}{% include "purchases/_draft_row.html" %}{% endfor %}</tbody></table></div>
 <template id="blank"><table><tbody>{% include "purchases/_draft_row.html" with row=lines.empty_form %}</tbody></table></template>
 <div><button type="button" id="add" class="btn btn-outline-primary btn-sm">+ Add item</button></div></section>
 <button class="btn btn-primary">Save draft</button> <a href="{% url 'purchases:order_list' %}" class="btn btn-outline-secondary">Cancel</a></form>
-<script>
-(() => {
-  const count = document.getElementById('id_lines-TOTAL_FORMS');
-  const rows = document.getElementById('rows');
-  document.getElementById('add').onclick = function () {
-    if (+count.value >= 100) return;
-    const row = document.getElementById('blank').content.querySelector('tr').cloneNode(true);
-    for (const input of row.querySelectorAll('input')) {
-      input.name = input.name.replace('__prefix__', count.value);
-      input.id = input.id.replace('__prefix__', count.value);
-    }
-    count.value = +count.value + 1;
-    rows.append(row);
-    row.querySelector('input').focus();
-  };
-  let timer, seq = 0;
-  const choices = document.getElementById('choices');
-  function find(e) {
-    if (!e.target.matches('[list="choices"]')) return;
-    const id = ++seq;
-    clearTimeout(timer);
-    choices.replaceChildren();
-    timer = setTimeout(async () => {
-      try {
-        const result = await fetch('?lookup=' + encodeURIComponent(e.target.value), {
-          headers: {'X-Workspace-Revision': document.querySelector('[name=workspace_revision]').value}
-        });
-        if (!result.ok) return;
-        const data = await result.json();
-        if (id !== seq) return;
-        for (const item of data.results) choices.append(new Option(item.label, item.sku));
-      } catch { choices.replaceChildren(); }
-    }, 180);
-  }
-  rows.addEventListener('focusin', find);
-  rows.addEventListener('input', find);
-})();
-</script>
+<script src="{% static 'js/purchase-draft.js' %}?v=1"></script>
 {% endblock %}

@@ -6,7 +6,6 @@ from django.contrib import messages
 from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError
-from django.http import JsonResponse
 from django.db.models import Case, Count, F, Q, Value, When
 from django.utils import timezone
 from django.shortcuts import get_object_or_404, redirect, render
@@ -215,7 +214,7 @@ def purchasing_page(request, scope, branch, route, pk):
     if route in {"purchases:order_create", "purchases:order_edit"}:
         if po and not po.is_draft:
             raise PermissionDenied
-        return draft(request, ctx, access)
+        return draft(request, ctx, access, scope)
     items = list(po.items.select_related("variant__product", "unit"))
     ctx["items"] = items
     if route == "purchases:order_print":
@@ -269,7 +268,7 @@ class DraftLine(forms.Form):
     unit_cost = forms.DecimalField(max_digits=14, decimal_places=4, min_value=0)
 
 
-def draft(request, ctx, access):
+def draft(request, ctx, access, scope):
     branch, po = ctx["branch"], ctx["po"]
     data = request.POST if request.method == "POST" else None
     initial = {name: getattr(po, name + "_id" if name in ("supplier", "warehouse") else name)
@@ -284,15 +283,10 @@ def draft(request, ctx, access):
     lines = line_set(data, initial=previous, prefix="lines")
     variants = access.variants.filter(is_active=True, product__is_active=True).select_related(
         "product", "product__base_unit", "product__purchase_unit")
-    if data is None and "lookup" in request.GET:
-        if request.headers.get("X-Workspace-Revision") != ctx["revision"]:
-            raise PermissionDenied
-        term = request.GET["lookup"].strip()[:80]
-        found = variants.filter(Q(sku__icontains=term) | Q(product__name__icontains=term)).order_by("sku")
-        return JsonResponse({"results": [
-            {"sku": v.sku, "label": f"{v.display_name} · {v.product.unit_for_purchase.abbreviation}"}
-            for v in found[:25]
-        ]})
+    from .draft_choices import choices, stock_access
+    show_stock = stock_access(request.user, scope)
+    if data is None and ("lookup" in request.GET or "populate" in request.GET or "skus" in request.GET):
+        return choices(request, scope, access, variants, po, show_stock)
     if data is not None and form.is_valid() and lines.is_valid():
         try:
             entries = []
@@ -310,7 +304,7 @@ def draft(request, ctx, access):
         else:
             messages.success(request, "Draft saved. Stock is unchanged.")
             return redirect("purchases:order_detail", pk=saved.pk)
-    return render(request, "purchases/workspace_draft.html", dict(ctx, form=form, lines=lines))
+    return render(request, "purchases/workspace_draft.html", dict(ctx, form=form, lines=lines, show_stock=show_stock))
 
 
 class ReceivedLine(forms.Form):

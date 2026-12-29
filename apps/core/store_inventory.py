@@ -49,14 +49,17 @@ def reporting_contracts():
 
 def report_allowed(request, resource, code):
     # Called inside the overview or movements runtime transaction.
-    workspace = getattr(request, "inventory_overview_workspace", None)
+    return report_visible(request.user, getattr(request, "inventory_overview_workspace", None), resource, code)
+
+
+def report_visible(actor, workspace, resource, code):
     if not workspace or not enabled():
         return False
     contract = action_for(INVENTORY, resource, code)
     if contract not in reporting_contracts():
         return False
     return resolve_combined_actions(
-        actor=request.user, business_id=workspace.business_id, branch_id=workspace.branch_id,
+        actor=actor, business_id=workspace.business_id, branch_id=workspace.branch_id,
         page_key="inventory.overview" if resource == "stock" else "inventory.movements",
         contracts=(action_for(INVENTORY, resource, "view"), contract),
     ).granted

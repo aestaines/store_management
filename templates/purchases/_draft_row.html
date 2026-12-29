@@ -1,1 +1,6 @@
-<tr>{% for field in row.visible_fields %}<td>{{ field }}{{ field.errors }}</td>{% endfor %}</tr>
+<tr>
+  <td style="min-width:16rem">{{ row.sku }}{{ row.sku.errors }}<small class="d-block text-body-secondary" data-info></small></td>
+  <td style="min-width:7rem">{{ row.quantity }}{{ row.quantity.errors }}<small class="text-body-secondary" data-unit></small></td>
+  <td style="min-width:9rem">{{ row.unit_cost }}{{ row.unit_cost.errors }}<small class="text-body-secondary" data-source></small></td>
+  <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm" data-remove aria-label="Remove item" title="Remove item"><i class="fa-solid fa-trash-can" aria-hidden="true"></i> Remove</button></td>
+</tr>
