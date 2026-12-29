@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load ui %}
+{% load ui static %}
 {% block title %}{{ title }}{% endblock %}
 {% block heading %}{{ title }}{% endblock %}
 {% block content %}
@@ -121,12 +121,19 @@
               <td class="text-{{ c.align }}">
                 {% if stock_details and forloop.first %}
                   <a href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.number }}&amp;detail={{ obj.pk }}" aria-label="Stock balances for {{ obj.sku }}">{{ obj.sku }}</a>
+                {% elif product_badges and c.attr == "name" %}
+                  <div class="d-flex align-items-center gap-2">
+                    {% include "partials/_product_thumbnail.html" with primary=obj.image alternate=obj.default_variant.image only %}
+                    <div>
+                      {% render_cell obj c %}
+                      <div class="mt-1">
+                        {% if obj.featured %}<span class="badge text-bg-primary">Featured</span>{% endif %}
+                        {% if obj.made_to_order %}<span class="badge text-bg-info">Made to order</span>{% else %}<span class="badge text-bg-secondary">Stocked</span>{% endif %}
+                      </div>
+                    </div>
+                  </div>
                 {% else %}
                   {% render_cell obj c %}
-                  {% if product_badges and c.attr == "name" %}
-                    {% if obj.featured %}<span class="badge text-bg-primary">Featured</span>{% endif %}
-                    {% if obj.made_to_order %}<span class="badge text-bg-info">Made to order</span>{% else %}<span class="badge text-bg-secondary">Stocked</span>{% endif %}
-                  {% endif %}
                 {% endif %}
               </td>
             {% endfor %}
@@ -255,6 +262,7 @@
 {% endblock %}
 
 {% block extra_js %}
+  {% if product_badges %}<script src="{% static 'js/product-thumbnails.js' %}" defer></script>{% endif %}
   {{ block.super }}
   {% if rejection_modal %}
   <script>

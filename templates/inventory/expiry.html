@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}{{ title }}{% endblock %}
 {% block heading %}{{ title }}{% endblock %}
 {% block content %}
@@ -100,26 +101,7 @@
     <article class="card expiry-product-card h-100">
       <div class="card-body">
         <div class="d-flex gap-3">
-          <div class="expiry-product-image flex-shrink-0">
-            {% if row.variant.image %}
-              <img
-                src="{{ row.variant.image.url }}"
-                {% if row.variant.product.image %}
-                  data-fallback-src="{{ row.variant.product.image.url }}"
-                {% endif %}
-                alt="{{ row.variant.display_name }}"
-                loading="lazy"
-              >
-            {% elif row.variant.product.image %}
-              <img
-                src="{{ row.variant.product.image.url }}"
-                alt="{{ row.variant.display_name }}"
-                loading="lazy"
-              >
-            {% else %}
-              <span><i class="fa-solid fa-box-open"></i></span>
-            {% endif %}
-          </div>
+          {% include "partials/_product_thumbnail.html" with primary=row.variant.image alternate=row.variant.product.image expiry=True only %}
           <div class="min-w-0 flex-grow-1">
             <div class="d-flex justify-content-between align-items-start gap-2">
               <h6 class="fw-bold mb-1 text-break">{{ row.variant.display_name }}</h6>
@@ -175,25 +157,5 @@
 </div>
 
 {% include "partials/_pagination.html" %}
-<script>
-  document.addEventListener("DOMContentLoaded", function () {
-    document.querySelectorAll(".expiry-product-image img").forEach(function (img) {
-      img.addEventListener("error", function () {
-        const fallback = this.dataset.fallbackSrc;
-
-        // Try the product image if the variant image is unavailable.
-        if (fallback && !this.dataset.fallbackAttempted) {
-          this.dataset.fallbackAttempted = "true";
-          this.src = fallback;
-          return;
-        }
-
-        // Both images are unavailable: show the default placeholder.
-        const placeholder = document.createElement("span");
-        placeholder.innerHTML = '<i class="fa-solid fa-box-open"></i>';
-        this.replaceWith(placeholder);
-      });
-    });
-  });
-  </script>
+<script src="{% static 'js/product-thumbnails.js' %}" defer></script>
 {% endblock %}

@@ -1,0 +1,9 @@
+<span class="{% if expiry %}expiry-product-image{% else %}table-product-image-placeholder{% endif %} flex-shrink-0 position-relative bg-body-tertiary text-secondary" aria-hidden="true">
+  <i class="fa-solid fa-box-open"></i>
+  {% if primary or alternate %}
+    <img src="{% if primary %}{{ primary.url }}{% else %}{{ alternate.url }}{% endif %}"
+         {% if primary and alternate and primary.name != alternate.name %}data-fallback-src="{{ alternate.url }}"{% endif %}
+         class="opacity-0 position-absolute top-0 start-0 w-100 h-100 object-fit-cover bg-body-tertiary"
+         alt="" loading="lazy" decoding="async" data-product-thumbnail>
+  {% endif %}
+</span>

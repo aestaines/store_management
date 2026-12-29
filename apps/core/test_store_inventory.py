@@ -292,6 +292,22 @@ class StoreInventoryTests(TestCase):
         return StockLevel.objects.create(variant=self.variant, batch=batch, quantity=quantity,
                                          warehouse=warehouse or self.warehouse)
 
+    def test_expiry_thumbnail_uses_product_when_variant_photo_missing(self):
+        self.grant_tool("inventory:expiry")
+        self.dated_lot(3)
+        url = reverse("inventory:expiry")
+        self.assertContains(self.client.get(url), "fa-box-open")
+        product = self.variant.product
+        product.image = "products/coffee.jpg"
+        product.save(update_fields=["image"])
+        self.assertContains(self.client.get(url), f'src="{product.image.url}"')
+        self.variant.image = "variants/large.jpg"
+        self.variant.save(update_fields=["image"])
+        response = self.client.get(url)
+        self.assertContains(response, f'src="{self.variant.image.url}"')
+        self.assertContains(response, f'data-fallback-src="{product.image.url}"')
+        self.assertContains(response, "product-thumbnails.js")
+
     def lot_data(self, url):
         page = self.client.get(url)
         self.assertEqual(page.status_code, 200)

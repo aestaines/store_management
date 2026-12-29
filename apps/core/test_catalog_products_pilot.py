@@ -565,6 +565,20 @@ class CatalogProductsPilotTests(TestCase):
         self.page_grant.delete()
         self.assertFalse(self.client.get(url).context["can_inventory"])
 
+    def test_product_list_thumbnail_uses_default_variant_as_fallback(self):
+        self.choose()
+        self.assertContains(self.client.get(self.url()), "table-product-image-placeholder")
+        variant = self.product.variants.get()
+        variant.image = "variants/coffee.jpg"
+        variant.save(update_fields=["image"])
+        self.assertContains(self.client.get(self.url()), f'src="{variant.image.url}"')
+        self.product.image = "products/latte.jpg"
+        self.product.save(update_fields=["image"])
+        response = self.client.get(self.url())
+        self.assertContains(response, f'src="{self.product.image.url}"')
+        self.assertContains(response, f'data-fallback-src="{variant.image.url}"')
+        self.assertContains(response, "product-thumbnails.js")
+
     def test_view_only_scope_and_buttons(self):
         self.choose()
         response = self.client.get(self.url())
