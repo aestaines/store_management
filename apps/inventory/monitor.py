@@ -127,8 +127,10 @@ def dashboard(request, branch, variants, warehouses, scope, warehouse_id, transf
             [r["pk"] for r in page])
         for row in page:
             row["variant"] = products[row["pk"]]
+    from .lot_removal import access
     from apps.purchases.planning import allowed
     return render(request, "inventory/monitor.html", {
+        "lot_rights": access(request.user, workspace) if tab in ("soon", "expired") else {},
         "can_plan": allowed(request.user, workspace),
         "title": "Inventory monitor", "branch": branch,
         "warehouses": warehouses, "selected": warehouse_id, "q": q, "tab": tab, "movement": movement,

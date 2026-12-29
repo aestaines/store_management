@@ -9,6 +9,7 @@ from django.db.models import Case, Count, Sum, DecimalField, ExpressionWrapper, 
 from django.shortcuts import get_object_or_404, redirect, render
 from django.http import HttpResponse
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.accounts.tenant_access import tenant_stores, tenant_warehouses
@@ -23,7 +24,7 @@ from apps.core.tables import Column, choice_filter
 from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines, paginate
 from apps.core.exporting import export_response
 
-from . import adjustment_review, adjustments, expiry_correction, monitor, replenishment, reporting, services
+from . import adjustment_review, adjustments, expiry_correction, lot_removal, monitor, replenishment, reporting, services
 from .forms import AdjustForm, CountForm, TransferForm
 from .models import StockCount, StockCountItem, StockMovement, StockTransfer, StockTransferItem
 from .selectors import expiring_levels, inventory_valuation, matching_stock, variant_stock_total
@@ -342,7 +343,7 @@ def movement_list(request):
 def adjust(request):
     workspace = getattr(request, "inventory_overview_workspace", None)
     mode = request.GET.get("mode")
-    if not workspace and mode in ("request", "history"):
+    if not workspace and (mode in ("request", "history") or "lot" in request.GET):
         raise PermissionDenied
     if workspace and not mode and request.adjustment_access != "direct":
         return redirect(adjustment_review.history_url())
@@ -371,6 +372,8 @@ def adjust(request):
                 if selected:
                     form.initial[key] = selected
 
+        if "lot" in request.GET and mode in (None, "request"):
+            return lot_removal.page(request, workspace, form)
         if mode == "history":
             return adjustment_review.history(request, workspace, form)
         if mode == "request" or request.method == "GET" or "rows-TOTAL_FORMS" in request.POST:
@@ -834,7 +837,7 @@ def count_detail(request, pk):
 
 def _expiry_report_data(request):
     """Build the scoped, filtered expiry rows shared by the page and exports."""
-    today = dt.date.today()
+    today = timezone.localdate()
 
     stores, store_id, warehouses, warehouse_id = _inventory_filters(request)
     status = request.GET.get("status", "30")
@@ -844,7 +847,7 @@ def _expiry_report_data(request):
     # Load all dated, positive-quantity batches in the authorized location scope.
     # The same base set drives the summary cards, page, and exports.
     levels = expiring_levels(
-        days=36500,
+        days=36500, today=today,
         store_id=store_id,
         warehouse_id=warehouse_id,
         include_expired=True,
@@ -919,6 +922,7 @@ def expiry(request):
         "title": "Expiry tracking",
         "icon": "fa-hourglass-half",
         "subtitle": "Monitor product batches approaching their expiry date across your authorized stores and warehouses.",
+        "lot_rights": lot_removal.access(request.user, workspace),
         "can_correct_expiry": workspace and expiry_correction.available(request, workspace),
         "can_export_expiry": not workspace or store_inventory.visible(request.user, workspace, store_inventory.EXPORT),
         "export_query": export_query,

@@ -38,9 +38,10 @@
 {% elif tab == "expired" or tab == "soon" %}
   <p class="small text-body-secondary">Positive balances by lot and location. Items expiring today remain sellable today.</p>
   <div class="table-responsive"><table class="table align-middle">
-    <thead><tr><th>Expiry</th><th>Product</th><th>Batch</th><th>Location</th><th class="text-end">On hand</th></tr></thead>
+    <thead><tr><th>Expiry</th><th>Product</th><th>Batch</th><th>Location</th><th class="text-end">On hand</th>{% if lot_rights %}<th>Action</th>{% endif %}</tr></thead>
     <tbody>{% for lot in page_obj %}
-      <tr><td>{{ lot.batch.expiry_date|date:"M j, Y" }}</td><td>{{ lot.variant.display_name }} · {{ lot.variant.sku }}</td><td>{{ lot.batch.batch_number }}</td><td>{{ lot.warehouse.name }}</td><td class="text-end">{{ lot.quantity|floatformat:"-3" }} {{ lot.variant.product.base_unit.abbreviation }}</td></tr>
+      <tr><td>{{ lot.batch.expiry_date|date:"M j, Y" }}</td><td>{{ lot.variant.display_name }} · {{ lot.variant.sku }}</td><td>{{ lot.batch.batch_number }}</td><td>{{ lot.warehouse.name }}</td><td class="text-end">{{ lot.quantity|floatformat:"-3" }} {{ lot.variant.product.base_unit.abbreviation }}</td>
+        {% if lot_rights %}<td>{% include "inventory/_lot_action.html" with lot_id=lot.pk %}</td>{% endif %}</tr>
     {% empty %}<tr><td colspan="5" class="text-center py-4">No matching lots.</td></tr>{% endfor %}</tbody>
   </table></div>
 {% else %}

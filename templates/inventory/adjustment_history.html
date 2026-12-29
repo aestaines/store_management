@@ -36,7 +36,7 @@
       <table class="table align-middle">
         <thead><tr><th>Product</th><th>Action</th><th>Quantity</th><th>Lot / Expiry</th><th>Reason</th></tr></thead>
         <tbody>{% for line in doc.lines %}<tr>
-          <td>{{ line.name }}<br><small>{{ line.sku }}</small></td><td>{{ line.action|capfirst }}</td>
+          <td>{{ line.name }}<br><small>{{ line.sku }}</small></td><td>{% if line.target and line.action == "remove" %}Pull-out{% else %}{{ line.action|capfirst }}{% endif %}</td>
           <td class="text-nowrap">{{ line.quantity }} {{ line.unit }}</td>
           <td>{{ line.batch_number|default:"—" }} {{ line.expiry_date }}</td><td class="text-break">{{ line.note }}</td>
         </tr>{% endfor %}</tbody>

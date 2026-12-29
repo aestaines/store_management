@@ -142,3 +142,14 @@ Run `python manage.py migrate` to install `inventory.0004_physical_count_review`
 6. Sales remain available during counting. A changed balance on a listed line blocks posting. Return the sheet with a reason to refresh the listed balances and clear all entries for a recount. The audit log retains the previous figures. Use a new sheet if the set of lots has changed.
 
 Legacy counts outside the branch workspace keep their previous flow. Workspace counts cannot be posted through the legacy apply operation.
+
+## Pulling out a specific batch
+
+In **Reports → Expiring products**, **Inventory → Expiration tracking** or the expiry tabs of **Inventory monitor**, find the product, warehouse and batch. Each action targets that stock record, even when multiple products have a batch named DEMO-01.
+
+- **Pull out batch** is for dated goods removed before or on the printed expiry date. Today counts as zero days left. It records a negative stock adjustment with a pull-out note.
+- **Write off expired batch** is for dates before today. It records an expired stock movement.
+- Enter the quantity physically removed and a reason. A partial removal leaves the remaining quantity in that lot. A shortfall never draws from a different lot.
+- A pull-out reduces inventory. Use a stock transfer for a location change and a purchase return for a supplier return.
+
+The batch actions require expiration viewing and either direct stock adjustment or adjustment request access. Users with both can choose **Request approval instead**. Requests do not reserve or deduct stock. Approval rechecks the lot, quantity, expiry status and held stock before posting. Find the record by batch number in **Stock adjustment history**. The ordinary adjustment worksheet continues to allocate removals automatically.

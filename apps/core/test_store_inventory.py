@@ -283,6 +283,79 @@ class StoreInventoryTests(TestCase):
         self.assertEqual(StockLevel.objects.get(warehouse=self.sibling_warehouse, batch=lot).quantity, 91)
         self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, batch=lot).quantity, 1)
 
+    def dated_lot(self, days, quantity=4, warehouse=None):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.inventory.models import Batch
+        batch = Batch.objects.create(variant=self.variant, batch_number=f"LOT-{days}",
+                                     expiry_date=timezone.localdate() + timedelta(days=days))
+        return StockLevel.objects.create(variant=self.variant, batch=batch, quantity=quantity,
+                                         warehouse=warehouse or self.warehouse)
+
+    def lot_data(self, url):
+        page = self.client.get(url)
+        self.assertEqual(page.status_code, 200)
+        return dict(store=self.branch.pk, warehouse=self.warehouse.pk, token=page.context["token"],
+                    workspace_revision=self.client.session[KEY]["revision"], quantity="2", note="Shelf check")
+
+    def test_lot_pullout_never_spills_into_another_batch(self):
+        from apps.inventory.models import StockAdjustment, StockMovement
+        old = self.dated_lot(-1)
+        today = self.dated_lot(0)
+        soon = self.dated_lot(3)
+        sibling = self.dated_lot(30, warehouse=self.sibling_warehouse)
+        base = reverse("inventory:adjust") + "?lot="
+        url = base + str(soon.pk)
+        self.grant_tool("inventory:adjust")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.grant_tool("inventory:expiry")
+        self.assertEqual(self.client.get(base + str(sibling.pk)).status_code, 404)
+        self.assertContains(self.client.get(reverse("inventory:expiry")), url)
+        self.assertContains(self.client.get(self.url, {"monitor": "soon"}), url)
+        self.assertContains(self.client.get(base + str(today.pk)), "Expires today")
+        data = self.lot_data(url)
+        self.assertContains(self.client.post(url, dict(data, quantity=5)), "Exceeds the quantity")
+        self.assertContains(self.client.post(url, dict(data, quantity="0.5")), "whole number")
+        from apps.inventory.models import StockReservation
+        hold = StockReservation.objects.create(variant=self.variant, warehouse=self.warehouse,
+                                               quantity=10, reference_type="hold", reference_id="LOT")
+        self.assertContains(self.client.post(url, data), "reserved stock")
+        hold.delete()
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertContains(self.client.post(url, data), "already posted")
+        soon.refresh_from_db()
+        old.refresh_from_db()
+        self.assertEqual((soon.quantity, old.quantity), (2, 4))
+        doc = StockAdjustment.objects.get()
+        movement = StockMovement.objects.get(reference_id=doc.key)
+        self.assertEqual((movement.batch_id, movement.quantity, movement.movement_type), (soon.batch_id, -2, "adjustment"))
+        self.assertEqual(doc.lines[0]["batch_number"], "LOT-3")
+
+    def test_lot_expired_request_rechecks_balance_and_batch_on_approval(self):
+        from apps.inventory.models import StockAdjustment, StockMovement
+        self.grant_tool("inventory:expiry")
+        self.grant_tool("adj_request")
+        first = self.dated_lot(-9)
+        expired = self.dated_lot(-2)
+        url = reverse("inventory:adjust") + "?mode=request&lot=" + str(expired.pk)
+        data = self.lot_data(url)
+        self.assertEqual(self.client.post(url, dict(data, intent="submit")).status_code, 302)
+        doc = StockAdjustment.objects.get()
+        self.assertEqual(doc.status, "pending")
+        self.assertFalse(StockMovement.objects.filter(reference_id=doc.key).exists())
+        self.login_branch(self.owner, self.branch)
+        StockLevel.objects.filter(pk=expired.pk).update(quantity=1)
+        self.assertEqual(self.decision(doc, "approve").status_code, 302)
+        doc.refresh_from_db()
+        self.assertEqual(doc.status, "pending")
+        StockLevel.objects.filter(pk=expired.pk).update(quantity=2)
+        self.assertEqual(self.decision(doc, "approve").status_code, 302)
+        movement = StockMovement.objects.get(reference_id=doc.key)
+        self.assertEqual((movement.batch_id, movement.movement_type), (expired.batch_id, "expired"))
+        first.refresh_from_db()
+        expired.refresh_from_db()
+        self.assertEqual((first.quantity, expired.quantity), (4, 0))
+
     def adjustment_data(self, url):
         page = self.client.get(url)
         self.assertContains(page, "Submit for approval")

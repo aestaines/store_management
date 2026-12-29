@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Batch adjustment{% endblock %}
+{% block heading %}{% if days < 0 %}Write off expired batch{% else %}Pull out batch{% endif %}{% endblock %}
+{% block content %}
+<section class="card card-body mx-auto" style="max-width:42rem">
+  <h2 class="h5">{{ level.variant.display_name }}</h2>
+  <p>{{ level.variant.sku }} · {{ level.warehouse.store.name }} · {{ level.warehouse.name }}</p>
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    <span class="badge text-bg-info">Batch {{ level.batch.batch_number }}</span>
+    <span class="badge text-bg-{% if days < 0 %}danger{% else %}warning{% endif %}">{{ level.batch.expiry_date|date:"M j, Y" }} · {% if days < 0 %}Expired{% elif days == 0 %}Expires today{% else %}{{ days }} days left{% endif %}</span>
+    <span class="badge text-bg-primary">{{ level.quantity|qty }} {{ level.variant.product.base_unit.abbreviation }} on hand</span>
+  </div>
+  <div class="alert alert-{% if requesting %}info{% else %}warning{% endif %}">
+    {% if requesting %}Stock will decrease only after independent approval.{% else %}Posting immediately reduces inventory for this batch only.{% endif %}
+    {% if days >= 0 %}This records an early removal. Use a transfer if you are moving the goods to another location.{% endif %}
+  </div>
+  {% if rights.request and not requesting %}<a class="mb-3" href="?mode=request&amp;lot={{ level.pk }}">Request approval instead</a>{% endif %}
+  <form method="post" {% if not requesting %}data-confirm="Deduct the entered quantity from batch {{ level.batch.batch_number }} now?"{% endif %}>
+    {% csrf_token %}
+    <input type="hidden" name="workspace_revision" value="{{ revision }}">
+    <input type="hidden" name="store" value="{{ level.warehouse.store_id }}">
+    <input type="hidden" name="warehouse" value="{{ level.warehouse_id }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    {% if requesting %}<input type="hidden" name="intent" value="submit">{% endif %}
+    {{ form.non_field_errors }}
+    <label class="form-label w-100">Quantity to remove ({{ level.variant.product.base_unit.abbreviation }}){{ form.quantity }}</label>{{ form.quantity.errors }}
+    <label class="form-label w-100">Reason{{ form.note }}</label>{{ form.note.errors }}
+    <div class="erp-actions mt-3">
+      <a class="btn btn-outline-secondary" href="{% url 'inventory:expiry' %}">Cancel</a>
+      {% if requesting %}<button class="btn btn-primary"><i class="fa-solid fa-paper-plane"></i> Submit for approval</button>
+      {% else %}<button class="btn btn-danger"><i class="fa-solid fa-box-open"></i> Deduct from this batch</button>{% endif %}
+    </div>
+  </form>
+</section>
+{% endblock %}

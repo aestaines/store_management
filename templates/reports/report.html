@@ -33,8 +33,14 @@
 {% if data.chart and data.chart.labels %}<div class="card mb-3"><div class="card-body"><canvas id="reportChart" height="90"></canvas></div></div>
 {{ data.chart|json_script:"chart-data" }}{% endif %}
 <div class="card"><div class="table-responsive"><table class="table table-hover table-sm mb-0 align-middle">
-  <thead><tr>{% for h in data.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
-  {% for row in rows %}<tr>{% for cell in row %}<td>{{ cell|cellfmt }}</td>{% endfor %}</tr>{% endfor %}
+  <thead><tr>{% for h in data.headers %}<th>{{ h }}</th>{% endfor %}{% if lot_rights %}<th class="d-print-none">Action</th>{% endif %}</tr></thead>
+  {% for row, level_id in display_rows %}<tr>{% for cell in row %}<td>
+      {% if report.slug == 'expiring' and forloop.counter == 6 %}
+        <span class="badge text-bg-{% if cell < 0 %}danger{% elif cell <= 7 %}warning{% else %}info{% endif %}">{% if cell < 0 %}Expired {{ cell|cut:"-" }} day{{ cell|cut:"-"|pluralize }} ago{% elif cell == 0 %}Expires today{% else %}{{ cell }} day{{ cell|pluralize }}{% endif %}</span>
+      {% else %}{{ cell|cellfmt }}{% endif %}
+    </td>{% endfor %}
+    {% if lot_rights %}<td class="d-print-none">{% include "inventory/_lot_action.html" with lot_id=level_id days=row.5 %}</td>{% endif %}
+  </tr>{% endfor %}
 </table></div>
 {% if not rows %}{% include "partials/_empty.html" with icon="fa-chart-simple" text="No data for these filters." %}{% endif %}</div>
 {% if truncated %}<p class="text-muted small mt-2">Showing the first 1,000 rows. {% if can_export %}Export to get everything.{% else %}Narrow the date range to see fewer rows.{% endif %}</p>{% endif %}

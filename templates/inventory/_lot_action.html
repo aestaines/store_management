@@ -1,0 +1,5 @@
+<a class="btn btn-sm {% if days < 0 or tab == 'expired' %}btn-outline-danger{% else %}btn-outline-warning{% endif %}"
+   href="{% url 'inventory:adjust' %}?{% if not lot_rights.direct %}mode=request&amp;{% endif %}lot={{ lot_id }}"
+   title="{% if not lot_rights.direct %}Request adjustment · {% endif %}{% if days < 0 or tab == 'expired' %}Write off expired batch{% else %}Pull out batch{% endif %}">
+  {% if days < 0 or tab == 'expired' %}<i class="fa-solid fa-calendar-xmark"></i> Write off expired batch{% else %}<i class="fa-solid fa-box-open"></i> Pull out batch{% endif %}
+</a>

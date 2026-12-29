@@ -120,8 +120,13 @@ def report_view(request, slug):
             data.rows.append([warning] + [""] * (len(data.headers) - 1))
         return export_response(fmt, f"{slug}-{stamp}", data.headers, data.rows, sheet_title=report.title)
     shown = data.rows[:1000]
+    rights = {}
+    if workspace and slug == "expiring":
+        from apps.inventory.lot_removal import access as lot_access
+        rights = lot_access(request.user, workspace)
     return render(request, "reports/report.html", {
-        "report_warning": warning,
+        "report_warning": warning, "lot_rights": rights,
+        "display_rows": zip(shown, data.level_ids if rights else [None] * len(shown)),
         "locations": locations, "location": request.GET.get("location"),
         "can_export": getattr(request, "report_export", True),
         "report": report, "data": data, "rows": shown, "truncated": len(data.rows) > len(shown),

@@ -29,6 +29,7 @@ class ReportData:
     summary: list = field(default_factory=list)   # (label, value)
     chart: dict = None                             # {"labels": [...], "values": [...], "label": "..."}
     note: str = ""
+    level_ids: list = field(default_factory=list)
 
 
 @dataclass
@@ -267,7 +268,8 @@ def expiring_report(scope, start, end, params):
              (l.batch.expiry_date - today).days, l.quantity, l.variant.product.base_unit.abbreviation]
             for l in levels]
     return ReportData(["SKU", "Product", "Location", "Batch", "Expiry date", "Days left", "Quantity", "Unit"], rows,
-                      summary=[("Batches", len(rows))], note="Negative days mean the batch has already expired.")
+                      summary=[("Batches", len(rows))], level_ids=[level.pk for level in levels],
+                      note="Items expiring today remain sellable today. Negative days in exports indicate expired batches.")
 
 
 # =================================================================== purchase reports

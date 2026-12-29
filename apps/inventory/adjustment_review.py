@@ -50,6 +50,10 @@ def snapshot(rows):
         line = {k: str(data[k] or "") for k in FIELDS if k != "variant"}
         line.update(variant=item.pk, sku=item.sku, name=item.display_name, unit=product.base_unit.abbreviation,
                     unit_id=product.base_unit_id, expiry=product.requires_expiry, batch=product.requires_batches)
+        if getattr(row, "target", None):
+            line["target"] = row.target
+            line["batch_number"] = row.target["number"]
+            line["expiry_date"] = row.target["expiry"]
         result.append(line)
     return result
 
@@ -90,7 +94,7 @@ def save(request, workspace, header, rows, key, requesting):
     previous = doc.status
     doc.warehouse = location
     doc.lines = snapshot(rows)
-    doc.search_text = " ".join(f"{x['sku']} {x['name']} {x['note']}" for x in doc.lines)
+    doc.search_text = " ".join(f"{x['sku']} {x['name']} {x['batch_number']} {x['note']}" for x in doc.lines)
     if requesting:
         doc.status = State.DRAFT if intent == "draft" else State.PENDING
         if doc.status == State.PENDING:
@@ -139,6 +143,8 @@ def decide(request, workspace, header):
         location = header.fields["warehouse"].queryset.select_for_update().filter(pk=doc.warehouse_id).first()
         items = header.fields["variant"].queryset.select_related("product__base_unit", "product__category")
         rows = Lines(form_data(doc), prefix="rows", form_kwargs={"items": items})
+        for row, saved in zip(rows, doc.lines):
+            row.target = saved.get("target")
         if not location or not rows.is_valid() or snapshot(rows) != doc.lines:
             raise services.StockError("Warehouse or product details changed. Check the items and create a new request.")
         if action == "approve":

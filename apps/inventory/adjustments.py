@@ -70,6 +70,10 @@ def post(request, location, lines, key):
         data = line.cleaned_data
         reason, quantity = line.movement_type_and_sign()
         try:
+            if getattr(line, "target", None):
+                from . import lot_removal
+                lot_removal.post(location, data, line.target, key, request.user)
+                continue
             services.adjust_stock(
                 warehouse=location, variant=data["variant"], quantity=quantity, reason=reason, user=request.user,
                 batch_number=data["batch_number"] or f"ADJ-{key}-{index}", expiry_date=data["expiry_date"],

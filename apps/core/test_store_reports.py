@@ -38,7 +38,7 @@ class StoreReportsTests(TestCase):
         for module in (EXPENSES, SALES):
             self.plan.modules.add(*required_modules(module, deployment_catalog()))
         self.pages, self.caps = {}, {}
-        sources = [BY_KEY[k] for k in ("inventory.overview", "inventory.expiry", "inventory.movements",
+        sources = [BY_KEY[k] for k in ("inventory.overview", "inventory.adjustments", "inventory.expiry", "inventory.movements",
                                        "purchases.orders", "purchases.receiving", "purchases.payments",
                                        "business.expenses", "sales.transactions", "sales.returns")]
         for definition in [*PAGES.values(), *sources]:
@@ -49,7 +49,7 @@ class StoreReportsTests(TestCase):
                 PageRoute.objects.update_or_create(route_name=name, slug=definition.slug or "", defaults={"page": page})
             self.pages[key] = page
         inventory = [c for c in INVENTORY_ACTIONS if c.resource in {"stock", "expiry", "movements"}
-                     and c.action in {"view", "export", "view_cost"}]
+                     and c.action in {"view", "export", "view_cost", "adjust"}]
         purchasing = [c for c in PURCHASING_ACTIONS if c.action == "view" and c.resource in {"orders", "receipts", "payments"}]
         expenses = [c for c in EXPENSE_ACTIONS if c.resource == "records" and c.action == "view"]
         sales = [c for c in SALES_ACTIONS if c.resource in {"transactions", "returns"}
@@ -164,6 +164,13 @@ class StoreReportsTests(TestCase):
         self.allow("expiry")
         data = self.client.get(url, {"days": "30"}).context["data"]
         self.assertEqual([row[3] for row in data.rows], ["Expired", "Soon"])
+        self.assertNotContains(self.client.get(url), "?lot=")
+        self.allow("stock", "adjust")
+        response = self.client.get(url, {"days": "30"})
+        self.assertContains(response, "Write off expired batch")
+        self.assertContains(response, "Pull out batch")
+        for level_id in data.level_ids:
+            self.assertContains(response, reverse("inventory:adjust") + "?lot=" + str(level_id))
         self.assertEqual(self.client.get(url, {"days": "31"}).status_code, 403)
         for location, kind in ((self.warehouse, "damaged"), (self.warehouse, "opening"),
                                (self.sibling_warehouse, "expired")):
