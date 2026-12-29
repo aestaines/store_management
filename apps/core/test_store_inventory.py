@@ -693,6 +693,36 @@ class StoreInventoryTests(TestCase):
         self.assertEqual(count.status, "applied")
         self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 6)
 
+    @override_settings(DATA_UPLOAD_MAX_NUMBER_FIELDS=1000)
+    def test_count_large_sheet_uses_one_field_and_handles_missing_script(self):
+        import json
+        from urllib.parse import urlencode
+        from apps.inventory.models import StockCountItem
+        self.grant_tool("inventory:count_list")
+        self.grant_tool("update")
+        count = StockCount.objects.create(warehouse=self.warehouse, number="CNT-LARGE", requires_review=True)
+        StockCountItem.objects.bulk_create([
+            StockCountItem(count=count, variant=self.variant, expected_quantity=1)
+            for _ in range(1002)
+        ])
+        url = reverse("inventory:count_detail", args=[count.pk])
+        page = self.client.get(url)
+        self.assertContains(page, 'data-count-key="counted_', count=1002)
+        self.assertNotContains(page, 'name="counted_')
+        self.assertContains(page, "count-entries.js")
+        ids = list(count.items.order_by("pk").values_list("pk", flat=True))
+        entries = {f"counted_{pk}": "" for pk in ids}
+        entries[f"counted_{ids[0]}"] = "0"
+        entries[f"counted_{ids[-1]}"] = "7"
+        data = dict(workspace_revision=self.client.session[KEY]["revision"], action="save",
+                    version=0, entries=json.dumps(entries))
+        response = self.client.post(url, urlencode(data), content_type="application/x-www-form-urlencoded")
+        self.assertEqual(response.status_code, 302)
+        self.assertContains(self.client.post(url, dict(data, version=1, entries="")), "No quantities were sent")
+        self.assertEqual(count.items.get(pk=ids[0]).counted_quantity, 0)
+        self.assertEqual(count.items.get(pk=ids[-1]).counted_quantity, 7)
+        self.assertEqual(count.items.filter(counted_quantity__isnull=True).count(), 1000)
+
     def test_count_barcode_compact_entries_and_recount_after_sale(self):
         import json
         from apps.catalog.models import ProductBarcode

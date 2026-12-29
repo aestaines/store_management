@@ -64,13 +64,4 @@
       show();
     }
   }, true);
-  // One field keeps large sheets within Django's form field limit.
-  form.addEventListener('formdata', event => {
-    const entries = {};
-    for (const {input} of rows) {
-      entries[input.name] = input.value;
-      event.formData.delete(input.name);
-    }
-    event.formData.set('entries', JSON.stringify(entries));
-  });
 })();

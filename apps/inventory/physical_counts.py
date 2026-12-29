@@ -19,9 +19,11 @@ State = StockCount.Status
 StockError = services.StockError
 
 
-def quantities(data, items):
+def entry_fields(data, items):
     fields = {key: value for key, value in data.items() if key.startswith("counted_")}
     if "entries" in data:
+        if not data["entries"]:
+            raise StockError("No quantities were sent. Enable JavaScript and reload the count sheet.")
         if fields:
             raise PermissionDenied
         try:
@@ -30,12 +32,17 @@ def quantities(data, items):
             raise PermissionDenied
     if not isinstance(fields, dict) or set(fields) != {f"counted_{item.pk}" for item in items}:
         raise PermissionDenied
+    if any(not isinstance(value, str) or len(value) > 32 for value in fields.values()):
+        raise PermissionDenied
+    return fields
+
+
+def quantities(data, items):
+    fields = entry_fields(data, items)
     field = forms.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal(0), required=False)
     errors = []
     for item in items:
         raw = fields[f"counted_{item.pk}"]
-        if not isinstance(raw, str) or len(raw) > 32:
-            raise PermissionDenied
         try:
             value = field.clean(raw.strip())
         except forms.ValidationError:

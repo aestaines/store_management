@@ -777,8 +777,10 @@ def count_detail(request, pk):
             return redirect("inventory:count_detail", pk=pk)
         if action in ("save", "apply"):
             try:
+                from .physical_counts import entry_fields
+                fields = entry_fields(request.POST, items)
                 for item in items:
-                    raw = request.POST.get(f"counted_{item.pk}", "").strip()
+                    raw = fields[f"counted_{item.pk}"].strip()
                     item.counted_quantity = decimal_or_error(
                         raw, f"Counted quantity for {item.variant.display_name}",
                         minimum=Decimal("0"), error=StockError,

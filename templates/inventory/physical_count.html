@@ -39,8 +39,10 @@
     </div>
     <div id="count-results" class="small text-body-secondary mb-2" role="status"></div>
   {% endif %}
-  <form method="post" id="count-form">
+  <form data-count-entries method="post" id="count-form">
     {% csrf_token %}
+    {% if editing %}<input type="hidden" name="entries" value="">
+    <noscript><div class="alert alert-warning">Enable JavaScript to save this count sheet.</div></noscript>{% endif %}
     <input type="hidden" name="workspace_revision" value="{{ revision }}">
     <input type="hidden" name="version" value="{{ count.version }}">
     <div class="card table-responsive">
@@ -54,7 +56,7 @@
             <td data-label="Batch">{{ item.batch.batch_number|default:"—" }}{% if item.batch.expiry_date %} · {{ item.batch.expiry_date|date:"M j, Y" }}{% endif %}</td>
             {% if show_expected %}<td data-label="System">{{ item.expected_quantity|qty }}</td>{% endif %}
             <td data-label="Counted">{% if editing %}
-              <input type="number" class="form-control" aria-label="Counted {{ item.variant.sku }} {{ item.batch.batch_number }}" min="0" step="{% if item.variant.product.base_unit.allow_decimal %}0.001{% else %}1{% endif %}" name="counted_{{ item.pk }}" value="{{ item.counted_quantity|default_if_none:''|unlocalize }}">
+              <input type="number" class="form-control" aria-label="Counted {{ item.variant.sku }} {{ item.batch.batch_number }}" min="0" step="{% if item.variant.product.base_unit.allow_decimal %}0.001{% else %}1{% endif %}" data-count-key="counted_{{ item.pk }}" value="{{ item.counted_quantity|default_if_none:''|unlocalize }}">
             {% elif item.counted_quantity != None %}{{ item.counted_quantity|qty }}{% else %}—{% endif %}</td>
             {% if show_expected and not editing %}<td data-label="Variance">{% if item.difference == None %}—{% elif item.difference < 0 %}<span class="badge text-bg-danger">Short {{ item.difference|qty }}</span>{% elif item.difference > 0 %}<span class="badge text-bg-warning">Over +{{ item.difference|qty }}</span>{% else %}<span class="badge text-bg-success">Match</span>{% endif %}</td>{% endif %}
           </tr>
@@ -83,4 +85,4 @@
   {{ barcodes|json_script:"count-codes" }}
 </section>
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/physical-count.js' %}"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/count-entries.js' %}"></script><script src="{% static 'js/physical-count.js' %}?v=2"></script>{% endblock %}
