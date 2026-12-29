@@ -7,6 +7,9 @@
 
     <p class="text-muted mb-0">{{ subtitle }}</p>
   </div>
+  {% if can_correct_expiry %}
+  <a class="btn btn-primary ms-auto" data-keep-label href="{% url 'inventory:adjust' %}?mode=expiry"><i class="fa-solid fa-calendar-check me-2"></i>Correct missing dates</a>
+  {% endif %}
   {% if can_export_expiry %}
   <div class="dropdown">
     <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">

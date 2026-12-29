@@ -23,7 +23,7 @@ from apps.core.tables import Column, choice_filter
 from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines, paginate
 from apps.core.exporting import export_response
 
-from . import monitor, replenishment, reporting, services
+from . import expiry_correction, monitor, replenishment, reporting, services
 from .forms import AdjustForm, CountForm, TransferForm
 from .models import StockCount, StockCountItem, StockMovement, StockTransfer, StockTransferItem
 from .selectors import expiring_levels, inventory_valuation, matching_stock, variant_stock_total
@@ -341,6 +341,8 @@ def movement_list(request):
 @store_inventory.inventory_access("inventory:adjust", MANAGE)
 def adjust(request):
     workspace = getattr(request, "inventory_overview_workspace", None)
+    if request.GET.get("mode") == "expiry":
+        return expiry_correction.page(request, workspace)
     initial = {"store": workspace.branch_id} if workspace else {}
     if not workspace and request.GET.get("variant"):
         initial["variant"] = request.GET["variant"]
@@ -908,6 +910,7 @@ def expiry(request):
         "title": "Expiry tracking",
         "icon": "fa-hourglass-half",
         "subtitle": "Monitor product batches approaching their expiry date across your authorized stores and warehouses.",
+        "can_correct_expiry": workspace and expiry_correction.available(request, workspace),
         "can_export_expiry": not workspace or store_inventory.visible(request.user, workspace, store_inventory.EXPORT),
         "export_query": export_query,
     })

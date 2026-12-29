@@ -175,6 +175,107 @@ class StoreInventoryTests(TestCase):
         view.delete()
         self.assertEqual(self.client.get(export).status_code, 403)
 
+    def test_expiry_correction_permissions_split_and_replay(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.inventory.models import Batch, StockMovement
+        from apps.inventory.services import sellable_on_hand
+        from apps.audit_logs.models import AuditLog
+
+        product = self.variant.product
+        product.track_expiry = True
+        product.save()
+        source = StockLevel.objects.get(variant=self.variant, warehouse=self.warehouse)
+        url = reverse("inventory:adjust") + "?mode=expiry"
+        detail = url + f"&level={source.pk}"
+        report = reverse("inventory:expiry")
+        self.grant_tool("inventory:expiry")
+        self.assertNotContains(self.client.get(report), "Correct missing dates")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        grant = self.grant_tool("inventory:adjust")
+        self.assertContains(self.client.get(report), "Correct missing dates")
+        listing = self.client.get(url)
+        self.assertContains(listing, self.variant.sku)
+        self.assertNotContains(listing, "View correction history")
+        self.grant_tool("inventory:movement_list")
+        self.assertContains(self.client.get(url + "&q=" + self.variant.sku), "View correction history")
+        self.assertNotContains(listing, self.sibling_warehouse.name)
+        response = self.client.get(detail)
+        self.assertContains(response, "Verified quantity")
+        data = dict(workspace_revision=self.client.session[KEY]["revision"], store=self.branch.pk,
+                    version=response.context["version"], quantity="2", batch="LOT-1",
+                    expiry=(timezone.localdate() - timedelta(days=1)).isoformat(), reason="Physical count")
+        self.assertContains(self.client.post(detail, dict(data, quantity="4")), "remaining quantity")
+        self.assertEqual(self.client.post(detail, dict(data, store=self.sibling.pk)).status_code, 403)
+        self.assertFalse(Batch.objects.filter(batch_number="LOT-1").exists())
+        self.assertRedirects(self.client.post(detail, data), url)
+        self.assertContains(self.client.post(detail, data), "Stock changed")
+        source.refresh_from_db()
+        self.assertEqual(source.quantity, 1)
+        self.assertEqual(sellable_on_hand(self.variant, self.warehouse), 1)
+        changes = StockMovement.objects.filter(reference_type="expiry_correction")
+        self.assertEqual(sorted(changes.values_list("quantity", flat=True)), [-2, 2])
+        self.assertEqual(len(set(changes.values_list("reference_id", flat=True))), 1)
+        self.assertTrue(AuditLog.objects.filter(user=self.staff, message__contains="Expiry correction").exists())
+        data.update(version=self.client.get(detail).context["version"], quantity="1", batch="")
+        grant.delete()
+        self.assertEqual(self.client.post(detail, data).status_code, 403)
+        self.grant_tool("inventory:adjust")
+        self.assertRedirects(self.client.post(detail, data), url)
+        self.assertNotContains(self.client.get(url), self.variant.sku)
+        self.assertEqual(sum(StockLevel.objects.filter(variant=self.variant, warehouse=self.warehouse)
+                             .values_list("quantity", flat=True)), 3)
+
+    def test_expiry_correction_protects_shared_lots_and_rolls_back(self):
+        from unittest.mock import patch
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.inventory import services
+        from apps.inventory.models import Batch, StockMovement, StockReservation
+
+        self.grant_tool("inventory:expiry")
+        self.grant_tool("inventory:adjust")
+        product = self.variant.product
+        product.track_expiry = True
+        product.save()
+        lot = Batch.objects.create(variant=self.variant, batch_number="SHARED")
+        for level in StockLevel.objects.filter(variant=self.variant):
+            level.batch = lot
+            level.save()
+        source = StockLevel.objects.get(variant=self.variant, warehouse=self.warehouse)
+        url = reverse("inventory:adjust") + f"?mode=expiry&level={source.pk}"
+        data = dict(workspace_revision=self.client.session[KEY]["revision"], store=self.branch.pk,
+                    version=self.client.get(url).context["version"], quantity="2", batch="SHARED",
+                    expiry=timezone.localdate().isoformat(), reason="Checked packaging")
+        self.assertContains(self.client.post(url, data), "different or missing date")
+        lot.refresh_from_db()
+        self.assertIsNone(lot.expiry_date)
+        data["batch"] = "NEW"
+        count = StockCount.objects.create(warehouse=self.warehouse)
+        self.assertContains(self.client.post(url, data), "Finish the open count")
+        count.delete()
+        held = StockReservation.objects.create(variant=self.variant, warehouse=self.warehouse, quantity=3,
+                                               reference_type="hold", reference_id="1")
+        past = (timezone.localdate() - timedelta(days=1)).isoformat()
+        self.assertContains(self.client.post(url, dict(data, expiry=past)), "Resolve reservations")
+        held.delete()
+        original = services.post_movement
+
+        def fail_credit(**kwargs):
+            if kwargs["quantity"] > 0:
+                raise services.StockError("Credit failed")
+            return original(**kwargs)
+
+        with patch.object(services, "post_movement", side_effect=fail_credit):
+            self.assertContains(self.client.post(url, data), "Credit failed")
+        source.refresh_from_db()
+        self.assertEqual(source.quantity, 3)
+        self.assertFalse(Batch.objects.filter(batch_number="NEW").exists())
+        self.assertFalse(StockMovement.objects.filter(reference_type="expiry_correction").exists())
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertEqual(StockLevel.objects.get(warehouse=self.sibling_warehouse, batch=lot).quantity, 91)
+        self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, batch=lot).quantity, 1)
+
     def test_adjustment_rechecks_scope_and_revocation(self):
         route = "inventory:adjust"
         url = reverse(route)

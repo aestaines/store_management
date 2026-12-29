@@ -42,6 +42,12 @@ Choose the operational branch, then open **Stock overview → Inventory monitor*
 - Expiry access adds positive lots grouped by batch and location. The upcoming window includes today through day 30. A lot expiring today remains sellable today.
 - Transfer access shows open requests and shipments involving the selection and visible at both ends. Immediate transfers appear in transfer history.
 
+## Correct missing expiry dates
+
+Open Inventory → Expiration tracking → Correct missing dates with expiry view and stock adjustment access for the selected branch. Search by product, SKU, location or source lot. Verify the packaging and enter the base-unit quantity for one printed date at a time. Leave the destination lot blank to create a separate internal lot. Include the original lot in the reason when it is already in use without a date.
+
+A correction moves units between lots in one location. It preserves the original receipt and total on hand. An expired lot immediately drops out of sellable stock. Finish open counts and resolve held sales before marking reserved units expired. Reopen the item if the balance changed. With movement access, search Stock movements for “Expiry correction” to review the paired entries, operator and reason.
+
 ## Purchase planning and replenishment
 
 Open **Inventory monitor → Plan purchases** or **Purchase orders → Plan purchases**. The planner requires the branch's Stock overview, purchase order view and create permissions, and supplier directory view and catalogue access. It uses the existing inventory and purchasing workspace features. Stock movement access adds demand-based recommendations.
