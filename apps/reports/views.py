@@ -69,6 +69,7 @@ def index(request):
     owner = (visible is not None and menu_reports
              and business_administration_role(request.user, request.report_workspace.business_id) == "owner")
     return render(request, "reports/index.html", {
+        "velocity_visible": visible is not None and {"stock-current", "stock-movements"}.issubset(visible),
         "groups": groups, "menu_reports": menu_reports, "owner_dashboard": owner,
     })
 
@@ -87,7 +88,14 @@ def report_view(request, slug):
         from .owner import dashboard
         return dashboard(request, workspace, date_presets(timezone.localdate()))
     today = timezone.localdate()
-    start = parse_date(request.GET.get("from", "")) or today.replace(day=1)
+    velocity = "velocity" in request.GET
+    if velocity:
+        if not workspace or slug != "stock-movements":
+            raise PermissionDenied
+        from .velocity import definition
+        report = definition(report)
+    default_start = today - dt.timedelta(days=29) if velocity else today.replace(day=1)
+    start = parse_date(request.GET.get("from", "")) or default_start
     end = parse_date(request.GET.get("to", "")) or today
     inventory = workspace is not None and slug in INVENTORY_SLUGS
     purchasing = workspace is not None and slug in PURCHASE_SOURCES
@@ -123,6 +131,8 @@ def report_view(request, slug):
     if workspace:
         options = {name: dict(choices) for name, _, choices in filters}
         accepted = {"export", "page", "per_page", "sort", "q", *options}
+        if velocity:
+            accepted.add("velocity")
         if report.dates:
             accepted.update(("from", "to"))
         if inventory or purchasing:
@@ -177,6 +187,8 @@ def report_view(request, slug):
     fmt = request.GET.get("export")
     if fmt in ("csv", "xlsx"):
         stamp = f"{start:%Y%m%d}-{end:%Y%m%d}" if report.dates else f"{today:%Y%m%d}"
+        if velocity:
+            stamp += "-velocity"
         if kitchen:
             stamp += f"-{params['period']}-{params['target']}min"
         if menu_report:
@@ -201,7 +213,7 @@ def report_view(request, slug):
         from apps.inventory.lot_removal import access as lot_access
         rights = lot_access(request.user, workspace)
     return render(request, "reports/report.html", {
-        "report_warning": warning, "lot_rights": rights,
+        "velocity": velocity, "report_warning": warning, "lot_rights": rights,
         **paging, "display_rows": shown, "columns": columns,
         "q": request.GET.get("q", "").strip()[:100], "presets": date_presets(today),
         "locations": locations, "location": request.GET.get("location"),

@@ -537,3 +537,47 @@ class StoreReportsTests(TestCase):
         self.allow("sales_summary")
         PageRoute.objects.filter(page=self.pages["reports.sales-summary"]).delete()
         self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_velocity_access_and_stock_scope(self):
+        url = reverse("reports:report", args=["stock-movements"])
+        self.allow("movements")
+        self.allow("stock_movements")
+        self.assertEqual(self.client.get(url, {"velocity": 1}).status_code, 403)
+        self.allow("stock_current")
+        self.assertContains(self.client.get(reverse("reports:index")), "Product movement analysis")
+        result = self.client.get(url, {"velocity": 1, "band": "idle"})
+        self.assertContains(result, "PIL-LOCAL")
+        self.assertNotContains(result, "PIL-FOREIGN")
+        self.assertEqual(result.context["rows"][0][4], 3)
+        self.allow("stock_movements", "export")
+        self.allow("movements", "export")
+        self.assertFalse(self.client.get(url, {"velocity": 1}).context["can_export"])
+        self.assertEqual(self.client.get(url, {"velocity": 1, "export": "csv"}).status_code, 403)
+        for query in ({"location": self.sibling_warehouse.pk}, {"band": "bad"}, {"velocity": 2}):
+            self.assertEqual(self.client.get(url, {"velocity": 1, **query}).status_code, 403)
+
+    def test_velocity_days_returns_and_replenishment(self):
+        from apps.core.utils import day_start
+        from apps.reports.velocity import classify
+        self.assertEqual([classify(n, 30, 1) for n in (0, 1, 6, 15)], ["idle", "slow", "steady", "fast"])
+        self.assertEqual(classify(0, 30, 0), "unknown")
+        self.enter(self.owner)
+        url = reverse("reports:report", args=["stock-movements"])
+        today = timezone.localdate()
+        sale = StockMovement.Type.POS_SALE
+        for warehouse, kind, quantity, age in (
+                (self.warehouse, sale, -4, 0), (self.warehouse, sale, -1, 0),
+                (self.warehouse, sale, -2, 1), (self.warehouse, StockMovement.Type.CUSTOMER_RETURN, 1, 2),
+                (self.warehouse, "damaged", -30, 2), (self.warehouse, sale, -10, 4),
+                (self.sibling_warehouse, sale, -20, 2)):
+            move = StockMovement.objects.create(warehouse=warehouse, variant=self.variant, movement_type=kind,
+                                                quantity=quantity, balance_after=3)
+            StockMovement.objects.filter(pk=move.pk).update(
+                created_at=day_start(today - timedelta(days=age)) + timedelta(hours=12))
+        filters = {"velocity": 1, "from": today - timedelta(days=3), "to": today,
+                   "priority": "order", "band": "fast"}
+        response = self.client.get(url, filters)
+        self.assertContains(response, "Review replenishment")
+        self.assertEqual(response.context["rows"][0][6:], [2, 7, 1, 6, 2, today])
+        self.assertContains(self.client.get(url, dict(filters, export="csv")), "PIL-LOCAL")
+        self.assertEqual(self.client.get(url, dict(filters, export="xlsx")).status_code, 200)

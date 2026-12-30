@@ -29,6 +29,7 @@
 </nav>
 {% endif %}
 <form class="report-filters row g-2 mb-3 align-items-end d-print-none" method="get">
+  {% if velocity %}<input type="hidden" name="velocity" value="1">{% endif %}
   <input type="hidden" name="per_page" value="{{ per_page }}">
   {% if report.dates %}<div class="col-auto"><label class="form-label small mb-0">From</label><input type="date" name="from" value="{{ date_from }}" class="form-control"></div>
   <div class="col-auto"><label class="form-label small mb-0">To</label><input type="date" name="to" value="{{ date_to }}" class="form-control"></div>{% endif %}
@@ -47,7 +48,7 @@
     <input class="form-control" name="q" type="search" id="report-search" value="{{ q }}" maxlength="100" placeholder="Find a matching row">
   </div>
   <div class="col-auto d-flex gap-2"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-filter me-1"></i>Run report</button>
-    <a class="btn btn-outline-secondary" href="{{ request.path }}" title="Reset filters" aria-label="Reset filters"><i class="fa-solid fa-rotate-left"></i></a></div>
+    <a class="btn btn-outline-secondary" href="{{ request.path }}{% if velocity %}?velocity=1{% endif %}" title="Reset filters" aria-label="Reset filters"><i class="fa-solid fa-rotate-left"></i></a></div>
 </form>
 {% if params.period == "kitchen" or params.period == "delays" %}
 <div class="d-flex gap-2 align-items-center flex-wrap mb-2">
@@ -60,8 +61,17 @@
 {% if report.dates %}<p class="text-muted small">Period: {{ date_from }} to {{ date_to }}</p>{% endif %}
 {% if report_warning %}<div class="alert alert-warning" role="alert">{{ report_warning }}</div>{% endif %}
 {% if q %}<p class="small text-body-secondary">Found {{ page_obj.paginator.count }} of {{ data.rows|length }} rows for “{{ q }}”. Search applies to the table{% if can_export %} and downloads{% endif %}. Totals and charts cover the full report.</p>{% endif %}
+{% if velocity %}
+<div class="mb-3 small">
+  <p class="mb-1">Each day with a POS sale or recipe deduction counts once per SKU. Returns reduce net usage. Availability is current and may have differed during the period.</p>
+  <details><summary>How to read movement and replenishment</summary>
+    <p class="mb-1">Fast-moving items were used on at least 50% of calendar days, steady items on 20% to under 50%, and slow-moving items on fewer than 20%. Unused items are grouped by whether any stock is available now.</p>
+    <p class="mb-0">Days of cover divides available units by average daily net usage. Review replenishment when net usage is positive and stock is at or below reorder level or covers fewer than seven days.</p>
+  </details>
+</div>
+{% endif %}
 {% if data.summary %}<div class="row g-3 mb-3">{% for label, value in data.summary %}
-  <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body py-2"><div class="text-muted small">{{ label }}</div><div class="fs-5 fw-bold">{{ value|cellfmt }}</div></div></div></div>{% endfor %}</div>{% endif %}
+  <div class="col-sm-6 {% if velocity %}col-xl{% else %}col-lg-3{% endif %}"><div class="card"><div class="card-body py-2"><div class="text-muted small">{{ label }}</div><div class="fs-5 fw-bold">{{ value|cellfmt }}</div></div></div></div>{% endfor %}</div>{% endif %}
 {% if data.chart and data.chart.labels %}<div class="card mb-3"><div class="card-body"><canvas id="reportChart" height="90"></canvas></div></div>
 {{ data.chart|json_script:"chart-data" }}{% endif %}
 <div class="d-flex justify-content-between flex-wrap gap-2 mb-2 small text-body-secondary" id="report-results">
@@ -74,7 +84,14 @@
     <a class="text-reset text-decoration-none text-nowrap" href="{% querystring sort=next_order page=None %}#report-results">{{ h }}
       <i aria-hidden="true" class="d-print-none fa-solid fa-sort{% if direction == 'ascending' %}-up{% elif direction == 'descending' %}-down{% endif %}"></i></a></th>{% endfor %}{% if lot_rights %}<th class="d-print-none">Action</th>{% endif %}</tr></thead>
   {% for row, level_id in display_rows %}<tr>{% for cell in row %}<td>
-      {% if report.slug == "purchase-history" and forloop.counter == 4 %}
+      {% if velocity and forloop.counter == 3 %}
+        <span class="badge text-bg-{% if cell == 'Fast-moving' %}success{% elif cell == 'Steady' %}info{% elif cell == 'Slow-moving' %}warning{% elif cell == 'Non-moving' %}danger{% else %}secondary{% endif %}">{{ cell }}</span>
+      {% elif velocity and forloop.counter == 4 %}
+        <span class="badge text-bg-{% if cell == 'Review replenishment' %}danger{% elif cell == 'Monitor' %}secondary{% else %}warning{% endif %}">{{ cell }}</span>
+      {% elif velocity and forloop.counter == 5 or velocity and forloop.counter >= 8 and forloop.counter <= 10 %}
+        {{ cell|qty }}
+      {% elif velocity and cell == None %}—
+      {% elif report.slug == "purchase-history" and forloop.counter == 4 %}
         <span class="badge text-bg-{% if cell == 'Fully received' %}success{% elif cell == 'Cancelled' %}danger{% elif cell == 'Approved' %}primary{% elif cell == 'Draft' %}secondary{% else %}warning{% endif %}">{{ cell }}</span>
       {% elif report.slug == "supplier-balances" and forloop.counter == 6 and cell > 0 %}
         <strong class="text-danger-emphasis">{{ cell|cellfmt }}</strong>

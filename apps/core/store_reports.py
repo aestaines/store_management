@@ -151,6 +151,13 @@ def access(*permissions):
                         raise PermissionDenied
                     request.report_workspace = scope
                     request.report_export = "export" in query or permitted(request.user, scope, page, True)
+                    if "velocity" in query:
+                        stock = PAGES["stock-current"]
+                        if (page.slug != "stock-movements" or query["velocity"] != "1"
+                                or not synchronized(stock) or not permitted(request.user, scope, stock, "export" in query)):
+                            raise PermissionDenied
+                        if request.report_export and "export" not in query:
+                            request.report_export = permitted(request.user, scope, stock, True)
                     response = view(request, **kwargs)
             add_never_cache_headers(response)
             return response
