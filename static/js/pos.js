@@ -650,6 +650,7 @@
       ? 'fa-solid fa-arrow-left me-2'
       : 'fa-solid fa-basket-shopping me-2';
     if (showCart) workspace.scrollTop = 0;
+    syncSalePanel();
     queueServings();
   }
 
@@ -2272,6 +2273,31 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   }, {root: tiles, rootMargin: '0px 0px 100px'});
 
   const menuPref = 'pos.menu.' + cfg.workspaceRevision;
+  const salePref = menuPref + '.minimized';
+  let minimizeSale = false;
+  try { minimizeSale = localStorage.getItem(salePref) === '1'; } catch {}
+
+  function syncSalePanel() {
+    const workspace = $('posWorkspace');
+    const button = $('saleToggle');
+    // Always show the full order for payment and barcode-only sales.
+    button.hidden = $('touchMenu').hidden || workspace.classList.contains('mobile-cart-view');
+    const minimized = minimizeSale && !button.hidden;
+    workspace.classList.toggle('sale-minimized', minimized);
+    $('saleItems').hidden = minimized;
+    button.setAttribute('aria-expanded', String(!minimized));
+    button.title = minimized ? 'Expand current sale' : 'Minimize current sale';
+    button.setAttribute('aria-label', button.title);
+    button.querySelector('i').className = 'fa-solid fa-chevron-' + (minimized ? 'up' : 'down');
+  }
+
+  $('saleToggle').onclick = () => {
+    minimizeSale = !minimizeSale;
+    syncSalePanel();
+    queueServings();
+    try { localStorage.setItem(salePref, minimizeSale ? '1' : '0'); } catch {}
+  };
+
   async function loadMenu(page) {
     const request = ++menuRequest;
     const category = $('menuCategory').value;
@@ -2331,6 +2357,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   }
   function toggleMenu(on) {
     $('touchMenu').hidden = !on;
+    syncSalePanel();
     $('menuToggle').setAttribute('aria-pressed', String(on));
     if (on) loadMenu(1);
     else {

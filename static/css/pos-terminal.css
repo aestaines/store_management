@@ -199,3 +199,22 @@ body.pos-expanded .main { margin-left:0 !important; }
 #orderAvailability:not(:empty) { margin-bottom:.75rem; }
 #orderAvailability .serving-count { font-size:.9rem; }
 #cartBody .pos-stock:has(.serving-count) { display:block; white-space:normal; }
+
+/* Keep the sale summary and its tools in view while the menu fills the column. */
+#posWorkspace.sale-minimized .pos-cart-card { flex:0 0 auto; min-height:0; }
+#posWorkspace.sale-minimized #touchMenu { flex:1 1 0; max-height:none; }
+#posWorkspace.sale-minimized #menuTiles { flex:1 1 0; }
+#saleItems[hidden], #saleToggle[hidden] { display:none; }
+.pos-cart-card > .card-header { flex-wrap:wrap; row-gap:.35rem; }
+#posSaleTools { margin-left:auto; }
+@media (pointer:coarse) {
+  #posSaleTools .btn { min-width:2.5rem; min-height:2.5rem; }
+}
+@media (min-width:768px) and (max-width:899.98px) {
+  /* This breakpoint normally lets the page grow with its contents. */
+  body.pos-page:has(#posWorkspace.sale-minimized) .main { height:100dvh; }
+  body.pos-page:has(#posWorkspace.sale-minimized) .main > main { height:0; }
+  .pos-page-content:has(#posWorkspace.sale-minimized) { height:100%; }
+  #posWorkspace.sale-minimized { flex:1 1 0; min-height:0; overflow:auto; }
+  #posWorkspace.sale-minimized .pos-cart-column { min-height:0; height:100%; }
+}

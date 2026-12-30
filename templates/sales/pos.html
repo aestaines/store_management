@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=10">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=11">{% endblock %}
 {% block topbar_extra %}
   <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
@@ -122,13 +122,17 @@
           <strong><i class="fa-solid fa-basket-shopping me-2 text-primary"></i>Current sale</strong>
           <span class="small text-muted ms-2 me-auto" id="cartItemCount">0 items</span>
           <span id="posSaleTools" class="d-flex gap-2">
+            <button id="saleToggle" class="btn btn-sm btn-outline-primary" type="button" hidden
+                    title="Minimize current sale" aria-label="Minimize current sale" aria-expanded="true" aria-controls="saleItems">
+              <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+            </button>
             {% if config.workspaceRevision and config.canCheckout %}
             <button id="kioskOpen" class="btn btn-sm btn-outline-primary" type="button" title="Kiosk orders and pairing" aria-label="Kiosk orders and pairing"><i class="fa-solid fa-tablet-screen-button"></i></button>
             {% endif %}
             <button id="menuToggle" class="btn btn-sm btn-outline-primary" type="button" title="Featured menu" aria-label="Featured menu" aria-pressed="false" aria-controls="touchMenu"><i class="fa-solid fa-table-cells-large"></i></button>
           </span>
         </div>
-        <div class="card-body p-0 pos-cart-card-body">
+        <div id="saleItems" class="card-body p-0 pos-cart-card-body">
           <div class="table-responsive pos-cart">
             <table class="table table-sm table-sticky align-middle mb-0">
               <thead><tr>
@@ -339,5 +343,5 @@
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=1"></script>
-<script src="{% static 'js/pos.js' %}?v=53"></script>
+<script src="{% static 'js/pos.js' %}?v=54"></script>
 {% endblock %}
