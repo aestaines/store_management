@@ -59,6 +59,9 @@ def dashboard(request, branch, allowed, wh_id):
     shared = request.GET.get("shared") == "1"
     ingredient = request.GET.get("ingredient", "")
     show_cost = store_inventory.report_allowed(request, "stock", "view_cost")
+    if "plan" in request.GET:
+        from .serving_plan import planner
+        return planner(request, menu, locations, location, branch, show_cost)
     rows = []
     totals = dict.fromkeys(STATES, 0)
     users = defaultdict(set)

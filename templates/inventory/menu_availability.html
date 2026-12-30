@@ -8,6 +8,7 @@
 {% if adjust and location %}<a class="btn btn-light" href="{% url 'inventory:adjust' %}?warehouse={{ location.pk }}" title="Adjust stock" aria-label="Adjust stock"><i class="fa-solid fa-sliders"></i></a>{% endif %}
 {% endblock %}
 {% block content %}
+{% if location %}<div class="mb-3"><a href="?menu=1&amp;plan=1&amp;warehouse={{ location.pk }}"><i class="fa-solid fa-calculator me-1"></i>Plan servings across recipes</a></div>{% endif %}
 <section class="card card-body mb-3">
 <form method="get" class="row g-2 align-items-end">
 <input type="hidden" name="menu" value="1">

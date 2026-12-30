@@ -65,6 +65,50 @@ class StoreInventoryTests(TestCase):
             position=self.position, page=self.pages[route], defaults={"is_allowed": True})
         return JobPositionCapability.objects.create(position=self.position, capability=self.caps[route])
 
+    def test_serving_plan_combines_shared_stock_and_options(self):
+        import json
+        from apps.catalog.menu import revision
+        from apps.catalog.models import Product, ProductVariant, RecipeIngredient
+        from apps.inventory.models import StockReservation
+
+        source = self.variant.product
+        groups = [{"name": "Size", "mode": "one", "choices": [{"name": "Large", "price": "0"}]},
+                  {"name": "Extras", "mode": "many", "choices": [{"name": "Cream", "price": "0"}]}]
+        def make(sku, choices):
+            product = Product.objects.create(business_entity=self.business, name=sku, category=source.category,
+                                             base_unit=source.base_unit, made_to_order=True, menu_groups=choices)
+            RecipeIngredient.objects.create(product=product, variant=self.variant, quantity=1)
+            return ProductVariant.objects.create(product=product, sku=sku, selling_price=100)
+
+        tea = make("Tea", [])
+        latte = make("Latte", groups)
+        RecipeIngredient.objects.create(product=latte.product, variant=self.variant, group="Extras",
+                                        choice="Cream", quantity=1)
+        StockReservation.objects.create(warehouse=self.warehouse, variant=self.variant, quantity=1,
+                                        reference_id="PLAN", reference_type="hold")
+        params = dict(menu=1, plan=1, warehouse=self.warehouse.pk)
+        tea_line = json.dumps(dict(id=tea.pk, qty=1))
+        def plan(picks, version=revision(groups)):
+            line = dict(id=latte.pk, qty=1, selection=dict(revision=version, picks=picks))
+            return self.client.get(self.url, dict(params, line=[tea_line, json.dumps(line)]))
+
+        response = plan([[0], [0]])
+        self.assertContains(response, "1 ingredient short")
+        self.assertNotContains(response, "Estimated ingredient cost")
+        self.assertNotContains(response, "PIL-FOREIGN")
+        row, = response.context["result"]["rows"]
+        self.assertEqual((row["available"], row["needed"], row["shortage"]), (2, 3, 1))
+        self.assertEqual(len(row["sources"]), 2)
+        self.grant_report("stock", "view_cost")
+        ready = plan([[0], []])
+        self.assertContains(ready, "Enough stock")
+        self.assertEqual(ready.context["result"]["total"], 10)
+        self.assertIsNone(plan([[], []]).context["result"])
+        self.assertIsNone(plan([[0], []], "stale").context["result"])
+        for line in ("bad", json.dumps(dict(id=tea.pk, qty=-1)), json.dumps(dict(id=self.variant.pk, qty=1))):
+            self.assertIsNone(self.client.get(self.url, dict(params, line=line)).context["result"])
+        self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 3)
+
     def test_menu_availability_by_location(self):
         from apps.catalog.models import Product, ProductVariant, RecipeIngredient
 

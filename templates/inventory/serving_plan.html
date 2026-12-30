@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% load ui static %}
+{% block title %}Serving planner{% endblock %}
+{% block heading %}Serving planner{% endblock %}
+{% block content %}
+<a href="?menu=1{% if location %}&amp;warehouse={{ location.pk }}{% endif %}">← Menu availability</a>
+<section class="card card-body my-3">
+<h2 class="h5">{{ branch.name }} · Planned servings</h2>
+<p>Combine drinks and food to check shared ingredients. This estimate does not reserve or deduct stock.</p>
+{% if error %}<div role="alert" class="alert alert-warning">{{ error }}</div>{% endif %}
+{% if location and options %}
+<form id="serving-plan" method="get">
+<input type="hidden" name="menu" value="1"><input type="hidden" name="plan" value="1">
+<div class="row g-2 align-items-end">
+<label class="col-12 col-md-4">Location<select class="form-select" name="warehouse">{% for wh in locations %}<option value="{{ wh.pk }}"{% if wh.pk == location.pk %} selected{% endif %}>{{ wh.name }}</option>{% endfor %}</select></label>
+<label class="col">Menu item<select class="form-select" id="plan-item">
+{% for item in options %}<option value="{{ item.id }}">{{ item.label }}</option>{% endfor %}</select></label>
+<div class="col-auto"><button type="button" class="btn btn-outline-primary" id="plan-add" title="Add menu item" aria-label="Add menu item"><i class="fa-solid fa-plus"></i></button></div>
+</div>
+<div id="plan-lines" class="my-3"></div>
+<p class="small text-body-secondary" role="status" id="plan-status"></p>
+<div class="d-flex gap-2 align-items-center">
+<button type="submit" class="btn btn-primary" title="Calculate ingredients" aria-label="Calculate ingredients"><i class="fa-solid fa-calculator"></i></button>
+<a href="?menu=1&amp;plan=1&amp;warehouse={{ location.pk }}" class="btn btn-outline-secondary" title="Reset plan" aria-label="Reset plan"><i class="fa-solid fa-rotate-left"></i></a>
+</div>
+</form>
+{{ options|json_script:"plan-options" }}{{ lines|json_script:"plan-saved" }}
+<script src="{% static 'js/serving-plan.js' %}" defer></script>
+{% elif not location %}No active stock location available.{% else %}No active made-to-order items.{% endif %}
+</section>
+{% if result %}
+<section class="card card-body" id="plan-result">
+<h2 class="h5">{{ location.name }} · {{ result.servings }} serving{{ result.servings|pluralize }}
+{% if result.shortages %}<span class="badge text-bg-danger">{{ result.shortages }} ingredient{{ result.shortages|pluralize }} short</span>
+{% else %}<span class="badge text-bg-success">Enough stock</span>{% endif %}</h2>
+<p>Available stock excludes expired lots, quarantine and reservations. A negative balance means existing reservations exceed sellable stock.</p>
+{% if show_cost %}<p>Estimated ingredient cost · <strong>{% if result.total != None %}{% money result.total %}{% else %}Incomplete cost data{% endif %}</strong></p>{% endif %}
+<div class="table-responsive"><table class="table align-middle">
+<thead><tr><th>Ingredient / Usage</th><th>Available</th><th>Needed</th><th>After plan</th>{% if show_cost %}<th>Estimated cost</th>{% endif %}</tr></thead>
+<tbody>{% for row in result.rows %}{% with unit=row.item.product.base_unit.abbreviation %}
+<tr><td><details><summary>{{ row.item.display_name }} · {{ row.item.sku }}</summary>
+{% for variant,choices,count,used in row.sources %}<div class="small my-2">{{ count }} × {{ variant.display_name }} {{ choices }} · {{ used|qty }} {{ unit }}</div>{% endfor %}
+</details></td><td>{{ row.available|qty }} {{ unit }}</td><td>{{ row.needed|qty }} {{ unit }}</td>
+<td>{% if row.shortage %}<span class="badge text-bg-danger">Short {{ row.shortage|qty }} {{ unit }}</span>{% else %}<span class="badge text-bg-success">{{ row.remaining|qty }} {{ unit }} left</span>{% endif %}</td>
+{% if show_cost %}<td>{% if row.cost != None %}{% money row.cost %}{% else %}Unknown{% endif %}</td>{% endif %}</tr>
+{% endwith %}{% endfor %}</tbody></table></div></section>
+{% endif %}
+{% endblock %}
