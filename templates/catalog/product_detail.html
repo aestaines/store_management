@@ -135,11 +135,11 @@
         </form>
         {% elif can_manage %}<form method="post" action="{% url 'catalog:conversion_delete' c.pk %}" class="d-inline" data-confirm="Delete this conversion?">{% csrf_token %}<button class="btn btn-sm btn-outline-danger" type="submit"><i class="fa-solid fa-trash"></i></button></form>{% endif %}</td></tr>
       {% empty %}<tr><td class="text-muted p-3">None. General conversions from the Units page still apply.</td></tr>{% endfor %}</table></div></div>
-  {% if can_inventory and not product.made_to_order %}<div class="col-lg-6"><div class="card h-100"><div class="card-header"><i class="fa-solid fa-boxes-stacked me-1"></i>Stock by location</div>
+  {% if can_inventory and not product.made_to_order %}<div class="col-lg-6"><div class="card h-100"><div class="card-header"><i class="fa-solid fa-boxes-stacked me-1"></i>Stock by location{% if secure_catalog %} · Selected branch{% endif %}</div>
     <table class="table table-sm mb-0">{% for s in stock_rows %}<tr><td>{{ s.warehouse.name }} {% if s.variant.is_default == False %}<span class="text-muted small">({{ s.variant.name }})</span>{% endif %}</td>
       <td>{% if s.batch %}<span class="badge text-bg-light border">{{ s.batch.batch_number }}{% if s.batch.expiry_date %} &middot; exp {{ s.batch.expiry_date|date:"M d, Y" }}{% endif %}</span>{% endif %}</td>
       <td class="text-end fw-semibold">{{ s.quantity|qty }} {{ product.base_unit.abbreviation }}</td></tr>
-      {% empty %}<tr><td class="text-muted p-3">No stock on hand.</td></tr>{% endfor %}</table>
+      {% empty %}<tr><td class="text-muted p-3">No stock on hand{% if secure_catalog %} in this branch. Unit and stock policy checks cover all branches{% endif %}.</td></tr>{% endfor %}</table>
     {% if not secure_catalog or can_movements %}<div class="card-footer bg-transparent"><a class="small text-decoration-none" href="{% url 'inventory:movement_list' %}?q={{ product.name|urlencode }}">View stock movements</a></div>{% endif %}</div></div>{% endif %}
 </div>
 {% endblock %}

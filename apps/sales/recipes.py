@@ -118,6 +118,9 @@ def plan_stock(lines, warehouse, store, exclude_hold=None):
             variants[variant.pk] = variant
             continue
         picks = selected(product, row.get("selection"))
+        # A measured portion may split a pack. Plain whole-unit lines must still be integral.
+        row["whole_units"] = requirements(
+            (part for part in recipes[product.pk] if not part.measure_unit_id), picks)
         for key, per_serving in requirements(recipes[product.pk], picks).items():
             ingredients.add(key)
             amount = per_serving * row["quantity"]
@@ -134,7 +137,8 @@ def plan_stock(lines, warehouse, store, exclude_hold=None):
         for row in lines:
             for key, amount in row["ingredients"].items():
                 unit = variants[key].product.base_unit
-                if amount != stock.q3(amount) or (not unit.allow_decimal and amount != amount.to_integral_value()):
+                plain = row["whole_units"][key] * row["quantity"]
+                if amount != stock.q3(amount) or (not unit.allow_decimal and plain != plain.to_integral_value()):
                     raise stock.StockError(f"Check the recipe quantity for {variants[key].display_name} ({unit.abbreviation}).")
 
     for key in sorted(amounts):

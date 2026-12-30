@@ -49,6 +49,7 @@ def rules(model, deleting=False):
         fields = ("base_unit", "purchase_unit", "selling_unit") if key.endswith("unitofmeasurement") else (model._meta.model_name,)
         checks.extend(("catalog.Product", f, {"is_active": True}, "Reassign active products first.") for f in fields)
         if key.endswith("unitofmeasurement"):
+            checks.append(("catalog.RecipeIngredient", "measure_unit", {}, "Change the unit in linked recipes first."))
             checks.extend(("catalog.UnitConversion", f, {}, "Remove unit conversions first.") for f in ("from_unit", "to_unit"))
     if key in {"stores.store", "stores.warehouse", "catalog.product", "catalog.productvariant"}:
         path = {"stores.store": "warehouse__store", "stores.warehouse": "warehouse",

@@ -361,6 +361,8 @@ class RecipeIngredient(models.Model):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="recipe")
     variant = models.ForeignKey(ProductVariant, on_delete=models.PROTECT, related_name="recipe_uses")
     quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    measure_unit = models.ForeignKey(UnitOfMeasurement, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    measure_amount = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
     group = models.CharField(max_length=40, blank=True)
     choice = models.CharField(max_length=40, blank=True)
 

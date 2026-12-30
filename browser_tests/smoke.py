@@ -579,7 +579,8 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
         from django.template.loader import render_to_string
         data = {"canCost": True, "options": [["Extras", "Shot"]],
                 "ingredients": [{"id": 11, "label": "BEAN · Coffee beans", "unit": "g",
-                                 "decimal": False, "cost": "0.50"}],
+                                 "decimal": False, "cost": "0.50", "base": "11",
+                                 "units": [{"key": "12:1000:1", "label": "mg", "ratio": 1000, "decimal": False}]}],
                 "rows": [{"id": 11, "quantity": "18", "condition": 0}]}
         html = render_to_string("catalog/_recipe.html", {"recipe_editor": data, "product": {"pk": 1}})
         with sync_playwright() as playwright:
@@ -588,6 +589,15 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.set_content(html)
                 page.add_script_tag(path=str(Path(settings.BASE_DIR) / "static/js/recipe.js"))
                 expect(page.locator("#baseCost")).to_contain_text("9.00")
+                amount = page.locator("#ingredientRows [name=amount]").first
+                amount.fill("0.10")
+                self.assertFalse(page.locator("#recipe").evaluate("el => el.checkValidity()"))
+                page.locator("#ingredientRows [name=measure]").first.select_option("12:1000:1")
+                amount.fill("100")
+                expect(page.locator("[data-equivalent]").first).to_contain_text("0.1 g")
+                expect(page.locator("#baseCost")).to_contain_text("0.05")
+                page.locator("#ingredientRows [name=measure]").first.select_option("11")
+                amount.fill("18")
                 page.locator("#addIngredient").click()
                 page.locator("#ingredientRows [list]").last.fill("BEAN · Coffee beans")
                 page.locator("#ingredientRows [name=amount]").last.fill("9")

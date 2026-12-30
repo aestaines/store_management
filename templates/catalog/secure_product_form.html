@@ -10,6 +10,10 @@
         {% csrf_token %}
         <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
         {% if version %}<input type="hidden" name="version" value="{{ version }}">{% endif %}
+        {% if form.unit_lock %}<div class="alert alert-info">
+          <strong>Base unit · {{ form.stock_unit }}</strong> — {{ form.unit_lock }}
+          For partial packs, add a product conversion and choose the smaller unit in the recipe.
+        </div>{% endif %}
         {% include "partials/_form_fields.html" %}
         {% if not variant_form and not conversion_form %}{% include "catalog/_dependent_subcategories.html" %}{% endif %}
         <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check me-1"></i>{% if conversion_form %}Save conversion{% elif barcode_form %}Add barcode{% elif variant_form %}Save variant{% else %}Save product{% endif %}</button>

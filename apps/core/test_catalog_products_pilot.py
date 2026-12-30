@@ -105,6 +105,25 @@ class CatalogProductsPilotTests(TestCase):
         data.update(values)
         return data
 
+    def test_base_unit_correction(self):
+        self.choose(self.owner)
+        grams = UnitOfMeasurement.objects.create(name="Grams", abbreviation="gram", business_entity=self.business)
+        url = self.url("product_edit", self.product)
+        version = self.client.get(url).context["version"]
+        data = self.form_data(base_unit=grams.pk, cost_price="0.03", version=version)
+        self.assertEqual(self.client.post(url, data).status_code, 200)
+        self.assertEqual(self.client.post(url, dict(data, confirm_unit="on")).status_code, 302)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.base_unit, grams)
+        StockLevel.objects.create(warehouse=self.warehouse, variant=self.product.default_variant, quantity=50)
+        page = self.client.get(url)
+        self.assertContains(page, "stock balance")
+        self.assertNotIn("base_unit", page.context["form"].fields)
+        data.update(base_unit=self.unit.pk, version=page.context["version"], confirm_unit="on")
+        self.assertEqual(self.client.post(url, data).status_code, 200)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.base_unit, grams)
+
     def test_recipe_catalog_editor(self):
         self.choose()
         self.grant_action("update")

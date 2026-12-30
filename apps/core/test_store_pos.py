@@ -914,6 +914,46 @@ class StorePosTests(TestCase):
         self.assertEqual(response.json()["url"], self.pos)
         return SuspendedSale.objects.get(pk=response.json()["hold_id"])
 
+    def test_recipe_measured_pack(self):
+        from decimal import Decimal
+        from django.http import QueryDict
+        from apps.catalog import recipes
+        from apps.catalog.models import Product, ProductVariant, UnitOfMeasurement, UnitConversion
+        from apps.inventory.models import StockLevel
+        self.allow("checkout")
+        self.held_access("hold", "resume")
+        drink = self.variant.product
+        drink.made_to_order = True
+        drink.save()
+        def unit(name):
+            return UnitOfMeasurement.objects.create(name=name, abbreviation=name, business_entity=self.business)
+        pc, kg, grams = unit("Pack"), unit("Kilo"), unit("Gram")
+        sugar = Product.objects.create(name="Sugar", category=drink.category, business_entity=self.business, base_unit=pc)
+        variant = ProductVariant.objects.create(product=sugar, sku="SUGAR", cost_price=30, selling_price=45)
+        level = StockLevel.objects.create(warehouse=self.warehouse, variant=variant, quantity=1)
+        UnitConversion.objects.create(product=sugar, from_unit=pc, to_unit=kg, factor=1)
+        UnitConversion.objects.create(product=sugar, from_unit=kg, to_unit=grams, factor=1000)
+        data = QueryDict("", mutable=True)
+        data.update(dict(ingredient=str(variant.pk), condition="0", amount="0.10"))
+        with self.assertRaises(ValueError):
+            recipes.replace(drink, data)
+        data["measure"] = f"{grams.pk}:1000:1"
+        with self.assertRaises(ValueError):
+            recipes.replace(drink, data)
+        data["amount"] = "100"
+        recipes.replace(drink, data)
+        self.assertEqual(drink.recipe.get().quantity, Decimal("0.1"))
+        saved = recipes.editor(drink, True)["rows"][0]
+        self.assertEqual(saved["measure"], data["measure"])
+        self.assertEqual(Decimal(saved["quantity"]), 100)
+        response = self.post("preview", dict(servings=[{"id": self.variant.pk}], items=[]))
+        self.assertEqual(response.json()["servings"][0]["left"], 10)
+        result = self.post("checkout", self.data)
+        self.assertEqual(result.status_code, 200, result.content[:240])
+        level.refresh_from_db()
+        self.assertEqual(level.quantity, Decimal("0.9"))
+        self.assertEqual(Sale.objects.get().items.get().unit_cost, 3)
+
     def test_recipe_required_size_capacity(self):
         from types import SimpleNamespace
         from apps.catalog.menu import revision

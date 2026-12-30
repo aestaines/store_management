@@ -165,7 +165,7 @@ def detail_tools(request, scope, product):
     if not catalog_config.enabled():
         return context
     if overview_visible(request.user, scope):
-        locations = tenant_warehouses(request.user, store=scope.branch_id).filter(
+        locations = tenant_warehouses(request.user, store=scope.branch_id, workspace_business=business).filter(
             store__business_entity_id=business, is_active=True)
         levels = StockLevel.objects.filter(
             Q(batch=None) | Q(batch__variant_id=F("variant_id")), warehouse__in=locations,

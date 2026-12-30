@@ -56,7 +56,7 @@ REVIEWED = {
 }
 
 # Product-level fields, not ownership or lifecycle. On edit, preserve existing
-# units, tracking, tax and identifiers until their dependent workflows are reviewed.
+# tracking, tax and identifiers. Unit corrections require separate checks below.
 EDIT_FIELDS = ("name", "description", "category", "subcategory", "brand", "image", "featured")
 CREATE_FIELDS = EDIT_FIELDS + (
     "base_unit", "purchase_unit", "selling_unit", "tax_type", "is_sc_pwd_20_eligible", "is_bnpc_5_eligible",
@@ -316,7 +316,17 @@ class SecureProductForm(BootstrapFormMixin, forms.ModelForm):
         self.variant = variant
         self.edit_cost = edit_cost
         if self.instance.pk:
+            self.unit_lock = fulfillment.blocker(self.instance) if edit_cost else "Cost editing permission is required."
+            self.stock_unit = self.instance.base_unit
             for field in CREATE_FIELDS:
+                if field == "base_unit" and not self.unit_lock:
+                    self.fields[field].required = False
+                    self.fields[field].help_text = "Correct an unused product only. For recipe portions use a unit conversion."
+                    self.fields["confirm_unit"] = forms.BooleanField(
+                        required=False, label="Confirm base unit correction",
+                        help_text="All variants will use the new unit. Review costs and reorder quantities. "
+                                  "Numeric values are not converted automatically.")
+                    continue
                 if field not in EDIT_FIELDS:
                     self.fields.pop(field, None)
             self.fields.pop("sku")
@@ -375,12 +385,34 @@ class SecureProductForm(BootstrapFormMixin, forms.ModelForm):
         data = super().clean()
         from .services import ConversionError, conversion_factor
         base = data.get("base_unit")
+        if self.instance.pk:
+            if self.unit_lock:
+                if self.data.get("base_unit") not in (None, "", str(self.instance.base_unit_id)):
+                    self.add_error(None, self.unit_lock)
+                return self._clean_category(data)
+            if not base:
+                data["base_unit"] = self.instance.base_unit
+            elif base.pk != self.instance.base_unit_id:
+                if not data.get("confirm_unit"):
+                    self.add_error("confirm_unit", "Confirm the new unit and verify your per-unit cost.")
+                if data.get("cost_price") is None:
+                    self.add_error("cost_price", "Enter the default variant cost for the new unit.")
+                for unit in (self.instance.purchase_unit, self.instance.selling_unit):
+                    if unit:
+                        try:
+                            conversion_factor(unit, base, self.instance)
+                        except ConversionError:
+                            self.add_error("base_unit", f"Add a conversion from {unit} to {base} first.")
+            return self._clean_category(data)
         for name in ("purchase_unit", "selling_unit"):
             if base and data.get(name):
                 try:
                     conversion_factor(data[name], base)
                 except ConversionError:
                     self.add_error(name, "Define a conversion to the base unit first.")
+        return self._clean_category(data)
+
+    def _clean_category(self, data):
         category, subcategory = data.get("category"), data.get("subcategory")
         if data.get("made_to_order"):
             data["track_expiry"] = data["track_batches"] = False
@@ -422,11 +454,14 @@ def _form(request, workspace, product=None):
         variant = None
     else:
         variant = _default_variant(product)
+        if request.method == "POST" and request.POST.get("base_unit") not in (None, "", str(product.base_unit_id)):
+            # Inventory postings lock variants. Check balances only after acquiring the same locks.
+            list(product.variants.select_for_update().order_by("pk").values_list("pk", flat=True))
 
     edit_cost = _allowed(request.user, workspace, _contract("view_cost"), _contract("update_cost"))
     if request.method == "POST" and "cost_price" in request.POST and not edit_cost:
         raise PermissionDenied("Cost editing is not authorized.")
-    fields = CREATE_FIELDS if creating else EDIT_FIELDS
+    fields = CREATE_FIELDS if creating else (*EDIT_FIELDS, "base_unit")
     old = {} if creating else {**audit.snapshot(product, fields), "image": str(product.image)}
     price_fields = ("selling_price", "wholesale_price") + (("cost_price",) if edit_cost else ())
     old_prices = audit.snapshot(variant, price_fields) if variant else {}
@@ -435,6 +470,9 @@ def _form(request, workspace, product=None):
         files=request.FILES or None, instance=product, variant=variant, edit_cost=edit_cost,
     )
     if request.method == "POST" and form.is_valid():
+        if not creating and product.base_unit_id != form.stock_unit.pk:
+            if not request.POST.get("version"):
+                raise PermissionDenied("Reopen this product to correct the unit.")
         try:
             with transaction.atomic():
                 saved = form.save(commit=False)
@@ -508,9 +546,9 @@ def product_edit(request, workspace, pk):
 def _save_recipe(request, workspace, product):
     from . import recipes
     post = request.POST
-    fields = ("variant_id", "quantity", "group", "choice")
+    fields = ("variant_id", "quantity", "group", "choice", "measure_unit_id", "measure_amount")
     allowed = {"csrfmiddlewaretoken", "operation", "version", "workspace_revision",
-               "ingredient", "amount", "condition", "clear_recipe"}
+               "ingredient", "amount", "measure", "condition", "clear_recipe"}
     if not product.made_to_order or set(post) - allowed or post.getlist("operation") != ["recipe"]:
         raise PermissionDenied
     destination = _product_destination(product.pk) + "#recipe"
