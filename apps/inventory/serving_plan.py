@@ -75,7 +75,14 @@ def planner(request, menu, locations, location, branch, show_cost):
             error = "Check the menu items and enter 1–9,999 whole servings per line, up to 30 lines."
         except SaleError as exc:
             error = str(exc)
+    purchase_url = None
+    if result and result["shortages"]:
+        from apps.purchases import planning, serving_orders
+        scope = request.inventory_overview_workspace
+        if planning.allowed(request.user, scope):
+            purchase_url = serving_orders.review_url(scope, location, lines)
     return render(request, "inventory/serving_plan.html", {
+        "purchase_url": purchase_url,
         "branch": branch, "location": location, "locations": locations, "options": options,
         "lines": lines, "result": result, "error": error, "show_cost": show_cost,
     })

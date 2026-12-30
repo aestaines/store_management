@@ -109,6 +109,57 @@ class PurchasingTests(TestCase):
         return url, data
 
     @override_settings(ERP_INVENTORY_OVERVIEW_PILOT_ENABLED=True, ERP_STORE_INVENTORY_ENABLED=True)
+    def test_serving_shortages_create_only_reviewed_supplier_drafts(self):
+        import json
+        from apps.catalog.models import Product, ProductVariant, RecipeIngredient, UnitOfMeasurement, UnitConversion
+
+        source = self.variant.product
+        case = UnitOfMeasurement.objects.create(name="Case", abbreviation="cs", business_entity=self.business)
+        source.purchase_unit = case
+        source.save()
+        UnitConversion.objects.create(product=source, from_unit=case, to_unit=source.base_unit, factor=6)
+        self.vendor.catalog_items.create(variant=self.variant, last_cost=15, lead_time_days=2)
+        menu = Product.objects.create(business_entity=self.business, name="Latte", category=source.category,
+                                      base_unit=source.base_unit, made_to_order=True)
+        latte = ProductVariant.objects.create(product=menu, sku="LATTE", selling_price=100)
+        RecipeIngredient.objects.create(product=menu, variant=self.variant, quantity=1)
+        params = dict(menu=1, plan=1, warehouse=self.warehouse.pk, line=json.dumps(dict(id=latte.pk, qty=10)))
+        self.assertNotContains(self.client.get(self.url, params), "Review purchases for shortages")
+        self.allow("orders")
+        self.allow("orders", "create")
+        self.allow("directory")
+        grant = self.allow("directory", "catalogue")
+        plan = self.client.get(self.url, params)
+        self.assertContains(plan, "Review purchases for shortages")
+        url = plan.context["purchase_url"]
+        self.assertEqual(self.client.get(url + "bad").status_code, 403)
+        review = self.client.get(url)
+        self.assertContains(review, "10 servings")
+        self.assertContains(review, "1 cs = 6 pu")
+        self.assertFalse(PurchaseOrder.objects.exists())
+        row, = review.context["page_obj"]
+        self.assertEqual((row["order"], row["buy"]), (7, 2))
+        data = {"workspace_revision": review.context["revision"], f"line_{row['pk']}": row["offers"][0].token}
+        stock = StockLevel.objects.filter(warehouse=self.warehouse, variant=self.variant)
+        stock.update(quantity=5)
+        changed = self.client.post(url, data)
+        self.assertContains(changed, "plan changed")
+        self.assertFalse(PurchaseOrder.objects.exists())
+        row, = changed.context["page_obj"]
+        self.assertEqual(row["buy"], 1)
+        data[f"line_{row['pk']}"] = row["offers"][0].token
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        po = PurchaseOrder.objects.get()
+        self.assertTrue(po.is_draft)
+        self.assertEqual((po.warehouse, po.supplier, po.total), (self.warehouse, self.vendor, 15))
+        self.assertEqual(po.items.get().unit, case)
+        self.assertEqual(stock.get().quantity, 5)
+        self.assertContains(self.client.post(url, data), "Covered by open orders")
+        self.assertEqual(PurchaseOrder.objects.count(), 1)
+        grant.delete()
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+
+    @override_settings(ERP_INVENTORY_OVERVIEW_PILOT_ENABLED=True, ERP_STORE_INVENTORY_ENABLED=True)
     def test_planning_checks_access_groups_drafts_and_rechecks_open_orders(self):
         from datetime import timedelta
         from django.utils import timezone

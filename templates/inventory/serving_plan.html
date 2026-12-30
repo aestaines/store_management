@@ -33,6 +33,10 @@
 <h2 class="h5">{{ location.name }} · {{ result.servings }} serving{{ result.servings|pluralize }}
 {% if result.shortages %}<span class="badge text-bg-danger">{{ result.shortages }} ingredient{{ result.shortages|pluralize }} short</span>
 {% else %}<span class="badge text-bg-success">Enough stock</span>{% endif %}</h2>
+{% if purchase_url %}
+<div class="mb-3"><a href="{{ purchase_url }}"><i class="fa-solid fa-cart-shopping me-1"></i>Review purchases for shortages</a>
+<small class="d-block text-body-secondary">Check open orders and choose suppliers before creating drafts.</small></div>
+{% endif %}
 <p>Available stock excludes expired lots, quarantine and reservations. A negative balance means existing reservations exceed sellable stock.</p>
 {% if show_cost %}<p>Estimated ingredient cost · <strong>{% if result.total != None %}{% money result.total %}{% else %}Incomplete cost data{% endif %}</strong></p>{% endif %}
 <div class="table-responsive"><table class="table align-middle">

@@ -107,7 +107,7 @@ def prepare(rows, access, location, revision, today):
 
 
 @transaction.atomic
-def create_drafts(request, rows, branch, location, today):
+def create_drafts(request, rows, branch, location, today, *, notes="Inventory replenishment"):
     selected = {k: v for k, v in request.POST.items() if k.startswith("line_") and v}
     if not selected:
         raise services.PurchaseError("Choose a supplier for at least one product.")
@@ -131,15 +131,17 @@ def create_drafts(request, rows, branch, location, today):
             raise services.PurchaseError("Order total exceeds the supported amount.")
         po = services.save_order(user=request.user, branch=branch, supplier=supplier, warehouse=location,
                                  order_date=today, expected_date=max(dates) if all(dates) else None,
-                                 discount_amount=0, tax_rate=0, notes="Inventory replenishment",
+                                 discount_amount=0, tax_rate=0, notes=notes,
                                  lines=lines, request=request)
         created.append(po.number)
     return created
 
 
 def planner(request, scope, access, ctx):
+    serving = "servings" in request.GET
+    filters = {"plan", "location", "page", "per_page", "servings" if serving else "q"}
     if (not allowed(request.user, scope) or request.GET.get("plan") != "1"
-            or set(request.GET) - {"plan", "location", "page", "per_page", "q"}):
+            or set(request.GET) - filters):
         raise PermissionDenied
     locations = access.warehouses.filter(is_active=True).order_by("name", "pk")
     choices = list(locations.values_list("pk", "name"))
@@ -148,7 +150,17 @@ def planner(request, scope, access, ctx):
     today = timezone.localdate()
     query = request.GET.get("q", "").strip()[:100]
     rows = []
-    if location:
+    notes = "Inventory replenishment"
+    if serving:
+        from .serving_orders import shortages
+        from apps.sales.services import SaleError
+        try:
+            rows = shortages(scope, location, request.GET["servings"], ctx)
+        except SaleError as exc:
+            messages.error(request, str(exc))
+            return redirect(ctx["serving_url"])
+        notes = f"Serving plan · {ctx['serving_count']} servings · ingredient shortages"
+    elif location:
         variants = access.variants.filter(is_active=True, product__is_active=True)
         if query:
             variants = variants.filter(Q(sku__icontains=query) | Q(product__name__icontains=query)
@@ -164,7 +176,7 @@ def planner(request, scope, access, ctx):
         if not location:
             raise PermissionDenied
         try:
-            created = create_drafts(request, page, ctx["branch"], location, today)
+            created = create_drafts(request, page, ctx["branch"], location, today, notes=notes)
         except services.PurchaseError as exc:
             messages.error(request, str(exc))
         else:

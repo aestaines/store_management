@@ -48,13 +48,17 @@ def estimate(variant, branch, parts, ingredients, choices):
                 choices=[f"{name} · {value}" for name, value in selected.items()])
 
 
+def active_menu(business_id):
+    return business_variants(ProductVariant.objects.all(), business_id).filter(
+        product__made_to_order=True, product__is_active=True, is_active=True)
+
+
 def dashboard(request, branch, allowed, wh_id):
     locations = allowed.filter(is_active=True).order_by("-is_default", "name", "pk")
     location = locations.filter(pk=wh_id).first() if wh_id else locations.first()
     term = request.GET.get("q", "").strip()[:100]
     state = request.GET.get("state", "")
-    menu = business_variants(ProductVariant.objects.all(), branch.business_entity_id).filter(
-        product__made_to_order=True, product__is_active=True, is_active=True)
+    menu = active_menu(branch.business_entity_id)
     featured = request.GET.get("featured") == "1"
     shared = request.GET.get("shared") == "1"
     ingredient = request.GET.get("ingredient", "")

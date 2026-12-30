@@ -2,12 +2,15 @@
 {% load ui %}
 {% block title %}Plan purchases · {{ branch.name }}{% endblock %}
 {% block heading %}Plan purchases{% endblock %}
-{% block heading_detail %}<p class="mb-0">{{ branch.name }} · Inventory replenishment</p>{% endblock %}
+{% block heading_detail %}<p class="mb-0">{{ branch.name }} · {% if serving_url %}Serving plan{% else %}Inventory replenishment{% endif %}</p>{% endblock %}
 {% block heading_actions %}
 <a class="btn btn-light btn-sm" href="{% url 'inventory:overview' %}?monitor=order{% if location %}&amp;warehouse={{ location.pk }}{% endif %}">Reorder list</a>
 <a class="btn btn-light btn-sm" href="{% url 'purchases:order_list' %}?delivery=open{% if location %}&amp;location={{ location.pk }}{% endif %}">Outstanding deliveries</a>
 {% endblock %}
 {% block content %}
+{% if serving_url %}
+<a href="{{ serving_url }}" class="d-inline-block mb-3">← Back to serving planner</a>
+{% else %}
 <form method="get" class="row g-2 mb-3 align-items-end">
   <input type="hidden" name="plan" value="1">
   <label class="col-12 col-md-4">Deliver to
@@ -19,25 +22,27 @@
   <label class="col-12 col-md-4">Product or SKU<input class="form-control" type="search" name="q" value="{{ q }}" maxlength="100"></label>
   <div class="col-auto"><button class="btn btn-primary">Review stock</button></div>
 </form>
+{% endif %}
 {% if location %}
 <section class="card card-body">
-  <h2 class="h5">{{ location.name }} · {{ page_obj.paginator.count }} reorder candidates</h2>
+  <h2 class="h5">{{ location.name }} · {% if serving_url %}{{ serving_count }} serving{{ serving_count|pluralize }} · {{ page_obj.paginator.count }} ingredient shortage{{ page_obj.paginator.count|pluralize }}{% else %}{{ page_obj.paginator.count }} reorder candidates{% endif %}</h2>
   <p class="small text-body-secondary">Planned includes drafts and orders awaiting approval. Incoming counts only unreceived quantities on approved or partially received orders. Both reduce the suggested purchase.</p>
   <form method="post" id="planned-orders">
     {% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}">
     <div class="table-responsive">
       <table class="table align-middle">
-        <thead><tr><th>Product / base unit</th><th>Available</th><th>Needed</th><th>Planned</th><th>Incoming</th><th>Buy</th><th>Supplier · cost per purchase unit</th></tr></thead>
+        <thead><tr><th>Product / base unit</th><th>Available</th><th>{% if serving_url %}Shortage{% else %}Needed{% endif %}</th><th>Planned</th><th>Incoming</th><th>Buy</th><th>Supplier · cost per purchase unit</th></tr></thead>
         <tbody>
         {% for row in page_obj %}
           <tr>
             <td>{{ row.variant.display_name }}<div class="small text-body-secondary">{{ row.variant.sku }} · {{ row.variant.product.base_unit.abbreviation }}</div>
+            {% if serving_url %}<div class="small">Recipe demand · {{ row.demand|qty }} {{ row.variant.product.base_unit.abbreviation }}</div>{% endif %}
             {% if row.lines %}<details><summary class="small">Open orders</summary>
               {% for line in row.lines %}<div class="small"><a href="{% url 'purchases:order_detail' line.purchase_order_id %}">{{ line.purchase_order }}</a> · {{ line.purchase_order.get_status_display }} · {{ line.remaining_quantity|qty }} {{ line.unit.abbreviation }} left</div>{% endfor %}
             </details>{% endif %}</td>
             <td>{{ row.available|qty }}</td><td>{{ row.order|qty }}</td>
             <td>{{ row.planned|qty }}</td><td>{{ row.incoming|qty }}</td>
-            <td class="fw-semibold">{% if row.buy %}{{ row.buy|qty }} {{ row.unit.abbreviation }}{% else %}—{% endif %}</td>
+            <td class="fw-semibold">{% if row.buy %}{{ row.buy|qty }} {{ row.unit.abbreviation }}{% if serving_url and row.unit.pk != row.variant.product.base_unit_id %}<div class="small fw-normal">1 {{ row.unit.abbreviation }} = {{ row.factor|floatformat:"-6" }} {{ row.variant.product.base_unit.abbreviation }}</div>{% endif %}{% else %}—{% endif %}</td>
             <td>{% if row.reason %}<span class="small text-body-secondary">{{ row.reason }}</span>{% else %}
               <select style="min-width:15rem" class="form-select" name="line_{{ row.pk }}" aria-label="Supplier for {{ row.variant.sku }}">
                 <option value="">Skip this item</option>
@@ -45,7 +50,7 @@
               </select>
             {% endif %}</td>
           </tr>
-        {% empty %}<tr><td colspan="7" class="text-center py-4">No matching products need replenishment.</td></tr>{% endfor %}
+        {% empty %}<tr><td colspan="7" class="text-center py-4">{% if serving_url %}Available stock now covers this plan. No purchase needed.{% else %}No matching products need replenishment.{% endif %}</td></tr>{% endfor %}
         </tbody>
       </table>
     </div>
