@@ -64,6 +64,7 @@ class ShiftEvent(models.Model):
 
 
 class Sale(TimeStampedModel):
+    dining = models.CharField(max_length=10, blank=True, default="", choices=[("here", "Dine-in"), ("away", "Takeout")])
     shift = models.ForeignKey(CashierShift, on_delete=models.PROTECT, null=True, blank=True)
     class Status(models.TextChoices):
         COMPLETED = "completed", "Completed"
@@ -866,3 +867,24 @@ class IngredientUsage(models.Model):
     movement = models.OneToOneField("inventory.StockMovement", on_delete=models.PROTECT)
     quantity = models.DecimalField(max_digits=14, decimal_places=3)
     unit_cost = models.DecimalField(max_digits=14, decimal_places=4)
+
+
+class KioskDevice(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    pairing_code = models.CharField(max_length=10, unique=True, null=True)
+    warehouse = models.ForeignKey("stores.Warehouse", null=True, on_delete=models.PROTECT)
+    operator = models.ForeignKey(USER, null=True, on_delete=models.PROTECT)
+    expires_at = models.DateTimeField(db_index=True)
+
+
+class KioskOrder(models.Model):
+    device = models.ForeignKey(KioskDevice, on_delete=models.PROTECT)
+    reference = models.CharField(max_length=10, unique=True)
+    request_id = models.UUIDField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    dining = models.CharField(max_length=10)
+    items = models.JSONField()
+    sale = models.OneToOneField(Sale, null=True, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["device", "request_id"], name="kiosk_request_once")]

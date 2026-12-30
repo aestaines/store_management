@@ -1033,6 +1033,43 @@ class StorePosTests(TestCase):
         self.assertEqual(menu().summary[-1][1], 1)
         self.assertEqual(menu("ingredients").rows, [])
 
+    def test_kiosk_pair_submit_retrieve_pay_once(self):
+        from django.test import Client
+        from apps.sales.models import KitchenTicket, KioskOrder
+        self.allow("checkout")
+        self.held_access("hold", "resume")
+        url = reverse("sales:kiosk")
+        guest = Client()
+        data = dict(key=str(uuid4()), dining="away", items=self.data["items"])
+        pair = guest.get(url).context["pair"]
+        submit = lambda: guest.post(url, data, content_type="application/json")
+        self.assertEqual(submit().status_code, 403)
+        self.assertEqual(self.post("preview", dict(kiosk="pair", code=pair)).status_code, 200)
+        self.assertEqual(self.post("preview", dict(kiosk="pair", code=pair)).status_code, 400)
+        product = self.variant.product
+        product.featured = False
+        product.made_to_order = True
+        product.save()
+        self.assertEqual(submit().status_code, 400)
+        product.featured = True
+        product.save()
+        self.assertContains(guest.get(url), product.name)
+        ref = submit().json()["reference"]
+        self.assertRegex(ref, r"^[0-9]{8}$")
+        self.assertEqual(submit().json()["reference"], ref)
+        self.assertFalse(Sale.objects.exists())
+        self.assertFalse(KitchenTicket.objects.exists())
+        self.assertEqual(self.post("preview", dict(kiosk="load", code=ref)).json()["dining"], "away")
+        sale = dict(self.data, dining="away", kiosk_reference=ref)
+        self.assertEqual(self.post("checkout", dict(sale, dining="here")).status_code, 400)
+        self.assertEqual(self.post("checkout", dict(sale, payments=[])).status_code, 400)
+        self.assertIsNone(KioskOrder.objects.get().sale_id)
+        self.assertEqual(self.post("checkout", sale).status_code, 200)
+        self.assertTrue(self.post("checkout", sale).json()["duplicate"])
+        self.assertEqual(self.post("checkout", dict(sale, key=str(uuid4()))).status_code, 400)
+        self.assertEqual(KitchenTicket.objects.get().sale.dining, "away")
+        self.assertEqual(KioskOrder.objects.get().sale, Sale.objects.get())
+
     def test_kitchen_paid_order(self):
         from apps.sales.models import KitchenTicket
         self.allow("checkout")

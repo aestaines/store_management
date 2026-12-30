@@ -27,7 +27,7 @@
       const ready = order.status === 'ready';
       return `<article class="card ticket ${order.status}" data-id="${order.id}" data-version="${order.version}">
         <header><strong>${esc(order.number)}</strong><span>${labels[order.status]}</span></header>
-        <div class="ticket-meta">${time(order.created)} · ${order.done} of ${order.lines.length} lines prepared</div>
+        <div class="ticket-meta">${order.dining ? esc(order.dining) + " · " : ""}${time(order.created)} · ${order.done} of ${order.lines.length} lines prepared</div>
         ${order.lines.map(line => `<button class="dish" id="dish${line.id}" data-line="${line.id}"
             aria-pressed="${line.prepared}" ${data.prepare ? '' : 'disabled'}>
             <span class="check" aria-hidden="true">${line.prepared ? '✓' : ''}</span>

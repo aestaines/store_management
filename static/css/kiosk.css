@@ -1,0 +1,52 @@
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+:root { color-scheme:light dark; --bg:#f6f5fa; --panel:white; --text:#221c32; --muted:#645d74; --line:#dedbe7; --accent:#6830cf; --soft:#ebe2ff }
+@media(prefers-color-scheme:dark) {
+  :root { --bg:#151418; --panel:#242328; --text:#faf8ff; --muted:#c7c3d4; --line:#49454f; --soft:#42345e }
+}
+body { margin:0; background:var(--bg); color:var(--text); font:1rem/1.5 system-ui,sans-serif }
+header, footer, nav, #modes { display:flex; align-items:center; gap:.6rem }
+header { justify-content:space-between; background:var(--panel); padding:.9rem 4vw; border-bottom:1px solid var(--line) }
+header strong { font-size:1.25rem }
+button,input { font:inherit; color:inherit; border:1px solid var(--line); background:var(--panel); border-radius:14px; padding:.7rem 1rem }
+button { cursor:pointer; font-weight:650; min-height:48px; touch-action:manipulation }
+button:hover,button:focus-visible { outline:2px solid #a982ff }
+button:disabled { opacity:.55; cursor:default }
+.primary, button[aria-pressed=true] { background:var(--accent); color:white; border-color:transparent }
+.center { min-height:100dvh; display:grid; place-items:center; text-align:center; padding:5vw }
+.center div { max-width:640px }
+.code { display:block; margin:2rem auto; background:var(--soft); border-radius:20px; font-size:clamp(2rem,8vw,4.2rem); letter-spacing:.08em; padding:.4em }
+small { font-weight:800; letter-spacing:.13em; color:var(--muted) }
+h1,h2 { margin:.3rem 0 1.2rem; line-height:1.15; letter-spacing:-.035em }
+h1 { font-size:clamp(1.9rem,3.3vw,3rem) }
+p { color:var(--muted); font-size:.94rem }
+#shop { display:grid; grid-template-columns:minmax(0,1fr) minmax(330px,30%); gap:2rem; padding:2rem 4vw; max-width:1720px; margin:auto }
+nav { overflow:auto; padding:.25rem; margin-bottom:1rem }
+nav button { white-space:nowrap; border-radius:32px }
+#tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(165px,100%),1fr)); gap:1rem }
+#tiles button { display:flex; flex-direction:column; gap:.55rem; align-items:stretch; padding:.65rem; text-align:left; overflow-wrap:anywhere }
+#tiles img,#tiles span { width:100%; aspect-ratio:5/4; object-fit:cover; background:var(--soft); border-radius:10px; display:grid; place-items:center; font-size:3rem }
+#tiles b { margin-top:auto; color:var(--muted) }
+aside,dialog { background:var(--panel); color:inherit; border:1px solid var(--line); border-radius:22px; padding:1.2rem }
+aside { position:sticky; top:1rem; align-self:start; max-height:95dvh; overflow:auto }
+#send,#modes button { width:100% }
+article { padding:1rem 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere }
+article p { margin:.2rem 0 .6rem }
+footer strong { margin-left:auto }
+#total { font-weight:750; color:var(--text); font-size:1.12rem }
+#error { color:light-dark(#a33717,#ffad96) }
+dialog { width:min(92vw,470px) }
+dialog::backdrop { background:#141020aa }
+fieldset { margin:0 0 1rem; border:1px solid var(--line); border-radius:12px }
+legend { font-weight:650 }
+label { display:flex; gap:.6rem; align-items:center; padding:.6rem 0 }
+label input { width:22px; height:22px; accent-color:var(--accent) }
+input[placeholder] { width:100% }
+dialog footer { justify-content:flex-end; margin-top:1rem }
+@media(max-width:800px) {
+  #shop { display:block; padding:1rem 3vw }
+  aside { position:static; max-height:none; margin-top:1rem }
+  #tiles { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.55rem }
+  #cartJump { position:sticky; bottom:.5rem; width:100%; margin-top:1rem }
+}
+@media(min-width:801px) { #cartJump { display:none } }

@@ -916,6 +916,57 @@
 
   let key = uuid();                 // one key per sale: sending it twice can never charge twice
   let cart = [];
+  let kioskReference = '';
+  const kioskDialog = $('kioskDialog');
+  if ($('kioskOpen')) {
+    $('kioskOpen').onclick = () => {
+      $('kioskCode').value = '';
+      $('kioskMessage').textContent = '';
+      kioskDialog.showModal();
+      $('kioskCode').focus();
+    };
+    $('kioskCancel').onclick = () => kioskDialog.close();
+    $('kioskForm').onsubmit = async event => {
+      event.preventDefault();
+      if (busy || !activeTerminal || shiftBlocked()) return;
+      const action = event.submitter?.value || 'load';
+      const message = $('kioskMessage');
+      if (action === 'load' && (cart.length || holdId)) {
+        message.textContent = 'Finish or clear this sale before loading a kiosk order.';
+        return;
+      }
+      const code = $('kioskCode').value.trim().toUpperCase();
+      busy = true;
+      message.textContent = 'Checking…';
+      try {
+        const result = await post(cfg.urls.preview, {kiosk:action, code});
+        if (!result.ok) {
+          message.textContent = result.data.error || 'Unable to verify this code.';
+          return;
+        }
+        if (action === 'pair') {
+          message.textContent = 'Device paired for 12 hours. The kiosk will refresh automatically.';
+          $('kioskCode').value = '';
+          return;
+        }
+        if (cart.length || !activeTerminal || !kioskDialog.open) return;
+        const items = result.data.items.map(item => normalise(item, item.quantity));
+        resetCart();
+        cart = items;
+        kioskReference = result.data.reference;
+        $('dining').value = result.data.dining;
+        $('priceType').value = 'retail';
+        kioskDialog.close();
+        setCheckoutOpen(true);
+      } catch {
+        message.textContent = 'Could not reach the server. Please retry.';
+      } finally {
+        busy = false;
+        render();
+      }
+    };
+  }
+
   let customer = cfg.initial.customer;
   let holdId = cfg.initial.hold_id;
   let busy = false;
@@ -1055,7 +1106,7 @@
     label.textContent = text + (dialog && limit ? ' · ' + limit : '');
     label.title = limit;
     label.dataset.level = !info || count === 0 ? 'empty' : count === null ? 'neutral' : count <= 3 ? 'low' : 'ok';
-    if (control) control.disabled = !info || count === 0;
+    if (control) control.disabled = !info || count === 0 || (cartRow && !!kioskReference);
   }
 
   async function refreshServings(version) {
@@ -1155,6 +1206,7 @@
         tax: i.tax,
         madeToOrder: !!i.made_to_order,
         recipe: !!i.has_recipe,
+        featured: !!i.featured,
         available: parseFloat(i.available) || 0,
 
         // Promotion information from the backend.
@@ -1173,6 +1225,7 @@
   }
 
   function addItem(item) {
+    if (kioskReference) return flash('Clear this kiosk order before adding other products.', false);
     if (item.menu_groups?.length && !item.selection) return configureOrder(item);
     const found = cart.find(l => l.id === item.id && orderKey(l.selection) === orderKey(item.selection));
     if (found) found.quantity = r2(found.quantity + 1); else cart.push(normalise(item, 1));
@@ -1264,6 +1317,10 @@
 
 
   function render(skipPreview = false) {
+    const featured = cart.some(l => l.featured);
+    $('diningBox').hidden = !featured;
+    if (!featured) $('dining').value = '';
+    $('diningLabel').textContent = kioskReference ? 'Kiosk ' + kioskReference : 'Order type';
     if (!skipPreview) schedulePreview();
     const c = compute();
     const body = $('cartBody'); body.innerHTML = '';
@@ -1330,6 +1387,7 @@
         status.textContent = '';
         watchServings(status, l, tr.querySelector('[data-d="1"]'), 'cart', l.selection);
       }
+      if (kioskReference) tr.querySelectorAll('input,[data-d],.text-danger').forEach(el => el.disabled = true);
       body.appendChild(tr);
     });
     queueServings();
@@ -1647,7 +1705,8 @@
     const checkoutPanel = $('posCheckoutPanel');
     checkoutPanel.classList.toggle('is-empty', !hasItems);
     checkoutPanel.querySelectorAll('input, select, textarea, button').forEach(control => {
-      control.disabled = !hasItems || (control.id === 'discType' || control.id === 'discValue') && !cfg.canDiscount;
+      const kioskLocked = kioskReference && ['dining', 'priceType', 'holdLabel', 'holdBtn'].includes(control.id);
+      control.disabled = !hasItems || !!kioskLocked || (control.id === 'discType' || control.id === 'discValue') && !cfg.canDiscount;
     });
     $('chargeBtn').disabled = !$('invoiceAlert').hidden || shiftBlocked() || cfg.canCheckout === false || needsPricing() || !hasItems || busy || !f.valid || pays.some(p => p.proof_uploading);
   }
@@ -1824,7 +1883,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
 
   // --------------------------------------------------------------- actions
   function payload() {
-    return { key: key, hold_id: holdId, hold_version: cfg.initial.hold_version, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
+    return { key: key, dining: $('dining').value, kiosk_reference: kioskReference, hold_id: holdId, hold_version: cfg.initial.hold_version, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
              discount_type: $('discType').value, discount_value: $('discValue').value || 0, label: $('holdLabel').value,
              items: cart.map(cartLine),
              payments: pays
@@ -1957,6 +2016,8 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   function showError(msg) { const el = $('posError'); el.textContent = msg; el.classList.toggle('d-none', !msg); }
 
   function resetCart() {
+    kioskReference = '';
+    $('dining').value = '';
     cart = []; customer = null;
     pays.forEach(resetPaymentProof);
     pays = [{
@@ -2134,6 +2195,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   });
   $('holdBtn').addEventListener('click', async function () {
     if (busy || cfg.canHold === false) return;
+    if (kioskReference) return showError('Kiosk orders are already saved. Clear the cart to retrieve this order later.');
     if (!cart.length) return showError('The cart is empty.');
     busy = true;
     $('holdBtn').disabled = $('chargeBtn').disabled = true;

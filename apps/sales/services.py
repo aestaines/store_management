@@ -639,6 +639,8 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
     from .shifts import checkout_shift
     shift = checkout_shift(store, terminal, user, request)
     _lock_fulfillment(lines)
+    from .kiosk import checkout_order
+    dining, kiosk_order = checkout_order(request, lines, warehouse, price_type, hold_id)
     if warehouse.store_id != store.pk or not warehouse.is_active:
         raise SaleError("This sales location is not available.")
     
@@ -705,6 +707,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         hold = SuspendedSale.objects.select_for_update().filter(pk=hold_id, store=store).first()
 
     sale = Sale.objects.create(
+        dining=dining,
         shift=shift, store=store, terminal=terminal, warehouse=warehouse, cashier=user, customer=customer, price_type=price_type,
         prices_include_tax=store.prices_include_tax,
         
@@ -808,6 +811,9 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
     audit.record(Action.SALE, "sales", request=request, user=user, instance=sale,
                  new={"total": sale.total, "items": len(prepared), "payments": [r["method"] for r in rows]},
                  message=f"Sale {sale.number} completed ({sale.total:,.2f})")
+    if kiosk_order:
+        kiosk_order.sale = sale
+        kiosk_order.save(update_fields=["sale"])
     if any(p["product"].made_to_order for p in prepared):
         KitchenTicket.objects.create(sale=sale)
     return sale

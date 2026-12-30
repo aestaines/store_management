@@ -122,6 +122,9 @@
           <strong><i class="fa-solid fa-basket-shopping me-2 text-primary"></i>Current sale</strong>
           <span class="small text-muted ms-2 me-auto" id="cartItemCount">0 items</span>
           <span id="posSaleTools" class="d-flex gap-2">
+            {% if config.workspaceRevision and config.canCheckout %}
+            <button id="kioskOpen" class="btn btn-sm btn-outline-primary" type="button" title="Kiosk orders and pairing" aria-label="Kiosk orders and pairing"><i class="fa-solid fa-tablet-screen-button"></i></button>
+            {% endif %}
             <button id="menuToggle" class="btn btn-sm btn-outline-primary" type="button" title="Featured menu" aria-label="Featured menu" aria-pressed="false" aria-controls="touchMenu"><i class="fa-solid fa-table-cells-large"></i></button>
           </span>
         </div>
@@ -147,6 +150,10 @@
         </div>
         <div class="card-body p-3">
           {% if restricted_workspace and not config.canCustomer %}<div class="small text-muted mb-2">Walk-in sale · {{ store.name }}</div>{% endif %}
+          <div id="diningBox" class="mb-2" hidden>
+            <label class="form-label small" for="dining" id="diningLabel">Order type</label>
+            <select id="dining" class="form-select form-select-sm"><option value="">Standard sale</option><option value="here">Dine-in</option><option value="away">Takeout</option></select>
+          </div>
           <div class="mb-2 position-relative{% if restricted_workspace and not config.canCustomer %} d-none{% endif %}">
             <label class="form-label small mb-1" for="custSearch">Customer</label>
             <div id="custSelected" class="alert alert-info py-2 d-none d-flex justify-content-between align-items-center mb-1"><span></span>
@@ -313,9 +320,24 @@
     <div role="alert" class="text-danger small mt-2" id="shiftError"></div>
   </div>
 </dialog>
+<dialog id="kioskDialog" class="rounded-4 border bg-body text-body p-4" style="width:min(92vw,430px)">
+  <form id="kioskForm">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <h2 class="h5 mb-0">Kiosk orders</h2>
+      <button type="button" id="kioskCancel" aria-label="Close" class="btn-close"></button>
+    </div>
+    <label for="kioskCode" class="form-label">Customer order number or device code</label>
+    <input id="kioskCode" required maxlength="8" autocomplete="off" class="form-control text-uppercase mb-2">
+    <button class="btn btn-primary w-100" type="submit" value="load" data-keep-label>Load order</button>
+    <hr>
+    <p class="small">On the store kiosk, open <strong>{{ request.get_host }}{% url 'sales:kiosk' %}</strong> in a signed-out browser. Enter the code displayed on that device above.</p>
+    <button class="btn btn-outline-secondary" type="submit" value="pair" data-keep-label>Pair device</button>
+    <p id="kioskMessage" role="status" class="mt-2"></p>
+  </form>
+</dialog>
 {{ config|json_script:"pos-config" }}
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=1"></script>
-<script src="{% static 'js/pos.js' %}?v=51"></script>
+<script src="{% static 'js/pos.js' %}?v=52"></script>
 {% endblock %}

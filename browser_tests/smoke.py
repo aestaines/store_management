@@ -641,6 +641,38 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(page.locator("#tickets")).to_contain_text("No active orders")
             browser.close()
 
+    def test_kiosk_featured_menu(self):
+        from django.template.loader import render_to_string
+        root = Path(settings.BASE_DIR)
+        menu = [{"name": "Iced latte", "price": "80", "category": "Coffee", "id": 1,
+                 "groups": [{"name": "Size", "mode": "one", "choices": [{"name": "Large", "price": "15"}]}],
+                 "revision": "abc", "image": ""}]
+        html = render_to_string("sales/kiosk.html", {
+            "menu": menu, "key": "demo", "csrf_token": "demo", "store": {"name": "Cafe", "currency_symbol": "₱"}})
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            for width in (390, 1024):
+                with self.traced_page(browser, "kiosk", width, 800) as page:
+                    url = self.live_server_url + reverse("sales:kiosk")
+                    page.route(url, lambda r: r.fulfill(json={"reference": "12345678"}) if r.request.method == "POST"
+                               else r.fulfill(content_type="text/html", body=html))
+                    for file in ("css/kiosk.css", "js/kiosk.js"):
+                        page.route("**/" + file, lambda r: r.fulfill(path=str(root / "static" / r.request.url.split("/static/")[-1])))
+                    page.goto(url)
+                    page.locator("#tiles button").click()
+                    page.locator("#choices label").click()
+                    page.locator("#choices .primary").click()
+                    expect(page.locator("#send")).to_be_disabled()
+                    page.locator("[data-mode=here]").click()
+                    page.get_by_role("button", name="Add one Iced latte").click()
+                    expect(page.locator("#total")).to_contain_text("190.00")
+                    self.assertLessEqual(page.evaluate("document.body.scrollWidth"), width)
+                    with page.expect_request(lambda r: r.method == "POST") as submitted:
+                        page.locator("#send").click()
+                    self.assertEqual(submitted.value.post_data_json["items"][0]["selection"]["picks"], [[0]])
+                    expect(page.locator("#reference")).to_have_text("12345678")
+            browser.close()
+
     def test_touch_order_and_promotion_picker(self):
         from django.template import Context, Template
         root = Path(settings.BASE_DIR)
@@ -690,6 +722,8 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         }
                         if (url === 'preview') {
                             const body = JSON.parse(options.body);
+                            if (body.kiosk === 'load') data = {ok:true,reference:'12345678',dining:'away',
+                                items:[{id:3,name:'Mocha',price:75,unit:'cup',quantity:2,featured:true,made_to_order:true}]};
                             if (body.servings) data.servings = body.servings.map(({selection}) => ({
                                 left:selection?.picks[1]?.length ? 2 : selection?.picks[0]?.[0] === 1 ? 0 : 5,
                                 limited_by:'Beans'
@@ -700,6 +734,16 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 }""")
                 for name in ("app.js", "receipt-printer.js", "pos.js"):
                     page.add_script_tag(path=str(root / "static/js" / name))
+                page.locator("#kioskOpen").click()
+                page.locator("#kioskCode").fill("12345678")
+                page.locator("#kioskForm [value=load]").click()
+                expect(page.locator("#dining")).to_have_value("away")
+                expect(page.locator("#dining")).to_be_disabled()
+                expect(page.locator("#cartBody")).to_contain_text("Mocha")
+                expect(page.locator("#cartBody input")).to_be_disabled()
+                page.evaluate("window.aesConfirm = async () => true")
+                page.locator("#clearBtn").click()
+                expect(page.locator("#diningBox")).to_be_hidden()
                 page.locator("#menuToggle").click()
                 expect(page.locator("#menuTiles button").nth(1)).to_be_disabled()
                 expect(page.locator("#posCheckoutPanel")).to_be_hidden()

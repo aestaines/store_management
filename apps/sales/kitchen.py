@@ -111,7 +111,7 @@ def queue(request, pk=None):
             status = "ready" if done == len(lines) else "preparing" if done else "waiting"
             order = {"number": ticket.number, "status": status}
             if not display:
-                order.update(id=ticket.pk, version=ticket.version, created=ticket.sale.created_at,
+                order.update(dining=ticket.sale.get_dining_display(), id=ticket.pk, version=ticket.version, created=ticket.sale.created_at,
                              done=done, lines=[dict(id=i.pk, name=i.product_name, options=i.customization,
                                                    quantity=format(i.returnable_quantity, "f").rstrip("0").rstrip("."),
                                                    unit=i.unit, prepared=bool(i.prepared_at)) for i in lines])

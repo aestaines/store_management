@@ -1,0 +1,25 @@
+{% load static %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Order here · {{ store.name|default:"AESBizNiz" }}</title>
+<link rel="stylesheet" href="{% static 'css/kiosk.css' %}">
+{% if pair %}<meta http-equiv="refresh" content="8">{% endif %}</head>
+<body>
+{% if pair %}
+<main class="center"><div><small>AESBizNiz · SELF ORDER</small><h1>Connect this kiosk</h1>
+<p>On the cashier POS, open Kiosk → Pair device and enter this code.</p><strong class="code">{{ pair }}</strong>
+<p>Keep this screen open. The code changes after five minutes.</p></div></main>
+{% else %}
+<header><strong>{{ store.name }}</strong><button id="reset">Start over</button></header>
+<main id="shop" data-key="{{ key }}" data-currency="{{ store.currency_symbol }}">
+<section><small>SELF ORDER · PAY AT THE COUNTER</small><h1>What would you like?</h1>
+<nav id="categories" aria-label="Categories"></nav><div id="tiles"></div><button class="primary" id="cartJump">Review order</button></section>
+<aside><h2>Your order</h2><div id="modes"><button data-mode="here">Dine-in</button><button data-mode="away">Takeout</button></div>
+<div id="lines"></div><p id="total"></p><p>Final prices, discounts and availability are confirmed by the cashier.</p>
+{% csrf_token %}<button id="send" class="primary">Get order number</button><p id="error" role="alert"></p></aside>
+</main>
+<dialog id="options"><form id="choices"><h2></h2><div></div><footer><button type="button" id="cancel">Cancel</button><button class="primary">Add to order</button></footer></form></dialog>
+<main class="center" hidden id="success"><div><small>ORDER SENT · PAYMENT DUE</small><h1>Show this number to the cashier</h1>
+<strong class="code" id="reference"></strong><p>Pay at the counter to start preparation. Your order number is valid for two hours.</p>
+<button class="primary" id="next">Next customer</button></div></main>
+{{ menu|json_script:"menu-data" }}<script src="{% static 'js/kiosk.js' %}"></script>
+{% endif %}</body></html>

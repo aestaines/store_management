@@ -1,0 +1,179 @@
+"""Anonymous paired menu. Only the regular POS checkout can turn a request into a sale."""
+import json
+import secrets
+import uuid
+from datetime import timedelta
+from types import SimpleNamespace
+
+from django.core.exceptions import PermissionDenied
+from django.db import IntegrityError, transaction
+from django.db.models import Q
+from django.http import JsonResponse
+from django.shortcuts import render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
+
+from apps.catalog.business_scope import business_variants
+from apps.catalog.menu import revision
+from apps.core import store_pos
+from .models import KioskDevice, KioskOrder
+from .services import SaleError, merge_lines, prepare_lines
+from .recipes import plan_stock
+from apps.inventory.services import StockError
+
+MODES = ("here", "away")
+
+
+def code():
+    return "".join(secrets.choice("23456789ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(8))
+
+
+def featured(warehouse):
+    from .views import _load_variants
+    return business_variants(_load_variants(), warehouse.store.business_entity_id).filter(
+        Q(product__made_to_order=True) | Q(stock_levels__warehouse=warehouse),
+        product__featured=True, product__is_active=True, is_active=True,
+    ).distinct()
+
+
+def checked(items, warehouse):
+    if not isinstance(items, list) or not 1 <= len(items) <= 40:
+        raise SaleError("Choose between 1 and 40 items.")
+    for row in items:
+        if (not isinstance(row, dict) or type(row.get("variant_id")) is not int
+                or not 0 < row["variant_id"] < 2**63 or type(row.get("quantity")) is not int
+                or not 1 <= row["quantity"] <= 99 or set(row) - {"variant_id", "quantity", "selection"}):
+            raise SaleError("Check your order quantities.")
+    variants = featured(warehouse).filter(pk__in=[r["variant_id"] for r in items]).in_bulk()
+    if any(r["variant_id"] not in variants for r in items):
+        raise SaleError("An item is no longer on this menu. Refresh and try again.")
+    lines = [dict(variant=variants[r["variant_id"]], quantity=r["quantity"], selection=r.get("selection"))
+             for r in items]
+    if len(merge_lines(lines)) != len(lines):
+        raise SaleError("Combine matching items first.")
+    return lines
+
+
+def pending(reference, warehouse, lock=False):
+    orders = KioskOrder.objects.select_for_update() if lock else KioskOrder.objects
+    order = orders.filter(reference=str(reference), device__warehouse=warehouse, sale=None,
+                          created_at__gte=timezone.now() - timedelta(hours=2)).first()
+    if not order:
+        raise SaleError("Order not found, already paid or expired. Check the number and branch.")
+    return order
+
+
+def cashier(request, data, warehouse):
+    from .views import get_owned_terminal, variant_json
+    if not hasattr(request, "pos_revision") or not store_pos.permitted(
+            request.user, request.shift_workspace, (store_pos.OPEN, store_pos.CHECKOUT)):
+        raise PermissionDenied
+    terminal, error = get_owned_terminal(request, warehouse.store)
+    if error:
+        return error
+    value = str(data.get("code", "")).strip().upper()
+    if data["kiosk"] == "pair":
+        if not KioskDevice.objects.filter(pairing_code=value, expires_at__gt=timezone.now(),
+                                          warehouse=None).update(
+                pairing_code=None, warehouse=warehouse, operator=request.user,
+                expires_at=timezone.now() + timedelta(hours=12)):
+            raise SaleError("Invalid or expired pairing code.")
+        return JsonResponse({"ok": True})
+    order = pending(value, warehouse)
+    lines = checked(order.items, warehouse)
+    return JsonResponse({"ok": True, "reference": order.reference, "dining": order.dining,
+                         "items": [dict(variant_json(line["variant"], warehouse.store, warehouse,
+                                                     show_wholesale_price=False),
+                                        quantity=line["quantity"], selection=line["selection"]) for line in lines]})
+
+
+def checkout_order(request, lines, warehouse, price_type, hold_id):
+    data = getattr(request, "dining_request", {})
+    dining = data.get("dining", "")
+    reference = data.get("kiosk_reference")
+    if not dining and not reference:
+        return "", None
+    if dining not in MODES or not any(line["variant"].product.featured for line in lines):
+        raise SaleError("Choose dine-in or takeout for a featured item.")
+    if not reference:
+        return dining, None
+    order = pending(reference, warehouse, lock=True)
+    original = checked(order.items, warehouse)
+    def signature(rows):
+        return [(r["variant"].pk, r["quantity"], r.get("selection")) for r in rows]
+    if (hold_id or price_type != "retail" or order.dining != dining
+            or signature(original) != signature(lines)):
+        raise SaleError("Kiosk order changed. Clear the cart and reload its number.")
+    return dining, order
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def screen(request):
+    if request.user.is_authenticated:
+        raise PermissionDenied("Open the kiosk on a separate signed-out device.")
+    now = timezone.now()
+    device = KioskDevice.objects.select_related("warehouse__store__business_entity", "operator").filter(
+        pk=request.session.get("kiosk_device"), expires_at__gt=now).first()
+    if not device or not device.warehouse_id:
+        if request.method == "POST":
+            return JsonResponse({"error": "Device pairing expired. Reload the kiosk."}, status=403)
+        if not device:
+            KioskDevice.objects.filter(warehouse=None, expires_at__lte=now).delete()
+            device = KioskDevice.objects.create(pairing_code=code(), expires_at=now + timedelta(minutes=5))
+            request.session["kiosk_device"] = str(device.pk)
+        return render(request, "sales/kiosk.html", {"pair": device.pairing_code})
+    warehouse = device.warehouse
+    store = warehouse.store
+    scope = SimpleNamespace(branch_id=store.pk, business_id=store.business_entity_id)
+    if (not warehouse.is_active or not warehouse.is_default or not store.is_active
+            or not store.business_entity.is_active or not device.operator.is_active
+            or not store_pos.ready() or not store_pos.synchronized()
+            or not store_pos.permitted(device.operator, scope, (store_pos.OPEN, store_pos.CHECKOUT))):
+        raise PermissionDenied
+    if request.method == "GET":
+        menu = []
+        for v in featured(warehouse).select_related("product__category").order_by("product__name", "pk"):
+            photo = v.image or v.product.image
+            menu.append(dict(id=v.pk, name=v.display_name, price=str(v.selling_price),
+                             category=v.product.category.name, image=photo.url if photo else "",
+                             groups=v.product.menu_groups, revision=revision(v.product.menu_groups)))
+        return render(request, "sales/kiosk.html", {"store": store, "menu": menu, "key": str(uuid.uuid4())})
+    try:
+        if len(request.body) > 32768:
+            raise SaleError("Order is too large.")
+        data = json.loads(request.body)
+        if not isinstance(data, dict) or data.get("dining") not in MODES:
+            raise SaleError("Choose dine-in or takeout.")
+        key = uuid.UUID(str(data.get("key")))
+        items = data.get("items")
+        with transaction.atomic():
+            KioskDevice.objects.select_for_update().get(pk=device.pk)
+            order = device.kioskorder_set.filter(request_id=key).first()
+            if not order:
+                lines = checked(items, warehouse)
+                if device.kioskorder_set.filter(created_at__gte=now - timedelta(minutes=1)).count() >= 10:
+                    raise SaleError("Please wait a minute before placing another order.")
+                prepared, _ = prepare_lines(store, lines, "retail", "", 0, None)
+                try:
+                    plan_stock(prepared, warehouse, store)
+                except StockError:
+                    raise SaleError("Not enough stock for this order. Reduce the quantity or ask the cashier.")
+                for attempt in range(4):
+                    try:
+                        with transaction.atomic():
+                            order = device.kioskorder_set.create(
+                                reference=str(10000000 + secrets.randbelow(90000000)), request_id=key,
+                                dining=data["dining"], items=items)
+                        break
+                    except IntegrityError:
+                        if attempt == 3:
+                            raise SaleError("Unable to issue a number. Please retry.")
+            elif order.items != items or order.dining != data["dining"]:
+                raise SaleError("Order already sent. Start a new order.")
+        return JsonResponse({"reference": order.reference})
+    except SaleError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    except (ValueError, TypeError, RecursionError):
+        return JsonResponse({"error": "Invalid order."}, status=400)

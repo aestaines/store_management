@@ -116,6 +116,7 @@ def variant_json(variant, store, warehouse, *, exclude_hold=None, show_wholesale
         "tax": product.tax_type,
         "available": None if product.made_to_order else format_qty(available),
         "made_to_order": product.made_to_order,
+        "featured": product.featured,
         "has_recipe": product.made_to_order and product.recipe.exists(),
         "menu_groups": product.menu_groups,
         "menu_revision": menu_revision(product.menu_groups),
@@ -502,6 +503,10 @@ def api_preview(request):
         if warehouse is None:
             raise SaleError("No sales location is set up.")
 
+        if data.get("kiosk") in ("pair", "load"):
+            from .kiosk import cashier
+            return cashier(request, data, warehouse)
+
         if "servings" in data:
             from .recipes import serving_counts
             hold_id = data.get("hold_id")
@@ -600,6 +605,7 @@ def api_checkout(request):
         if warehouse is None:
             raise SaleError("No sales location is set up.")
         customer = pos_customer(request, store, data.get("customer_id"))
+        request.dining_request = data
         sale, created = services.checkout(
             user=request.user, store=store, warehouse=warehouse, lines=staff_cart(request, data, warehouse), payments=data.get("payments") or [],
             idempotency_key=key, customer=customer, price_type=data.get("price_type", "retail"),
