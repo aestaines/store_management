@@ -4,12 +4,12 @@
 {% block heading %}Supplier payments · {{ po.number }}{% endblock %}
 {% block content %}
 <a href="{% url 'purchases:payment_create' %}">← Branch balances</a>
-<section class="card card-body my-3"><h5>{{ po.supplier.name }} · {{ branch.name }}</h5>
+<section class="card card-body my-3"><h5>{{ po.supplier.name }} · {{ branch.name }} {% include "purchases/_payment_status.html" %}</h5>
 <div class="row g-3 mt-1">
 <div class="col-6 col-md-3">Received<h5>{% money po.received_total %}</h5></div>
-<div class="col-6 col-md-3">Supplier credits<h5>{% money po.returned_total %}</h5></div>
-<div class="col-6 col-md-3">Paid<h5>{% money po.paid_total %}</h5></div>
-<div class="col-6 col-md-3">{% if po.balance_due < 0 %}Net credit{% else %}Order balance{% endif %}<h5>{% money po.balance_due %}</h5></div>
+<div class="col-6 col-md-3">Supplier credits<h5>{% money credits %}</h5></div>
+<div class="col-6 col-md-3">Paid<h5{% if paid > 0 %} class="text-success-emphasis"{% endif %}>{% money paid %}</h5></div>
+<div class="col-6 col-md-3">{% if due < 0 %}Net credit{% else %}Order balance{% endif %}<h5{% if due > 0 %} class="text-danger-emphasis"{% endif %}>{% money due %}</h5></div>
 </div></section>
 {% if record %}<section class="card card-body mb-3"><h5>Record a payment</h5>
 <p class="text-body-secondary">Enter a payment already made to this supplier. Saving records the payment without sending funds.</p>

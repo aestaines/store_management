@@ -5,7 +5,7 @@ from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -15,7 +15,7 @@ from apps.core.forms import BootstrapFormMixin
 from apps.suppliers.models import SupplierProduct
 from . import services
 from .forms import PaymentForm
-from .models import PurchaseOrder
+from .models import PurchaseOrder, PurchasePayment
 from .selectors import annotate_order_balance
 from .workspace import check_version, version
 from .workspace_review import narrow
@@ -86,15 +86,31 @@ def select_order(request, access, ctx, purpose):
         if purpose == "payments":
             orders = annotate_order_balance(orders)
             filters.append(choice_filter(request, "balance", "All balances", [
-                ("due", "Payment due"), ("settled", "Settled"), ("credit", "Credit balance")]))
-            lookup = {"due": "order_due__gt", "settled": "order_due", "credit": "order_due__lt"}
+                ("due", "Payment due"), ("unpaid", "Unpaid"), ("partial", "Partially paid"),
+                ("paid", "Paid in full"), ("credited", "Settled by credit"),
+                ("settled", "Settled"), ("credit", "Credit balance")]))
+            lookup = {
+                "due": Q(order_due__gt=0), "settled": Q(order_due=0), "credit": Q(order_due__lt=0),
+                "unpaid": Q(order_due__gt=0, paid_sum=0), "partial": Q(order_due__gt=0, paid_sum__gt=0),
+                "paid": Q(order_due=0, paid_sum__gt=0), "credited": Q(order_due=0, paid_sum=0, credit_sum__gt=0),
+            }
             balance = request.GET.get("balance")
             if balance:
-                orders = orders.filter(**{lookup[balance]: 0}) if balance in lookup else orders.none()
+                orders = orders.filter(lookup[balance]) if balance in lookup else orders.none()
         params = request.GET.copy()
         params.pop("page", None)
         ctx.update(page=Paginator(orders.order_by("-order_date", "-pk"), 20).get_page(request.GET.get("page")),
                    q=term, filters=filters, querystring=params.urlencode(), **dates)
+        if purpose == "payments":
+            rows = {order.pk: order for order in ctx["page"]}
+            for order in rows.values():
+                order.methods = []
+            methods = PurchasePayment.objects.filter(
+                purchase_order_id__in=rows, supplier_id=F("purchase_order__supplier_id")
+            ).order_by("method").values_list("purchase_order_id", "method").distinct()
+            labels = dict(PurchasePayment.Method.choices)
+            for order_id, method in methods:
+                rows[order_id].methods.append(labels.get(method, method))
         return None
     key = request.GET.get("order", "")
     if not key.isascii() or not key.isdecimal() or len(key) > 18:
@@ -128,8 +144,11 @@ def payments(request, access, ctx, can):
         else:
             messages.success(request, "Payment recorded against " + po.number)
             return redirect(reverse("purchases:payment_create") + f"?order={po.pk}")
-    ctx.update(form=form, payments=po.payments.filter(supplier_id=po.supplier_id),
-               record=can("purchases:payment_create", "POST") and po.balance_due > 0)
+    paid, credits = po.paid_total, po.returned_total
+    due = po.received_total - paid - credits
+    ctx.update(due=due, paid=paid, credits=credits, form=form,
+               payments=po.payments.filter(supplier_id=po.supplier_id),
+               record=can("purchases:payment_create", "POST") and due > 0)
     return render(request, "purchases/workspace_payments.html", ctx)
 
 

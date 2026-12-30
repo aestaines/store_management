@@ -3,6 +3,7 @@
 {% block heading %}Inventory monitor{% endblock %}
 {% block heading_detail %}<p class="mb-0">{{ branch.name }} · {{ branch.code }}</p>{% endblock %}
 {% block heading_actions %}
+<a class="btn btn-light btn-sm me-2" href="{% url 'inventory:overview' %}?menu=1{% if selected %}&amp;warehouse={{ selected }}{% endif %}">Menu availability</a>
 {% if can_plan %}<a class="btn btn-light btn-sm me-2" href="{% url 'purchases:order_create' %}?plan=1{% if selected %}&amp;location={{ selected }}{% endif %}&amp;q={{ q|urlencode }}">Plan purchases</a>{% endif %}
 <a class="btn btn-light btn-sm" href="{% url 'inventory:overview' %}{% if selected %}?warehouse={{ selected }}{% endif %}">Stock overview</a>
 {% endblock %}

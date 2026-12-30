@@ -65,6 +65,34 @@ class StoreInventoryTests(TestCase):
             position=self.position, page=self.pages[route], defaults={"is_allowed": True})
         return JobPositionCapability.objects.create(position=self.position, capability=self.caps[route])
 
+    def test_menu_availability_by_location(self):
+        from apps.catalog.models import Product, ProductVariant, RecipeIngredient
+
+        source = self.variant.product
+        coffee = Product.objects.create(business_entity=self.business, name="Iced coffee",
+                                        category=source.category, base_unit=source.base_unit,
+                                        featured=True, made_to_order=True)
+        ProductVariant.objects.create(product=coffee, sku="COFFEE", selling_price=100, is_default=True)
+        self.assertContains(self.client.get(self.url), "?menu=1")
+        self.assertContains(self.client.get(self.url, {"menu": 1}), "No recipe</span>")
+        from apps.catalog.models import UnitOfMeasurement
+        grams = UnitOfMeasurement.objects.create(name="Gram", abbreviation="g", business_entity=self.business)
+        RecipeIngredient.objects.create(product=coffee, variant=self.variant, quantity=1,
+                                        measure_unit=grams, measure_amount=100)
+        params = {"menu": 1, "warehouse": self.warehouse.pk, "q": "coff", "featured": 1, "state": "low"}
+        response = self.client.get(self.url, params)
+        self.assertContains(response, "Iced coffee")
+        self.assertContains(response, "100 g")
+        self.assertContains(response, source.name)
+        self.assertEqual(response.context["page"][0]["left"], 3)
+        self.assertNotContains(response, reverse("inventory:adjust"))
+        self.assertEqual(self.client.get(self.url, dict(params, warehouse=self.sibling_warehouse.pk)).status_code, 403)
+        from apps.inventory.models import Batch
+        lot = Batch.objects.create(variant=self.variant, batch_number="MENU-1")
+        StockLevel.objects.filter(warehouse=self.warehouse, variant=self.variant).update(batch=lot, quarantined=3)
+        self.assertNotContains(self.client.get(self.url, params), "Iced coffee")
+        self.assertContains(self.client.get(self.url, dict(params, state="out")), "Sold out</span>")
+
     def test_stock_monitor_scope_permissions_and_availability(self):
         from datetime import timedelta
         from django.utils import timezone

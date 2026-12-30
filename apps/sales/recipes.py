@@ -55,6 +55,21 @@ def capacity(product, components, selection, balances, names):
     return best
 
 
+def recipe_supply(products, warehouse, exclude_hold=None):
+    """Load one location's sellable ingredients for a business-scoped menu."""
+    recipes = defaultdict(list)
+    keys = set()
+    for part in RecipeIngredient.objects.filter(product_id__in=products):
+        recipes[part.product_id].append(part)
+        keys.add(part.variant_id)
+    ingredients = business_variants(
+        ProductVariant.objects.all(), warehouse.store.business_entity_id).filter(
+            pk__in=keys, is_active=True, product__is_active=True, product__made_to_order=False,
+        ).select_related("product__base_unit").in_bulk()
+    balances = stock.available_quantities(ingredients.keys(), warehouse, exclude_hold)
+    return recipes, ingredients, balances
+
+
 def serving_counts(targets, cart, store, warehouse, exclude_hold=None, *, featured_only=False):
     """Read only. Share stock and reservation queries across visible products."""
     from apps.catalog.services import conversion_factor, ConversionError
@@ -75,16 +90,8 @@ def serving_counts(targets, cart, store, warehouse, exclude_hold=None, *, featur
         raise stock.StockError("Menu changed. Refresh the POS.")
     products = {v.product_id for v in menu.values()}
     products.update(line["variant"].product_id for line in cart if line["variant"].product.made_to_order)
-    recipes = defaultdict(list)
-    keys = set()
-    for part in RecipeIngredient.objects.filter(product_id__in=products):
-        recipes[part.product_id].append(part)
-        keys.add(part.variant_id)
-    names = {v.pk: v.display_name for v in business_variants(
-        ProductVariant.objects.all(), store.business_entity_id).filter(
-            pk__in=keys, is_active=True, product__is_active=True, product__made_to_order=False,
-        ).select_related("product")}
-    balances = stock.available_quantities(names.keys(), warehouse, exclude_hold)
+    recipes, ingredients, balances = recipe_supply(products, warehouse, exclude_hold)
+    names = {key: variant.display_name for key, variant in ingredients.items()}
     for row in merge_lines(cart).values():
         v = row["variant"]
         p = v.product
@@ -94,7 +101,7 @@ def serving_counts(targets, cart, store, warehouse, exclude_hold=None, *, featur
         if p.made_to_order:
             for key, amount in requirements(recipes[p.pk], selected(p, row["selection"])).items():
                 balances[key] -= amount * qty
-        elif v.pk in keys:
+        elif v.pk in ingredients:
             try:
                 balances[v.pk] -= stock.q3(qty * conversion_factor(p.unit_for_sale, p.base_unit, p))
             except ConversionError as exc:

@@ -95,9 +95,12 @@ def worksheet(request, workspace, header):
         draft_version = draft.updated_at.isoformat()
     warehouses = header.fields["warehouse"].queryset
     if data is None and not header.initial.get("warehouse"):
-        first = warehouses.order_by("-is_default", "pk").first()
-        if first:
-            header.initial["warehouse"] = first.pk
+        if request.GET.get("warehouse"):
+            header.initial["warehouse"] = request.GET["warehouse"]
+        else:
+            first = warehouses.order_by("-is_default", "pk").first()
+            if first:
+                header.initial["warehouse"] = first.pk
     warehouse = header["warehouse"].value()
     if data is not None and not warehouse:
         raise PermissionDenied

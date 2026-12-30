@@ -85,6 +85,11 @@ def overview(request):
             categories = categories.filter(business_entity_id=request.inventory_overview_workspace.business_id)
         categories = categories.filter(pk__in=variants.order_by().values("product__category_id"))
         _selected(request, "category", categories)
+    if "menu" in request.GET:
+        if not pilot or not store_inventory.enabled():
+            raise PermissionDenied
+        from .menu_availability import dashboard
+        return dashboard(request, allowed_stores.get(pk=store_id), allowed, wh_id)
     if "monitor" in request.GET:
         if not pilot or not store_inventory.enabled():
             raise PermissionDenied
@@ -162,6 +167,8 @@ def overview(request):
     if full:
         toolbar.insert(0, {"url": "inventory:overview", "label": "Inventory monitor",
                            "icon": "fa-chart-line", "query": "?monitor=stock" + (f"&warehouse={wh_id}" if wh_id else "")})
+        toolbar.insert(1, {"url": "inventory:overview", "label": "Menu availability",
+                           "icon": "fa-mug-hot", "query": "?menu=1" + (f"&warehouse={wh_id}" if wh_id else "")})
         review = store_inventory.visible(request.user, workspace, "inventory:movement_list")
         if _selected(request, "detail", qs):
             return reporting.balances(request, get_object_or_404(qs, pk=request.GET["detail"]),
