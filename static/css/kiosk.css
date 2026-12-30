@@ -50,3 +50,31 @@ dialog footer { justify-content:flex-end; margin-top:1rem }
   #cartJump { position:sticky; bottom:.5rem; width:100%; margin-top:1rem }
 }
 @media(min-width:801px) { #cartJump { display:none } }
+#paper { display:none }
+#testStatus { position:fixed; z-index:5; top:0; left:0; width:100%; background:var(--soft); padding:.8rem; text-align:center; margin:0 }
+#tiles strong { overflow-wrap:anywhere }
+#success button { margin:.3rem }
+body.portrait #shop { display:block; max-width:1200px; padding:1.25rem 4vw }
+body.portrait aside { position:static; max-height:none; margin-top:1rem }
+body.portrait #cartJump { display:block; position:sticky; bottom:1rem; width:100%; margin-top:1rem; min-height:58px; box-shadow:0 5px 18px #170d3040 }
+body.portrait nav { position:sticky; top:0; background:var(--bg); padding-block:.8rem }
+@media(min-width:680px) {
+  body.portrait #tiles { grid-template-columns:repeat(3,minmax(0,1fr)); gap:1.25rem }
+  body.portrait #tiles button { font-size:1.15rem }
+  body.landscape #shop { display:grid; grid-template-columns:minmax(0,1fr) minmax(305px,32%); gap:1rem }
+  body.landscape #cartJump { display:none }
+  body.landscape aside { position:sticky; top:1rem; max-height:95dvh; margin-top:0 }
+}
+@page { margin:0 }
+@media print {
+  body > :not(#paper) { display:none!important }
+  body,html { margin:0; padding:0; background:white; color:black; color-scheme:light }
+  #paper { display:block; max-width:100%; margin:0; padding:0; font:12px/1.35 monospace; overflow-wrap:anywhere }
+  #paper section { padding:2mm 3mm; text-align:center }
+  #paper section + section { break-before:page }
+  #paper h2 { font:700 1.9em monospace; margin:.3em 0; letter-spacing:.04em }
+  #paper div { text-align:left; padding:1mm 0; border-bottom:1px dashed black; break-inside:avoid }
+  #paper b { display:block; margin:.4em 0 }
+}
+header div { min-width:0; overflow-wrap:anywhere }
+header button { flex-shrink:0 }

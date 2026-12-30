@@ -870,6 +870,23 @@ class IngredientUsage(models.Model):
 
 
 class KioskDevice(models.Model):
+    name = models.CharField(max_length=60, blank=True)
+    active = models.BooleanField(default=True)
+    layout = models.CharField(max_length=12, default="auto", choices=[
+        ("auto", "Automatic"), ("portrait", "Portrait"), ("landscape", "Landscape")])
+    printing = models.CharField(max_length=12, default="display", choices=[
+        ("display", "Display only"), ("manual", "Manual"), ("auto", "Automatic"),
+        ("silent", "Silent · managed browser")])
+    paper = models.PositiveSmallIntegerField(default=80, choices=[(58, "58 mm"), (80, "80 mm")])
+    copies = models.PositiveSmallIntegerField(default=1, choices=[(n, str(n)) for n in range(1, 4)])
+    reprint = models.BooleanField(default=False)
+    reset = models.PositiveSmallIntegerField(default=60, choices=[(n, f"{n} seconds") for n in (15, 30, 60, 90)])
+    modes = models.CharField(max_length=5, default="both", choices=[
+        ("both", "Both"), ("here", "Dine-in only"), ("away", "Takeout only")])
+    seen = models.DateTimeField(null=True)
+    test_until = models.DateTimeField(null=True)
+    version = models.PositiveIntegerField(default=1)
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     pairing_code = models.CharField(max_length=10, unique=True, null=True)
     warehouse = models.ForeignKey("stores.Warehouse", null=True, on_delete=models.PROTECT)
@@ -878,6 +895,7 @@ class KioskDevice(models.Model):
 
 
 class KioskOrder(models.Model):
+    slip = models.JSONField(default=dict)
     device = models.ForeignKey(KioskDevice, on_delete=models.PROTECT)
     reference = models.CharField(max_length=10, unique=True)
     request_id = models.UUIDField()

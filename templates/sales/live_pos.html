@@ -9,6 +9,7 @@
 {% block content %}
 {% if owner %}
 <nav class="nav nav-pills gap-2 mb-3" aria-label="Live POS">
+  <a class="nav-link" href="{% url 'sales:kiosk_manage' %}"><i class="fa-solid fa-tablet-screen-button me-1"></i>Kiosk Management</a>
   <a class="nav-link {% if not sales_view %}active{% endif %}" href="?branch={{ selected }}">Terminals</a>
   <a class="nav-link {% if sales_view %}active{% endif %}" href="?view=sales&amp;branch={{ selected }}">Sales &amp; alerts</a>
 </nav>

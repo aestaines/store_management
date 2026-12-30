@@ -1033,6 +1033,49 @@ class StorePosTests(TestCase):
         self.assertEqual(menu().summary[-1][1], 1)
         self.assertEqual(menu("ingredients").rows, [])
 
+    def test_kiosk_owner_controls_and_remote_test(self):
+        from datetime import timedelta
+        from django.test import Client
+        from django.utils import timezone
+        from apps.sales.models import KioskDevice, KioskOrder
+        self.allow("checkout")
+        self.held_access("hold", "resume")
+        guest = Client()
+        url = reverse("sales:kiosk")
+        pair = guest.get(url).context["pair"]
+        self.assertEqual(self.post("preview", dict(kiosk="pair", code=pair)).status_code, 200)
+        device = KioskDevice.objects.get(warehouse=self.warehouse)
+        owner, revision, _ = self.pickup_owner()
+        manage = reverse("sales:kiosk_manage")
+        self.assertEqual(self.client.get(manage).status_code, 403)
+        self.assertContains(owner.get(manage), "Save &amp; test printer")
+        def save(version, active=True, action="save"):
+            fields = dict(name="Front counter", layout="portrait", printing="auto", reset=30,
+                          modes="away", paper=58, copies=2, reprint="on")
+            if active:
+                fields["active"] = "on"
+            payload = {f"{device.pk}-{k}": v for k, v in fields.items()}
+            payload.update(device=device.pk, revision=revision, version=version, action=action)
+            self.assertRedirects(owner.post(manage, payload), manage)
+        save(1, action="test")
+        ping = url + "?heartbeat=1"
+        response = guest.post(ping).json()
+        self.assertTrue(response["test"])
+        self.assertEqual(response["preferences"]["paper"], 58)
+        self.assertFalse(guest.post(ping).json()["test"])
+        self.assertFalse(KioskOrder.objects.exists())
+        data = dict(key=str(uuid4()), dining="here", items=self.data["items"])
+        response = guest.post(url, data, content_type="application/json")
+        self.assertContains(response, "order type", status_code=400)
+        save(2, active=False)
+        self.assertEqual(guest.post(ping).status_code, 403)
+        self.assertContains(guest.get(url), "Ordering paused")
+        save(3)
+        KioskDevice.objects.filter(pk=device.pk).update(expires_at=timezone.now() - timedelta(minutes=1))
+        pair = guest.get(url).context["pair"]
+        self.assertEqual(self.post("preview", dict(kiosk="pair", code=pair)).status_code, 200)
+        self.assertEqual(guest.get(url).context["preferences"]["name"], "Front counter")
+
     def test_kiosk_pair_submit_retrieve_pay_once(self):
         from django.test import Client
         from apps.sales.models import KitchenTicket, KioskOrder
@@ -1054,7 +1097,11 @@ class StorePosTests(TestCase):
         product.featured = True
         product.save()
         self.assertContains(guest.get(url), product.name)
-        ref = submit().json()["reference"]
+        result = submit().json()
+        ref = result["reference"]
+        self.assertEqual(result["slip"]["lines"][0]["qty"], 1)
+        self.assertEqual(result["slip"], submit().json()["slip"])
+        self.assertEqual(result["preferences"]["printing"], "display")
         self.assertRegex(ref, r"^[0-9]{8}$")
         self.assertEqual(submit().json()["reference"], ref)
         self.assertFalse(Sale.objects.exists())

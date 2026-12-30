@@ -5,9 +5,107 @@
   const cents = price => Math.round(Number(price) * 100);
   const cart = [];
   let dining = '', busy = false, timer;
+  const csrf = document.querySelector('[name=csrfmiddlewaretoken]').value;
+  const defaults = {printing:'display', paper:80, copies:1, layout:'auto', reset:60, modes:'both'};
+  let settings = {...defaults, ...JSON.parse($('device-settings').textContent)};
+  let completed = null, printing = false, polling = false;
+  const portrait = matchMedia('(orientation: portrait)');
+  function arrange() {
+    const vertical = settings.layout === 'portrait' || (settings.layout === 'auto' && portrait.matches);
+    document.body.classList.toggle('portrait', vertical);
+    document.body.classList.toggle('landscape', settings.layout === 'landscape');
+  }
+  portrait.addEventListener('change', arrange);
+  function apply(preferences) {
+    settings = {...settings, ...preferences};
+    $('deviceName').textContent = settings.name ? '· ' + settings.name : '';
+    arrange();
+    if (settings.modes !== 'both') dining = settings.modes;
+    for (const button of $('modes').children) {
+      button.hidden = settings.modes !== 'both' && settings.modes !== button.dataset.mode;
+      button.setAttribute('aria-pressed', dining === button.dataset.mode);
+    }
+    draw();
+  }
+  function print(result) {
+    if (printing) return;
+    const paper = $('paper'), status = result ? $('printStatus') : $('testStatus');
+    const currency = value => money(cents(value));
+    const button = $('printSlip');
+    printing = true;
+    button.disabled = true;
+    status.hidden = false;
+    paper.replaceChildren();
+    paper.style.width = settings.paper + 'mm';
+    paper.style.fontSize = settings.paper === 58 ? '10px' : '12px';
+    try {
+      for (let copy = 0; copy < settings.copies; copy++) {
+        const slip = node(paper, 'section', '');
+        node(slip, 'b', $('branch').textContent);
+        node(slip, 'span', settings.name || 'Self order');
+        if (result) {
+          node(slip, 'b', 'ORDER NUMBER');
+          node(slip, 'h2', result.reference);
+          node(slip, 'b', result.dining === 'here' ? 'DINE-IN' : 'TAKEOUT');
+          node(slip, 'span', result.time);
+          for (const item of result.slip.lines) {
+            const line = node(slip, 'div', item.qty + ' × ' + item.name);
+            if (item.details) node(line, 'div', item.details);
+            node(line, 'b', currency(item.total));
+          }
+          node(slip, 'b', 'Estimated total ' + currency(result.slip.total));
+          node(slip, 'b', 'PAYMENT PENDING');
+          node(slip, 'span', 'Show this number to the cashier. Final total at checkout.');
+          node(slip, 'b', 'NOT AN OFFICIAL RECEIPT');
+        } else {
+          node(slip, 'h2', 'TEST ONLY');
+          node(slip, 'b', settings.paper + ' mm · ' + currency('123.45'));
+          node(slip, 'div', '|----- Check both edges -----|');
+          node(slip, 'b', 'NO ORDER CREATED');
+        }
+        if (settings.copies > 1) node(slip, 'span', 'Copy ' + (copy + 1) + ' of ' + settings.copies);
+      }
+      window.print();
+      status.textContent = result ? 'No slip? Show the number above.' : 'Test requested. Check the printer.';
+      if (result) {
+        button.hidden = !settings.reprint;
+        button.textContent = 'Reprint slip';
+      }
+    } catch {
+      status.textContent = result ? 'Printer unavailable. Show your number to the cashier.' : 'Could not open printing.';
+      if (result) {
+        button.hidden = false;
+        button.textContent = 'Retry printing';
+      }
+    } finally {
+      button.disabled = false;
+      printing = false;
+      if (!result) setTimeout(() => { status.hidden = true; }, 6000);
+    }
+  }
+  $('printSlip').onclick = () => { if (completed) print(completed); };
+  async function heartbeat() {
+    if (polling || busy || completed || printing || document.hidden || $('options').open) return;
+    polling = true;
+    try {
+      const response = await fetch(location.pathname + '?heartbeat=1', {
+        method:'POST', headers:{'X-CSRFToken':csrf}
+      });
+      if (completed) return;
+      if (response.status === 403) return location.reload();
+      if (!response.ok) return;
+      const result = await response.json();
+      if (result.preferences?.active === false) return location.reload();
+      if (result.preferences && result.preferences.version !== settings.version) apply(result.preferences);
+      if (result.test && !busy && !completed) print(null);
+    } catch { /* Retry on the next heartbeat. */ }
+    finally { polling = false; }
+  }
+  setInterval(heartbeat, 15000);
   $("cartJump").onclick = () => document.querySelector("aside").scrollIntoView();
   function startOver() { if (!busy) location.reload(); }
   function idle() {
+    if (completed) return;
     clearTimeout(timer);
     timer = setTimeout(startOver, 180000);
   }
@@ -121,7 +219,7 @@
   for (const category of ['', ...new Set(menu.map(item => item.category))])
     node($('categories'), 'button', category || 'All items', () => show(category)).dataset.category = category;
   show('');
-  draw();
+  apply(settings);
   $('send').onclick = async () => {
     if (busy || !cart.length || !dining) return;
     busy = true;
@@ -143,7 +241,11 @@
       $('success').hidden = false;
       window.scrollTo(0, 0);
       clearTimeout(timer);
-      setTimeout(startOver, 60000);
+      completed = result;
+      settings = {...settings, ...result.preferences};
+      $('printSlip').hidden = settings.printing !== 'manual';
+      if (['auto','silent'].includes(settings.printing)) print(result);
+      setTimeout(startOver, settings.reset * 1000);
     } catch {
       $('error').textContent = 'Order not confirmed. Retry or ask the cashier.';
     } finally {

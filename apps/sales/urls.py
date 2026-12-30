@@ -22,6 +22,7 @@ def sales_path(pattern, view, *, name):
 
 urlpatterns = [
     path("kiosk/", kiosk.screen, name="kiosk"),
+    path("kiosk/manage/", kiosk.manage, name="kiosk_manage"),
     path("kitchen/", kitchen.queue, name="kitchen"),
     path("kitchen/<int:pk>/prepare/", kitchen.queue, name="kitchen_prepare"),
     path("kitchen/<int:pk>/claim/", kitchen.queue, name="kitchen_claim"),

@@ -651,14 +651,25 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             "menu": menu, "key": "demo", "csrf_token": "demo", "store": {"name": "Cafe", "currency_symbol": "₱"}})
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
-            for width in (390, 1024):
-                with self.traced_page(browser, "kiosk", width, 800) as page:
+            for width, height, mode in ((390, 800, "display"), (1024, 800, "manual"),
+                                        (1080, 1920, "auto"), (820, 1180, "silent")):
+                with self.traced_page(browser, "kiosk", width, height) as page:
                     url = self.live_server_url + reverse("sales:kiosk")
-                    page.route(url, lambda r: r.fulfill(json={"reference": "12345678"}) if r.request.method == "POST"
+                    result = {"reference": "12345678", "dining": "here", "time": "2026-12-30 09:30",
+                              "preferences": {"printing": mode, "paper": 58, "copies": 2, "reprint": True},
+                              "slip": {"total": "190.00", "lines": [{"qty": 2, "name": "Iced latte",
+                                        "details": "Large", "total": "190.00"}]}}
+                    page.route(url, lambda r: r.fulfill(json=result) if r.request.method == "POST"
                                else r.fulfill(content_type="text/html", body=html))
                     for file in ("css/kiosk.css", "js/kiosk.js"):
-                        page.route("**/" + file, lambda r: r.fulfill(path=str(root / "static" / r.request.url.split("/static/")[-1])))
+                        page.route("**/" + file + "*", lambda r, req, file=file:
+                                   r.fulfill(path=str(root / "static" / file)))
                     page.goto(url)
+                    page.evaluate("() => { window.calls = 0; window.print = () => {window.calls++;}; }")
+                    if mode == "silent":
+                        page.evaluate("() => { window.print = () => {window.calls++; throw Error('offline');}; }")
+                    if height > width:
+                        expect(page.locator("#cartJump")).to_be_visible()
                     page.locator("#tiles button").click()
                     page.locator("#choices label").click()
                     page.locator("#choices .primary").click()
@@ -671,6 +682,24 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         page.locator("#send").click()
                     self.assertEqual(submitted.value.post_data_json["items"][0]["selection"]["picks"], [[0]])
                     expect(page.locator("#reference")).to_have_text("12345678")
+                    button = page.locator("#printSlip")
+                    self.assertEqual(page.evaluate("window.calls"), int(mode in ("auto", "silent")))
+                    if mode == "display":
+                        expect(button).to_be_hidden()
+                        continue
+                    if mode == "silent":
+                        expect(page.locator("#printStatus")).to_contain_text("Printer unavailable")
+                        expect(page.locator("#reference")).to_be_visible()
+                        continue
+                    button.click()
+                    self.assertEqual(page.evaluate("window.calls"), 1 if mode == "manual" else 2)
+                    expect(button).to_have_text("Reprint slip")
+                    page.emulate_media(media="print")
+                    expect(page.locator("#success")).to_be_hidden()
+                    expect(page.locator("#paper section")).to_have_count(2)
+                    expect(page.locator("#paper section").first).to_contain_text("PAYMENT PENDING")
+                    expect(page.locator("#paper section").first).to_contain_text("190.00")
+                    expect(page.locator("#paper section").first).to_be_visible()
             browser.close()
 
     def test_touch_order_and_promotion_picker(self):

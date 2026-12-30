@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Kiosk Management{% endblock %}
+{% block heading %}Kiosk Management{% endblock %}
+{% block heading_detail %}<p class="mb-0">{{ business.business_name }} · Self ordering</p>{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-3 align-items-center mb-3">
+<a href="{% url 'sales:live_pos' %}">← Live POS</a>
+<a class="ms-auto" href="{% url 'sales:kiosk_manage' %}"><i class="fa-solid fa-rotate me-1"></i>Refresh status</a>
+</div>
+<p>Open <strong>{{ request.get_host }}{% url 'sales:kiosk' %}</strong> in a signed-out browser at the kiosk. Enter its pairing code on the cashier POS.</p>
+<div class="alert alert-info">Set the paper size and default printer on the kiosk. Automatic printing may open a dialog. Silent printing requires a managed browser configured for unattended printing. Test slips print from the kiosk, even in display-only mode.</div>
+<div class="row g-3">
+{% for device, form, paired, online in devices %}
+<section class="col-12 col-xl-6"><div class="card h-100">
+<div class="card-header d-flex flex-wrap align-items-center gap-2">
+<strong>{{ device.name|default:"Kiosk" }} · {{ device.pk|stringformat:"s"|slice:":8" }}</strong>
+{% if not device.active %}<span class="badge text-bg-secondary">Paused</span>
+{% elif not paired %}<span class="badge text-bg-warning">Pair again</span>
+{% elif online %}<span class="badge text-bg-success">Online</span>
+{% else %}<span class="badge text-bg-secondary">Offline</span>{% endif %}
+</div>
+<form method="post" class="card-body">{% csrf_token %}
+<input type="hidden" name="device" value="{{ device.pk }}"><input type="hidden" name="revision" value="{{ revision }}">
+<input type="hidden" name="version" value="{{ device.version }}">
+<p>{{ device.warehouse.store.name }} · {{ device.warehouse.name }}<br>
+<small class="text-body-secondary">Last seen {{ device.seen|date:"M j, H:i:s"|default:"Never" }}{% if paired %} · Paired until {{ device.expires_at|date:"M j, H:i" }}{% endif %}</small></p>
+<div class="row g-3">
+{% for field in form %}<div class="col-sm-6">
+{% if field.field.widget.input_type == "checkbox" %}{{ field }} {{ field.label_tag }}
+{% else %}<label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% endif %}
+<div class="text-danger">{{ field.errors }}</div></div>{% endfor %}
+</div>
+<div class="d-flex flex-wrap gap-2 mt-4">
+<button type="submit" name="action" value="save" class="btn btn-primary" data-keep-label>Save settings</button>
+<button type="submit" name="action" value="test" class="btn btn-outline-primary" data-keep-label>Save &amp; test printer</button>
+</div></form></div></section>
+{% empty %}<p>No paired kiosks yet.</p>{% endfor %}
+</div>
+{% endblock %}

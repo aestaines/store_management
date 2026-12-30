@@ -5,6 +5,10 @@ import uuid
 from datetime import timedelta
 from types import SimpleNamespace
 
+from django import forms
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.shortcuts import redirect
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -23,6 +27,70 @@ from .recipes import plan_stock
 from apps.inventory.services import StockError
 
 MODES = ("here", "away")
+
+
+class DeviceForm(forms.ModelForm):
+    class Meta:
+        model = KioskDevice
+        fields = ("name", "layout", "printing", "paper", "copies", "reset", "modes", "reprint", "active")
+        labels = {"name": "Kiosk name", "layout": "Screen layout", "printing": "Order slip",
+                  "paper": "Paper width", "reset": "Reset after order", "modes": "Order types",
+                  "reprint": "Allow reprint", "active": "Device active"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            widget = field.widget
+            widget.attrs["class"] = ("form-check-input" if isinstance(widget, forms.CheckboxInput)
+                                     else "form-select" if isinstance(widget, forms.Select) else "form-control")
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def manage(request):
+    from .drawers import context
+    scope, business = context(request, lock=request.method == "POST")
+    devices = KioskDevice.objects.filter(warehouse__store__business_entity=business)
+    now = timezone.now()
+    invalid = None
+    if request.method == "POST":
+        if request.POST.get("revision") != scope.revision:
+            raise PermissionDenied
+        try:
+            device = devices.select_for_update().get(pk=uuid.UUID(request.POST.get("device", "")))
+        except (ValueError, KioskDevice.DoesNotExist):
+            raise PermissionDenied
+        if str(device.version) != request.POST.get("version"):
+            messages.warning(request, "Settings have changed. Review the latest values.")
+            return redirect("sales:kiosk_manage")
+        form = DeviceForm(request.POST, instance=device, prefix=str(device.pk))
+        if form.is_valid():
+            test = request.POST.get("action") == "test"
+            device.version += 1
+            device.test_until = None
+            if test and device.active and not device.pairing_code and device.expires_at > now:
+                device.test_until = now + timedelta(seconds=60)
+                messages.success(request, "Settings saved. Test queued for the kiosk for one minute. Check its printer.")
+            elif test:
+                messages.warning(request, "Settings saved. Activate and pair this kiosk before testing.")
+            else:
+                messages.success(request, "Kiosk settings saved.")
+            device.save()
+            return redirect("sales:kiosk_manage")
+        invalid = form
+    rows = []
+    for device in devices.select_related("warehouse__store").order_by("warehouse__store__name", "name", "pk"):
+        paired = not device.pairing_code and device.expires_at > now
+        online = paired and device.seen and device.seen >= now - timedelta(seconds=55)
+        form = invalid if invalid and invalid.instance.pk == device.pk else DeviceForm(instance=device, prefix=str(device.pk))
+        rows.append((device, form, paired, online))
+    return render(request, "sales/kiosk_manage.html", {"devices": rows, "revision": scope.revision, "business": business})
+
+
+def preferences(device):
+    return {field: getattr(device, field) for field in (*DeviceForm.Meta.fields, "version")}
 
 
 def code():
@@ -74,8 +142,9 @@ def cashier(request, data, warehouse):
         return error
     value = str(data.get("code", "")).strip().upper()
     if data["kiosk"] == "pair":
-        if not KioskDevice.objects.filter(pairing_code=value, expires_at__gt=timezone.now(),
-                                          warehouse=None).update(
+        if not KioskDevice.objects.filter(
+                Q(warehouse=None) | Q(warehouse=warehouse), pairing_code=value, active=True,
+                expires_at__gt=timezone.now()).update(
                 pairing_code=None, warehouse=warehouse, operator=request.user,
                 expires_at=timezone.now() + timedelta(hours=12)):
             raise SaleError("Invalid or expired pairing code.")
@@ -115,15 +184,24 @@ def screen(request):
         raise PermissionDenied("Open the kiosk on a separate signed-out device.")
     now = timezone.now()
     device = KioskDevice.objects.select_related("warehouse__store__business_entity", "operator").filter(
-        pk=request.session.get("kiosk_device"), expires_at__gt=now).first()
-    if not device or not device.warehouse_id:
+        pk=request.session.get("kiosk_device")).first()
+    heartbeat = request.method == "POST" and "heartbeat" in request.GET
+    if device and not device.active:
+        if request.method == "POST":
+            return JsonResponse({"error": "Kiosk paused."}, status=403)
+        return render(request, "sales/kiosk.html", {"paused": True})
+    if not device or device.pairing_code or device.expires_at <= now:
         if request.method == "POST":
             return JsonResponse({"error": "Device pairing expired. Reload the kiosk."}, status=403)
         if not device:
             KioskDevice.objects.filter(warehouse=None, expires_at__lte=now).delete()
             device = KioskDevice.objects.create(pairing_code=code(), expires_at=now + timedelta(minutes=5))
             request.session["kiosk_device"] = str(device.pk)
-        return render(request, "sales/kiosk.html", {"pair": device.pairing_code})
+        elif device.expires_at <= now:
+            device.pairing_code = code()
+            device.expires_at = now + timedelta(minutes=5)
+            device.save(update_fields=["pairing_code", "expires_at"])
+        return render(request, "sales/kiosk.html", {"pair": device.pairing_code, "device_id": device.pk.hex[:8]})
     warehouse = device.warehouse
     store = warehouse.store
     scope = SimpleNamespace(branch_id=store.pk, business_id=store.business_entity_id)
@@ -132,14 +210,25 @@ def screen(request):
             or not store_pos.ready() or not store_pos.synchronized()
             or not store_pos.permitted(device.operator, scope, (store_pos.OPEN, store_pos.CHECKOUT))):
         raise PermissionDenied
+    if heartbeat:
+        with transaction.atomic():
+            current = KioskDevice.objects.select_for_update().get(pk=device.pk)
+            test = bool(current.test_until and current.test_until >= now and current.active)
+            current.seen = now
+            current.test_until = None
+            current.save(update_fields=["seen", "test_until"])
+        return JsonResponse({"preferences": preferences(current), "test": test})
     if request.method == "GET":
+        KioskDevice.objects.filter(pk=device.pk).update(seen=now)
         menu = []
         for v in featured(warehouse).select_related("product__category").order_by("product__name", "pk"):
             photo = v.image or v.product.image
             menu.append(dict(id=v.pk, name=v.display_name, price=str(v.selling_price),
                              category=v.product.category.name, image=photo.url if photo else "",
                              groups=v.product.menu_groups, revision=revision(v.product.menu_groups)))
-        return render(request, "sales/kiosk.html", {"store": store, "menu": menu, "key": str(uuid.uuid4())})
+        return render(request, "sales/kiosk.html", {
+            "store": store, "menu": menu, "key": str(uuid.uuid4()), "device_id": device.pk.hex[:8],
+            "preferences": preferences(device)})
     try:
         if len(request.body) > 32768:
             raise SaleError("Order is too large.")
@@ -149,30 +238,39 @@ def screen(request):
         key = uuid.UUID(str(data.get("key")))
         items = data.get("items")
         with transaction.atomic():
-            KioskDevice.objects.select_for_update().get(pk=device.pk)
+            device = KioskDevice.objects.select_for_update().get(pk=device.pk)
+            if not device.active or device.pairing_code or device.expires_at <= timezone.now():
+                raise PermissionDenied
             order = device.kioskorder_set.filter(request_id=key).first()
             if not order:
+                if device.modes not in ("both", data["dining"]):
+                    raise SaleError("This order type is unavailable. Choose another option.")
                 lines = checked(items, warehouse)
                 if device.kioskorder_set.filter(created_at__gte=now - timedelta(minutes=1)).count() >= 10:
                     raise SaleError("Please wait a minute before placing another order.")
-                prepared, _ = prepare_lines(store, lines, "retail", "", 0, None)
+                prepared, totals = prepare_lines(store, lines, "retail", "", 0, None)
                 try:
                     plan_stock(prepared, warehouse, store)
                 except StockError:
                     raise SaleError("Not enough stock for this order. Reduce the quantity or ask the cashier.")
+                slip = {"total": str(totals["total"]), "lines": [
+                    {"name": p["variant"].display_name, "qty": int(p["quantity"]),
+                     "details": p["customization"], "total": str(p["line_total"])} for p in prepared]}
                 for attempt in range(4):
                     try:
                         with transaction.atomic():
                             order = device.kioskorder_set.create(
                                 reference=str(10000000 + secrets.randbelow(90000000)), request_id=key,
-                                dining=data["dining"], items=items)
+                                dining=data["dining"], items=items, slip=slip)
                         break
                     except IntegrityError:
                         if attempt == 3:
                             raise SaleError("Unable to issue a number. Please retry.")
             elif order.items != items or order.dining != data["dining"]:
                 raise SaleError("Order already sent. Start a new order.")
-        return JsonResponse({"reference": order.reference})
+        return JsonResponse({"reference": order.reference, "dining": order.dining, "slip": order.slip,
+                             "time": timezone.localtime(order.created_at).strftime("%Y-%m-%d %H:%M"),
+                             "preferences": preferences(device)})
     except SaleError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     except (ValueError, TypeError, RecursionError):
