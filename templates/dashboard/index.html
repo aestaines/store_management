@@ -10,13 +10,33 @@
 <div class="row g-3 mb-4">
 {% for label,count,destination in platform_cards %}
 <div class="col-sm-6 col-xl-3">
-  <a class="card h-100 text-decoration-none" href="{% url destination %}">
+  <a class="card h-100 text-decoration-none" href="{% url destination %}{% if forloop.counter == 2 %}?status=Active{% elif forloop.counter == 3 %}?status=new{% elif forloop.counter == 4 %}?status=review{% endif %}">
     <div class="card-body"><div class="small text-muted">{{ label }}</div>
       <div class="fs-3 fw-bold">{{ count }} <i class="fa-solid fa-arrow-right float-end fs-6 mt-2 text-primary"></i></div>
     </div>
   </a>
 </div>
 {% endfor %}
+</div>
+<div class="row g-3 mb-4">
+  <div class="col-lg-6"><section class="card card-body h-100">
+    <h3 class="h5">Platform follow-up</h3>
+    {% for label, count, route, query in platform_work %}
+    <a class="d-flex align-items-center justify-content-between gap-2 border-top py-3 text-body text-decoration-none" href="{% url route %}{{ query }}">
+      {{ label }} <span class="badge text-bg-{% if count %}warning{% else %}secondary{% endif %}">{{ count }}</span>
+    </a>{% endfor %}
+    <a class="mt-auto" href="{% url 'core:subscription_billing' %}">Open and under review · ₱{{ outstanding|cellfmt }}</a>
+  </section></div>
+  <div class="col-lg-6"><section class="card card-body h-100">
+    <h3 class="h5">Renewals in 30 days <span class="badge text-bg-primary">{{ renewal_count }}</span></h3>
+    {% for subscription in renewals %}
+    <a class="d-flex justify-content-between align-items-center gap-2 border-top py-3" href="{% url 'core:subscriptions' %}?q={{ subscription.business.code|urlencode }}">
+      <span class="text-break">{{ subscription.business.registered_name }} · {{ subscription.plan.code }}</span>
+      <time class="text-nowrap text-body-secondary">{{ subscription.ends_at|date:"M j, Y" }}</time>
+    </a>
+    {% empty %}<p class="text-body-secondary">No active subscriptions expire in the next 30 days.</p>{% endfor %}
+    <a class="mt-auto" href="{% url 'core:subscriptions' %}">Manage subscriptions →</a>
+  </section></div>
 </div>
 {% elif not legacy %}
 {% if operational %}

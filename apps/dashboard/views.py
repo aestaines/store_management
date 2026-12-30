@@ -12,7 +12,6 @@ from apps.accounts.tenant_access import tenant_stores
 from apps.catalog.models import Category, Product
 from apps.core.decorators import access_required, personnel_or_legacy
 from apps.core.entitlements import module_status
-from apps.core.models import BillingStatement, BusinessSubscription, RegistrationRequest
 from apps.core.scope import scoped_store_id
 from apps.core.utils import day_start, next_day_start
 from apps.customers.models import Customer
@@ -52,16 +51,8 @@ def index(request):
             "count": own.count(), "recent": own.order_by("-created_at", "-pk")[:8],
         })
     if user.is_superuser:
-        now = timezone.now()
-        active = BusinessSubscription.objects.filter(
-            business__is_active=True, is_active=True, plan__is_active=True, starts_at__lte=now,
-        ).filter(Q(ends_at=None) | Q(ends_at__gt=now))
-        return render(request, "dashboard/index.html", {"platform_cards": [
-            ("Active businesses", BusinessEntity.objects.filter(is_active=True).count(), "stores:settings"),
-            ("Current subscriptions", active.count(), "core:subscriptions"),
-            ("New registrations", RegistrationRequest.objects.filter(status="new").count(), "core:requests"),
-            ("Payments to review", BillingStatement.objects.filter(status="review").count(), "core:subscription_billing"),
-        ]})
+        from .operations import platform
+        return render(request, "dashboard/index.html", platform())
 
     legacy = not BusinessEntity.objects.exists()
     branch = current(request)

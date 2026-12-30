@@ -1,0 +1,58 @@
+{% load ui %}
+<section aria-labelledby="branch-overview" class="mb-4">
+  <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-3">
+    <div><div class="small text-body-secondary">{{ strict_workspace_branch.name }} · {{ dashboard_date|date:"D, M j, Y" }}</div>
+      <h2 id="branch-overview" class="h4 mb-0">{{ dashboard_role }} dashboard</h2></div>
+    {% if owner_dashboard %}<a class="btn btn-outline-primary btn-sm" href="{% url 'reports:report' 'profit-and-loss' %}?dashboard=1">Compare branches and periods <i class="fa-solid fa-arrow-right ms-1"></i></a>{% endif %}
+  </div>
+  {% url 'sales:pos' as pos_url %}
+  {% for tool in store_links %}{% if tool.href == pos_url %}
+    <a class="btn btn-success mb-3" href="{{ tool.href }}"><i class="fa-solid fa-cash-register me-2"></i>Open POS</a>
+  {% endif %}{% endfor %}
+  {% if incomplete %}<p class="alert alert-warning">Incomplete results. Check expense categories for this branch.</p>{% endif %}
+  {% if owner_metrics %}
+  <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-2 mb-3">
+    {% for name, amount in owner_metrics %}<div class="col"><div class="card card-body h-100">
+      <div class="small text-body-secondary">{{ name }} today</div>
+      <strong class="fs-4 text-break {% if amount < 0 %}text-danger-emphasis{% elif forloop.last and amount > 0 %}text-success-emphasis{% endif %}">{{ branch_currency }}{{ amount|cellfmt }}</strong>
+    </div></div>{% endfor %}
+  </div>
+  {% endif %}
+  {% if missing_location %}<p class="alert alert-warning">No inventory location is available for this branch. Check the warehouse setup and your access.</p>{% endif %}
+  {% if stock_signals %}
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    {% for key, title, count, tone in stock_signals %}
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'inventory:overview' %}?monitor={{ key }}">{{ title }} <span class="badge text-bg-{% if count %}{{ tone }}{% else %}secondary{% endif %}">{{ count }}</span></a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <div class="row g-3">
+    <div class="{% if my_receipts != None %}col-lg-8{% else %}col-12{% endif %}">
+      <div class="card card-body h-100" id="dashboard-actions">
+        <div class="d-flex align-items-center flex-wrap gap-2">
+          <h3 class="h5 me-auto mb-0">My pending actions <span class="badge text-bg-warning" data-total></span></h3>
+          <button class="btn btn-sm btn-outline-secondary" type="button" title="Refresh pending actions" aria-label="Refresh pending actions" data-refresh><i class="fa-solid fa-rotate"></i></button>
+        </div>
+        <input type="search" class="form-control mt-3" placeholder="Search actions or references" aria-label="Search pending actions" hidden>
+        <div data-list class="mt-2"></div>
+        <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+          <small data-status class="text-body-secondary me-auto" role="status">Checking for required actions…</small>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-prev hidden aria-label="Previous actions"><i class="fa-solid fa-chevron-left"></i></button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-next hidden aria-label="Next actions"><i class="fa-solid fa-chevron-right"></i></button>
+        </div>
+      </div>
+    </div>
+    {% if my_receipts != None %}
+    <div class="col-lg-4"><div class="card card-body h-100">
+      <h3 class="h5">My receipts today <span class="badge text-bg-primary">{{ my_receipts }}</span></h3>
+      {% for receipt in recent_receipts %}
+      <div class="d-flex justify-content-between flex-wrap border-top py-2 gap-1">
+        <span class="text-break">{{ receipt.number|default:"Receipt" }} · {{ receipt.created_at|date:"H:i" }}</span>
+        {% if receipt.status == "returned" %}<span class="badge text-bg-secondary">Returned</span>{% elif receipt.status == "partially_returned" %}<span class="badge text-bg-warning">Partially returned</span>{% else %}<span class="badge text-bg-success">Completed</span>{% endif %}
+      </div>
+      {% empty %}<p class="small text-body-secondary">You haven’t issued any receipts here today.</p>{% endfor %}
+      <a class="mt-auto" href="{% url 'sales:sale_list' %}">View transactions →</a>
+    </div></div>
+    {% endif %}
+  </div>
+</section>

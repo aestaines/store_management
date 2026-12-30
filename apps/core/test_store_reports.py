@@ -186,7 +186,10 @@ class StoreReportsTests(TestCase):
         self.assertTrue(split.context["mixed"])
         self.assertEqual(split.context["cards"][3]["value"], 87)
         self.assertContains(self.client.get(reverse("reports:index")), "Business owner dashboard")
-        self.assertContains(self.client.get(reverse("stores:store_management")), "Business owner dashboard")
+        dashboard = self.client.get(reverse("stores:store_management"))
+        self.assertContains(dashboard, "Business owner dashboard")
+        self.assertContains(dashboard, "Compare branches and periods")
+        self.assertEqual(dict(dashboard.context["owner_metrics"])["Net operating profit"], 87)
 
     def test_owner_branch_totals_and_filters(self):
         self.enter(self.owner)
@@ -581,3 +584,24 @@ class StoreReportsTests(TestCase):
         self.assertEqual(response.context["rows"][0][6:], [2, 7, 1, 6, 2, today])
         self.assertContains(self.client.get(url, dict(filters, export="csv")), "PIL-LOCAL")
         self.assertEqual(self.client.get(url, dict(filters, export="xlsx")).status_code, 200)
+
+    def test_personnel_dashboard_limits_receipts_and_respects_revocation(self):
+        self.allow("sales_summary")
+        transactions = self.allow("transactions")
+        Sale.objects.create(store=self.sibling, warehouse=self.sibling_warehouse, cashier=self.staff,
+                            subtotal=33, total=33, number="SIB-OTHER")
+        Sale.objects.create(store=self.branch, warehouse=self.warehouse, cashier=self.owner,
+                            subtotal=33, total=33, number="OWNER-OTHER")
+        url = reverse("stores:store_management")
+        page = self.client.get(url)
+        self.assertContains(page, "Personnel dashboard")
+        self.assertContains(page, "My pending actions")
+        self.assertContains(page, "?monitor=low")
+        self.assertNotContains(page, "?monitor=expired")
+        self.assertContains(page, "OWN-001")
+        self.assertEqual(page.context["my_receipts"], 1)
+        self.assertNotContains(page, "SIB-OTHER")
+        self.assertNotContains(page, "OWNER-OTHER")
+        self.assertNotContains(page, "Net operating profit")
+        transactions.delete()
+        self.assertNotContains(self.client.get(url), "OWN-001")

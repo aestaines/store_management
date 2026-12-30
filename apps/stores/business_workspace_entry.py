@@ -158,8 +158,8 @@ def store_management(request):
             Q(from_warehouse__store_id=workspace.branch_id) | Q(to_warehouse__store_id=workspace.branch_id),
             status__in=ACTIVE).count()
     from apps.inventory.adjustment_review import alerts
-    from apps.core.store_reports import owner_dashboard_visible
+    from apps.dashboard.operations import branch_overview
     return render(request, "stores/store_management.html", {
-        "owner_dashboard": owner_dashboard_visible(request.user, workspace),
+        **branch_overview(request, workspace, context["strict_workspace_branch"]),
         "title": "Store Management", "open_transfers": pending, **alerts(request.user, workspace),
     })
