@@ -97,6 +97,54 @@ class StoreReportsTests(TestCase):
         view.delete()
         self.assertEqual(self.client.get(url, {"export": "csv"}).status_code, 403)
 
+    def test_kitchen_performance_and_delays(self):
+        from apps.sales.models import KitchenTicket
+        from unittest.mock import patch
+
+        url = reverse("reports:report", args=["sales-summary"])
+        paid = timezone.localtime().replace(hour=9, minute=0, second=0, microsecond=0) - timedelta(days=2)
+        params = {"period": "kitchen", "from": paid.date(), "to": paid.date()}
+        self.assertEqual(self.client.get(url, params).status_code, 403)
+        self.allow("sales_summary")
+        self.assertContains(self.client.get(reverse("reports:index")), url + "?period=kitchen")
+
+        def ticket(number, *, sibling=False, claimed=None):
+            sale = Sale.objects.create(store=self.sibling if sibling else self.branch,
+                                       warehouse=self.sibling_warehouse if sibling else self.warehouse,
+                                       cashier=self.staff, number=number, subtotal=10, total=10)
+            Sale.objects.filter(pk=sale.pk).update(created_at=paid)
+            return KitchenTicket.objects.create(sale=sale, claimed_at=claimed)
+
+        def line(order, minutes=None, returned=0):
+            SaleItem.objects.create(sale=order.sale, variant=self.variant, quantity=1, unit_price=10,
+                                    gross_amount=10, net_amount=10, tax_amount=0, line_total=10,
+                                    returned_quantity=returned, needs_preparation=True,
+                                    prepared_at=paid + timedelta(minutes=minutes) if minutes else None)
+
+        first = ticket("K-1", claimed=paid + timedelta(minutes=25))
+        line(first, 4)
+        line(first, 17)
+        line(ticket("K-2"), 15)
+        pending = ticket("K-3")
+        line(pending, 2)
+        line(pending)
+        line(ticket("K-4"), returned=1)
+        line(ticket("K-5", sibling=True))
+        with patch("apps.reports.kitchen.now", return_value=paid + timedelta(minutes=30)):
+            response = self.client.get(url, params)
+            self.assertContains(response, "View delayed orders")
+            data = response.context["data"]
+            self.assertEqual(data.rows, [["09:00", 3, 1, 2, 1, 2, 16, 25]])
+            self.assertEqual(dict(data.summary)["Peak hours"], "09:00")
+            details = dict(params, period="delays")
+            rows = self.client.get(url, details).context["data"].rows
+            self.assertEqual([row[0] for row in rows], [pending.number, first.number])
+            self.assertEqual(self.client.get(url, dict(details, target="30")).context["data"].rows, [])
+        self.assertEqual(self.client.get(url, dict(params, target="invalid")).status_code, 403)
+        self.assertEqual(self.client.get(url, dict(params, export="csv")).status_code, 403)
+        self.allow("sales_summary", "export")
+        self.assertContains(self.client.get(url, dict(details, export="csv")), pending.number)
+
     def test_owner_branch_totals_and_filters(self):
         self.enter(self.owner)
         other = Sale.objects.create(store=self.sibling, warehouse=self.sibling_warehouse,

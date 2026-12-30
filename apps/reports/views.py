@@ -43,6 +43,13 @@ def report_view(request, slug):
     purchasing = workspace is not None and slug in PURCHASE_SOURCES
     locations = []
     filters = list(report.options)
+    kitchen = slug == "sales-summary" and request.GET.get("period") in {"kitchen", "delays"}
+    if slug == "sales-summary":
+        targets = [(str(n), f"{n} min") for n in (15, 5, 10, 20, 30, 45, 60)]
+        if request.GET.get("target", "15") not in dict(targets):
+            raise PermissionDenied
+        if kitchen or "target" in request.GET:
+            filters.append(("target", "Prep target", targets))
     if slug == PROFIT and workspace is None and not request.user.has_perm("accounts.view_cost_price"):
         if request.GET.get("breakdown", "summary") != "summary":
             raise PermissionDenied
@@ -119,6 +126,8 @@ def report_view(request, slug):
     fmt = request.GET.get("export")
     if fmt in ("csv", "xlsx"):
         stamp = f"{start:%Y%m%d}-{end:%Y%m%d}" if report.dates else f"{today:%Y%m%d}"
+        if kitchen:
+            stamp += f"-{params['period']}-{params['target']}min"
         if menu_report:
             stamp += "-" + params["breakdown"]
         if "basis" in params:
@@ -139,5 +148,5 @@ def report_view(request, slug):
         "report": report, "data": data, "rows": shown, "truncated": len(data.rows) > len(shown),
         "date_from": start.isoformat(), "date_to": end.isoformat(), "params": params,
         "query": request.GET.urlencode(),
-        "options": [(n, l, c, params[n]) for n, l, c in filters],
+        "options": [(n, l, c, params[n]) for n, l, c in filters if n != "target" or kitchen],
     })

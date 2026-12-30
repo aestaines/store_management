@@ -67,6 +67,9 @@ def _returns(scope, start, end):
 # =================================================================== sales reports
 def sales_summary(scope, start, end, params):
     period = params.get("period", "daily")
+    if period in {"kitchen", "delays"}:
+        from .kitchen import performance
+        return performance(_sales(scope, start, end), int(params.get("target", 15)), period == "delays")
     buckets = defaultdict(lambda: {"label": "", "n": 0, "gross": ZERO, "disc": ZERO, "tax": ZERO, "total": ZERO, "refund": ZERO})
 
     def bucket(moment):
@@ -490,8 +493,11 @@ def profit_and_loss(scope, start, end, params):
 
 
 REPORTS = [
-    ReportDef("sales-summary", "Sales summary", "Sales", "fa-chart-column", "Daily, weekly, monthly or annual sales.", sales_summary,
-              perms_any=("accounts.view_reports",), options=(("period", "Period", (("daily", "Daily"), ("weekly", "Weekly"), ("monthly", "Monthly"), ("annual", "Annual"))),)),
+    ReportDef("sales-summary", "Sales summary", "Sales", "fa-chart-column",
+              "Sales by period, kitchen performance and delayed orders.", sales_summary,
+              perms_any=("accounts.view_reports",), options=(("period", "View", (
+                  ("daily", "Daily"), ("weekly", "Weekly"), ("monthly", "Monthly"), ("annual", "Annual"),
+                  ("kitchen", "Kitchen performance"), ("delays", "Delayed orders"))),)),
     ReportDef("sales-by-product", "Sales by product", "Sales", "fa-box-open", "What sold, and how much.", sales_by_product, perms_any=("accounts.view_reports",)),
     ReportDef("sales-by-category", "Sales by category", "Sales", "fa-tags", "Sales grouped by product category.", sales_by_category, perms_any=("accounts.view_reports",)),
     ReportDef("sales-by-cashier", "Sales by cashier", "Sales", "fa-user", "Transactions and totals per cashier.", sales_by_cashier, perms_any=("accounts.view_reports",)),

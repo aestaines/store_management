@@ -26,6 +26,12 @@
     <select name="{{ name }}" class="form-select">{% for v, l in choices %}<option value="{{ v }}" {% if v == selected %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>{% endfor %}
   <div class="col-auto"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-filter me-1"></i>Run report</button></div>
 </form>
+{% if params.period == "kitchen" or params.period == "delays" %}
+<div class="d-flex gap-2 align-items-center flex-wrap mb-2">
+  <h2 class="h5 mb-0">{% if params.period == "kitchen" %}Kitchen performance{% else %}Delayed orders{% endif %}</h2>
+  <a class="ms-auto" href="?from={{ date_from }}&amp;to={{ date_to }}&amp;target={{ params.target }}&amp;period={% if params.period == 'kitchen' %}delays{% else %}kitchen{% endif %}">{% if params.period == "kitchen" %}View delayed orders{% else %}View kitchen performance{% endif %}</a>
+</div>
+{% endif %}
 {% if params.breakdown == "menu" %}<h2 class="h5">Menu profitability</h2>
 {% elif params.breakdown == "ingredients" %}<h2 class="h5">Ingredient usage by menu item</h2>{% endif %}
 {% if report.dates %}<p class="text-muted small">Period: {{ date_from }} to {{ date_to }}</p>{% endif %}
@@ -37,7 +43,11 @@
 <div class="card"><div class="table-responsive"><table class="table table-hover table-sm mb-0 align-middle">
   <thead><tr>{% for h in data.headers %}<th>{{ h }}</th>{% endfor %}{% if lot_rights %}<th class="d-print-none">Action</th>{% endif %}</tr></thead>
   {% for row, level_id in display_rows %}<tr>{% for cell in row %}<td>
-      {% if report.slug == 'expiring' and forloop.counter == 6 %}
+      {% if params.period == "delays" and forloop.counter == 3 %}
+        <span class="badge text-bg-{% if cell == 'Claimed' %}secondary{% elif cell == 'Ready' %}success{% else %}warning{% endif %}">{{ cell }}</span>
+      {% elif params.period == "kitchen" and forloop.counter == 6 and cell %}
+        <span class="badge text-bg-warning">{{ cell }}</span>
+      {% elif report.slug == 'expiring' and forloop.counter == 6 %}
         <span class="badge text-bg-{% if cell < 0 %}danger{% elif cell <= 7 %}warning{% else %}info{% endif %}">{% if cell < 0 %}Expired {{ cell|cut:"-" }} day{{ cell|cut:"-"|pluralize }} ago{% elif cell == 0 %}Expires today{% else %}{{ cell }} day{{ cell|pluralize }}{% endif %}</span>
       {% elif report.slug == "expiring" and forloop.counter == 9 and cell %}<span class="badge text-bg-warning">{{ cell|cellfmt }}</span>
       {% elif report.slug == "profit-and-loss" and params.breakdown == "menu" and forloop.counter == 9 and cell != None %}
