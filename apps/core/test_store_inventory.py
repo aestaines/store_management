@@ -93,6 +93,60 @@ class StoreInventoryTests(TestCase):
         self.assertNotContains(self.client.get(self.url, params), "Iced coffee")
         self.assertContains(self.client.get(self.url, dict(params, state="out")), "Sold out</span>")
 
+    def test_featured_shared_recipes_and_cost_access(self):
+        from decimal import Decimal
+        from apps.catalog.models import Product, ProductVariant, RecipeIngredient
+        from apps.inventory.models import StockReservation
+
+        self.branch.prices_include_tax = True
+        self.branch.vat_rate = 12
+        self.branch.save()
+        source = self.variant.product
+        groups = [{"name": "Size", "mode": "one", "choices": [
+            {"name": "Large", "price": "12.00"}, {"name": "Small", "price": "2.00"}]}]
+        latte = Product.objects.create(business_entity=self.business, name="Latte", category=source.category,
+                                       base_unit=source.base_unit, made_to_order=True, featured=True,
+                                       menu_groups=groups)
+        for sku in ("LATTE-A", "LATTE-B"):
+            ProductVariant.objects.create(product=latte, sku=sku, name=sku, selling_price=110)
+        for size, amount in (("Large", 2), ("Small", 1)):
+            RecipeIngredient.objects.create(product=latte, variant=self.variant, group="Size",
+                                            choice=size, quantity=amount)
+        params = dict(menu=1, featured=1, shared=1, warehouse=self.warehouse.pk)
+        self.assertNotContains(self.client.get(self.url, params), "LATTE-A")
+        tea = Product.objects.create(business_entity=self.business, name="Milk tea", category=source.category,
+                                     base_unit=source.base_unit, made_to_order=True)
+        ProductVariant.objects.create(product=tea, sku="TEA", selling_price=0, is_default=True)
+        RecipeIngredient.objects.create(product=tea, variant=self.variant, quantity=1)
+        StockReservation.objects.create(warehouse=self.warehouse, variant=self.variant, quantity=1,
+                                        reference_id="ABC", reference_type="hold")
+        response = self.client.get(self.url, dict(params, q=self.variant.sku))
+        self.assertContains(response, "2 recipes")
+        self.assertContains(response, "LATTE-A")
+        self.assertNotContains(response, "Milk tea")
+        self.assertNotContains(response, "Gross profit")
+        self.assertEqual(response.context["page"][0]["left"], 2)
+        query = dict(menu=1, ingredient=self.variant.pk, warehouse=self.warehouse.pk)
+        grant = self.grant_report("stock", "view_cost")
+        response = self.client.get(self.url, query)
+        self.assertContains(response, "Milk tea")
+        self.assertContains(response, "Gross profit")
+        self.assertContains(response, "Size · Small")
+        self.assertEqual(response.context["remaining"], 2)
+        self.assertEqual(response.context["usage_count"], 2)
+        estimates = [row["estimate"] for row in response.context["page"]]
+        self.assertEqual(estimates[0]["net"], Decimal("100.00"))
+        self.assertEqual(estimates[0]["cost"], Decimal("5.00"))
+        self.assertEqual(estimates[0]["profit"], Decimal("95.00"))
+        self.assertEqual(estimates[0]["margin"], Decimal("95.00"))
+        self.assertIsNone(estimates[-1]["margin"])
+        grant.delete()
+        self.assertNotContains(self.client.get(self.url, query), "Gross profit")
+        other = ProductVariant.objects.get(sku="PIL-FOREIGN")
+        response = self.client.get(self.url, dict(query, ingredient=other.pk))
+        self.assertNotContains(response, other.product.name)
+        self.assertEqual(response.context["page"].paginator.count, 0)
+
     def test_stock_monitor_scope_permissions_and_availability(self):
         from datetime import timedelta
         from django.utils import timezone

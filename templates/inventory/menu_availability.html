@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% load ui %}
 {% block title %}Menu availability · {{ branch.name }}{% endblock %}
-{% block heading %}Menu availability{% endblock %}
+{% block heading %}{% if featured %}Featured recipes{% else %}Menu availability{% endif %}{% endblock %}
 {% block heading_detail %}<p class="mb-0">{{ branch.name }} · {{ branch.code }}</p>{% endblock %}
 {% block heading_actions %}
 <a class="btn btn-light" href="{% url 'inventory:overview' %}" title="Stock overview" aria-label="Stock overview"><i class="fa-solid fa-boxes-stacked"></i></a>
@@ -10,18 +11,29 @@
 <section class="card card-body mb-3">
 <form method="get" class="row g-2 align-items-end">
 <input type="hidden" name="menu" value="1">
-<label class="col-12 col-lg-3">Location
+{% if ingredient %}<input type="hidden" name="ingredient" value="{{ ingredient }}">{% endif %}
+<label class="col-12 col-lg-4">Location
 <select class="form-select" name="warehouse">{% for wh in locations %}<option value="{{ wh.pk }}"{% if location.pk == wh.pk %} selected{% endif %}>{{ wh.name }}{% if wh.is_default %} · Default{% endif %}</option>{% endfor %}</select></label>
-<label class="col-12 col-lg-3">Product or SKU<input class="form-control" type="search" name="q" value="{{ q }}"></label>
-<label class="col-12 col-lg-3">Availability
+<label class="col-12 col-lg-4">Product, ingredient or SKU<input class="form-control" type="search" name="q" value="{{ q }}"></label>
+<label class="col-12 col-lg-4">Availability
 <select name="state" class="form-select"><option value="">All statuses</option>{% for key,label,count in states %}<option value="{{ key }}"{% if state == key %} selected{% endif %}>{{ label }} ({{ count }})</option>{% endfor %}</select></label>
-<div class="col d-flex flex-wrap gap-2 align-items-center">
+<div class="col-12 d-flex flex-wrap gap-3 align-items-center">
 <label><input class="form-check-input" type="checkbox" name="featured" value="1"{% if featured %} checked{% endif %}> Featured only</label>
+<label><input class="form-check-input" type="checkbox" name="shared" value="1"{% if shared %} checked{% endif %}> Shared ingredients only</label>
 <button class="btn btn-primary" title="Apply filters" aria-label="Apply filters"><i class="fa-solid fa-filter"></i></button>
 <a class="btn btn-outline-secondary" href="?menu=1" title="Reset filters" aria-label="Reset filters"><i class="fa-solid fa-rotate-left"></i></a>
 </div></form>
-<p class="small text-body-secondary mt-3 mb-0">Each item is calculated separately. Items may share ingredients, so serving counts cannot be added together. Low means {{ low }} servings or fewer. Counts use the highest-yield required choices and exclude optional extras.</p>
+<p class="small text-body-secondary mt-3 mb-0">Each item is calculated separately. Tap a shared ingredient to see every active recipe using that stock, including optional extras. Do not add the serving counts together. Low means {{ low }} servings or fewer. Counts use the highest-yield required choices and exclude optional extras.</p>
+{% if show_cost %}<p class="small text-body-secondary mt-2 mb-0">Estimates use the regular retail price excluding VAT, before discounts, and current ingredient costs. Labor and overhead are excluded.</p>{% endif %}
 </section>
+{% if ingredient %}
+<section class="alert alert-info d-flex gap-2 justify-content-between align-items-center">
+<div>{% if focus %}<strong>{{ focus.display_name }} · {{ focus.sku }}</strong>
+<div>{{ remaining|floatformat:"-3" }} {{ focus.product.base_unit.abbreviation }} available across {{ usage_count }} recipe{{ usage_count|pluralize }} at {{ location.name }}</div>
+{% else %}Ingredient unavailable in this menu.{% endif %}</div>
+<a href="{% querystring ingredient=None page=None %}" class="btn btn-outline-secondary" title="Clear ingredient filter" aria-label="Clear ingredient filter"><i class="fa-solid fa-xmark"></i></a>
+</section>
+{% endif %}
 <div class="row g-3">
 {% for row in page %}
 <div class="col-12 col-xl-6"><article class="card card-body h-100">
@@ -36,10 +48,32 @@
 <div class="my-2">{% if row.variant.product.menu_groups %}Up to {% endif %}<strong class="fs-4">{{ row.left }}</strong> serving{{ row.left|pluralize }}</div>
 <p>Limited by <strong>{{ row.limited_by }}</strong></p>
 {% endif %}
+{% if row.shared %}
+<div class="mb-3"><div class="small fw-semibold mb-1">Shared ingredients</div>
+<div class="d-flex flex-wrap gap-2">
+{% for item,balance,count in row.shared %}
+<a class="btn btn-sm btn-outline-primary text-start text-wrap" href="?menu=1&amp;warehouse={{ location.pk }}&amp;ingredient={{ item.pk }}" title="View all recipes using {{ item.display_name }}">
+{{ item.display_name }} · {{ balance|floatformat:"-3" }} {{ item.product.base_unit.abbreviation }}
+<span class="badge text-bg-primary">{{ count }} recipes</span></a>
+{% endfor %}</div></div>
+{% endif %}
+{% if show_cost and row.parts %}
+{% if row.estimate %}{% with e=row.estimate %}
+<section class="bg-body-tertiary rounded p-2 mb-3">
+<div class="small fw-semibold">Estimated per serving{% if e.choices %} · {{ e.choices|join:", " }}{% endif %}</div>
+<div class="row row-cols-2 row-cols-sm-4 g-2 mt-1 small">
+<div>Net price<strong class="d-block">{% money e.net %}</strong></div>
+<div>Recipe cost<strong class="d-block">{% money e.cost %}</strong></div>
+<div>Gross profit<strong class="d-block {% if e.profit < 0 %}text-danger-emphasis{% elif e.profit > 0 %}text-success-emphasis{% endif %}">{% money e.profit %}</strong></div>
+<div>Margin<strong class="d-block">{% if e.margin != None %}{{ e.margin|floatformat:2 }}%{% else %}—{% endif %}</strong></div>
+</div></section>{% endwith %}
+{% elif row.left == None %}<p class="small text-body-secondary">Cost depends on the options selected.</p>
+{% else %}<p class="small text-warning-emphasis">Check ingredient availability and unit costs before estimating profit.</p>{% endif %}
+{% endif %}
 {% if row.parts %}
-<details class="mt-auto border-top pt-2"><summary>Ingredients per serving</summary>
+<details class="mt-auto border-top pt-2"{% if ingredient %} open{% endif %}><summary>Ingredients per serving</summary>
 {% for part,item,balance,measure in row.parts %}
-<div class="d-flex justify-content-between gap-2 py-2 border-bottom small">
+<div class="d-flex justify-content-between gap-2 py-2 border-bottom small{% if focus and item.pk == focus.pk %} bg-info-subtle px-2{% endif %}">
 <div>{{ item.display_name|default:"Unavailable ingredient" }}{% if part.group %}<small class="d-block text-body-secondary">{{ part.group }} · {{ part.choice }}</small>{% endif %}</div>
 {% if item %}<div class="text-end">
 {% if measure %}{{ part.measure_amount|floatformat:"-3" }} {{ measure.abbreviation }} · {% endif %}{{ part.quantity|floatformat:"-3" }} {{ item.product.base_unit.abbreviation }} per serving

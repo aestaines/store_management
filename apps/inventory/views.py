@@ -169,6 +169,8 @@ def overview(request):
                            "icon": "fa-chart-line", "query": "?monitor=stock" + (f"&warehouse={wh_id}" if wh_id else "")})
         toolbar.insert(1, {"url": "inventory:overview", "label": "Menu availability",
                            "icon": "fa-mug-hot", "query": "?menu=1" + (f"&warehouse={wh_id}" if wh_id else "")})
+        toolbar.insert(2, {"url": "inventory:overview", "label": "Featured recipes",
+                           "icon": "fa-star", "query": "?menu=1&featured=1" + (f"&warehouse={wh_id}" if wh_id else "")})
         review = store_inventory.visible(request.user, workspace, "inventory:movement_list")
         if _selected(request, "detail", qs):
             return reporting.balances(request, get_object_or_404(qs, pk=request.GET["detail"]),

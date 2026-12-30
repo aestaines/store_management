@@ -24,7 +24,7 @@ def requirements(components, picks):
     return quantities
 
 
-def capacity(product, components, selection, balances, names):
+def capacity(product, components, selection, balances, names, *, include_choices=False):
     """Largest number of identical servings. Optional extras apply only when selected."""
     from itertools import product as combinations
     from math import prod
@@ -52,6 +52,8 @@ def capacity(product, components, selection, balances, names):
         if best is None or count > best["left"]:
             best = {"left": count, "limited_by": names.get(key, "Unavailable ingredient"),
                     "short": balances[key] < 0}
+            if include_choices:
+                best["choices"] = dict(picks)
     return best
 
 
