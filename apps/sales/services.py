@@ -640,7 +640,8 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
     shift = checkout_shift(store, terminal, user, request)
     _lock_fulfillment(lines)
     from .kiosk import checkout_order
-    dining, kiosk_order = checkout_order(request, lines, warehouse, price_type, hold_id)
+    dining, kiosk_order = checkout_order(
+        getattr(request, "dining_request", {}), lines, warehouse, price_type, hold_id)
     if warehouse.store_id != store.pk or not warehouse.is_active:
         raise SaleError("This sales location is not available.")
     
@@ -675,6 +676,10 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         if hasattr(request, "pos_revision") and request.hold_version != hold.updated_at.isoformat():
             raise SaleError("This cart changed. Resume the latest version before checkout.")
 
+    if kiosk_order:
+        # The locked order matches the exact cart. Failed payments roll this deletion back.
+        StockReservation.objects.filter(warehouse=warehouse, reference_type="kiosk",
+                                        reference_id=str(kiosk_order.pk)).delete()
     variants, _ = recipes.plan_stock(prepared, warehouse, store, exclude_hold=hold.pk if hold else None)
 
     # Only validate payments after stock availability is confirmed.

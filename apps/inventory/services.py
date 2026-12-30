@@ -119,10 +119,12 @@ def _sellable_levels(warehouse, today):
         Q(batch__isnull=True) | Q(batch__expiry_date__isnull=True) | Q(batch__expiry_date__gte=today))
 
 
-def available_quantities(ids, warehouse, exclude_hold=None):
+def available_quantities(ids, warehouse, exclude_hold=None, *, exclude_kiosk=None):
     from collections import defaultdict
     levels = _sellable_levels(warehouse, timezone.localdate()).filter(variant_id__in=ids)
-    reservations = StockReservation.objects.filter(warehouse=warehouse, variant_id__in=ids)
+    reservations = StockReservation.active().filter(warehouse=warehouse, variant_id__in=ids)
+    if exclude_kiosk is not None:
+        reservations = reservations.exclude(reference_type="kiosk", reference_id=str(exclude_kiosk))
     if exclude_hold is not None:
         reservations = reservations.exclude(reference_type="hold", reference_id=str(exclude_hold))
     balances = defaultdict(Decimal)
@@ -145,7 +147,7 @@ def has_quarantine(variant, warehouse):
 
 
 def reserved_quantity(variant, warehouse, exclude_hold=None):
-    qs = StockReservation.objects.filter(variant=variant, warehouse=warehouse)
+    qs = StockReservation.active().filter(variant=variant, warehouse=warehouse)
     if exclude_hold is not None:
         qs = qs.exclude(reference_type="hold", reference_id=str(exclude_hold))
     return qs.aggregate(t=Sum("quantity"))["t"] or Decimal("0")

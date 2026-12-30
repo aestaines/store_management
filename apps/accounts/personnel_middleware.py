@@ -34,6 +34,9 @@ class RestrictedPersonnelMiddleware:
 
         name = request.resolver_match.view_name
         from apps.stores.business_workspace_entry import enabled, ENTRY_ROUTES
+        if enabled() and name == "core:notifications" and request.GET.get("actions") == "1":
+            validated_personnel_membership(request.user)
+            return None
         if enabled() and name in ENTRY_ROUTES:
             # These routes select and display business context only.
             validated_business_personnel_membership(request.user)

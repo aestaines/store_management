@@ -26,6 +26,12 @@ from .models import PurchaseOrder
 from .scope import PurchaseScope
 
 
+def prior_authors(user):
+    return AuditLog.objects.filter(
+        module="purchases", record_type=PurchaseOrder._meta.label, action=audit.Action.PURCHASE, user=user,
+        new_values__status__in=[PurchaseOrder.Status.DRAFT, PurchaseOrder.Status.PENDING])
+
+
 def version(obj):
     return signing.Signer(salt="purchasing").sign_object(
         [obj._meta.label, obj.pk, obj.updated_at.isoformat()] if obj and obj.pk else ["new"])
@@ -222,10 +228,8 @@ def purchasing_page(request, scope, branch, route, pk):
     if route == "purchases:order_receive":
         return receive(request, ctx)
     pending = po.status == PurchaseOrder.Status.PENDING
-    independent = pending and po.created_by_id and po.created_by_id != request.user.pk and not AuditLog.objects.filter(
-        module="purchases", record_type=po._meta.label, record_id=str(po.pk),
-        action=audit.Action.PURCHASE, user=request.user,
-        new_values__status__in=[PurchaseOrder.Status.DRAFT, PurchaseOrder.Status.PENDING]).exists()
+    independent = pending and po.created_by_id and po.created_by_id != request.user.pk and not prior_authors(
+        request.user).filter(record_id=str(po.pk)).exists()
     revisable = (po.status in (PurchaseOrder.Status.PENDING, PurchaseOrder.Status.APPROVED)
                  and not po.receipts.exists())
     if route == "purchases:order_draft" and not revisable:

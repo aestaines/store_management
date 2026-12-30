@@ -42,15 +42,25 @@
     {% include "partials/_workspace.html" %}
     {% block topbar_extra %}{% endblock %}
     {% include "partials/communication_shortcuts.html" with shortcuts=communication_shortcuts %}
-    {% if not restricted_workspace %}
-    <details class="workspace-pop">
-      <summary class="btn btn-light btn-sm position-relative" aria-label="Notifications ({{ unread_notifications }} unread)" title="Notifications">
-        <i class="fa-regular fa-bell"></i>{% if unread_notifications %}<span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">{{ unread_notifications }}</span>{% endif %}
+    {% if not restricted_workspace or strict_workspace_branch and branch_switch_revision %}
+    <details class="workspace-pop" id="notificationBell">
+      <summary class="btn btn-light btn-sm position-relative" aria-label="Notifications" title="Notifications">
+        <i class="fa-regular fa-bell"></i>
+        <span id="notificationCount" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" aria-live="polite"
+              {% if restricted_workspace or not unread_notifications %}hidden{% endif %}>{% if not restricted_workspace %}{{ unread_notifications }}{% endif %}</span>
       </summary>
       <div class="workspace-panel shadow">
-        <div class="p-3 border-bottom d-flex justify-content-between"><strong>Notifications</strong><a href="{% url 'core:notifications' %}">View all</a></div>
+        <div class="p-3 border-bottom d-flex justify-content-between"><strong>Notifications</strong>{% if not restricted_workspace %}<a href="{% url 'core:notifications' %}">Inbox</a>{% endif %}</div>
+        {% if strict_workspace_branch and branch_switch_revision %}
+        <section id="branchActions" data-url="{% url 'core:notifications' %}?actions=1&amp;revision={{ branch_switch_revision }}" class="border-bottom">
+          <p class="p-3 mb-0">Checking for required actions…</p>
+        </section>
+        <script defer src="{% static 'js/transaction-actions.js' %}"></script>
+        {% endif %}
+        {% if not restricted_workspace %}
         {% if user.is_superuser and pending_requests %}<a class="d-block p-3 border-bottom" href="{% url 'core:requests' %}?status=new">{{ pending_requests }} new registration request{{ pending_requests|pluralize }} →</a>{% endif %}
-        {% for note in notice_preview %}{% include "core/_notice.html" %}{% empty %}{% if not pending_requests %}<p class="p-3 mb-0 text-muted">No notifications yet.</p>{% endif %}{% endfor %}
+        {% for note in notice_preview %}{% include "core/_notice.html" %}{% empty %}{% if not pending_requests and not strict_workspace_branch %}<p class="p-3 mb-0 text-muted">No notifications yet.</p>{% endif %}{% endfor %}
+        {% endif %}
       </div>
     </details>
     {% endif %}

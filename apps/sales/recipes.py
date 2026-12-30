@@ -55,7 +55,7 @@ def capacity(product, components, selection, balances, names):
     return best
 
 
-def recipe_supply(products, warehouse, exclude_hold=None):
+def recipe_supply(products, warehouse, exclude_hold=None, *, exclude_kiosk=None):
     """Load one location's sellable ingredients for a business-scoped menu."""
     recipes = defaultdict(list)
     keys = set()
@@ -66,11 +66,11 @@ def recipe_supply(products, warehouse, exclude_hold=None):
         ProductVariant.objects.all(), warehouse.store.business_entity_id).filter(
             pk__in=keys, is_active=True, product__is_active=True, product__made_to_order=False,
         ).select_related("product__base_unit").in_bulk()
-    balances = stock.available_quantities(ingredients.keys(), warehouse, exclude_hold)
+    balances = stock.available_quantities(ingredients.keys(), warehouse, exclude_hold, exclude_kiosk=exclude_kiosk)
     return recipes, ingredients, balances
 
 
-def serving_counts(targets, cart, store, warehouse, exclude_hold=None, *, featured_only=False):
+def serving_counts(targets, cart, store, warehouse, exclude_hold=None, *, featured_only=False, exclude_kiosk=None):
     """Read only. Share stock and reservation queries across visible products."""
     from apps.catalog.services import conversion_factor, ConversionError
     from apps.core.authorization_scope import valid_scope_id
@@ -90,7 +90,7 @@ def serving_counts(targets, cart, store, warehouse, exclude_hold=None, *, featur
         raise stock.StockError("Menu changed. Refresh the POS.")
     products = {v.product_id for v in menu.values()}
     products.update(line["variant"].product_id for line in cart if line["variant"].product.made_to_order)
-    recipes, ingredients, balances = recipe_supply(products, warehouse, exclude_hold)
+    recipes, ingredients, balances = recipe_supply(products, warehouse, exclude_hold, exclude_kiosk=exclude_kiosk)
     names = {key: variant.display_name for key, variant in ingredients.items()}
     for row in merge_lines(cart).values():
         v = row["variant"]

@@ -702,6 +702,10 @@ class StoreInventoryTests(TestCase):
     def test_replenishment_dispatch_partial_receipt_and_replay(self):
         from apps.inventory.models import StockMovement, StockReservation
         self.request_stock()
+        feed = reverse("core:notifications")
+        query = {"actions": 1, "revision": self.client.session[KEY]["revision"]}
+        self.assertContains(self.client.get(feed, query), "Dispatch transfer")
+        self.assertEqual(self.client.get(feed, dict(query, revision="wrong")).status_code, 403)
         hold = StockReservation.objects.create(warehouse=self.warehouse, variant=self.variant, quantity=2,
                                                reference_type="hold", reference_id="1")
         self.assertEqual(self.step("dispatch").status_code, 302)

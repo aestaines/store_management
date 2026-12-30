@@ -22,7 +22,8 @@ from apps.catalog.business_scope import business_variants
 from apps.catalog.menu import revision
 from apps.core import store_pos
 from .models import KioskDevice, KioskOrder
-from .services import SaleError, merge_lines, prepare_lines
+from .services import SaleError, merge_lines, prepare_lines, _lock_fulfillment
+from apps.inventory.models import StockReservation
 from .recipes import plan_stock, serving_counts
 from apps.inventory.services import StockError
 
@@ -157,8 +158,7 @@ def cashier(request, data, warehouse):
                                         quantity=line["quantity"], selection=line["selection"]) for line in lines]})
 
 
-def checkout_order(request, lines, warehouse, price_type, hold_id):
-    data = getattr(request, "dining_request", {})
+def checkout_order(data, lines, warehouse, price_type, hold_id, *, lock=True):
     dining = data.get("dining", "")
     reference = data.get("kiosk_reference")
     if not dining and not reference:
@@ -167,7 +167,7 @@ def checkout_order(request, lines, warehouse, price_type, hold_id):
         raise SaleError("Choose dine-in or takeout for a featured item.")
     if not reference:
         return dining, None
-    order = pending(reference, warehouse, lock=True)
+    order = pending(reference, warehouse, lock=lock)
     original = checked(order.items, warehouse)
     def signature(rows):
         return [(r["variant"].pk, r["quantity"], r.get("selection")) for r in rows]
@@ -261,9 +261,10 @@ def screen(request):
                 lines = checked(items, warehouse)
                 if device.kioskorder_set.filter(created_at__gte=now - timedelta(minutes=1)).count() >= 10:
                     raise SaleError("Please wait a minute before placing another order.")
+                _lock_fulfillment(lines)
                 prepared, totals = prepare_lines(store, lines, "retail", "", 0, None)
                 try:
-                    plan_stock(prepared, warehouse, store)
+                    variants, required = plan_stock(prepared, warehouse, store)
                 except StockError:
                     raise SaleError("Not enough stock for this order. Reduce the quantity or ask the cashier.")
                 slip = {"total": str(totals["total"]), "lines": [
@@ -279,9 +280,24 @@ def screen(request):
                     except IntegrityError:
                         if attempt == 3:
                             raise SaleError("Unable to issue a number. Please retry.")
+                # plan_stock locks ingredient variants until the reservation commits.
+                ingredients = {key for row in prepared for key in row["ingredients"]}
+                if ingredients:
+                    StockReservation.objects.filter(StockReservation.expired_kiosks(), warehouse=warehouse,
+                                                    variant_id__in=ingredients).delete()
+                    StockReservation.objects.bulk_create([
+                        StockReservation(warehouse=warehouse, variant=variants[key], quantity=required[key],
+                                         reference_type="kiosk", reference_id=str(order.pk))
+                        for key in sorted(ingredients)
+                    ])
             elif order.items != items or order.dining != data["dining"]:
                 raise SaleError("Order already sent. Start a new order.")
+        reservation = StockReservation.active().filter(
+            warehouse=warehouse, reference_type="kiosk", reference_id=str(order.pk)).first()
+        until = (timezone.localtime(reservation.created_at + timedelta(minutes=StockReservation.KIOSK_MINUTES))
+                 .strftime("%H:%M") if reservation else None)
         return JsonResponse({"reference": order.reference, "dining": order.dining, "slip": order.slip,
+                             "reserved_until": until,
                              "time": timezone.localtime(order.created_at).strftime("%Y-%m-%d %H:%M"),
                              "preferences": preferences(device)})
     except SaleError as exc:

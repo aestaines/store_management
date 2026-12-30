@@ -40,6 +40,14 @@ def allowed(user, scope, code):
     ).granted
 
 
+def scoped_sales(scope):
+    return Sale.objects.filter(
+            store_id=scope.branch_id, store__business_entity_id=scope.business_id,
+            warehouse__store_id=scope.branch_id,
+        ).filter(Q(terminal__isnull=True) | Q(terminal__store_id=scope.branch_id)).filter(
+            Q(customer__isnull=True) | Q(customer__business_entity_id=scope.business_id))
+
+
 def dispatch_return(request, route, args, kwargs):
     create = route == "sales:return_create"
     post = request.method == "POST"
@@ -59,11 +67,7 @@ def dispatch_return(request, route, args, kwargs):
     ):
         if not ready() or require_operational_workspace(request, revision=scope.revision) != scope:
             raise PermissionDenied
-        sales = Sale.objects.filter(
-            store_id=scope.branch_id, store__business_entity_id=scope.business_id,
-            warehouse__store_id=scope.branch_id,
-        ).filter(Q(terminal__isnull=True) | Q(terminal__store_id=scope.branch_id)).filter(
-            Q(customer__isnull=True) | Q(customer__business_entity_id=scope.business_id))
+        sales = scoped_sales(scope)
         if post and not create:
             response = decide(request, sales, scope)
         else:

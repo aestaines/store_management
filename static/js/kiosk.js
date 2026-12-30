@@ -55,6 +55,7 @@
           }
           node(slip, 'b', 'Estimated total ' + currency(result.slip.total));
           node(slip, 'b', 'PAYMENT PENDING');
+          if (result.reserved_until) node(slip, 'span', 'Ingredients held until ' + result.reserved_until);
           node(slip, 'span', 'Show this number to the cashier. Final total at checkout.');
           node(slip, 'b', 'NOT AN OFFICIAL RECEIPT');
         } else {
@@ -336,6 +337,8 @@
         return;
       }
       $('reference').textContent = result.reference;
+      $('reservation').textContent = result.reserved_until
+        ? 'Ingredients held until ' + result.reserved_until + '. After that, availability may change.' : '';
       $('shop').hidden = true;
       document.querySelector('header').hidden = true;
       $('success').hidden = false;

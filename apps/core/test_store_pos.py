@@ -106,7 +106,12 @@ class StorePosTests(TestCase):
         data = dict(action="cash_refund", refund=target.pk, shift=current.pk, key=str(uuid4()),
                     version=state["version"], amount="12.50", ack=True)
         self.assertEqual(self.post("shift", data).status_code, 403)
+        from apps.stores.business_workspace_session import KEY
+        feed = reverse("core:notifications")
+        query = {"actions": 1, "revision": self.client.session[KEY]["revision"]}
+        self.assertNotContains(self.client.get(feed, query), "Pay approved cash refunds")
         self.allow("cash_refund")
+        self.assertContains(self.client.get(feed, query), "Pay approved cash refunds")
         rows = self.post("shift", {"action": "status"}).json()["refunds"]
         self.assertEqual([r["number"] for r in rows], ["R-LOCAL"])
         insufficient = create("LARGE", "65.00")
@@ -968,7 +973,31 @@ class StorePosTests(TestCase):
         self.assertEqual(available().json(), {"counts": [{"left": 10, "short": False}]})
         self.assertEqual(available(10).json(), {"counts": [{"left": 0, "short": False}]})
         self.assertEqual(available(11).json(), {"counts": [{"left": 0, "short": True}]})
-        result = self.post("checkout", self.data)
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.inventory.models import StockReservation
+
+        def reserve(quantity, key):
+            return guest.post(url, dict(key=key, dining="away", items=[
+                dict(variant_id=self.variant.pk, quantity=quantity)]), content_type="application/json")
+
+        key = str(uuid4())
+        order = reserve(10, key).json()
+        self.assertTrue(order["reserved_until"])
+        self.assertEqual(reserve(10, key).json()["reference"], order["reference"])
+        self.assertEqual(available().json()["counts"][0]["left"], 0)
+        self.assertEqual(reserve(1, str(uuid4())).status_code, 400)
+        self.assertEqual(self.post("checkout", self.data).status_code, 400)
+        StockReservation.objects.filter(reference_type="kiosk").update(created_at=timezone.now()-timedelta(minutes=16))
+        self.assertEqual(available().json()["counts"][0]["left"], 10)
+        ref = reserve(1, str(uuid4())).json()["reference"]
+        self.assertEqual(available().json()["counts"][0]["left"], 9)
+        sale = dict(self.data, dining="away", kiosk_reference=ref)
+        preview = self.post("preview", dict(sale, servings=[{"id": self.variant.pk}]))
+        self.assertEqual(preview.json()["servings"][0]["left"], 9)
+        self.assertEqual(self.post("checkout", dict(sale, payments=[])).status_code, 400)
+        self.assertEqual(available().json()["counts"][0]["left"], 9)
+        result = self.post("checkout", sale)
         self.assertEqual(result.status_code, 200, result.content[:240])
         level.refresh_from_db()
         self.assertEqual(level.quantity, Decimal("0.9"))
@@ -1214,6 +1243,9 @@ class StorePosTests(TestCase):
         prepare = reverse("sales:kitchen_prepare", args=[ticket.pk])
         from apps.stores.business_workspace_session import current_workspace
         revision = current_workspace(self.staff, self.client.session).revision
+        alerts = reverse("core:notifications")
+        query = {"actions": 1, "revision": revision}
+        self.assertContains(self.client.get(alerts, query), "Prepare orders")
         data = dict(version=1, revision=revision)
         self.assertEqual(self.client.post(claim, data).status_code, 409)
         data.update(line=order["lines"][0]["id"], done=1)
@@ -1221,12 +1253,14 @@ class StorePosTests(TestCase):
         self.assertEqual(self.client.post(prepare, data).status_code, 200)
         self.assertEqual(self.client.post(prepare, data).status_code, 409)
         self.assertEqual(self.client.get(feed).json()["orders"][0]["status"], "ready")
+        self.assertContains(self.client.get(alerts, query), "Hand over ready orders")
         self.assertEqual(self.client.post(prepare, dict(data, version=2, done=0)).status_code, 200)
         self.assertEqual(self.client.post(claim, dict(data, version=3)).status_code, 409)
         self.assertEqual(self.client.post(prepare, dict(data, version=3)).status_code, 200)
         self.assertEqual(self.client.post(claim, dict(data, version=4)).status_code, 200)
         self.assertEqual(self.client.post(claim, dict(data, version=4)).status_code, 404)
         self.assertEqual(self.client.get(feed).json()["orders"], [])
+        self.assertNotContains(self.client.get(alerts, query), "Hand over ready orders")
         ticket.refresh_from_db()
         self.assertEqual(ticket.claimed_by, self.staff)
 

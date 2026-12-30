@@ -90,7 +90,19 @@ class StockMovement(models.Model):
 
 
 class StockReservation(models.Model):
-    """Stock set aside for a held (suspended) sale."""
+    """Permanent sale holds and expiring unpaid kiosk ingredient holds."""
+
+    KIOSK_MINUTES = 15
+
+    @classmethod
+    def expired_kiosks(cls):
+        from datetime import timedelta
+        from django.utils import timezone
+        return models.Q(reference_type="kiosk", created_at__lte=timezone.now() - timedelta(minutes=cls.KIOSK_MINUTES))
+
+    @classmethod
+    def active(cls):
+        return cls.objects.exclude(cls.expired_kiosks())
 
     warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.CASCADE, related_name="reservations")
     variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.CASCADE, related_name="reservations")

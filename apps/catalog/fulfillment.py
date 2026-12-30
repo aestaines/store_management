@@ -12,7 +12,7 @@ def blocker(product):
     variants = set(product.variants.values_list("pk", flat=True))
     if StockLevel.objects.filter(variant_id__in=variants).exclude(quantity=0).exists():
         return "This product has a stock balance. Check all variants and branches."
-    if StockReservation.objects.filter(variant_id__in=variants).exists():
+    if StockReservation.active().filter(variant_id__in=variants).exists():
         return "Stock is reserved. Resolve the reservation first."
     if SaleItem.objects.filter(variant_id__in=variants).exists():
         return "Sales history requires the original stock policy for returns."

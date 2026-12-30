@@ -544,6 +544,8 @@ class StoreSalesTests(TestCase):
         self.enter(self.owner)
         page = self.client.get(self.queue)
         self.assertContains(page, "Approve refund")
+        self.assertContains(self.client.get(reverse("core:notifications"), {
+            "actions": 1, "revision": page.context["revision"]}), "Review sales returns")
         decision["workspace_revision"] = page.context["revision"]
         response = self.client.post(self.queue, decision)
         self.assertEqual(response.status_code, 302)
@@ -639,11 +641,17 @@ class StoreSalesTests(TestCase):
         self.assertNotContains(self.client.get(self.detail), "Verify payment proof")
         data = self.decision_data()
         self.assertEqual(self.client.post(self.approve, data).status_code, 403)
+        from apps.stores.business_workspace_session import KEY
+        alerts = reverse("core:notifications")
+        query = {"actions": 1, "revision": self.client.session[KEY]["revision"]}
+        self.assertNotContains(self.client.get(alerts, query), self.detail)
         self.allow("payment_proofs", "approve")
+        self.assertContains(self.client.get(alerts, query), self.detail)
         self.assertContains(self.client.get(self.detail), "Verify payment proof")
         self.assertEqual(self.client.post(self.reject, dict(data, reason="Wrong")).status_code, 403)
         self.assertEqual(self.client.post(self.approve, dict(data, workspace_revision="old")).status_code, 403)
         self.image_grant.delete()
+        self.assertNotContains(self.client.get(alerts, query), self.detail)
         self.assertEqual(self.client.post(self.approve, data).status_code, 403)
         self.assertEqual(self.client.get(self.image).status_code, 403)
         self.allow("payment_proofs", "view_image")

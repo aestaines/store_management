@@ -33,7 +33,7 @@ def suggestion(available, reorder, minimum, sold, fractional):
 def stock_rows(variants, scope, levels, movement, today):
     usable = quantities(levels.filter(Q(batch__expiry_date__isnull=True) | Q(batch__expiry_date__gte=today)),
                         F("quantity") - F("quarantined"))
-    reserved = quantities(StockReservation.objects.filter(warehouse__in=scope, variant__in=variants))
+    reserved = quantities(StockReservation.active().filter(warehouse__in=scope, variant__in=variants))
     flows = {}
     if movement:
         flows = quantities(StockMovement.objects.filter(

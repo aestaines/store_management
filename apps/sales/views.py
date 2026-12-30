@@ -522,8 +522,14 @@ def api_preview(request):
             items = data.get("items", [])
             if not isinstance(items, list) or any(not isinstance(i, dict) for i in items):
                 raise SaleError("Invalid cart.")
-            counts = serving_counts(data["servings"], staff_cart(request, data, warehouse),
-                                    store, warehouse, exclude_hold=hold_id)
+            lines = staff_cart(request, data, warehouse)
+            kiosk_id = None
+            if data.get("kiosk_reference"):
+                from .kiosk import checkout_order
+                _, order = checkout_order(data, lines, warehouse, "retail", hold_id, lock=False)
+                kiosk_id = order.pk
+            counts = serving_counts(data["servings"], lines, store, warehouse,
+                                    exclude_hold=hold_id, exclude_kiosk=kiosk_id)
             return JsonResponse({"ok": True, "servings": counts})
 
         customer = pos_customer(request, store, data.get("customer_id"))

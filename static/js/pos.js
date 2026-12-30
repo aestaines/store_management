@@ -1122,7 +1122,8 @@
       let counts;
       try {
         const result = await post(cfg.urls.preview, {
-          servings:group.map(label => label.query), items:cart.map(cartLine), hold_id:holdId || null
+          servings:group.map(label => label.query), items:cart.map(cartLine), hold_id:holdId || null,
+          kiosk_reference:kioskReference, dining:$('dining').value
         });
         if (result.ok) counts = result.data.servings;
       } catch { /* Keep the cart editable and retry automatically. */ }

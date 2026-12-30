@@ -119,6 +119,9 @@ def notify(request, bill):
 @never_cache
 @require_GET
 def notifications(request):
+    if request.GET.get("actions") == "1":
+        from .transaction_actions import feed
+        return feed(request)
     rows = inbox(request.user).order_by("-created_at", "-pk")
     leads = RegistrationRequest.objects.filter(status="new").count() if request.user.is_superuser else 0
     return render(request, "core/notifications.html", {**listing_pagination(request, rows), "leads": leads})

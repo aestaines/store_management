@@ -286,14 +286,27 @@ class PurchasingTests(TestCase):
         self.allow("orders", "submit")
         self.allow("approvals", "approve")
         self.assertRedirects(self.client.post(submit, self.tokens(detail)), detail)
+
+        def actions():
+            from apps.stores.business_workspace_session import KEY
+            response = self.client.get(reverse("core:notifications"), {
+                "actions": 1, "revision": self.client.session[KEY]["revision"]})
+            self.assertEqual(response.status_code, 200)
+            return [row["url"] for row in response.json()["tasks"]]
+
+        self.assertNotIn(detail, actions())
         self.assertEqual(self.client.post(approve, self.tokens(detail)).status_code, 403)
         self.enter(self.owner)
+        self.assertIn(detail, actions())
         self.assertContains(self.client.get(detail), "Approve order")
         self.assertRedirects(self.client.post(approve, self.tokens(detail)), detail)
+        self.assertNotIn(detail, actions())
         self.enter(self.staff)
         self.allow("receipts")
         self.assertEqual(self.client.get(receive).status_code, 403)
+        self.assertNotIn(receive, actions())
         self.allow("receipts", "receive")
+        self.assertIn(receive, actions())
         key = f"{order.items.get().pk}-quantity"
         body = {**self.tokens(receive), key: "2"}
         self.assertEqual(self.client.post(receive, {**body, key: "5"}).status_code, 200)
