@@ -142,13 +142,19 @@ def decide(request, workspace, header):
     if action in ("approve", "submit"):
         location = header.fields["warehouse"].queryset.select_for_update().filter(pk=doc.warehouse_id).first()
         items = header.fields["variant"].queryset.select_related("product__base_unit", "product__category")
-        rows = Lines(form_data(doc), prefix="rows", form_kwargs={"items": items})
-        for row, saved in zip(rows, doc.lines):
-            row.target = saved.get("target")
-        if not location or not rows.is_valid() or snapshot(rows) != doc.lines:
-            raise services.StockError("Warehouse or product details changed. Check the items and create a new request.")
-        if action == "approve":
-            post(request, location, rows, doc.key)
+        if doc.lines and doc.lines[0].get("target", {}).get("kind") == "waste":
+            from . import wastage
+            if action != "approve" or len(doc.lines) != 1:
+                raise PermissionDenied
+            wastage.approve(location, items, doc, request.user)
+        else:
+            rows = Lines(form_data(doc), prefix="rows", form_kwargs={"items": items})
+            for row, saved in zip(rows, doc.lines):
+                row.target = saved.get("target")
+            if not location or not rows.is_valid() or snapshot(rows) != doc.lines:
+                raise services.StockError("Warehouse or product details changed. Check the items and create a new request.")
+            if action == "approve":
+                post(request, location, rows, doc.key)
     record(request, doc, previous)
     return f"Adjustment updated. {doc.get_status_display()}."
 
@@ -181,6 +187,9 @@ def history(request, workspace, header):
     if q:
         rows = rows.filter(Q(search_text__icontains=q) | Q(creator__username__icontains=q) |
                            Q(warehouse__name__icontains=q) | Q(key__istartswith=q.upper().removeprefix("ADJ-")))
+    if "waste" in request.GET:
+        from . import wastage
+        return wastage.monitor(request, rows, rights)
     page = listing_pagination(request, rows.annotate(has_photo=Q(photo__isnull=False)))
     return render(request, "inventory/adjustment_history.html", {
         **page, "rights": rights, "statuses": State.choices, "workspace": workspace, "q": q, "status": status,

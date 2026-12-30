@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Wastage and spoilage{% endblock %}
+{% block heading %}{% if selecting or level %}Record wastage{% else %}Wastage and spoilage{% endif %}{% endblock %}
+{% block content %}
+<nav class="d-flex gap-3 flex-wrap mb-3">
+  <a href="?mode=history">Adjustment history</a>
+  {% if selecting or level %}<a href="?mode=history&amp;waste=1">Wastage monitor</a>{% endif %}
+  {% if level or rights.request %}<a href="?mode=request&amp;waste=1">{% if level %}Change stock item{% else %}Record wastage{% endif %}</a>{% endif %}
+</nav>
+{% if level %}
+<section class="card card-body mx-auto" style="max-width:42rem">
+  <h2 class="h5">{{ level.variant.display_name }}</h2>
+  <p>{{ level.variant.sku }} · {{ level.warehouse.name }} · {{ level.batch.batch_number|default:"No batch" }} {{ level.batch.expiry_date|date:"M j, Y" }}</p>
+  <p><strong>{{ available|qty }} {{ level.variant.product.base_unit.abbreviation }}</strong> outside quarantine</p>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <input type="hidden" name="store" value="{{ workspace.branch_id }}">
+    <input type="hidden" name="workspace_revision" value="{{ workspace.revision }}">
+    <input type="hidden" name="warehouse" value="{{ level.warehouse_id }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <input type="hidden" name="intent" value="submit">
+    {{ form.non_field_errors }}
+    <div class="row g-3">
+      {% for field in form %}<div class="{% if field.name == 'quantity' or field.name == 'measure' %}col-sm-6{% else %}col-12{% endif %}">
+        {{ field.label_tag }} {{ field }} {{ field.errors }}
+      </div>{% endfor %}
+      <div class="col-12"><label for="photo">Supporting photo (optional, up to 5 MB)</label>
+        <input type="file" name="photo" id="photo" accept="image/jpeg,image/png,image/webp" class="form-control"></div>
+    </div>
+    <p class="mt-3">Another authorized person must approve this loss before stock changes.</p>
+    <button class="btn btn-primary" type="submit"><i class="fa-solid fa-paper-plane"></i> Submit for review</button>
+  </form>
+</section>
+{% else %}
+<section class="card card-body">
+  {% if selecting %}<h2 class="h5">Choose an item and batch</h2><p>Quantities exclude quarantined stock.</p>
+  {% elif costs %}<h2 class="h5">Approved losses · {% money total %}</h2>
+    <p class="text-body-secondary">Estimates use stock costs at submission and cover all matching pages.</p>{% endif %}
+  {{ period.errors }}
+  <form method="get" class="d-flex gap-2 flex-wrap align-items-end mb-3">
+    <input type="hidden" name="mode" value="{% if selecting %}request{% else %}history{% endif %}">
+    <input type="hidden" name="waste" value="1">
+    <input class="form-control flex-fill w-auto" type="search" name="q" value="{{ q }}" maxlength="100" aria-label="Search stock" placeholder="Product, SKU, batch or location">
+    {% if not selecting %}
+      {% for date in period %}<div>{{ date.label_tag }} {{ date }}</div>{% endfor %}
+      <select name="reason" class="form-select w-auto" aria-label="Reason"><option value="">All reasons</option>
+        {% for code,label in reasons.items %}<option value="{{ code }}" {% if request.GET.reason == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <select name="status" class="form-select w-auto" aria-label="Status"><option value="">All statuses</option>
+        {% for code,label in statuses %}<option value="{{ code }}" {% if request.GET.status == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    {% endif %}
+    <button class="btn btn-primary" title="Filter" aria-label="Filter"><i class="fa-solid fa-filter"></i></button>
+    <a class="btn btn-outline-secondary" href="?mode={{ request.GET.mode }}&amp;waste=1" title="Reset" aria-label="Reset"><i class="fa-solid fa-rotate-left"></i></a>
+  </form>
+  <div class="table-responsive">
+    <table class="table align-middle">
+      {% if selecting %}
+      <thead><tr><th>Stock item</th><th>Location</th><th>Batch</th><th>Expiry</th><th>Quantity</th></tr></thead>
+      <tbody>{% for row in page_obj %}
+        <tr><td><a href="?mode=request&amp;waste=1&amp;level={{ row.pk }}">{{ row.variant.display_name }} · {{ row.variant.sku }}</a></td>
+          <td>{{ row.warehouse.name }}</td><td>{{ row.batch.batch_number|default:"—" }}</td><td>{{ row.batch.expiry_date|date:"M j, Y"|default:"—" }}</td>
+          <td>{{ row.available|qty }} {{ row.variant.product.base_unit.abbreviation }}</td></tr>
+      {% empty %}<tr><td colspan="5">No matching stock outside quarantine.</td></tr>{% endfor %}</tbody>
+      {% else %}
+      <thead><tr><th>Request</th><th>Item / Batch</th><th>Quantity</th><th>Reason</th><th>Reported by</th><th>Status</th>{% if costs %}<th>Estimated loss</th>{% endif %}</tr></thead>
+      <tbody>{% for doc in page_obj %}{% with line=doc.lines.0 %}
+        <tr><td><a href="?mode=history&amp;q={{ doc.key }}">{{ doc.reference }}</a><br>{{ doc.submitted_at|date:"M j, Y H:i" }}</td>
+          <td>{{ line.name }} · {{ line.sku }}<br><small>{{ doc.warehouse.name }} · {{ line.batch_number|default:"No batch" }} {{ line.expiry_date }}</small></td>
+          <td>{{ line.target.amount }} {{ line.target.unit }}</td><td>{{ line.target.label }}<br><small class="text-break">{{ line.note }}</small></td>
+          <td>{{ doc.creator.username }}</td><td><span class="badge text-bg-{% if doc.status == 'approved' %}success{% elif doc.status == 'pending' %}warning{% elif doc.status == 'rejected' %}danger{% else %}secondary{% endif %}">{{ doc.get_status_display }}</span>
+          {% if doc.reviewer %}<br>{{ doc.reviewer.username }}{% endif %}</td>
+          {% if costs %}<td>{% money line.target.loss %}</td>{% endif %}</tr>
+      {% endwith %}{% empty %}<tr><td colspan="7">No wastage requests match these filters.</td></tr>{% endfor %}</tbody>
+      {% endif %}
+    </table>
+  </div>
+  {% include "partials/_pagination.html" %}
+</section>
+{% endif %}
+{% endblock %}

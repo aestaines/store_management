@@ -6,6 +6,8 @@
 {% block content %}
 <div class="d-flex flex-wrap gap-3 mb-3">
   <a href="?mode=history"><i class="fa-solid fa-clock-rotate-left me-1"></i>Adjustment history</a>
+  <a href="?mode=history&amp;waste=1">Wastage monitor</a>
+  {% if can_request or requesting %}<a href="?mode=request&amp;waste=1">Record wastage</a>{% endif %}
   {% if can_request and not requesting %}<a href="?mode=request">Request approval instead</a>{% endif %}
 </div>
 <form id="adjustments" method="post" enctype="multipart/form-data" autocomplete="off"

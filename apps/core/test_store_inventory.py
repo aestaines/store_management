@@ -516,6 +516,89 @@ class StoreInventoryTests(TestCase):
             "key": doc.key, "store": self.branch.pk, "version": doc.updated_at.isoformat(),
             "workspace_revision": self.client.session[KEY]["revision"], "decision": decision, **extra})
 
+    def test_waste_batch_review_cost_and_reservations(self):
+        from apps.inventory.models import StockAdjustment, StockMovement, StockReservation
+        url = reverse("inventory:adjust")
+        monitor = url + "?mode=history&waste=1"
+        select = url + "?mode=request&waste=1"
+        self.assertEqual(self.client.get(select).status_code, 403)
+        self.grant_tool("adj_request")
+        other = self.dated_lot(13, warehouse=self.sibling_warehouse)
+        self.assertEqual(self.client.get(select + f"&level={other.pk}").status_code, 404)
+        lot = self.dated_lot(3)
+        self.assertContains(self.client.get(select + "&q=LOT-3"), "LOT-3")
+        create = select + f"&level={lot.pk}"
+        data = dict(self.lot_data(create), measure=self.variant.product.base_unit_id, reason="spill", intent="submit")
+        self.assertEqual(self.client.post(create, dict(data, reason="expired")).status_code, 200)
+        self.assertFalse(StockAdjustment.objects.exists())
+        self.assertEqual(self.client.post(create, data).status_code, 302)
+        self.assertContains(self.client.post(create, data), "already saved")
+        doc = StockAdjustment.objects.get()
+        self.assertContains(self.client.get(monitor), "Spillage")
+        self.assertNotContains(self.client.get(monitor), "Estimated loss")
+        self.assertNotContains(self.client.get(monitor + "&reason=expired"), doc.reference)
+        self.grant_tool("adj_approve")
+        self.assertEqual(self.decision(doc, "approve").status_code, 403)
+        self.login_branch(self.owner, self.branch)
+        hold = StockReservation.objects.create(variant=self.variant, warehouse=self.warehouse,
+                                               quantity=7, reference_type="hold", reference_id="WASTE")
+        self.decision(doc, "approve")
+        doc.refresh_from_db()
+        self.assertEqual(doc.status, "pending")
+        self.assertFalse(StockMovement.objects.filter(reference_id=doc.key).exists())
+        hold.delete()
+        self.decision(doc, "approve")
+        self.decision(doc, "approve")
+        movement = StockMovement.objects.get(reference_id=doc.key)
+        self.assertEqual((movement.batch_id, movement.quantity, movement.movement_type), (lot.batch_id, -2, "damaged"))
+        self.login_branch(self.staff, self.branch)
+        self.grant_report("stock", "view_cost")
+        page = self.client.get(monitor)
+        self.assertContains(page, "Estimated loss")
+        self.assertEqual(page.context["total"], 10)
+        self.assertEqual(self.client.get(monitor + "&end=2000-01-01").context["total"], 0)
+        self.assertContains(self.client.get(url + "?mode=history&q=" + doc.key), "Wastage · Spillage")
+
+    def test_waste_expired_lot_quarantine_and_rejection(self):
+        from apps.inventory.models import StockAdjustment, StockMovement
+        self.grant_tool("adj_request")
+        lot = self.dated_lot(-3)
+        create = reverse("inventory:adjust") + f"?mode=request&waste=1&level={lot.pk}"
+        data = dict(self.lot_data(create), measure=self.variant.product.base_unit_id, reason="expired", intent="submit")
+        self.assertEqual(self.client.post(create, data).status_code, 302)
+        doc = StockAdjustment.objects.get()
+        StockLevel.objects.filter(pk=lot.pk).update(quarantined=3)
+        self.login_branch(self.owner, self.branch)
+        self.decision(doc, "approve")
+        self.decision(doc, "reject", remarks="Already isolated")
+        doc.refresh_from_db()
+        self.assertEqual(doc.status, "rejected")
+        self.assertFalse(StockMovement.objects.filter(reference_id=doc.key).exists())
+
+    def test_waste_measured_loss_without_batch(self):
+        from decimal import Decimal
+        from apps.catalog.models import UnitConversion, UnitOfMeasurement
+        from apps.inventory.models import StockAdjustment, StockMovement
+        self.grant_tool("adj_request")
+        lot = StockLevel.objects.get(variant=self.variant, warehouse=self.warehouse)
+        unit = UnitOfMeasurement.objects.create(business_entity=self.business, name="Grams", abbreviation="g")
+        rule = UnitConversion.objects.create(product=self.variant.product, from_unit=self.variant.product.base_unit,
+                                             to_unit=unit, factor=1000)
+        url = reverse("inventory:adjust") + f"?mode=request&waste=1&level={lot.pk}"
+        data = dict(self.lot_data(url), measure=f"{unit.pk}:1000:1", reason="preparation",
+                    intent="submit", quantity="100")
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        doc = StockAdjustment.objects.get()
+        self.assertEqual(doc.lines[0]["target"]["loss"], "0.50")
+        self.login_branch(self.owner, self.branch)
+        UnitConversion.objects.filter(pk=rule.pk).update(factor=500)
+        self.decision(doc, "approve")
+        self.assertFalse(StockMovement.objects.filter(reference_id=doc.key).exists())
+        UnitConversion.objects.filter(pk=rule.pk).update(factor=1000)
+        self.decision(doc, "approve")
+        lot.refresh_from_db()
+        self.assertEqual(lot.quantity, Decimal("2.900"))
+
     def test_adjustment_draft_review_and_once_only_post(self):
         from apps.inventory.models import StockAdjustment, StockMovement
         from django.core.files.uploadedfile import SimpleUploadedFile

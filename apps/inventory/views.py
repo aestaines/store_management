@@ -381,6 +381,9 @@ def adjust(request):
                 if selected:
                     form.initial[key] = selected
 
+        if mode == "request" and "waste" in request.GET:
+            from . import wastage
+            return wastage.request_page(request, workspace, form)
         if "lot" in request.GET and mode in (None, "request"):
             return lot_removal.page(request, workspace, form)
         if mode == "history":
