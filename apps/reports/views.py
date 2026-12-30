@@ -65,7 +65,12 @@ def index(request):
         if (report.slug in visible if visible is not None else allowed(request.user, report)):
             groups.setdefault(report.group, []).append(report)
     menu_reports = PROFIT in visible if visible is not None else request.user.has_perm("accounts.view_cost_price")
-    return render(request, "reports/index.html", {"groups": groups, "menu_reports": menu_reports})
+    from apps.accounts.business_access import business_administration_role
+    owner = (visible is not None and menu_reports
+             and business_administration_role(request.user, request.report_workspace.business_id) == "owner")
+    return render(request, "reports/index.html", {
+        "groups": groups, "menu_reports": menu_reports, "owner_dashboard": owner,
+    })
 
 
 @access(*ANY_REPORT)
@@ -76,6 +81,11 @@ def report_view(request, slug):
     workspace = getattr(request, "report_workspace", None)
     if workspace is None and not allowed(request.user, report):
         raise PermissionDenied
+    if "dashboard" in request.GET:
+        if slug != PROFIT or not workspace:
+            raise PermissionDenied
+        from .owner import dashboard
+        return dashboard(request, workspace, date_presets(timezone.localdate()))
     today = timezone.localdate()
     start = parse_date(request.GET.get("from", "")) or today.replace(day=1)
     end = parse_date(request.GET.get("to", "")) or today

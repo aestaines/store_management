@@ -10,16 +10,27 @@ from apps.stores.models import BusinessEntity, Store
 from apps.stores.workspace import current
 
 
-def branch_sales(branch):
+def business_sales(business_id, stores):
     """Exclude inconsistent receipts as a whole so headers and lines agree."""
     invalid = SaleItem.objects.exclude(
-        variant__product__business_entity_id=branch.business_entity_id
+        variant__product__business_entity_id=business_id
     ).values("sale_id")
     return Sale.objects.filter(
-        store=branch, warehouse__store=branch,
+        store__in=stores, store__business_entity_id=business_id, warehouse__store_id=F("store_id"),
     ).filter(
-        Q(customer__isnull=True) | Q(customer__business_entity_id=branch.business_entity_id)
+        Q(customer__isnull=True) | Q(customer__business_entity_id=business_id)
     ).exclude(pk__in=invalid)
+
+
+def branch_sales(branch):
+    return business_sales(branch.business_entity_id, [branch.pk])
+
+
+def returns_for(sales):
+    invalid = SaleReturnItem.objects.exclude(
+        sale_item__sale_id=F("sale_return__sale_id")
+    ).values("sale_return_id")
+    return SaleReturn.objects.filter(sale__in=sales).exclude(pk__in=invalid)
 
 
 class ReportScope:
@@ -50,7 +61,4 @@ class ReportScope:
         return orders, "supplier"
 
     def returns(self):
-        invalid = SaleReturnItem.objects.exclude(
-            sale_item__sale_id=F("sale_return__sale_id")
-        ).values("sale_return_id")
-        return SaleReturn.objects.filter(sale__in=self.sales).exclude(pk__in=invalid)
+        return returns_for(self.sales)

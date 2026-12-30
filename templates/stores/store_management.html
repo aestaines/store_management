@@ -8,6 +8,9 @@
   <a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_home' %}"><i class="fa-solid fa-grip me-2" aria-hidden="true"></i>All Applications</a>
 {% endblock %}
 {% block content %}
+{% if owner_dashboard %}
+<a class="d-inline-flex gap-2 align-items-center mb-3 fw-semibold" href="{% url 'reports:report' 'profit-and-loss' %}?dashboard=1"><i class="fa-solid fa-chart-line"></i>Business owner dashboard</a>
+{% endif %}
 {% if review_count %}<div class="alert alert-warning">
   <a class="alert-link" href="{% url 'inventory:adjust' %}?mode=history&amp;queue=review">Stock adjustments awaiting your review · {{ review_count }}</a>
 </div>{% endif %}

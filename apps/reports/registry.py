@@ -446,6 +446,25 @@ def menu_results(scope, start, end, *, usage_only):
              "Items with missing usage or zero-cost ingredients are excluded from profit and summary amounts.")
 
 
+def cost_sources(sales, returns):
+    """Ledger amounts and branch keys shared by both financial views."""
+    return (
+        (SaleItemAllocation.objects.filter(item__sale__in=sales), "item__sale__store_id",
+         ExpressionWrapper(F("base_quantity") * F("item__unit_cost"), output_field=BIG)),
+        (IngredientUsage.objects.filter(item__sale__in=sales), "item__sale__store_id",
+         ExpressionWrapper(F("quantity") * F("unit_cost"), output_field=BIG)),
+        (SaleReturnItem.objects.filter(sale_return__in=returns), "sale_return__sale__store_id",
+         ExpressionWrapper(-F("restocked_base_quantity") * F("sale_item__unit_cost"), output_field=BIG)),
+    )
+
+
+def operating_results(sold_net, refund_net, cost, expenses):
+    revenue = r2(sold_net - r2(refund_net))
+    gross_profit = r2(revenue - r2(cost))
+    expenses = r2(expenses)
+    return revenue, gross_profit, expenses, r2(gross_profit - expenses)
+
+
 def profit_and_loss(scope, start, end, params):
     if params.get("breakdown") in {"menu", "ingredients"}:
         return menu_results(scope, start, end, usage_only=params["breakdown"] == "ingredients")
@@ -454,21 +473,12 @@ def profit_and_loss(scope, start, end, params):
     s = sales.aggregate(gross=Sum("subtotal"), disc=Sum("discount_total"), tax=Sum("tax_total"), total=Sum("total"))
     r = returns.aggregate(refund=Sum("refund_amount"), net=Sum("refund_net"), tax=Sum("refund_tax"))
     sold_net = SaleItem.objects.filter(sale__in=sales).aggregate(n=Sum("net_amount"))["n"] or ZERO
-    cogs_sold = SaleItemAllocation.objects.filter(item__sale__in=sales).aggregate(
-        c=Sum(ExpressionWrapper(F("base_quantity") * F("item__unit_cost"), output_field=BIG)))["c"] or ZERO
-    cogs_sold += IngredientUsage.objects.filter(item__sale__in=sales).aggregate(
-        c=Sum(ExpressionWrapper(F("quantity") * F("unit_cost"), output_field=BIG)))["c"] or ZERO
-    cogs_back = SaleReturnItem.objects.filter(sale_return__in=returns).aggregate(
-        c=Sum(ExpressionWrapper(F("restocked_base_quantity") * F("sale_item__unit_cost"), output_field=BIG)))["c"] or ZERO
+    cogs = r2(sum(qs.aggregate(c=Sum(amount))["c"] or ZERO for qs, _, amount in cost_sources(sales, returns)))
     expenses = _expenses(scope, start, end).aggregate(t=Sum("amount"))["t"] or ZERO
 
     gross, disc, tax, total = (r2(s[k]) for k in ("gross", "disc", "tax", "total"))
     refund, refund_net, refund_tax = r2(r["refund"]), r2(r["net"]), r2(r["tax"])
-    net_sales = r2(sold_net - refund_net)
-    cogs = r2(cogs_sold - cogs_back)
-    gross_profit = r2(net_sales - cogs)
-    expenses = r2(expenses)
-    net_profit = r2(gross_profit - expenses)
+    net_sales, gross_profit, expenses, net_profit = operating_results(sold_net, refund_net, cogs, expenses)
     rows = [
         ["Gross sales (price x quantity, before discounts)", gross],
         ["Less: discounts given", -disc],

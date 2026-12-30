@@ -81,6 +81,13 @@ def permitted(actor, scope, page, export=False):
     ).granted
 
 
+def owner_dashboard_visible(actor, scope):
+    from apps.accounts.business_access import business_administration_role
+    return (enabled() and scope and scope.branch_id
+            and business_administration_role(actor, scope.business_id) == "owner"
+            and synchronized(PAGES[PROFIT]) and permitted(actor, scope, PAGES[PROFIT]))
+
+
 def available(actor, scope):
     if enabled() and scope and scope.branch_id:
         for slug, page in PAGES.items():
@@ -114,6 +121,7 @@ def access(*permissions):
                 # A derived directory contains no totals and grants no access of its own.
                 if request.GET or require_operational_workspace(request, revision=scope.revision) != scope:
                     raise PermissionDenied
+                request.report_workspace = scope
                 request.report_slugs = set(available(request.user, scope))
                 if not request.report_slugs:
                     raise PermissionDenied

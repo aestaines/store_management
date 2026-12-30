@@ -145,6 +145,49 @@ class StoreReportsTests(TestCase):
         self.allow("sales_summary", "export")
         self.assertContains(self.client.get(url, dict(details, export="csv")), pending.number)
 
+    def test_owner_dashboard_compares_branches_and_periods(self):
+        from apps.core.utils import day_start
+        from apps.stores.business_workspace_session import KEY
+        today = timezone.localdate()
+        url = reverse("reports:report", args=["profit-and-loss"])
+        params = {"dashboard": "1", "from": today.isoformat(), "to": today.isoformat()}
+        self.enter(self.owner)
+        original = self.client.session[KEY]
+        self.spending()
+        for branch, warehouse, amount, previous in (
+                (self.branch, self.warehouse, 100, False),
+                (self.sibling, self.sibling_warehouse, 1200, False),
+                (self.branch, self.warehouse, 50, True)):
+            sale = Sale.objects.create(store=branch, warehouse=warehouse, cashier=self.owner,
+                                       number=f"S-{amount}", subtotal=amount, total=amount)
+            if previous:
+                Sale.objects.filter(pk=sale.pk).update(created_at=day_start(today - timedelta(days=1)))
+            item = SaleItem.objects.create(sale=sale, variant=self.variant, quantity=1,
+                                           unit_price=amount, unit_cost=10, gross_amount=amount,
+                                           net_amount=amount, line_total=amount)
+            SaleItemAllocation.objects.create(item=item, base_quantity=1)
+        result = self.client.get(url, params)
+        self.assertContains(result, "Branch performance")
+        self.assertContains(result, "Incomplete results")
+        self.assertEqual([c["value"] for c in result.context["cards"]], [1300, 1280, 903, 377])
+        self.assertEqual(result.context["cards"][3]["previous"], 40)
+        self.assertEqual(result.context["cards"][3]["delta"], 337)
+        self.assertEqual(result.context["rows"][0]["branch"], self.sibling)
+        self.assertEqual(self.client.session[KEY], original)
+        focus = self.client.get(url, dict(params, focus=self.branch.pk))
+        self.assertEqual(focus.context["cards"][3]["value"], 87)
+        self.assertEqual(self.client.get(url, dict(params, focus=9999999)).status_code, 403)
+        csv = self.client.get(url, dict(params, export="csv"))
+        self.assertContains(csv, self.sibling.code)
+        self.assertContains(csv, "Incomplete results")
+        self.sibling.currency_symbol = "$"
+        self.sibling.save(update_fields=["currency_symbol"])
+        split = self.client.get(url, params)
+        self.assertTrue(split.context["mixed"])
+        self.assertEqual(split.context["cards"][3]["value"], 87)
+        self.assertContains(self.client.get(reverse("reports:index")), "Business owner dashboard")
+        self.assertContains(self.client.get(reverse("stores:store_management")), "Business owner dashboard")
+
     def test_owner_branch_totals_and_filters(self):
         self.enter(self.owner)
         other = Sale.objects.create(store=self.sibling, warehouse=self.sibling_warehouse,
@@ -408,6 +451,7 @@ class StoreReportsTests(TestCase):
         self.assertEqual(self.client.get(url, {"breakdown": "menu"}).status_code, 403)
         self.allow("stock", "view_cost")
         self.assertEqual([v for _, v in self.client.get(url).context["data"].summary], [12, 7, 3, 4])
+        self.assertEqual(self.client.get(url, {"dashboard": 1}).status_code, 403)
         self.allow("profit_and_loss", "export")
         self.assertEqual(self.client.get(url, {"export": "csv"}).status_code, 403)
         self.allow("stock", "export")
@@ -465,6 +509,13 @@ class StoreReportsTests(TestCase):
         self.assertEqual(report("sales-by-payment", yesterday, yesterday).rows, [["Cash", 1, 224]])
         self.assertEqual(report("sales-summary").rows[0][-3:], [0, 224, -224])
         self.assertEqual([v for _, v in report("profit-and-loss", yesterday).summary], [0, -60, 0, -60])
+        dashboard = self.client.get(reverse("reports:report", args=["profit-and-loss"]), {
+            "dashboard": 1, "from": today.isoformat(), "to": today.isoformat(), "focus": self.branch.pk,
+        })
+        cards = dashboard.context["cards"]
+        self.assertEqual([card["previous"] for card in cards], [200, 80, 0, 80])
+        self.assertEqual([card["value"] for card in cards], [-200, -140, 0, -140])
+        self.assertEqual([card["value"] + card["previous"] for card in cards], [0, -60, 0, -60])
         for slug in ("sales-by-product", "sales-by-category"):
             self.assertEqual(report(slug, yesterday, yesterday).rows[0][-1], 200)
             self.assertEqual(report(slug).rows[0][-1], -200)
