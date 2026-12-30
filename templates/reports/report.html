@@ -2,15 +2,34 @@
 {% load ui %}
 {% block title %}{{ report.title }}{% endblock %}
 {% block heading %}{{ report.title }}{% endblock %}
+{% block page_styles %}
+<style>
+.report-pager .pagination { flex-wrap:wrap; }
+.report-pager nav, .report-filters .col-auto { max-width:100%; }
+@media print {
+  .report-grid { overflow:visible; font-size:9pt; }
+  .report-grid .table th a { white-space:normal!important; }
+  .report-grid td { overflow-wrap:anywhere; }
+}
+</style>
+{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+<div class="d-flex d-print-none justify-content-between align-items-start mb-3 flex-wrap gap-2">
   <div><a href="{% url 'reports:index' %}" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i>Reports</a>
     </div>
   {% if can_export %}<div class="d-flex gap-2"><a class="btn btn-outline-success" href="?{{ query }}{% if query %}&{% endif %}export=csv"><i class="fa-solid fa-file-csv me-1"></i>CSV</a>
     <a class="btn btn-outline-success" href="?{{ query }}{% if query %}&{% endif %}export=xlsx"><i class="fa-solid fa-file-excel me-1"></i>Excel</a>
-    <button class="btn btn-outline-secondary" onclick="window.print()"><i class="fa-solid fa-print me-1"></i>Print</button></div>{% endif %}
+    <button class="btn btn-outline-secondary" title="Print current page" aria-label="Print current page" onclick="window.print()"><i class="fa-solid fa-print me-1"></i>Print</button></div>{% endif %}
 </div>
-<form class="row g-2 mb-3 align-items-end" method="get">
+{% if report.dates %}
+<nav class="d-flex d-print-none gap-2 flex-wrap mb-2" aria-label="Quick date ranges">
+  {% for label,first,last in presets %}
+    <a class="btn btn-sm btn-outline-primary" data-keep-label href="{% querystring from=first.isoformat to=last.isoformat page=None %}">{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+<form class="report-filters row g-2 mb-3 align-items-end d-print-none" method="get">
+  <input type="hidden" name="per_page" value="{{ per_page }}">
   {% if report.dates %}<div class="col-auto"><label class="form-label small mb-0">From</label><input type="date" name="from" value="{{ date_from }}" class="form-control"></div>
   <div class="col-auto"><label class="form-label small mb-0">To</label><input type="date" name="to" value="{{ date_to }}" class="form-control"></div>{% endif %}
   {% if locations %}
@@ -24,7 +43,11 @@
   {% endif %}
   {% for name, label, choices, selected in options %}<div class="col-auto"><label class="form-label small mb-0">{{ label }}</label>
     <select name="{{ name }}" class="form-select">{% for v, l in choices %}<option value="{{ v }}" {% if v == selected %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>{% endfor %}
-  <div class="col-auto"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-filter me-1"></i>Run report</button></div>
+  <div class="col-12 col-sm-auto"><label for="report-search" class="form-label small mb-0">Search table</label>
+    <input class="form-control" name="q" type="search" id="report-search" value="{{ q }}" maxlength="100" placeholder="Find a matching row">
+  </div>
+  <div class="col-auto d-flex gap-2"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-filter me-1"></i>Run report</button>
+    <a class="btn btn-outline-secondary" href="{{ request.path }}" title="Reset filters" aria-label="Reset filters"><i class="fa-solid fa-rotate-left"></i></a></div>
 </form>
 {% if params.period == "kitchen" or params.period == "delays" %}
 <div class="d-flex gap-2 align-items-center flex-wrap mb-2">
@@ -36,14 +59,28 @@
 {% elif params.breakdown == "ingredients" %}<h2 class="h5">Ingredient usage by menu item</h2>{% endif %}
 {% if report.dates %}<p class="text-muted small">Period: {{ date_from }} to {{ date_to }}</p>{% endif %}
 {% if report_warning %}<div class="alert alert-warning" role="alert">{{ report_warning }}</div>{% endif %}
+{% if q %}<p class="small text-body-secondary">Found {{ page_obj.paginator.count }} of {{ data.rows|length }} rows for “{{ q }}”. Search applies to the table{% if can_export %} and downloads{% endif %}. Totals and charts cover the full report.</p>{% endif %}
 {% if data.summary %}<div class="row g-3 mb-3">{% for label, value in data.summary %}
   <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body py-2"><div class="text-muted small">{{ label }}</div><div class="fs-5 fw-bold">{{ value|cellfmt }}</div></div></div></div>{% endfor %}</div>{% endif %}
 {% if data.chart and data.chart.labels %}<div class="card mb-3"><div class="card-body"><canvas id="reportChart" height="90"></canvas></div></div>
 {{ data.chart|json_script:"chart-data" }}{% endif %}
-<div class="card"><div class="table-responsive"><table class="table table-hover table-sm mb-0 align-middle">
-  <thead><tr>{% for h in data.headers %}<th>{{ h }}</th>{% endfor %}{% if lot_rights %}<th class="d-print-none">Action</th>{% endif %}</tr></thead>
+<div class="d-flex justify-content-between flex-wrap gap-2 mb-2 small text-body-secondary" id="report-results">
+  <span>{{ page_obj.paginator.count }} result{{ page_obj.paginator.count|pluralize }} · Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+  {% if can_export %}<span class="d-print-none">CSV and Excel include all matching pages. Print covers this page.</span>{% endif %}
+  {% if request.GET.sort %}<a class="d-print-none" href="{% querystring sort=None page=None %}#report-results">Restore original order</a>{% endif %}
+</div>
+<div class="card"><div class="table-responsive report-grid"><table class="table table-hover table-sm mb-0 align-middle">
+  <thead><tr>{% for h,direction,next_order in columns %}<th scope="col" aria-sort="{{ direction }}">
+    <a class="text-reset text-decoration-none text-nowrap" href="{% querystring sort=next_order page=None %}#report-results">{{ h }}
+      <i aria-hidden="true" class="d-print-none fa-solid fa-sort{% if direction == 'ascending' %}-up{% elif direction == 'descending' %}-down{% endif %}"></i></a></th>{% endfor %}{% if lot_rights %}<th class="d-print-none">Action</th>{% endif %}</tr></thead>
   {% for row, level_id in display_rows %}<tr>{% for cell in row %}<td>
-      {% if params.period == "delays" and forloop.counter == 3 %}
+      {% if report.slug == "purchase-history" and forloop.counter == 4 %}
+        <span class="badge text-bg-{% if cell == 'Fully received' %}success{% elif cell == 'Cancelled' %}danger{% elif cell == 'Approved' %}primary{% elif cell == 'Draft' %}secondary{% else %}warning{% endif %}">{{ cell }}</span>
+      {% elif report.slug == "supplier-balances" and forloop.counter == 6 and cell > 0 %}
+        <strong class="text-danger-emphasis">{{ cell|cellfmt }}</strong>
+      {% elif report.slug == "supplier-balances" and forloop.counter == 4 and cell > 0 %}
+        <strong class="text-success-emphasis">{{ cell|cellfmt }}</strong>
+      {% elif params.period == "delays" and forloop.counter == 3 %}
         <span class="badge text-bg-{% if cell == 'Claimed' %}secondary{% elif cell == 'Ready' %}success{% else %}warning{% endif %}">{{ cell }}</span>
       {% elif params.period == "kitchen" and forloop.counter == 6 and cell %}
         <span class="badge text-bg-warning">{{ cell }}</span>
@@ -60,7 +97,7 @@
   </tr>{% endfor %}
 </table></div>
 {% if not rows %}{% include "partials/_empty.html" with icon="fa-chart-simple" text="No data for these filters." %}{% endif %}</div>
-{% if truncated %}<p class="text-muted small mt-2">Showing the first 1,000 rows. {% if can_export %}Export to get everything.{% else %}Narrow the date range to see fewer rows.{% endif %}</p>{% endif %}
+<div class="report-pager d-print-none">{% include "partials/_pagination.html" with page_anchor="report-results" %}</div>
 {% if data.note %}<p class="text-muted small mt-2"><i class="fa-solid fa-circle-info me-1"></i>{{ data.note }}</p>{% endif %}
 {% endblock %}
 {% block extra_js %}{% if data.chart and data.chart.labels %}

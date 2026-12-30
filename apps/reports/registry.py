@@ -240,7 +240,7 @@ def _movement_rows(scope, qs):
         "warehouse", "variant", "variant__product", "variant__product__base_unit", "created_by")
     return [[m.created_at, m.warehouse.name, m.variant.sku, m.variant.display_name, m.get_movement_type_display(), m.quantity,
              m.variant.product.base_unit.abbreviation, m.balance_after, m.reference_label, m.created_by.username if m.created_by else "", m.note]
-            for m in qs[:5000]]
+            for m in qs.iterator(chunk_size=500)]
 
 
 MOVEMENT_HEADERS = ["When", "Location", "SKU", "Product", "Type", "Change", "Unit", "Balance", "Reference", "By", "Note"]
@@ -248,8 +248,7 @@ MOVEMENT_HEADERS = ["When", "Location", "SKU", "Product", "Type", "Change", "Uni
 
 def stock_movements(scope, start, end, params):
     s, e = _range(start, end)
-    return ReportData(MOVEMENT_HEADERS, _movement_rows(scope, StockMovement.objects.filter(created_at__gte=s, created_at__lt=e)),
-                      note="Shows up to 5,000 movements. Narrow the dates for more.")
+    return ReportData(MOVEMENT_HEADERS, _movement_rows(scope, StockMovement.objects.filter(created_at__gte=s, created_at__lt=e)))
 
 
 def damaged_products(scope, start, end, params):
@@ -257,8 +256,7 @@ def damaged_products(scope, start, end, params):
     qs = StockMovement.objects.filter(created_at__gte=s, created_at__lt=e,
                                       movement_type__in=[StockMovement.Type.DAMAGED, StockMovement.Type.EXPIRED])
     rows = _movement_rows(scope, qs)
-    return ReportData(MOVEMENT_HEADERS, rows, summary=[("Entries", len(rows))],
-                      note="Shows up to 5,000 movements. Narrow the dates for more.")
+    return ReportData(MOVEMENT_HEADERS, rows, summary=[("Entries", len(rows))])
 
 
 def expiring_report(scope, start, end, params):

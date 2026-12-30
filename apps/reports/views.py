@@ -8,12 +8,51 @@ from django.utils import timezone
 from apps.core.store_reports import EXPENSE_SLUGS, INVENTORY_SLUGS, PROFIT, PURCHASE_SOURCES, access
 from apps.purchases.models import PurchaseOrder
 from apps.core.exporting import export_response
-from apps.core.utils import parse_date
+from apps.core.utils import listing_pagination, parse_date
 
 from .scope import ReportScope
 from .registry import BY_SLUG, REPORTS, allowed
 
 ANY_REPORT = ("accounts.view_reports", "accounts.view_financial_reports", "accounts.manage_purchases")
+
+
+def table_rows(data, query):
+    """Keep batch actions attached to the same records through sorting and filtering."""
+    term = query.get("q", "").strip()[:100].casefold()
+    order = query.get("sort", "")
+    rows = list(zip(data.rows, data.level_ids or [None] * len(data.rows), strict=True))
+    if term:
+        def text(value):
+            if isinstance(value, dt.datetime) and timezone.is_aware(value):
+                return timezone.localtime(value).strftime("%Y-%m-%d %H:%M")
+            return str(value).casefold()
+
+        rows = [(row, key) for row, key in rows
+                if any(term in text(value) for value in row if value is not None)]
+    columns = []
+    for index, title in enumerate(data.headers):
+        number = str(index + 1)
+        direction = "ascending" if order == number else "descending" if order == "-" + number else "none"
+        columns.append((title, direction, "-" + number if direction == "ascending" else number))
+        if direction != "none":
+            def sort_value(pair):
+                value = pair[0][index]
+                if isinstance(value, str):
+                    return (1, value.casefold())
+                if isinstance(value, dt.date):
+                    return (2, value.isoformat())
+                return (0, value)
+            present = [pair for pair in rows if pair[0][index] is not None]
+            present.sort(key=sort_value, reverse=direction == "descending")
+            rows = present + [pair for pair in rows if pair[0][index] is None]
+    return rows, columns
+
+
+def date_presets(today):
+    month = today.replace(day=1)
+    last = month - dt.timedelta(days=1)
+    return [("Today", today, today), ("Last 7 days", today - dt.timedelta(days=6), today),
+            ("This month", month, today), ("Last month", last.replace(day=1), last)]
 
 
 @access(*ANY_REPORT)
@@ -25,7 +64,8 @@ def index(request):
     for report in REPORTS:
         if (report.slug in visible if visible is not None else allowed(request.user, report)):
             groups.setdefault(report.group, []).append(report)
-    return render(request, "reports/index.html", {"groups": groups})
+    menu_reports = PROFIT in visible if visible is not None else request.user.has_perm("accounts.view_cost_price")
+    return render(request, "reports/index.html", {"groups": groups, "menu_reports": menu_reports})
 
 
 @access(*ANY_REPORT)
@@ -72,7 +112,7 @@ def report_view(request, slug):
         ]))
     if workspace:
         options = {name: dict(choices) for name, _, choices in filters}
-        accepted = {"export", *options}
+        accepted = {"export", "page", "per_page", "sort", "q", *options}
         if report.dates:
             accepted.update(("from", "to"))
         if inventory or purchasing:
@@ -123,6 +163,7 @@ def report_view(request, slug):
                 category__business_entity_id=scope.business_id).exists():
             warning = ("Incomplete totals. Some expenses in this period have no matching business category. "
                        "Review the category assignments before relying on these figures.")
+    matches, columns = table_rows(data, request.GET)
     fmt = request.GET.get("export")
     if fmt in ("csv", "xlsx"):
         stamp = f"{start:%Y%m%d}-{end:%Y%m%d}" if report.dates else f"{today:%Y%m%d}"
@@ -132,21 +173,31 @@ def report_view(request, slug):
             stamp += "-" + params["breakdown"]
         if "basis" in params:
             stamp += "-" + params["basis"] + "-date"
+        export_rows = [row for row, _ in matches]
         if warning:
-            data.rows.append([warning] + [""] * (len(data.headers) - 1))
-        return export_response(fmt, f"{slug}-{stamp}", data.headers, data.rows, sheet_title=report.title)
-    shown = data.rows[:1000]
+            export_rows.append([warning] + [""] * (len(data.headers) - 1))
+        return export_response(fmt, f"{slug}-{stamp}", data.headers, export_rows,
+                               sheet_title=report.title, format_report=True)
+    query = request.GET.copy()
+    query.pop("export", None)
+    query.setdefault("per_page", "25")
+    if report.dates:
+        # Dates stay fixed across pages, even after midnight.
+        query["from"], query["to"] = start.isoformat(), end.isoformat()
+    paging = listing_pagination(request, matches, params=query)
+    shown = paging["page_obj"].object_list
     rights = {}
     if workspace and slug == "expiring":
         from apps.inventory.lot_removal import access as lot_access
         rights = lot_access(request.user, workspace)
     return render(request, "reports/report.html", {
         "report_warning": warning, "lot_rights": rights,
-        "display_rows": zip(shown, data.level_ids if rights else [None] * len(shown)),
+        **paging, "display_rows": shown, "columns": columns,
+        "q": request.GET.get("q", "").strip()[:100], "presets": date_presets(today),
         "locations": locations, "location": request.GET.get("location"),
         "can_export": getattr(request, "report_export", True),
-        "report": report, "data": data, "rows": shown, "truncated": len(data.rows) > len(shown),
+        "report": report, "data": data, "rows": [row for row, _ in shown],
         "date_from": start.isoformat(), "date_to": end.isoformat(), "params": params,
-        "query": request.GET.urlencode(),
+        "query": paging["querystring"],
         "options": [(n, l, c, params[n]) for n, l, c in filters if n != "target" or kitchen],
     })

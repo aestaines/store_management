@@ -199,6 +199,46 @@ class StoreReportsTests(TestCase):
         self.page_grant.delete()
         self.assertEqual(self.client.get(stock).status_code, 403)
 
+    def test_report_search_sort_pages_keep_lot_actions_and_export_all_matches(self):
+        self.allow("expiring")
+        self.allow("expiry")
+        self.allow("stock", "adjust")
+        url = reverse("reports:report", args=["expiring"])
+        levels = []
+        for n in range(13):
+            batch = Batch.objects.create(variant=self.variant, batch_number=f"Pack-{n}" if n else "Other",
+                                         expiry_date=timezone.localdate() + timedelta(days=n))
+            levels.append(StockLevel.objects.create(warehouse=self.warehouse, variant=self.variant,
+                                                    batch=batch, quantity=n + 1))
+        filters = dict(q="pack-", per_page=10, sort="-7", page=2, location=self.warehouse.pk)
+        response = self.client.get(url, filters)
+        self.assertEqual(response.context["page_obj"].paginator.count, 12)
+        self.assertEqual([row[3] for row in response.context["rows"]], ["Pack-2", "Pack-1"])
+        for level in levels[1:3]:
+            self.assertContains(response, reverse("inventory:adjust") + "?lot=" + str(level.pk))
+        self.assertNotContains(response, reverse("inventory:adjust") + "?lot=" + str(levels[-1].pk))
+        self.assertEqual(self.client.get(url, dict(filters, export="csv")).status_code, 403)
+        self.enter(self.owner)
+        csv = self.client.get(url, dict(filters, export="csv"))
+        self.assertEqual(csv.status_code, 200)
+        self.assertEqual(csv.content.count(b"Pack-"), 12)
+        self.assertNotIn(b"Other", csv.content)
+        self.assertLess(csv.content.index(b"Pack-12"), csv.content.index(b"Pack-2"))
+
+    def test_movement_report_reaches_oldest_record_after_five_thousand(self):
+        self.enter(self.owner)
+        StockMovement.objects.bulk_create([
+            StockMovement(warehouse=self.warehouse, variant=self.variant, movement_type="adjustment",
+                          quantity=1, balance_after=i + 1, reference_label=f"Test-{i:05d}")
+            for i in range(5001)
+        ], batch_size=500)
+        url = reverse("reports:report", args=["stock-movements"])
+        page = self.client.get(url, dict(page=51, per_page=100))
+        self.assertContains(page, "Test-00000")
+        self.assertEqual(page.context["page_obj"].paginator.count, 5001)
+        self.assertContains(page, "Last 7 days")
+        self.assertContains(self.client.get(url, dict(q="Test-00000", export="csv")), "Test-00000")
+
     def test_expiry_window_and_writeoffs_follow_branch(self):
         today = timezone.localdate()
         for label, days, location in (("Expired", -1, self.warehouse), ("Soon", 30, self.warehouse),
