@@ -26,6 +26,11 @@
 {% if location %}
 <section class="card card-body">
   <h2 class="h5">{{ location.name }} · {% if serving_url %}{{ serving_count }} serving{{ serving_count|pluralize }} · {{ page_obj.paginator.count }} ingredient shortage{{ page_obj.paginator.count|pluralize }}{% else %}{{ page_obj.paginator.count }} reorder candidates{% endif %}</h2>
+  {% if forecast %}
+  <h3 class="h6"><i class="fa-solid fa-chart-line me-1"></i>Smart purchase recommendations</h3>
+  <p class="small mb-1">Net POS usage over {{ window }} days includes recipe consumption and subtracts customer returns. Each supplier’s target covers delivery time plus {{ cover }} days, subject to stock minimums and reorder levels.</p>
+  <p class="small mb-1">The smallest suggested purchase appears first. Selecting a supplier updates the quantities. Missing lead times add no extra days. Check delivery dates before relying on open orders.</p>
+  {% elif not serving_url %}<p class="small">Suggestions use minimum stock and reorder levels. Sales forecasts require stock movement access.</p>{% endif %}
   <p class="small text-body-secondary">Planned includes drafts and orders awaiting approval. Incoming counts only unreceived quantities on approved or partially received orders. Both reduce the suggested purchase.</p>
   <form method="post" id="planned-orders">
     {% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}">
@@ -36,18 +41,23 @@
         {% for row in page_obj %}
           <tr>
             <td>{{ row.variant.display_name }}<div class="small text-body-secondary">{{ row.variant.sku }} · {{ row.variant.product.base_unit.abbreviation }}</div>
+            {% if forecast %}<div class="small">Net usage · {{ row.sold|qty }} in {{ window }} days</div>{% endif %}
             {% if serving_url %}<div class="small">Recipe demand · {{ row.demand|qty }} {{ row.variant.product.base_unit.abbreviation }}</div>{% endif %}
             {% if row.lines %}<details><summary class="small">Open orders</summary>
-              {% for line in row.lines %}<div class="small"><a href="{% url 'purchases:order_detail' line.purchase_order_id %}">{{ line.purchase_order }}</a> · {{ line.purchase_order.get_status_display }} · {{ line.remaining_quantity|qty }} {{ line.unit.abbreviation }} left</div>{% endfor %}
+              {% for line in row.lines %}<div class="small"><a href="{% url 'purchases:order_detail' line.purchase_order_id %}">{{ line.purchase_order }}</a> · {{ line.purchase_order.get_status_display }} · {{ line.remaining_quantity|qty }} {{ line.unit.abbreviation }} left{% if line.purchase_order.expected_date %} · Due {{ line.purchase_order.expected_date|date:"M j, Y" }}{% endif %}</div>{% endfor %}
             </details>{% endif %}</td>
-            <td>{{ row.available|qty }}</td><td>{{ row.order|qty }}</td>
+            <td>{{ row.available|qty }}</td><td><span data-needed data-original="{{ row.order|qty }}">{{ row.order|qty }}</span></td>
             <td>{{ row.planned|qty }}</td><td>{{ row.incoming|qty }}</td>
-            <td class="fw-semibold">{% if row.buy %}{{ row.buy|qty }} {{ row.unit.abbreviation }}{% if serving_url and row.unit.pk != row.variant.product.base_unit_id %}<div class="small fw-normal">1 {{ row.unit.abbreviation }} = {{ row.factor|floatformat:"-6" }} {{ row.variant.product.base_unit.abbreviation }}</div>{% endif %}{% else %}—{% endif %}</td>
+            <td class="fw-semibold">{% if row.buy %}<span data-buy data-original="{{ row.buy|qty }}">{{ row.buy|qty }}</span> {{ row.unit.abbreviation }}{% if row.unit.pk != row.variant.product.base_unit_id %}<div class="small fw-normal">1 {{ row.unit.abbreviation }} = {{ row.factor|floatformat:"-6" }} {{ row.variant.product.base_unit.abbreviation }}</div>{% endif %}{% else %}—{% endif %}</td>
             <td>{% if row.reason %}<span class="small text-body-secondary">{{ row.reason }}</span>{% else %}
               <select style="min-width:15rem" class="form-select" name="line_{{ row.pk }}" aria-label="Supplier for {{ row.variant.sku }}">
                 <option value="">Skip this item</option>
-                {% for offer in row.offers %}<option value="{{ offer.token }}" data-name="{{ offer.supplier.name }}" data-cents="{{ offer.cents|stringformat:'d' }}" data-due="{{ offer.due|date:'Y-m-d' }}">{{ offer.supplier.name }} · {{ branch.currency_symbol }}{{ offer.last_cost|floatformat:"-4" }}/{{ row.unit.abbreviation }} · {% if offer.due %}{{ offer.due|date:"M j, Y" }}{% else %}No estimate{% endif %}</option>{% endfor %}
+                {% for offer in row.offers %}<option value="{{ offer.token }}" data-name="{{ offer.supplier.name }}" data-buy-qty="{{ offer.buy|qty }}" data-needed-qty="{{ offer.needed|qty }}" data-risk="{{ offer.risk|yesno:'1,0,0' }}" data-cents="{{ offer.cents|stringformat:'d' }}" data-due="{{ offer.due|date:'Y-m-d' }}">{{ offer.supplier.name }} · {{ offer.buy|qty }} {{ row.unit.abbreviation }} · {{ branch.currency_symbol }}{{ offer.last_cost|floatformat:"-4" }}/{{ row.unit.abbreviation }} · {% if offer.due %}{{ offer.lead_time_days }}d · {{ offer.due|date:"M j, Y" }}{% else %}No estimate{% endif %}</option>{% endfor %}
               </select>
+              {% if forecast %}
+              <div class="small text-warning-emphasis mt-1" data-risk-note hidden role="status">Current stock may run out before delivery. Check incoming orders.</div>
+              {% for supplier, reason in row.skipped %}<div class="small text-body-secondary">{{ supplier.supplier.name }} · {{ reason }}</div>{% endfor %}
+              {% endif %}
             {% endif %}</td>
           </tr>
         {% empty %}<tr><td colspan="7" class="text-center py-4">{% if serving_url %}Available stock now covers this plan. No purchase needed.{% else %}No matching products need replenishment.{% endif %}</td></tr>{% endfor %}
@@ -76,6 +86,16 @@
   const form = document.getElementById('planned-orders');
   function update() {
     const drafts = new Map();
+    for (const select of form.querySelectorAll('select[name^="line_"]')) {
+      const line = select.closest('tr');
+      const choice = select.selectedOptions[0]?.dataset;
+      const buy = line.querySelector('[data-buy]');
+      const needed = line.querySelector('[data-needed]');
+      const risk = line.querySelector('[data-risk-note]');
+      if (buy) buy.textContent = choice?.buyQty || buy.dataset.original;
+      if (needed) needed.textContent = choice?.neededQty || needed.dataset.original;
+      if (risk) risk.hidden = choice?.risk !== '1';
+    }
     for (const option of form.querySelectorAll('option[data-name]:checked')) {
       const {name, cents, due} = option.dataset;
       const group = drafts.get(name) || {count: 0, total: 0, due};

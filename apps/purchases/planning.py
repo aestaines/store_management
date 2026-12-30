@@ -7,7 +7,7 @@ from django.contrib import messages
 from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import F, Max, Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -18,7 +18,7 @@ from apps.core.inventory_overview_pilot import overview_visible
 from apps.core.utils import listing_pagination
 from apps.core.workspace_filters import selected_id
 from apps.inventory.models import StockLevel
-from apps.inventory.monitor import stock_rows
+from apps.inventory.monitor import COVER, WINDOW, stock_rows
 from apps.inventory.selectors import matching_stock
 from apps.inventory.services import q3
 from apps.suppliers.models import SupplierProduct
@@ -80,30 +80,72 @@ def prepare_quantities(rows, access, location, *, exclude_order=None):
         row["buy"], row["factor"] = qty, factor
 
 
+def lead_requirement(row, lead):
+    """The usual minimum and reorder rules remain floors for each supplier."""
+    if not lead or not row.get("daily"):
+        return row["baseline"]
+    gap = row["sold"] * (COVER + lead) / WINDOW - row["available"]
+    return max(row["baseline"], gap.quantize(row["step"], rounding=ROUND_CEILING))
+
+
+def candidates(rows, offers, today):
+    # Use the longest valid lead only to find candidates before pagination.
+    # Every selectable supplier gets an independent calculation below.
+    leads = dict(offers.filter(lead_time_days__lte=(today.max - today).days)
+                 .order_by().values("variant_id").annotate(days=Max("lead_time_days"))
+                 .values_list("variant_id", "days"))
+    for row in rows:
+        row["baseline"] = row["order"]
+        row["daily"] = max(Decimal(0), row["sold"]) / WINDOW
+        if lead_requirement(row, leads.get(row["pk"])):
+            yield row
+
+
 def prepare(rows, access, location, revision, today):
-    prepare_quantities(rows, access, location)
     ids = [row["pk"] for row in rows]
     offers = defaultdict(list)
     for offer in SupplierProduct.objects.filter(
             supplier__in=access.suppliers.filter(is_active=True), variant_id__in=ids
     ).select_related("supplier").order_by("supplier__name", "pk"):
+        leads = offer.lead_time_days
+        offer.due = today + timedelta(days=leads) if leads is not None and leads <= (today.max - today).days else None
         offers[offer.variant_id].append(offer)
+
+    # A serving plan has fixed shortages. Only inventory forecasts vary by supplier.
+    calculations = defaultdict(list)
+    for row in rows:
+        for offer in offers[row["pk"]] or [None]:
+            line = row.copy()
+            if "baseline" in row and offer and offer.due:
+                line["order"] = lead_requirement(row, offer.lead_time_days)
+            calculations[row["pk"]].append((offer, line))
+    prepare_quantities([line for group in calculations.values() for _, line in group], access, location)
     signer = signing.Signer(salt="purchase-planning")
     for row in rows:
-        if "buy" not in row:
-            continue
-        pk, unit, qty, factor = row["pk"], row["unit"], row["buy"], row["factor"]
-        if not offers[pk]:
-            row["reason"] = "Link an active supplier in the supplier catalogue"
-        row["offers"] = offers[pk]
-        for offer in offers[pk]:
-            offer.cents = int(PurchaseOrderItem(quantity=qty, unit_cost=offer.last_cost).line_total * 100)
-            lead = offer.lead_time_days
-            offer.due = today + timedelta(days=lead) if lead is not None and lead <= (today.max - today).days else None
+        options = calculations[row["pk"]]
+        # Show the smallest actionable requirement until a supplier is chosen.
+        options.sort(key=lambda pair: ("buy" not in pair[1], pair[1]["order"]))
+        row.update(options[0][1])
+        row["offers"] = []
+        for offer, line in options:
+            if not offer:
+                if "buy" in line:
+                    row["reason"] = "Link an active supplier in the supplier catalogue"
+                continue
+            if "buy" not in line:
+                row.setdefault("skipped", []).append((offer, line.get("reason", "Stock sufficient")))
+                continue
+            row["offers"].append(offer)
+            offer.buy = line["buy"]
+            offer.needed = line["order"]
+            offer.cents = int(PurchaseOrderItem(quantity=offer.buy, unit_cost=offer.last_cost).line_total * 100)
+            if offer.due and row.get("daily"):
+                offer.risk = row["available"] * WINDOW < row["sold"] * offer.lead_time_days
             # Recompute on POST under the purchasing workspace lock. No posted prices or amounts.
-            offer.token = signer.signature(str((revision, location.pk, pk, unit.pk, factor, qty, offer.pk,
-                                                offer.supplier_id, offer.last_cost, today, lead,
-                                                row["order"], row["incoming"], row["planned"])))
+            offer.token = signer.signature(str((revision, location.pk, row["pk"], line["unit"].pk,
+                                                line["factor"], offer.buy, offer.pk, offer.supplier_id,
+                                                offer.last_cost, today, offer.lead_time_days, offer.needed,
+                                                line["incoming"], line["planned"])))
 
 
 @transaction.atomic
@@ -125,7 +167,7 @@ def create_drafts(request, rows, branch, location, today, *, notes="Inventory re
     created = []
     for supplier, entries in groups.items():
         dates = [offer.due for offer, _ in entries]
-        lines = [dict(variant=row["variant"], quantity=row["buy"], unit_cost=offer.last_cost)
+        lines = [dict(variant=row["variant"], quantity=offer.buy, unit_cost=offer.last_cost)
                  for offer, row in entries]
         if sum(offer.cents for offer, _ in entries) >= 10**14:
             raise services.PurchaseError("Order total exceeds the supported amount.")
@@ -167,7 +209,14 @@ def planner(request, scope, access, ctx):
                                        | Q(name__icontains=query))
         levels = StockLevel.objects.filter(matching_stock(), warehouse=location, variant__in=variants)
         movement = store_inventory.visible(request.user, scope, "inventory:movement_list")
-        rows = [r for r in stock_rows(variants, [location], levels, movement, today) if r["order"]]
+        stock = stock_rows(variants, [location], levels, movement, today)
+        if movement:
+            catalogue = SupplierProduct.objects.filter(
+                supplier__in=access.suppliers.filter(is_active=True), variant__in=variants)
+            rows = list(candidates(stock, catalogue, today))
+            ctx.update(forecast=True, window=WINDOW, cover=COVER)
+        else:
+            rows = [r for r in stock if r["order"]]
     paging = listing_pagination(request, rows)
     page = paging["page_obj"]
     if location and rows:

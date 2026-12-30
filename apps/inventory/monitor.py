@@ -49,7 +49,8 @@ def stock_rows(variants, scope, levels, movement, today):
         sold = -flows.get(pk, ZERO)
         order = suggestion(available, reorder, minimum, max(ZERO, sold), fractional)
         state = "out" if available <= 0 else "low" if available <= reorder else "ok"
-        yield dict(pk=pk, available=available, held=held, sold=sold, order=order, state=state)
+        yield dict(pk=pk, available=available, held=held, sold=sold, order=order, state=state,
+                   step=Decimal("0.001") if fractional else Decimal(1))
 
 
 def dashboard(request, branch, variants, warehouses, scope, warehouse_id, transfers):

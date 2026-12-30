@@ -649,3 +649,57 @@ class PurchasingTests(TestCase):
         self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 6)
         grant.delete()
         self.assertNotContains(self.client.get(urls[0]), "Inventory posting")
+
+    @override_settings(ERP_INVENTORY_OVERVIEW_PILOT_ENABLED=True, ERP_STORE_INVENTORY_ENABLED=True)
+    def test_lead_time_forecast_supplier_change_and_draft(self):
+        from apps.inventory.models import StockMovement
+        from .store_inventory import operation
+
+        definition, contracts = operation("inventory:movement_list", "GET")
+        page, _ = RegisteredPage.objects.update_or_create(
+            key=definition.key, defaults={"module": self.module, "label": definition.label, "is_active": True})
+        PageRoute.objects.update_or_create(route_name="inventory:movement_list", slug="", defaults={"page": page})
+        contract = contracts[-1]
+        resource, _ = ModuleResource.objects.get_or_create(
+            module=self.module, code=contract.resource, defaults={"name": contract.resource})
+        action, _ = CapabilityAction.objects.get_or_create(code="view", defaults={"name": "View"})
+        cap, _ = ResourceCapability.objects.update_or_create(
+            resource=resource, action=action, defaults={"is_active": True})
+        for key, code in (("orders", "view"), ("orders", "create"), ("directory", "view"), ("directory", "catalogue")):
+            self.allow(key, code)
+        url = reverse("purchases:order_create") + f"?plan=1&location={self.warehouse.pk}"
+        other = Supplier.objects.create(business_entity=self.business, name="Other supplier")
+        self.vendor.catalog_items.create(variant=self.variant, last_cost=2, lead_time_days=2)
+        slow = other.catalog_items.create(variant=self.variant, last_cost=3, lead_time_days=8)
+        for warehouse, kind, qty in ((self.warehouse, "POS_SALE", -65), (self.warehouse, "CUSTOMER_RETURN", 5),
+                                     (self.sibling_warehouse, "POS_SALE", -300)):
+            StockMovement.objects.create(warehouse=warehouse, variant=self.variant,
+                                         movement_type=getattr(StockMovement.Type, kind), quantity=qty, balance_after=3)
+        po = PurchaseOrder.objects.create(warehouse=self.warehouse, supplier=self.vendor, status="partial")
+        po.items.create(variant=self.variant, unit=self.variant.product.base_unit,
+                        quantity=9, received_quantity=4, unit_cost=2)
+        self.assertNotContains(self.client.get(url), "Smart purchase recommendations")
+        JobPositionPageAccess.objects.update_or_create(
+            position=self.position, page=page, defaults={"is_allowed": True})
+        JobPositionCapability.objects.create(position=self.position, capability=cap)
+        response = self.client.get(url)
+        self.assertContains(response, "Smart purchase recommendations")
+        row = response.context["page_obj"][0]
+        self.assertEqual(row["daily"], 2)
+        self.assertEqual([o.buy for o in row["offers"]], [24, 36])
+        data = {"workspace_revision": response.context["revision"], f"line_{self.variant.pk}": row["offers"][1].token}
+        slow.lead_time_days = 7
+        slow.save()
+        self.assertContains(self.client.post(url, data), "plan changed")
+        slow.lead_time_days = 8
+        slow.save()
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        draft = PurchaseOrder.objects.get(supplier=other)
+        self.assertEqual(draft.items.get().quantity, 36)
+        self.assertEqual(draft.total, 108)
+        self.assertTrue(draft.is_draft)
+        self.assertContains(self.client.get(url), "Covered by open orders")
+        StockLevel.objects.filter(warehouse=self.warehouse, variant=self.variant).update(quantity=35)
+        draft.delete()
+        row = self.client.get(url).context["page_obj"][0]
+        self.assertEqual([o.buy for o in row["offers"]], [4])
