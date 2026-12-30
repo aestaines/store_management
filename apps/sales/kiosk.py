@@ -23,7 +23,7 @@ from apps.catalog.menu import revision
 from apps.core import store_pos
 from .models import KioskDevice, KioskOrder
 from .services import SaleError, merge_lines, prepare_lines
-from .recipes import plan_stock
+from .recipes import plan_stock, serving_counts
 from apps.inventory.services import StockError
 
 MODES = ("here", "away")
@@ -225,6 +225,7 @@ def screen(request):
             photo = v.image or v.product.image
             menu.append(dict(id=v.pk, name=v.display_name, price=str(v.selling_price),
                              category=v.product.category.name, image=photo.url if photo else "",
+                             made_to_order=v.product.made_to_order,
                              groups=v.product.menu_groups, revision=revision(v.product.menu_groups)))
         return render(request, "sales/kiosk.html", {
             "store": store, "menu": menu, "key": str(uuid.uuid4()), "device_id": device.pk.hex[:8],
@@ -233,6 +234,18 @@ def screen(request):
         if len(request.body) > 32768:
             raise SaleError("Order is too large.")
         data = json.loads(request.body)
+        if "availability" in request.GET and isinstance(data, dict):
+            items = data.get("items", [])
+            try:
+                cart = [] if items == [] else checked(items, warehouse)
+                counts = serving_counts(data.get("targets"), cart, store, warehouse, featured_only=True)
+            except (SaleError, StockError):
+                return JsonResponse({"error": "Menu changed. Please refresh."}, status=400)
+            # Keep ingredient identities and internal stock details off the public display.
+            return JsonResponse({"counts": [
+                {key: row[key] for key in ("left", "short", "choose") if key in row}
+                for row in counts
+            ]})
         if not isinstance(data, dict) or data.get("dining") not in MODES:
             raise SaleError("Choose dine-in or takeout.")
         key = uuid.UUID(str(data.get("key")))

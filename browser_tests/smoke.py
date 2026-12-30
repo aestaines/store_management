@@ -654,7 +654,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
     def test_kiosk_featured_menu(self):
         from django.template.loader import render_to_string
         root = Path(settings.BASE_DIR)
-        menu = [{"name": "Iced latte", "price": "80", "category": "Coffee", "id": 1,
+        menu = [{"name": "Iced latte", "price": "80", "category": "Coffee", "id": 1, "made_to_order": True,
                  "groups": [{"name": "Size", "mode": "one", "choices": [{"name": "Large", "price": "15"}]}],
                  "revision": "abc", "image": ""}]
         html = render_to_string("sales/kiosk.html", {
@@ -671,6 +671,15 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                                         "details": "Large", "total": "190.00"}]}}
                     page.route(url, lambda r: r.fulfill(json=result) if r.request.method == "POST"
                                else r.fulfill(content_type="text/html", body=html))
+                    supply = 2
+
+                    def availability(route):
+                        data = route.request.post_data_json
+                        left = supply - sum(item["quantity"] for item in data["items"])
+                        route.fulfill(json={"counts": [{"left": max(0, left), "short": left < 0}
+                                                       for target in data["targets"]]})
+
+                    page.route(url + "?availability=1", availability)
                     for file in ("css/kiosk.css", "js/kiosk.js"):
                         page.route("**/" + file + "*", lambda r, req, file=file:
                                    r.fulfill(path=str(root / "static" / file)))
@@ -680,15 +689,29 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         page.evaluate("() => { window.print = () => {window.calls++; throw Error('offline');}; }")
                     if height > width:
                         expect(page.locator("#cartJump")).to_be_visible()
+                    expect(page.locator("#tiles .availability")).to_have_text("Up to 2 left")
                     page.locator("#tiles button").click()
+                    expect(page.locator("#choices .primary")).to_be_disabled()
                     page.locator("#choices label").click()
+                    expect(page.locator("#choices .availability")).to_have_text("2 left")
                     page.locator("#choices .primary").click()
                     expect(page.locator("#send")).to_be_disabled()
                     page.locator("[data-mode=here]").click()
                     page.get_by_role("button", name="Add one Iced latte").click()
                     expect(page.locator("#total")).to_contain_text("190.00")
                     self.assertLessEqual(page.evaluate("document.body.scrollWidth"), width)
-                    with page.expect_request(lambda r: r.method == "POST") as submitted:
+                    expect(page.locator("#tiles .availability")).to_have_text("Sold out")
+                    expect(page.locator("#tiles button")).to_be_disabled()
+                    expect(page.get_by_role("button", name="Add one Iced latte")).to_be_disabled()
+                    supply = 1
+                    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                    expect(page.locator("#lines .availability")).to_have_text("Reduce quantity")
+                    expect(page.locator("#send")).to_be_disabled()
+                    supply = 2
+                    page.get_by_role("button", name="Remove one Iced latte").click()
+                    expect(page.locator("#tiles .availability")).to_have_text("Up to 1 left")
+                    page.get_by_role("button", name="Add one Iced latte").click()
+                    with page.expect_request(lambda r: r.method == "POST" and r.url == url) as submitted:
                         page.locator("#send").click()
                     self.assertEqual(submitted.value.post_data_json["items"][0]["selection"]["picks"], [[0]])
                     expect(page.locator("#reference")).to_have_text("12345678")

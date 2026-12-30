@@ -55,7 +55,7 @@ def capacity(product, components, selection, balances, names):
     return best
 
 
-def serving_counts(targets, cart, store, warehouse, exclude_hold=None):
+def serving_counts(targets, cart, store, warehouse, exclude_hold=None, *, featured_only=False):
     """Read only. Share stock and reservation queries across visible products."""
     from apps.catalog.services import conversion_factor, ConversionError
     from apps.core.authorization_scope import valid_scope_id
@@ -67,7 +67,10 @@ def serving_counts(targets, cart, store, warehouse, exclude_hold=None):
     ids = {t["id"] for t in targets}
     menu = business_variants(ProductVariant.objects.all(), store.business_entity_id).filter(
         pk__in=ids, product__made_to_order=True, is_active=True, product__is_active=True,
-    ).select_related("product").in_bulk()
+    ).select_related("product")
+    if featured_only:
+        menu = menu.filter(product__featured=True)
+    menu = menu.in_bulk()
     if len(menu) != len(ids):
         raise stock.StockError("Menu changed. Refresh the POS.")
     products = {v.product_id for v in menu.values()}

@@ -1,7 +1,7 @@
 {% load static %}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Order here · {{ store.name|default:"AESBizNiz" }}</title>
-<link rel="stylesheet" href="{% static 'css/kiosk.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'css/kiosk.css' %}?v=3">
 {% if pair or paused %}<meta http-equiv="refresh" content="8">{% endif %}</head>
 <body>
 {% if paused %}
@@ -17,6 +17,7 @@
 <nav id="categories" aria-label="Categories"></nav><div id="tiles"></div><button class="primary" id="cartJump">Review order</button></section>
 <aside><h2>Your order</h2><div id="modes"><button data-mode="here">Dine-in</button><button data-mode="away">Takeout</button></div>
 <div id="lines"></div><p id="total"></p><p>Final prices, discounts and availability are confirmed by the cashier.</p>
+<p id="stockNotice" role="status"></p>
 {% csrf_token %}<button id="send" class="primary">Get order number</button><p id="error" role="alert"></p></aside>
 </main>
 <dialog id="options"><form id="choices"><h2></h2><div></div><footer><button type="button" id="cancel">Cancel</button><button class="primary">Add to order</button></footer></form></dialog>
@@ -28,5 +29,5 @@
 <section id="paper" aria-hidden="true"></section>
 <p id="testStatus" role="status" hidden></p>
 {{ preferences|json_script:"device-settings" }}
-{{ menu|json_script:"menu-data" }}<script src="{% static 'js/kiosk.js' %}?v=2"></script>
+{{ menu|json_script:"menu-data" }}<script src="{% static 'js/kiosk.js' %}?v=3"></script>
 {% endif %}</body></html>

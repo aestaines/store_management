@@ -948,10 +948,31 @@ class StorePosTests(TestCase):
         self.assertEqual(Decimal(saved["quantity"]), 100)
         response = self.post("preview", dict(servings=[{"id": self.variant.pk}], items=[]))
         self.assertEqual(response.json()["servings"][0]["left"], 10)
+
+        from django.test import Client
+        guest = Client()
+        url = reverse("sales:kiosk")
+        pair = guest.get(url).context["pair"]
+
+        def available(quantity=0):
+            items = [dict(variant_id=self.variant.pk, quantity=quantity)] if quantity else []
+            return guest.post(url + "?availability=1", dict(items=items, targets=[dict(id=self.variant.pk)]),
+                              content_type="application/json")
+
+        self.assertEqual(available().status_code, 403)
+        self.assertEqual(self.post("preview", dict(kiosk="pair", code=pair)).status_code, 200)
+        self.assertEqual(available().status_code, 400)
+        drink.featured = True
+        drink.save()
+        self.assertTrue(guest.get(url).context["menu"][0]["made_to_order"])
+        self.assertEqual(available().json(), {"counts": [{"left": 10, "short": False}]})
+        self.assertEqual(available(10).json(), {"counts": [{"left": 0, "short": False}]})
+        self.assertEqual(available(11).json(), {"counts": [{"left": 0, "short": True}]})
         result = self.post("checkout", self.data)
         self.assertEqual(result.status_code, 200, result.content[:240])
         level.refresh_from_db()
         self.assertEqual(level.quantity, Decimal("0.9"))
+        self.assertEqual(available().json()["counts"][0]["left"], 9)
         self.assertEqual(Sale.objects.get().items.get().unit_cost, 3)
 
     def test_recipe_required_size_capacity(self):

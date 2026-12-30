@@ -121,6 +121,79 @@
     parent.append(el);
     return el;
   }
+  const madeToOrder = new Set(menu.filter(item => item.made_to_order).map(item => item.id));
+  const orderItems = () => cart.map(({variant_id, quantity, selection}) => ({variant_id, quantity, selection}));
+  let refreshTimer, version = 0;
+  function watch(parent, control, target, limit = false) {
+    const label = node(parent, 'small', 'Checking…');
+    label.className = 'availability';
+    control.disabled = true;
+    return Object.assign(label, {control, target, limit});
+  }
+  function refresh(background = false) {
+    if (completed || busy) return;
+    clearTimeout(refreshTimer);
+    const current = ++version;
+    // Keep all cart rows (maximum 40) and the active choice in the first request.
+    const rows = [...$('lines').querySelectorAll('.availability')];
+    const labels = [...rows, ...document.querySelectorAll('dialog[open] .availability'),
+                    ...$('tiles').querySelectorAll('.availability')];
+    if (!background) {
+      for (const label of labels) label.control.disabled = true;
+      $('stockNotice').textContent = '';
+      if (rows.length) $('send').disabled = true;
+    }
+    if (!labels.length) return;
+    const items = orderItems();
+    refreshTimer = setTimeout(async () => {
+      for (let i = 0; i < labels.length; i += 64) {
+        const batch = labels.slice(i, i + 64);
+        try {
+          const response = await fetch(location.pathname + '?availability=1', {
+            method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':csrf},
+            body:JSON.stringify({items, targets:batch.map(label => label.target)}),
+            signal:AbortSignal.timeout(10000)
+          });
+          if (!response.ok) throw Error();
+          const {counts} = await response.json();
+          if (current !== version || completed) return;
+          if (counts.length !== batch.length) throw Error();
+          batch.forEach((label, index) => {
+            const {left, short, choose} = counts[index];
+            if (!label.isConnected) return;
+            const inCart = label.closest('article');
+            label.control.disabled = label.limit || left === 0;
+            label.classList.toggle('unavailable', short || (!inCart && left === 0));
+            if (short && inCart) label.textContent = 'Reduce quantity';
+            else if (left === null) label.textContent = choose ? 'Choose options' : 'Available';
+            else if (inCart) label.textContent = left + ' more available';
+            else if (!left) label.textContent = label.closest('dialog') ? 'Unavailable · change options' : 'Sold out';
+            else label.textContent = (label.configurable ? 'Up to ' : '') + left + ' left';
+          });
+          if (!i && rows.length) {
+            const short = counts.slice(0, rows.length).some(row => row.short);
+            $('send').disabled = !dining || short;
+            $('stockNotice').textContent = short ? 'Availability changed. Reduce or remove a marked item.' : '';
+          }
+        } catch {
+          if (current !== version || completed) return;
+          for (const label of batch) {
+            if (!label.isConnected) continue;
+            label.control.disabled = true;
+            label.classList.add('unavailable');
+            label.textContent = 'Availability unknown';
+          }
+          if (!i && rows.length) {
+            $('send').disabled = true;
+            $('stockNotice').textContent = 'Checking availability again shortly. Please ask the cashier if this continues.';
+          }
+        }
+      }
+    }, 75);
+  }
+  setInterval(() => { if (!document.hidden) refresh(true); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+
   function draw() {
     $("cartJump").textContent = "Review order · " + cart.reduce((n,l) => n+l.quantity,0);
     $('lines').replaceChildren();
@@ -138,12 +211,15 @@
       node(controls, 'b', line.quantity);
       const plus = node(controls, 'button', '+', () => { line.quantity++; draw(); });
       plus.disabled = line.quantity >= 99;
+      if (madeToOrder.has(line.variant_id))
+        watch(row, plus, {id:line.variant_id, selection:line.selection}, plus.disabled);
       plus.setAttribute('aria-label', 'Add one ' + line.name);
       node(controls, 'strong', money(line.price * line.quantity));
       total += line.price * line.quantity;
     }
     $('total').textContent = cart.length ? 'Estimated total  ' + money(total) : 'Tap an item to add it.';
     $('send').disabled = !cart.length || !dining;
+    refresh();
     $('error').textContent = cart.length && !dining ? 'Choose dine-in or takeout.' : '';
   }
   for (const button of $('modes').children) button.onclick = () => {
@@ -181,8 +257,27 @@
     const note = node(body, 'input', '');
     note.placeholder = 'Instructions (optional)';
     note.maxLength = 120;
+    const slot = node(body, 'div', '');
+    slot.setAttribute('role', 'status');
+    const submit = form.querySelector('.primary');
+    function checkChoice() {
+      slot.replaceChildren();
+      submit.disabled = false;
+      if (!item.made_to_order) return;
+      if (form.querySelector('input:invalid')) {
+        submit.disabled = true;
+        slot.textContent = 'Choose required options to check availability.';
+        return;
+      }
+      const data = new FormData(form);
+      const picks = item.groups.map((_, i) => data.getAll('group' + i).map(Number));
+      watch(slot, submit, {id:item.id, selection:{revision:item.revision, picks, note:''}});
+      refresh();
+    }
+    form.onchange = event => { if (event.target !== note) checkChoice(); };
     form.onsubmit = event => {
       event.preventDefault();
+      if (submit.disabled) return;
       const data = new FormData(form), details = [];
       let price = cents(item.price);
       const picks = item.groups.map((group, i) => {
@@ -198,6 +293,7 @@
       $('options').close();
     };
     $('options').showModal();
+    checkChoice();
   }
   function show(category) {
     $('tiles').replaceChildren();
@@ -213,7 +309,11 @@
       } else node(tile, 'span', item.name[0]);
       node(tile, 'strong', item.name);
       node(tile, 'b', money(cents(item.price)));
+      if (item.made_to_order) {
+        watch(tile, tile, {id:item.id}).configurable = !!item.groups.length;
+      }
     }
+    refresh();
     if (!menu.length) $('tiles').textContent = 'No featured items yet. Please order at the counter.';
   }
   for (const category of ['', ...new Set(menu.map(item => item.category))])
@@ -229,7 +329,7 @@
       const response = await fetch(location.pathname, {method:'POST',
         headers:{'Content-Type':'application/json','X-CSRFToken':document.querySelector('[name=csrfmiddlewaretoken]').value},
         body:JSON.stringify({key:$('shop').dataset.key, dining,
-          items:cart.map(({variant_id, quantity, selection}) => ({variant_id, quantity, selection}))})});
+          items:orderItems()})});
       const result = await response.json();
       if (!response.ok || !result.reference) {
         $('error').textContent = result.error || 'Please ask the cashier for help.';
