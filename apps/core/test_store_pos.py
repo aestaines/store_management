@@ -1264,6 +1264,30 @@ class StorePosTests(TestCase):
         ticket.refresh_from_db()
         self.assertEqual(ticket.claimed_by, self.staff)
 
+    def test_touch_menu_category_union_and_featured_search(self):
+        from apps.catalog.models import Category, Product, ProductVariant
+        self.open_pos()
+        source = self.variant.product
+        ids = []
+        for i in range(3):
+            category = Category.objects.create(name=f"Menu {i}", code=f"MC{i}", business_entity=self.business)
+            ids.append(category.pk)
+            product = Product.objects.create(name=f"Cafe {i}", business_entity=self.business,
+                                             category=category, base_unit=source.base_unit,
+                                             made_to_order=True, featured=True)
+            for j in range(7):
+                ProductVariant.objects.create(product=product, sku=f"MC{i}-{j}", name=f"Drink {j}", selling_price=10)
+        url = reverse("sales:api_search")
+        params = dict(menu=1, category=f"{ids[0]},{ids[1]}", q="CAFE")
+        page = self.client.get(url, params).json()
+        self.assertEqual(len(page["results"]), 12)
+        self.assertEqual(len(page["categories"]), 3)
+        self.assertEqual(page["categories"][0][2], 7)
+        self.assertEqual(len(self.client.get(url, dict(params, page=2)).json()["results"]), 2)
+        self.assertEqual(len(self.client.get(url, dict(params, q="mc1-3")).json()["results"]), 1)
+        self.assertFalse(self.client.get(url, dict(params, q="MC2")).json()["results"])
+        self.assertFalse(self.client.get(url, dict(params, category="invalid")).json()["results"])
+
     def test_touch_menu_choices(self):
         from decimal import Decimal
         self.allow("checkout")

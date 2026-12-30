@@ -773,7 +773,9 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             {id:2,label:"Counter 2",date:"Today",lines:1,resume:"/resume"}]};
                         if (String(url).startsWith('menu?')) {
                             const page = Number(new URL(String(url), location.href).searchParams.get('page'));
-                            data = {categories:[[1,'Coffee']],page,more:page===1,results:page===2 ?
+                            window.menuParams = new URL(String(url), location.href).searchParams;
+                            data = {categories:[[1,'Coffee',12],[2,'Bread',8],...Array.from({length:200},
+                                (_,i)=>[i+3,'Category '+i,1])],page,more:page===1,results:page===2 ?
                                 [{id:3,name:'Mocha',price:75,unit:'cup',made_to_order:true}] : [
                             {id:1,name:'Latte',price:70,unit:'cup',made_to_order:true,available:null,
                              has_recipe:true, menu_revision:'abc',menu_groups:[
@@ -811,9 +813,27 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.locator("#menuToggle").click()
                 expect(page.locator("#menuTiles button").nth(1)).to_be_disabled()
                 expect(page.locator("#posCheckoutPanel")).to_be_hidden()
+                page.locator("#menuCategory").click()
+                expect(page.locator("#categoryCards button")).to_have_count(202)
+                for term in ("bread", "coffee"):
+                    page.locator("#categorySearch").fill(term)
+                    page.locator("#categoryCards button").click()
+                expect(page.locator("#categoryCount")).to_have_text("2 selected")
+                page.locator("#categoryApply").click()
+                expect(page.locator("#menuCategory")).to_contain_text("2 categories")
+                page.locator("#featuredSearch").fill("tea")
+                page.wait_for_function("window.menuParams.get('q') === 'tea'")
+                page.locator("#menuCategory").click()
+                page.locator("#categoryClear").click()
+                page.keyboard.press("Escape")
+                expect(page.locator("#menuCategory")).to_contain_text("2 categories")
                 page.locator("#menuTiles").evaluate("el => el.scrollTop = el.scrollHeight")
                 expect(page.locator("#menuTiles button").last).to_contain_text("Mocha")
                 expect(page.locator("#menuTiles button")).to_have_count(43)
+                self.assertEqual(page.evaluate("window.menuParams.get('category')"), "2,1")
+                self.assertEqual(page.evaluate("window.menuParams.get('q')"), "tea")
+                page.locator("#menuReset").click()
+                expect(page.locator("#menuCategory")).to_contain_text("All featured")
                 page.locator("#posHeld").click()
                 expect(page.locator("#heldRows")).to_contain_text("Counter 2")
                 page.keyboard.press("Escape")
@@ -854,6 +874,13 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     page.set_viewport_size({"width": width, "height": 800})
                     expect(page.locator("#mobileCartToggle")).to_be_in_viewport()
                     expect(page.locator("#posCheckoutPanel")).to_be_hidden()
+                    page.locator("#menuCategory").click()
+                    page.locator("#categorySearch").fill("Category 199")
+                    page.locator("#categoryCards button").click()
+                    expect(page.locator("#categoryApply")).to_be_in_viewport()
+                    page.locator("#categoryCards button").click()
+                    expect(page.locator("#categoryCount")).to_have_text("All featured")
+                    page.locator("#categoryCancel").click()
                     height = page.locator("#menuTiles").evaluate("el => el.clientHeight")
                     toggle.click()
                     expect(toggle).to_have_attribute("aria-expanded", "false")

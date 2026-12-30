@@ -137,6 +137,36 @@ class StoreInventoryTests(TestCase):
         self.assertNotContains(self.client.get(self.url, params), "Iced coffee")
         self.assertContains(self.client.get(self.url, dict(params, state="out")), "Sold out</span>")
 
+    def test_recipe_margin_bands_and_local_purchase_costs(self):
+        from apps.catalog.models import Product, ProductVariant, RecipeIngredient
+        from apps.inventory.models import StockMovement
+        source = self.variant.product
+        coffee = Product.objects.create(business_entity=self.business, name="Coffee", category=source.category,
+                                        base_unit=source.base_unit, made_to_order=True, featured=True, tax_type="exempt")
+        RecipeIngredient.objects.create(product=coffee, variant=self.variant, quantity=1)
+        for price in (4, 6, 10):
+            ProductVariant.objects.create(product=coffee, name=f"Size {price}", sku=f"DRINK-{price}", selling_price=price)
+        for cost in (1, 3, 5, 99):
+            StockMovement.objects.create(variant=self.variant, quantity=1, balance_after=1, unit_cost=cost,
+                                         warehouse=self.sibling_warehouse if cost == 99 else self.warehouse,
+                                         movement_type=StockMovement.Type.PURCHASE_RECEIPT)
+        params = dict(menu=1, warehouse=self.warehouse.pk, margin="low")
+        hidden = self.client.get(self.url, params)
+        self.assertEqual(len(hidden.context["page"]), 3)
+        self.assertNotContains(hidden, "Ingredient cost changes")
+        self.assertNotContains(hidden, "Target margin")
+        self.grant_report("stock", "view_cost")
+        page = self.client.get(self.url, params)
+        self.assertContains(page, "Ingredient cost changes")
+        self.assertContains(page, "Increased")
+        row, = page.context["page"]
+        self.assertEqual(row["estimate"]["price"], 6)
+        self.assertEqual(row["changes"][0][1][0], 3)
+        self.assertEqual(row["changes"][0][2][0], 5)
+        self.assertEqual(len(self.client.get(self.url, dict(params, target=60)).context["page"]), 2)
+        loss, = self.client.get(self.url, dict(params, margin="loss")).context["page"]
+        self.assertEqual(loss["estimate"]["profit"], -1)
+
     def test_featured_shared_recipes_and_cost_access(self):
         from decimal import Decimal
         from apps.catalog.models import Product, ProductVariant, RecipeIngredient

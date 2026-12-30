@@ -3,7 +3,8 @@ from collections import defaultdict
 from decimal import Decimal
 
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import F, Q, Window
+from django.db.models.functions import RowNumber
 from django.shortcuts import render
 
 from apps.catalog.business_scope import business_variants
@@ -11,6 +12,7 @@ from apps.catalog.models import ProductVariant, UnitOfMeasurement
 from apps.core import store_inventory
 from apps.sales.recipes import capacity, recipe_supply, requirements
 from apps.sales.services import money
+from .models import StockMovement
 
 
 LOW = 5
@@ -21,6 +23,39 @@ STATES = {
     "options": ("Depends on options", "info"),
     "missing": ("No recipe", "secondary"),
 }
+
+
+MARGINS = {
+    "loss": ("Selling at a loss", "danger"),
+    "low": ("Below target", "warning"),
+    "ok": ("Meets target", "success"),
+    "unknown": ("Estimate unavailable", "secondary"),
+}
+
+
+def receipt_changes(location, ids):
+    """Compare the two latest received costs per base unit at this location."""
+    receipts = StockMovement.objects.filter(
+        warehouse=location, variant_id__in=ids, movement_type=StockMovement.Type.PURCHASE_RECEIPT,
+        unit_cost__isnull=False,
+    ).annotate(position=Window(RowNumber(), partition_by=[F("variant_id")],
+                               order_by=[F("created_at").desc(), F("pk").desc()])).filter(position__lte=2)
+    history = defaultdict(list)
+    for key, cost, date in receipts.order_by("variant_id", "position").values_list(
+            "variant_id", "unit_cost", "created_at"):
+        history[key].append((cost, date))
+    return {key: (rows[1], rows[0]) for key, rows in history.items()
+            if len(rows) == 2 and rows[0][0] != rows[1][0]}
+
+
+def margin_status(estimate, target):
+    if not estimate:
+        return "unknown"
+    if estimate["profit"] < 0:
+        return "loss"
+    if estimate["margin"] is None:
+        return "unknown"
+    return "low" if estimate["margin"] < target else "ok"
 
 
 def estimate(variant, branch, parts, ingredients, choices):
@@ -44,7 +79,7 @@ def estimate(variant, branch, parts, ingredients, choices):
     if product.tax_type == "vat" and branch.prices_include_tax and branch.vat_rate > 0:
         net -= money(price - price / (1 + branch.vat_rate / Decimal(100)))
     profit = net - cost
-    return dict(cost=cost, net=net, profit=profit, margin=money(profit * 100 / net) if net else None,
+    return dict(price=price, needs=needs, cost=cost, net=net, profit=profit, margin=money(profit * 100 / net) if net else None,
                 choices=[f"{name} · {value}" for name, value in selected.items()])
 
 
@@ -66,6 +101,9 @@ def dashboard(request, branch, allowed, wh_id):
     if "plan" in request.GET:
         from .serving_plan import planner
         return planner(request, menu, locations, location, branch, show_cost)
+    raw = request.GET.get("target", "")
+    target = int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 3 and int(raw) <= 100 else 30
+    margin = request.GET.get("margin", "") if show_cost else ""
     rows = []
     totals = dict.fromkeys(STATES, 0)
     users = defaultdict(set)
@@ -106,6 +144,12 @@ def dashboard(request, branch, allowed, wh_id):
                 key = "out"
             else:
                 key = "low" if left <= LOW else "available"
+            if show_cost:
+                value = estimate(variant, branch, parts, ingredients, result["choices"]) if "choices" in result else None
+                band = margin_status(value, target)
+                if margin in MARGINS and band != margin:
+                    continue
+                result.update(estimate=value, band=MARGINS[band])
             totals[key] += 1
             if not state or key == state:
                 rows.append(dict(variant=variant, photo=variant.image or product.image,
@@ -117,6 +161,9 @@ def dashboard(request, branch, allowed, wh_id):
     units = UnitOfMeasurement.objects.filter(
         Q(business_entity_id=branch.business_entity_id) | Q(business_entity__isnull=True)
     ).in_bulk(unit_ids)
+    if show_cost:
+        ids = {key for row in page if row.get("estimate") for key in row["estimate"]["needs"]}
+        changes = receipt_changes(location, ids) if ids else {}
     for row in page:
         variant = row["variant"]
         components = recipes[variant.product_id]
@@ -129,10 +176,11 @@ def dashboard(request, branch, allowed, wh_id):
             for key in sorted({part.variant_id for part in components if len(users[part.variant_id]) > 1},
                               key=names.get)
         ]
-        if show_cost and "choices" in row:
-            row["estimate"] = estimate(variant, branch, components, ingredients, row["choices"])
+        if row.get("estimate"):
+            row["changes"] = [(ingredients[k], *changes[k]) for k in row["estimate"]["needs"] if k in changes]
     return render(request, "inventory/menu_availability.html", {
         "branch": branch, "locations": locations, "location": location, "page": page,
+        "margin": margin, "target": target, "bands": MARGINS,
         "q": term, "state": state, "featured": featured, "low": LOW, "show_cost": show_cost,
         "shared": shared, "focus": focus, "ingredient": ingredient,
         "remaining": balances[focus.pk] if focus else None,

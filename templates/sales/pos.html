@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=11">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=12">{% endblock %}
 {% block topbar_extra %}
   <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
@@ -113,7 +113,13 @@
       </div>
       <section id="touchMenu" class="card p-2" hidden aria-label="Featured products">
         <div class="d-flex gap-2 align-items-center">
-          <select id="menuCategory" class="form-select form-select-sm" aria-label="Menu category"><option value="">All featured</option></select>
+          <button type="button" id="menuCategory" class="btn btn-sm btn-outline-primary" data-keep-label
+                  aria-haspopup="dialog" aria-controls="categoryPicker" title="Filter featured categories">
+            <i class="fa-solid fa-layer-group me-1"></i><span>All featured</span>
+          </button>
+          <input type="search" id="featuredSearch" class="form-control form-control-sm" maxlength="100"
+                 aria-label="Search featured items" placeholder="Featured item or SKU">
+          <button type="button" id="menuReset" class="btn btn-sm btn-outline-secondary" title="Reset featured filters" aria-label="Reset featured filters" hidden><i class="fa-solid fa-rotate-left"></i></button>
         </div>
         <div id="menuTiles" class="mt-2"></div>
       </section>
@@ -208,6 +214,19 @@
     <strong id="mobileCartToggleTotal">₱0.00</strong>
   </button>
 </div>
+<dialog id="categoryPicker" class="rounded-4 shadow border bg-body text-body" aria-labelledby="categoryTitle">
+  <div class="d-flex align-items-center justify-content-between gap-2">
+    <h2 id="categoryTitle" class="h5 mb-0">Featured categories</h2>
+    <button id="categoryCancel" class="btn-close" aria-label="Cancel category changes" type="button"></button>
+  </div>
+  <input type="search" id="categorySearch" class="form-control" placeholder="Search categories" aria-label="Search categories" autofocus>
+  <div id="categoryCards"></div>
+  <div class="d-flex align-items-center flex-wrap gap-2">
+    <span id="categoryCount" class="small me-auto" role="status"></span>
+    <button type="button" id="categoryClear" class="btn btn-outline-secondary" data-keep-label>Clear all</button>
+    <button type="button" id="categoryApply" class="btn btn-primary" data-keep-label>Apply</button>
+  </div>
+</dialog>
 <dialog id="orderOptions" class="rounded-4 shadow border bg-body text-body p-0" aria-labelledby="orderTitle">
   <form id="orderForm">
     <header class="d-flex align-items-center justify-content-between gap-3 p-3 border-bottom">
@@ -343,5 +362,5 @@
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=1"></script>
-<script src="{% static 'js/pos.js' %}?v=54"></script>
+<script src="{% static 'js/pos.js' %}?v=55"></script>
 {% endblock %}

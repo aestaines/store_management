@@ -18,6 +18,14 @@
 <label class="col-12 col-lg-4">Product, ingredient or SKU<input class="form-control" type="search" name="q" value="{{ q }}"></label>
 <label class="col-12 col-lg-4">Availability
 <select name="state" class="form-select"><option value="">All statuses</option>{% for key,label,count in states %}<option value="{{ key }}"{% if state == key %} selected{% endif %}>{{ label }} ({{ count }})</option>{% endfor %}</select></label>
+{% if show_cost %}
+<label class="col-7 col-md-4">Profitability
+<select class="form-select" name="margin"><option value="">All margins</option>
+{% for code,band in bands.items %}<option value="{{ code }}"{% if margin == code %} selected{% endif %}>{{ band.0 }}</option>{% endfor %}
+</select></label>
+<label class="col-5 col-md-3">Target margin (%)
+<input type="number" class="form-control" name="target" min="0" max="100" step="1" value="{{ target }}"></label>
+{% endif %}
 <div class="col-12 d-flex flex-wrap gap-3 align-items-center">
 <label><input class="form-check-input" type="checkbox" name="featured" value="1"{% if featured %} checked{% endif %}> Featured only</label>
 <label><input class="form-check-input" type="checkbox" name="shared" value="1"{% if shared %} checked{% endif %}> Shared ingredients only</label>
@@ -25,7 +33,7 @@
 <a class="btn btn-outline-secondary" href="?menu=1" title="Reset filters" aria-label="Reset filters"><i class="fa-solid fa-rotate-left"></i></a>
 </div></form>
 <p class="small text-body-secondary mt-3 mb-0">Each item is calculated separately. Tap a shared ingredient to see every active recipe using that stock, including optional extras. Do not add the serving counts together. Low means {{ low }} servings or fewer. Counts use the highest-yield required choices and exclude optional extras.</p>
-{% if show_cost %}<p class="small text-body-secondary mt-2 mb-0">Estimates use the regular retail price excluding VAT, before discounts, and current ingredient costs. Labor and overhead are excluded.</p>{% endif %}
+{% if show_cost %}<p class="small text-body-secondary mt-2 mb-0">Estimates use the regular retail price excluding VAT, before discounts, and current ingredient costs. Labor and overhead are excluded. Receipt changes compare the last two purchase costs at this location. They can differ from the current inventory cost.</p>{% endif %}
 </section>
 {% if ingredient %}
 <section class="alert alert-info d-flex gap-2 justify-content-between align-items-center">
@@ -58,16 +66,29 @@
 <span class="badge text-bg-primary">{{ count }} recipes</span></a>
 {% endfor %}</div></div>
 {% endif %}
+{% if show_cost %}<div class="mb-2"><span class="badge text-bg-{{ row.band.1 }}">{{ row.band.0 }}</span>
+{% if row.estimate %}<small class="text-body-secondary">Target {{ target }}%</small>{% endif %}</div>{% endif %}
 {% if show_cost and row.parts %}
 {% if row.estimate %}{% with e=row.estimate %}
 <section class="bg-body-tertiary rounded p-2 mb-3">
 <div class="small fw-semibold">Estimated per serving{% if e.choices %} · {{ e.choices|join:", " }}{% endif %}</div>
-<div class="row row-cols-2 row-cols-sm-4 g-2 mt-1 small">
+<div class="row row-cols-2 row-cols-sm-3 g-2 mt-1 small">
+<div>Selling price<strong class="d-block">{% money e.price %}</strong></div>
 <div>Net price<strong class="d-block">{% money e.net %}</strong></div>
 <div>Recipe cost<strong class="d-block">{% money e.cost %}</strong></div>
 <div>Gross profit<strong class="d-block {% if e.profit < 0 %}text-danger-emphasis{% elif e.profit > 0 %}text-success-emphasis{% endif %}">{% money e.profit %}</strong></div>
 <div>Margin<strong class="d-block">{% if e.margin != None %}{{ e.margin|floatformat:2 }}%{% else %}—{% endif %}</strong></div>
-</div></section>{% endwith %}
+</div>
+{% if row.changes %}
+<details class="mt-2 small"><summary>Ingredient cost changes · {{ row.changes|length }}</summary>
+{% for item,previous,latest in row.changes %}
+<div class="border-top py-2">{{ item.display_name }} · {{ item.sku }} / {{ item.product.base_unit.abbreviation }}
+<span class="badge text-bg-{% if latest.0 > previous.0 %}warning">Increased{% else %}success">Decreased{% endif %}</span>
+<div>{{ previous.1|date:"M j, Y" }} · {{ branch.currency_symbol }}{{ previous.0|floatformat:4 }} →
+{{ latest.1|date:"M j, Y" }} · {{ branch.currency_symbol }}{{ latest.0|floatformat:4 }}</div></div>
+{% endfor %}</details>
+{% endif %}
+</section>{% endwith %}
 {% elif row.left == None %}<p class="small text-body-secondary">Cost depends on the options selected.</p>
 {% else %}<p class="small text-warning-emphasis">Check ingredient availability and unit costs before estimating profit.</p>{% endif %}
 {% endif %}

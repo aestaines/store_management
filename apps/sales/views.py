@@ -318,11 +318,14 @@ def api_search(request):
             Q(product__made_to_order=True) | Q(stock_levels__warehouse=warehouse),
             is_active=True, product__is_active=True, product__featured=True,
         ).distinct()
-        categories = list(menu.order_by("product__category__name").values_list(
-            "product__category_id", "product__category__name").distinct())
-        category = request.GET.get("category")
-        if category and category in {str(pk) for pk, _ in categories}:
-            menu = menu.filter(product__category_id=category)
+        categories = list(menu.order_by("product__category__name", "product__category_id").values_list(
+            "product__category_id", "product__category__name").annotate(items=Count("pk", distinct=True)))
+        requested = {value for field in request.GET.getlist("category") for value in field.split(",") if value}
+        if requested:
+            menu = menu.filter(product__category_id__in=[pk for pk, _, _ in categories if str(pk) in requested])
+        term = request.GET.get("q", "").strip()[:100]
+        if term:
+            menu = menu.filter(Q(product__name__icontains=term) | Q(name__icontains=term) | Q(sku__icontains=term))
         menu = menu.select_related("product__category", "product__brand").prefetch_related("barcodes", "product__recipe")
         page = Paginator(menu.order_by("product__name", "name", "pk"), 12).get_page(request.GET.get("page"))
         return JsonResponse({"categories": categories, "page": page.number, "more": page.has_next(),
