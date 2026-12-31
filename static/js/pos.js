@@ -2145,6 +2145,21 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     if (activeTerminal && !shiftBlocked()) $('scan').focus();
   });
 
+  async function openCashDrawer(sale) {
+    const status = $('drawerStatus');
+    status.textContent = '';
+    if (!sale.printer?.drawer_pin || sale.duplicate || !(Number(sale.cash_received) > 0)) return;
+    status.textContent = 'Requesting cash drawer…';
+    let message;
+    try {
+      await window.printAgent.pulse(sale);
+      message = 'Drawer command queued. Check the drawer.';
+    } catch {
+      message = 'Sale saved. Drawer opening unconfirmed. Check the drawer and queue before handling cash.';
+    }
+    if (completedSale === sale && complete.open) status.textContent = message;
+  }
+
   function finishSale(sale) {
     const resumed = !!holdId;
     clearTimeout(st);
@@ -2175,7 +2190,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     $('paidTotal').textContent = money(Number(sale.total));
     $('paidChange').textContent = money(Number(sale.change));
     const cash = Number(sale.cash_received);
-    const drawer = cash && printer.simulate_drawer !== false;
+    const drawer = cash && !sale.duplicate && printer.simulate_drawer !== false;
     $('drawerArt').toggleAttribute('hidden', !drawer);
     $('cashRow').hidden = $('changeRow').hidden = !cash;
     $('cashReceived').textContent = money(cash);
@@ -2184,6 +2199,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
       : Number(sale.change) > 0 ? 'Put the cash away and give the customer their change.'
       : 'Exact cash received. Put the payment away before starting the next sale.';
     complete.showModal();
+    openCashDrawer(sale);
     loadPaper(sale, printer.auto_print !== false);
   }
 
@@ -2222,7 +2238,10 @@ $('scanBtn').addEventListener('click', lookupBarcode);
       if (cfg.workspaceRevision && pricedCart !== previewRequestId) {
         throw Error('Cart changed. Review the new total before charging.');
       }
-      const r = await post(cfg.urls.checkout, payload());
+      const checkout = payload();
+      const session = window.printAgent?.drawerSession?.();
+      if (session) checkout.drawer_session = session;
+      const r = await post(cfg.urls.checkout, checkout);
 
       if (r.ok && r.data.ok) {
         saved = r.data;

@@ -6,6 +6,10 @@ window.printAgent = (() => {
   const width = () => ({roll57:57, roll58:58, roll80:80})[config.receipt_format];
   const connected = () => !!paired && paired.profile === config.profile_id && !!width();
 
+  function drawerSession() {
+    return connected() && paired.drawerPin === config.drawer_pin ? paired.session : undefined;
+  }
+
   function update(settings) {
     config = settings;
     if (!connected()) paired = null;
@@ -39,6 +43,9 @@ window.printAgent = (() => {
     el('agentTest').disabled = !connected();
     el('agentOff').disabled = !connected();
     status.textContent = connected() ? 'Silent printing enabled for ' + paired.queue : 'Browser printing enabled.';
+    if (connected() && config.drawer_pin) {
+      status.textContent += drawerSession() ? ' Automatic cash drawer enabled.' : ' Drawer unavailable. Check the agent and pin.';
+    }
   }
   button.onclick = () => {
     reset();
@@ -57,7 +64,7 @@ window.printAgent = (() => {
     try {
       const result = await request(auth, 'status');
       if (!dialog.open || config.profile_id !== auth.profile || result.status !== 'ready') return;
-      candidate = {...auth, queue:result.queue};
+      candidate = {...auth, queue:result.queue, drawerPin:result.drawer_pin, session:result.drawer_session};
       status.textContent = 'Windows queue: ' + result.queue + '. Confirm this is the correct ESC/POS printer.';
       el('agentEnable').disabled = el('agentTest').disabled = false;
     } catch (error) {
@@ -88,5 +95,12 @@ window.printAgent = (() => {
     if (result.status !== 'queued') throw Error('Print outcome unknown.');
     return result.queue;
   }
-  return {update, connected, send};
+  async function pulse(sale) {
+    if (!drawerSession() || sale.duplicate || !sale.drawer_ticket || sale.printer?.profile_id !== paired.profile) {
+      throw Error('Drawer authorization unavailable.');
+    }
+    const result = await request(paired, 'drawer', {job:sale.print_job, ticket:sale.drawer_ticket});
+    if (result.status !== 'queued') throw Error('Drawer command not confirmed.');
+  }
+  return {update, connected, send, drawerSession, pulse};
 })();

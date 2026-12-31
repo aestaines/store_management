@@ -312,7 +312,7 @@ class POSTerminalForm(BranchSetupForm):
 class PrinterForm(BranchSetupForm):
     class Meta:
         model = Printer
-        fields = ["store", "name", "connection", "purpose", "receipt_format", "terminal", "is_active"]
+        fields = ["store", "name", "connection", "purpose", "receipt_format", "terminal", "drawer_pin", "is_active"]
 
     def __init__(self, *args, scope, selected, **kwargs):
         super().__init__(*args, **kwargs)
@@ -321,6 +321,7 @@ class PrinterForm(BranchSetupForm):
         terminals = scope.terminals.filter(store__in=self.fields["store"].queryset).select_related("store")
         self.fields["terminal"].queryset = terminals
         self.fields["terminal"].empty_label = "Unassigned"
+        self.fields["drawer_pin"].choices = [("", "Off"), *Printer._meta.get_field("drawer_pin").choices]
         self.terminal_branches = dict(terminals.values_list("pk", "store_id"))
 
 

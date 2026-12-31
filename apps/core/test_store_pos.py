@@ -839,6 +839,47 @@ class StorePosTests(TestCase):
             self.assertEqual(SaleInvoice.objects.count(), 1)
             self.assertEqual(Sale.objects.count(), 1)
 
+    def test_drawer_ticket_only_for_fresh_cash_portion(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from unittest.mock import Mock
+        from apps.stores.models import Printer
+        from apps.stores.drawer import profile_key
+        from scripts.print_agent import Agent
+
+        profile = Printer.objects.create(
+            store=self.branch, terminal=self.terminal, name="Counter", drawer_pin=2)
+        self.terminal.auto_print = False
+        self.terminal.save()
+        self.allow("checkout")
+        self.open_pos()
+        self.acquire()
+        queue = Mock()
+        with TemporaryDirectory() as folder:
+            agent = Agent(queue, "http://localhost", profile.pk, Path(folder) / "ledger",
+                          drawer_key=profile_key(profile.pk), drawer_pin=2)
+            for cash in (0, 4, 10):
+                payments = []
+                if cash:
+                    payments.append({"method": "cash", "amount": str(cash)})
+                if cash < 10:
+                    payments.append({"method": "debit_card", "amount": str(10 - cash), "reference": "Card"})
+                payload = dict(self.data, key=str(uuid4()), payments=payments, drawer_session=agent.drawer_session)
+                response = self.post("checkout", payload)
+                self.assertEqual(response.status_code, 200, response.content[:200])
+                sale = response.json()
+                self.assertFalse(sale["printer"]["auto_print"])
+                self.assertFalse(sale["printer"]["simulate_drawer"])
+                self.assertEqual(bool(sale["drawer_ticket"]), bool(cash))
+                if cash:
+                    request = dict(profile=profile.pk, job=sale["print_job"], ticket=sale["drawer_ticket"])
+                    for _ in range(2):
+                        self.assertEqual(agent.process("/drawer", request), (200, "queued"))
+                retry = self.post("checkout", payload).json()
+                self.assertTrue(retry["duplicate"])
+                self.assertIsNone(retry["drawer_ticket"])
+        self.assertEqual(sum(bool(c.args) for c in queue.submit.call_args_list), 2)
+
     def test_lease_cash_checkout_retry_and_revoke(self):
         from apps.stores.models import Printer
         Printer.objects.create(store=self.branch, terminal=self.terminal, name="Counter", receipt_format="roll57")

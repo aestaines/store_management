@@ -1,6 +1,6 @@
 # Windows receipt printing
 
-Use one Windows cashier PC, one assigned thermal receipt profile and one ESC/POS queue. Start with USB. The printer must accept RAW ESC/POS data through its installed Windows queue. The agent does not install drivers, discover Bluetooth devices, cut paper or open a cash drawer. Kitchen and kiosk profiles do not use this route.
+Use one Windows cashier PC, one assigned thermal receipt profile and one ESC/POS queue. Start with USB. The printer must accept RAW ESC/POS data through its installed Windows queue. The standalone agent prints receipts only. Install drivers and pair Bluetooth devices separately. Automatic cutting is disabled. Kitchen and kiosk profiles do not use this route.
 
 ## First setup
 
@@ -39,3 +39,21 @@ Remote ERP sites require HTTPS. Only use a trusted ERP origin. To skip the promp
 - On timeout, partial write or an offline warning, inspect the Windows queue and the physical printer first. If another copy is needed, select **Print browser copy**. It is marked REPRINT. For a closed sale use the existing authorized transaction reprint.
 - The agent binds only to 127.0.0.1 on port 17853 and accepts one exact origin, profile and temporary bearer code. Never expose this port to the LAN. Pair only on a trusted cashier computer. There is no need to change Django CORS settings.
 - The local ledger in `%LOCALAPPDATA%\AESBizNiz\jobs.sqlite3` records the origin, job ID and state. It stores no receipt text. A claimed job is never automatically replayed on that Windows account, including after a crash. Changing PC, Windows account or origin changes the ledger scope. Browser prints are outside that ledger.
+
+## Optional cash drawer on a trusted Windows POS
+
+Leave the drawer disabled until you confirm the printer and drawer manuals agree on the port, cable, voltage, pin and pulse timing. The agent sends ESC p for pin 2 or 5 with 100 ms on and 500 ms off. Disable any driver feature that opens the drawer automatically on print, including test prints and reprints.
+
+1. Run `python manage.py migrate`. In **Settings → Printers**, edit the active thermal POS receipt profile assigned to the terminal. Choose the verified drawer pin and save.
+2. On a trusted Windows PC already running the same Django project with database access and pywin32, stop the standalone agent. Run the following command with the actual printer profile ID in place of 7.
+
+   ```powershell
+   python manage.py run_drawer_agent --profile 7
+   ```
+
+3. Choose the Windows queue. The default origin is `http://127.0.0.1:8000`. Use `--origin` for the exact POS origin and optionally `--printer "POS-58"` for a named queue. Keep this window open. Never copy server secrets or database credentials to a cashier device just to enable this feature.
+4. Reload the POS, reacquire the terminal and pair from the plug button with the new code. Repeat after restarting the agent or changing the pin or profile. Test printing should leave the drawer closed.
+
+A new sale with a positive cash payment, including split tender, requests one pulse even with Auto-print off. Digital-only payments, reprints and duplicate checkout responses do not request a pulse. Tickets expire after 15 seconds and are specific to the agent session. The agent records jobs locally to prevent duplicate sends.
+
+**Queued** means Windows accepted the job. A stalled queue may still send it later. If opening is unconfirmed, check the drawer and Windows queue before resuming work. Never repeat a sale to open the drawer. To disable, clear the pin, stop the drawer agent and return to the standalone receipt agent.

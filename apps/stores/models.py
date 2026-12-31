@@ -312,6 +312,8 @@ class POSTerminal(TimeStampedModel):
         profile = self.receipt_printer
         if profile:
             settings.update(profile_id=profile.pk, printer_label=profile.name, receipt_format=profile.receipt_format)
+            if profile.drawer_pin:
+                settings.update(drawer_pin=profile.drawer_pin, simulate_drawer=False)
         return settings
 
     @property
@@ -372,6 +374,10 @@ class Printer(TimeStampedModel):
         ("receipt", "POS receipt"), ("kitchen", "Kitchen ticket"), ("kiosk", "Kiosk number"),
     ], default="receipt", help_text="Kitchen and kiosk assignments are for reference until direct printing is enabled.")
     receipt_format = models.CharField("Paper and print width", max_length=8, choices=POSTerminal.FORMATS, default="roll57")
+    drawer_pin = models.PositiveSmallIntegerField(
+        "Automatic cash drawer", choices=[(2, "Cash sales · Pin 2"), (5, "Cash sales · Pin 5")],
+        blank=True, null=True, help_text="Leave off unless your printer and drawer support this connector. "
+        "Requires the Windows drawer agent. Cash and split payments with cash only.")
     terminal = models.ForeignKey(POSTerminal, blank=True, null=True, on_delete=models.PROTECT,
                                  related_name="printers", help_text="Leave blank to register without assigning.")
     is_active = models.BooleanField(default=True)
@@ -387,6 +393,9 @@ class Printer(TimeStampedModel):
 
     def clean(self):
         from django.core.exceptions import ValidationError
+        if self.drawer_pin and (not self.terminal_id or not self.is_active or
+                                self.purpose != "receipt" or not self.receipt_format.startswith("roll")):
+            raise ValidationError({"drawer_pin": "Assign an active thermal receipt printer or turn the drawer off."})
         if self.terminal_id and self.terminal.store_id != self.store_id:
             raise ValidationError({"terminal": "Choose a terminal at this branch."})
         if self.terminal_id and not self.is_active:

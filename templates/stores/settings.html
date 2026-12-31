@@ -191,7 +191,7 @@
     <tbody>{% for p in listing.page_obj %}
     <tr><td class="fw-semibold">{{ p.name }}<div class="small text-body-secondary">{{ p.get_connection_display }}</div></td>
       <td>{{ p.store.name }} ({{ p.store.code }})<div class="small text-body-secondary">{{ p.store.business_entity.registered_name }}</div></td>
-      <td>{{ p.get_purpose_display }}</td><td>{{ p.get_receipt_format_display }}</td>
+      <td>{{ p.get_purpose_display }}{% if p.drawer_pin %}<div class="small text-body-secondary">Cash drawer · Pin {{ p.drawer_pin }}</div>{% endif %}</td><td>{{ p.get_receipt_format_display }}</td>
       <td>{% if p.terminal %}{{ p.terminal.name }} ({{ p.terminal.code }}){% else %}Unassigned{% endif %}</td>
       <td>{% if p.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
       <td><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:printer_edit' p.pk %}" title="Edit or test printer" aria-label="Edit or test {{ p.name }}"><i class="fa-solid fa-pen"></i></a></td>

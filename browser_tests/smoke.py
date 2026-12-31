@@ -1057,8 +1057,8 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             window.sales.push(JSON.parse(options.body));
                             return {ok:true, json:async () => ({ok:true, number:'TEST-001',
                                 printer:window.sales.length >= 2 ? {auto_print:window.sales.length > 2, receipt_preview:true,
-                                    profile_id:7, printer_label:'Counter', receipt_format:window.sales.length > 2 ? 'roll57' : 'a4_58',
-                                    receipt_copies:2, simulate_drawer:false} : {}, print_job:'a'.repeat(32),
+                                    profile_id:7, drawer_pin:2, printer_label:'Counter', receipt_format:window.sales.length > 2 ? 'roll57' : 'a4_58',
+                                    receipt_copies:2, simulate_drawer:false} : {}, print_job:'a'.repeat(32), drawer_ticket:{signature:'test'},
                                 receipt_url:'/test-paper?print=1', total:'997.50', cash_received:'1000', change:'2.50'})};
                         }
                         if (url === location.origin + '/test-paper') {
@@ -1239,9 +1239,9 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.locator("#mobileCartToggle").click()
                 page.locator(".pay-amount").fill("1000")
                 page.locator("#autoPrint").click()
-                expect(page.locator("#autoPrint")).to_have_text("Auto-print on")
+                expect(page.locator("#autoPrint")).to_have_accessible_name("Auto-print on")
                 page.locator("#autoPrint").click()
-                expect(page.locator("#autoPrint")).to_have_text("Auto-print off")
+                expect(page.locator("#autoPrint")).to_have_accessible_name("Auto-print off")
                 expect(page.locator("#chargeBtn")).to_have_text("Charge")
                 page.locator("#chargeBtn").click()
                 expect(page.locator("#printReceipt")).to_be_enabled()
@@ -1263,15 +1263,16 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 self.assertEqual(page.evaluate("window.sales.length"), 3)
                 page.evaluate("""() => {
                     const original = window.fetch;
-                    window.jobs = [];
+                    window.jobs = []; window.pulses = [];
                     window.fetch = async (url, opts) => {
                         if (!url.startsWith('http://127.0.0.1:17853/')) return original(url, opts);
                         if (opts.headers.Authorization !== 'Bearer test-code') throw Error('Wrong code');
+                        if (url.endsWith('/drawer')) window.pulses.push(JSON.parse(opts.body));
                         if (url.endsWith('/receipt')) {
                             window.jobs.push(JSON.parse(opts.body));
                             if (window.jobs.length === 2) throw Error('Offline');
                         }
-                        return {ok:true,json:async () => ({status:url.endsWith('/status')?'ready':'queued',queue:'Test USB'})};
+                        return {ok:true,json:async () => ({status:url.endsWith('/status')?'ready':'queued',queue:'Test USB',drawer_session:'test-session',drawer_pin:2})};
                     };
                 }""")
                 page.locator("#agentOpen").click()
@@ -1295,6 +1296,8 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         expect(page.frame_locator("#receiptPaper").locator(".copy-label").first).to_have_text("REPRINT")
                         self.assertEqual(page.evaluate("window.prints"), 6)
                     page.locator("#nextSale").click()
+                self.assertEqual(page.evaluate("window.pulses.length"), 2)
+                self.assertEqual(page.evaluate("window.sales[3].drawer_session"), "test-session")
                 jobs = page.evaluate("window.jobs")
                 self.assertEqual(len(jobs), 2)
                 self.assertEqual((jobs[0]["profile"], jobs[0]["copies"], jobs[0]["width"]), (7, 2, 57))

@@ -70,6 +70,16 @@ class PrinterRegistryTests(RoleTestCase):
         self.assertEqual(Printer.objects.count(), 2)
         self.assertEqual(self.till.printer_settings()["printer_label"], "Front USB")
 
+    def test_drawer_requires_assigned_active_receipt_roll(self):
+        for invalid in (dict(purpose="kitchen"), dict(receipt_format="a4_58"),
+                        dict(terminal=""), dict(drawer_pin=3)):
+            data = dict(self.data, drawer_pin=2)
+            data.update(invalid)
+            self.client.post(self.url, data)
+            self.assertFalse(Printer.objects.exists())
+        self.client.post(self.url, dict(self.data, drawer_pin=5))
+        self.assertEqual(self.till.printer_settings()["drawer_pin"], 5)
+
     def test_cashier_denied(self):
         self.client.force_login(self.cashier)
         self.assertEqual(self.client.post(self.url, self.data).status_code, 403)

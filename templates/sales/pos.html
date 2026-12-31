@@ -296,6 +296,7 @@
       <div id="cashRow">Cash received<strong id="cashReceived"></strong></div>
       <div id="changeRow" class="border-top">Change due<strong id="paidChange" class="text-success-emphasis"></strong></div>
     </div>
+    <div id="drawerStatus" role="status" class="small fw-semibold"></div>
     <div id="receiptStatus" role="status" class="small text-body-secondary"></div>
   </div>
   <iframe id="receiptPaper" title="Receipt for printing" aria-hidden="true" tabindex="-1" hidden></iframe>
@@ -380,6 +381,6 @@
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=2"></script>
-<script src="{% static 'js/print-agent.js' %}?v=1"></script>
-<script src="{% static 'js/pos.js' %}?v=58"></script>
+<script src="{% static 'js/print-agent.js' %}?v=2"></script>
+<script src="{% static 'js/pos.js' %}?v=59"></script>
 {% endblock %}

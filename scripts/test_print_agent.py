@@ -1,8 +1,10 @@
 """Run with python -m unittest scripts.test_print_agent on any OS."""
+import hmac
 import http.client
 import json
 import tempfile
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -23,6 +25,39 @@ class PrintAgentTests(unittest.TestCase):
         self.origin = "http://127.0.0.1:8000"
         self.agent = Agent(self.queue, self.origin, 12, self.db)
         self.payload = dict(job="a"*32, profile=12, text="Café\nTOTAL ₱12.00", width=57, copies=1)
+
+    def test_drawer_requires_fresh_ticket_and_only_pulses_once(self):
+        key = b"test-key"
+        for pin, mode in ((2, 0), (5, 1)):
+            def start():
+                return Agent(self.queue, self.origin, 12, self.db, drawer_key=key, drawer_pin=pin)
+
+            agent = start()
+            job = str(pin) * 32
+
+            def signed(agent, age=0):
+                issued = int(time.time()) - age
+                message = f"drawer:12:{pin}:{agent.drawer_session}:{job}:{issued}".encode()
+                ticket = dict(issued=issued, signature=hmac.digest(key, message, "sha256").hex())
+                return dict(self.payload, job=job, ticket=ticket)
+
+            self.api.WritePrinter.reset_mock()
+            payload = signed(agent)
+            self.assertEqual(self.agent.process("/drawer", payload)[0], 403)
+            for bad in (self.payload, signed(agent, 20), dict(payload, job="b"*32),
+                        dict(payload, ticket=dict(payload["ticket"], signature="0"*64))):
+                self.assertEqual(agent.process("/drawer", bad)[0], 403)
+            self.api.WritePrinter.assert_not_called()
+            for path in ("/test", "/receipt"):
+                self.assertEqual(agent.process(path, payload)[0], 200)
+                self.assertNotIn(b"\x1bp", self.api.WritePrinter.call_args.args[1])
+            self.assertEqual(agent.process("/drawer", payload), (200, "queued"))
+            self.assertEqual(self.api.WritePrinter.call_args.args[1], bytes((27, 112, mode, 50, 250)))
+            agent.process("/drawer", payload)
+            restarted = start()
+            self.assertEqual(restarted.process("/drawer", payload)[0], 403)
+            restarted.process("/drawer", signed(restarted))
+            self.assertEqual(self.api.WritePrinter.call_count, 3)
 
     def test_format_and_controls(self):
         for width, columns in ((57, 32), (58, 32), (80, 48)):

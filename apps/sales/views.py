@@ -626,14 +626,19 @@ def api_checkout(request):
         return JsonResponse({"error": str(exc)}, status=400)
     if created and hasattr(request, "pos_revision"):
         request.session["pos_latest_receipt"] = [sale.pk, str(request.pos_revision), time.time() + 300]
-    cash_received = sum(
-        (payment.tendered if payment.tendered is not None else payment.amount)
-        for payment in sale.payments.filter(method=Payment.Method.CASH)
-    )
+    cash_payments = list(sale.payments.filter(method=Payment.Method.CASH, amount__gt=0))
+    cash_received = sum(p.tendered if p.tendered is not None else p.amount for p in cash_payments)
+    printer = terminal.printer_settings()
+    drawer_ticket = None
+    if (created and cash_payments and sale.status == Sale.Status.COMPLETED
+            and sale.terminal_id == terminal.pk and sale.store_id == terminal.store_id
+            and printer.get("drawer_pin") and printer["receipt_format"].startswith("roll")):
+        from apps.stores.drawer import issue_ticket
+        drawer_ticket = issue_ticket(printer, sale.idempotency_key.hex, data.get("drawer_session"))
     return JsonResponse({"ok": True, "number": sale.number, "duplicate": not created,
                          "pickup_number": sale.kitchen_ticket.number if hasattr(sale, "kitchen_ticket") else None,
                          "invoice_number": getattr(getattr(sale, "invoice", None), "number", None),
-                         "cash_received": str(cash_received), "printer": terminal.printer_settings(),
+                         "cash_received": str(cash_received), "printer": printer, "drawer_ticket": drawer_ticket,
                          "print_job": sale.idempotency_key.hex,
                          "total": str(sale.total), "change": str(sale.change_given or 0),
                          "receipt_url": reverse("sales:receipt", args=[sale.pk]) + "?print=1"})
