@@ -1037,6 +1037,23 @@ class StorePosTests(TestCase):
         self.assertEqual(available().json()["counts"][0]["left"], 0)
         self.assertEqual(reserve(1, str(uuid4())).status_code, 400)
         self.assertEqual(self.post("checkout", self.data).status_code, 400)
+        ref = order["reference"]
+        claim = self.post("preview", dict(kiosk="load", code=ref)).json()["claim"]
+        reduction = dict(kiosk="reduce", code=ref, kiosk_claim=claim, index=0, quantity=6)
+        reserved = StockReservation.objects.get(reference_type="kiosk")
+        for invalid in (-1, 0, 11, True, 1.5):
+            self.assertEqual(self.post("preview", dict(reduction, quantity=invalid)).status_code, 400)
+        result = self.post("preview", reduction)
+        self.assertEqual(result.status_code, 200, result.content[:200])
+        self.assertEqual(self.post("preview", dict(reduction, quantity=5)).status_code, 400)
+        self.assertEqual(self.post("preview", dict(kiosk="release", code=ref,
+                                                  kiosk_claim=result.json()["claim"])).status_code, 200)
+        resumed = self.post("preview", dict(kiosk="load", code=ref)).json()
+        self.assertEqual(resumed["items"][0]["quantity"], 6)
+        self.assertEqual(resumed["reference"], ref)
+        self.assertEqual(available().json()["counts"][0]["left"], 4)
+        self.assertEqual(StockReservation.objects.get(pk=reserved.pk).created_at, reserved.created_at)
+        self.assertFalse(Sale.objects.exists())
         StockReservation.objects.filter(reference_type="kiosk").update(created_at=timezone.now()-timedelta(minutes=16))
         self.assertEqual(available().json()["counts"][0]["left"], 10)
         ref = reserve(1, str(uuid4())).json()["reference"]
@@ -1246,6 +1263,43 @@ class StorePosTests(TestCase):
             handle_claim({"kiosk": "load"}, references[0], self.warehouse, tills[2], uuid4())
         with self.assertRaises(SaleError):
             handle_claim({"kiosk": "load"}, references[-1], self.sibling_warehouse, self.other_till, uuid4())
+
+    def test_kiosk_remove_park_resume_and_pay(self):
+        from django.test import Client
+        from apps.catalog.models import ProductVariant
+        from apps.sales.models import KioskOrder
+
+        self.allow("checkout")
+        self.held_access("hold", "resume")
+        product = self.variant.product
+        product.featured = product.made_to_order = True
+        product.save()
+        extra = ProductVariant.objects.create(product=product, sku="EXTRA", name="Large", selling_price=40)
+        guest = Client()
+        url = reverse("sales:kiosk")
+        code = guest.get(url).context["pair"]
+        self.post("preview", dict(kiosk="pair", code=code))
+        data = dict(key=str(uuid4()), dining="here",
+                    items=[dict(variant_id=extra.pk, quantity=2), *self.data["items"]])
+        ref = guest.post(url, data, content_type="application/json").json()["reference"]
+        token = self.post("preview", dict(kiosk="load", code=ref)).json()["claim"]
+        change = dict(kiosk="reduce", code=ref, index=0, quantity=0, kiosk_claim=token)
+        self.assertEqual(self.post("preview", dict(change, kiosk_claim="wrong")).status_code, 400)
+        updated = self.post("preview", change).json()
+        order = KioskOrder.objects.get(reference=ref)
+        self.assertEqual(order.items, self.data["items"])
+        self.assertEqual(len(order.slip["lines"]), 1)
+        self.assertEqual(self.post("preview", dict(kiosk="release", code=ref,
+                                                  kiosk_claim=updated["claim"])).status_code, 200)
+        self.assertFalse(SuspendedSale.objects.exists())
+        self.assertFalse(Sale.objects.exists())
+        resumed = self.post("preview", dict(kiosk="load", code=ref)).json()
+        self.assertEqual([r["id"] for r in resumed["items"]], [self.variant.pk])
+        sale = dict(self.data, dining="here", kiosk_reference=ref, kiosk_claim=resumed["claim"])
+        self.assertEqual(self.post("checkout", sale).status_code, 200)
+        order.refresh_from_db()
+        self.assertEqual(order.sale.items.get().variant_id, self.variant.pk)
+        self.assertEqual(order.sale.total, self.variant.selling_price)
 
     def test_kiosk_pair_submit_retrieve_pay_once(self):
         from django.test import Client

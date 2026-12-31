@@ -24,7 +24,7 @@ from apps.core import store_pos
 from .models import KioskDevice, KioskOrder
 from .services import SaleError, merge_lines, prepare_lines, _lock_fulfillment
 from apps.inventory.models import StockReservation
-from .recipes import plan_stock, serving_counts
+from .recipes import plan_stock, serving_counts, stock_requirements
 from apps.inventory.services import StockError
 
 MODES = ("here", "away")
@@ -145,7 +145,7 @@ def claimed(order, now):
 def verify_claim(order, data, terminal, lease_token):
     if (not claimed(order, timezone.now()) or not terminal or order.claim_terminal_id != terminal.pk
             or str(order.claim_lease) != str(lease_token) or str(order.claim_token) != data.get("kiosk_claim")):
-        raise SaleError("Order claim unavailable. Clear the cart and reload the order before payment.")
+        raise SaleError("Order claim unavailable. Park the order and reload the order before payment.")
 
 
 def queue(warehouse):
@@ -188,7 +188,61 @@ def cashier(request, data, warehouse):
         return JsonResponse({"ok": True})
     if data["kiosk"] == "queue":
         return queue(warehouse)
+    if data["kiosk"] == "reduce":
+        return reduce_order(request, data, value, warehouse, terminal)
     return handle_claim(data, value, warehouse, terminal, request.session["pos_terminal_token"])
+
+
+def order_slip(prepared, totals):
+    return {"total": str(totals["total"]), "lines": [
+        {"name": p["variant"].display_name, "qty": int(p["quantity"]),
+         "details": p["customization"], "total": str(p["line_total"])} for p in prepared]}
+
+
+@transaction.atomic
+def reduce_order(request, data, reference, warehouse, terminal):
+    from apps.audit_logs import services as audit
+    # Match checkout lock ordering. Verify the claim again after waiting.
+    snapshot = pending(reference, warehouse)
+    lease = request.session["pos_terminal_token"]
+    verify_claim(snapshot, data, terminal, lease)
+    index, quantity = data.get("index"), data.get("quantity")
+    if (type(index) is not int or not 0 <= index < len(snapshot.items) or type(quantity) is not int
+            or not 0 <= quantity < snapshot.items[index]["quantity"]):
+        raise SaleError("Select an item and reduce its quantity.")
+    items = list(snapshot.items)
+    if quantity:
+        items[index] = dict(items[index], quantity=quantity)
+    else:
+        items.pop(index)
+    if not items:
+        raise SaleError("Park the order to keep its last item for later.")
+    lines = checked(items, warehouse)
+    _lock_fulfillment(lines)
+    order = pending(reference, warehouse, lock=True)
+    verify_claim(order, data, terminal, lease)
+    if order.items != snapshot.items:
+        raise SaleError("Order changed. Reload the order.")
+    prepared, totals = prepare_lines(warehouse.store, lines, "retail", "", 0, None)
+    _, required, ingredients = stock_requirements(prepared, warehouse.store)
+    # Only shrink active reservations. Never restart their original 15-minute clock.
+    reservations = StockReservation.active().select_for_update().filter(
+        warehouse=warehouse, reference_type="kiosk", reference_id=str(order.pk))
+    for reservation in reservations:
+        if reservation.variant_id not in ingredients:
+            reservation.delete()
+        elif required[reservation.variant_id] < reservation.quantity:
+            reservation.quantity = required[reservation.variant_id]
+            reservation.save(update_fields=["quantity"])
+    original = order.slip
+    order.items = items
+    order.slip = order_slip(prepared, totals)
+    order.claim_token = uuid.uuid4()
+    order.claim_until = timezone.now() + timedelta(minutes=2)
+    order.save(update_fields=["items", "slip", "claim_token", "claim_until"])
+    audit.record(audit.Action.UPDATE, "sales", request=request, instance=order,
+                 old=original, new=order.slip, message=f"Kiosk {reference} reduced at POS {terminal.code}")
+    return JsonResponse({"ok": True, "claim": str(order.claim_token)})
 
 
 @transaction.atomic
@@ -236,7 +290,7 @@ def checkout_order(data, lines, warehouse, price_type, hold_id, *, lock=True, te
         return [(r["variant"].pk, r["quantity"], r.get("selection")) for r in rows]
     if (hold_id or price_type != "retail" or order.dining != dining
             or signature(original) != signature(lines)):
-        raise SaleError("Kiosk order changed. Clear the cart and reload its number.")
+        raise SaleError("Kiosk order changed. Park the order and reload its number.")
     return dining, order
 
 
@@ -330,9 +384,7 @@ def screen(request):
                     variants, required = plan_stock(prepared, warehouse, store)
                 except StockError:
                     raise SaleError("Not enough stock for this order. Reduce the quantity or ask the cashier.")
-                slip = {"total": str(totals["total"]), "lines": [
-                    {"name": p["variant"].display_name, "qty": int(p["quantity"]),
-                     "details": p["customization"], "total": str(p["line_total"])} for p in prepared]}
+                slip = order_slip(prepared, totals)
                 for attempt in range(4):
                     try:
                         with transaction.atomic():

@@ -112,7 +112,7 @@ def serving_counts(targets, cart, store, warehouse, exclude_hold=None, *, featur
                      t.get("selection"), balances, names) for t in targets]
 
 
-def plan_stock(lines, warehouse, store, exclude_hold=None):
+def stock_requirements(lines, store):
     # The caller already holds the product locks and validated menu selections.
     products = {row["variant"].product_id for row in lines if row["variant"].product.made_to_order}
     recipes = defaultdict(list)
@@ -153,6 +153,11 @@ def plan_stock(lines, warehouse, store, exclude_hold=None):
                 if amount != stock.q3(amount) or (not unit.allow_decimal and plain != plain.to_integral_value()):
                     raise stock.StockError(f"Check the recipe quantity for {variants[key].display_name} ({unit.abbreviation}).")
 
+    return variants, amounts, ingredients
+
+
+def plan_stock(lines, warehouse, store, exclude_hold=None):
+    variants, amounts, ingredients = stock_requirements(lines, store)
     for key in sorted(amounts):
         v = variants[key]
         if key not in ingredients and store.allow_negative_stock and not stock.has_quarantine(v, warehouse):

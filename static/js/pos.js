@@ -1351,7 +1351,7 @@
   }
 
   function addItem(item) {
-    if (kioskReference) return flash('Clear this kiosk order before adding other products.', false);
+    if (kioskReference) return flash('Park this kiosk order before adding other products.', false);
     if (item.menu_groups?.length && !item.selection) return configureOrder(item);
     const found = cart.find(l => l.id === item.id && orderKey(l.selection) === orderKey(item.selection));
     if (found) found.quantity = r2(found.quantity + 1); else cart.push(normalise(item, 1));
@@ -1442,7 +1442,72 @@
   }
 
 
+  async function parkKiosk(trigger) {
+    if (busy || !kioskReference) return;
+    const code = kioskReference, token = kioskClaim;
+    if (!await window.aesConfirm({
+      title: 'Park kiosk order #' + code + '?', label: 'Park order', icon: 'fa-pause', trigger,
+      message: 'Keep the unpaid items under this number for any cashier to resume. Customer details, manual discounts and payment entries will be cleared.'
+    }) || busy || token !== kioskClaim) return;
+    busy = true;
+    $('chargeBtn').disabled = true;
+    let released = false;
+    try {
+      const result = await post(cfg.urls.preview, {kiosk:'release', code, kiosk_claim:token});
+      released = result.ok && result.data.ok;
+    } catch { /* The server expires disconnected claims. */ }
+    busy = false;
+    kioskClaim = null;
+    clearTimeout(ct);
+    $('custSearch').value = '';
+    $('custResults').replaceChildren();
+    resetCart();
+    setCheckoutOpen(false);
+    if (!$('touchMenu').hidden) loadMenu(1);
+    flash(released ? 'Order #' + code + ' parked. Load the same number to resume.'
+      : 'Cart closed. Release unconfirmed. Check kiosk order #' + code + ' before resuming.', !!released);
+    $('scan').focus();
+  }
+
+  async function reduceKiosk(line, quantity, trigger) {
+    if (busy || !kioskReference) return;
+    if (!quantity && cart.length === 1) return parkKiosk(trigger);
+    if (pays.some(p => Number(p.amount) || p.proof_file || p.proof_uploaded || p.proof_uploading)) {
+      return showError('Clear payment entries before changing the order.');
+    }
+    const code = kioskReference, token = kioskClaim, index = cart.indexOf(line);
+    if (index < 0 || !await window.aesConfirm({
+      title: 'Change kiosk order #' + code + '?', trigger, danger:true,
+      label: quantity ? 'Save quantity' : 'Remove item', icon:'fa-minus',
+      message: (quantity ? line.name + ': ' + line.quantity + ' → ' + quantity : 'Remove all ' + line.quantity + ' × ' + line.name) +
+        '. This updates the unpaid order for every cashier. Confirm with the customer.'
+    }) || busy || token !== kioskClaim) return;
+    busy = true;
+    $('chargeBtn').disabled = true;
+    showError('');
+    try {
+      const result = await post(cfg.urls.preview, {kiosk:'reduce', code, kiosk_claim:token, index, quantity});
+      if (!result.ok || !result.data.claim) {
+        showError(result.data.error || 'Could not confirm the change. Reload the kiosk order.');
+        return;
+      }
+      kioskClaim = result.data.claim;
+      if (quantity) line.quantity = quantity;
+      else cart.splice(index, 1);
+    } catch {
+      showError('Change unconfirmed. Park and reload this number before taking payment.');
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  const holdGroup = $('holdLabel').parentElement;
+  const hideHold = holdGroup.classList.contains('d-none');
   function render(skipPreview = false) {
+    $('parkKiosk').classList.toggle('d-none', !kioskReference);
+    $('clearBtn').classList.toggle('d-none', !!kioskReference);
+    holdGroup.classList.toggle('d-none', hideHold || !!kioskReference);
     const featured = cart.some(l => l.featured);
     $('diningBox').hidden = !featured;
     if (!featured) $('dining').value = '';
@@ -1504,16 +1569,33 @@
       });
       tr.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', function () {
         const q = r2(l.quantity + parseInt(b.dataset.d, 10));
+        if (kioskReference) {
+          if (q < l.quantity) reduceKiosk(l, q, b);
+          return;
+        }
         if (q <= 0) cart = cart.filter(x => x !== l); else l.quantity = q;
         render();
       }));
-      tr.querySelector('.text-danger').addEventListener('click', function () { cart = cart.filter(x => x !== l); render(); });
+      const remove = tr.querySelector('.text-danger');
+      remove.addEventListener('click', function () {
+        if (kioskReference) return reduceKiosk(l, 0, remove);
+        cart = cart.filter(x => x !== l);
+        render();
+      });
       if (l.recipe) {
         const status = tr.querySelector('.pos-stock');
         status.textContent = '';
         watchServings(status, l, tr.querySelector('[data-d="1"]'), 'cart', l.selection);
       }
-      if (kioskReference) tr.querySelectorAll('input,[data-d],.text-danger').forEach(el => el.disabled = true);
+      if (kioskReference) {
+        input.disabled = true;
+        tr.querySelector('[data-d="1"]').disabled = true;
+        const minus = tr.querySelector('[data-d="-1"]');
+        minus.setAttribute('aria-label', cart.length === 1 && l.quantity === 1 ? 'Park order' : 'Remove one ' + l.name);
+        remove.title = cart.length === 1 ? 'Park order' : 'Remove ' + l.name;
+        remove.setAttribute('aria-label', remove.title);
+        if (cart.length === 1) remove.querySelector('i').className = 'fa-solid fa-pause';
+      }
       body.appendChild(tr);
     });
     queueServings();
@@ -2381,7 +2463,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   });
   $('holdBtn').addEventListener('click', async function () {
     if (busy || cfg.canHold === false) return;
-    if (kioskReference) return showError('Kiosk orders are already saved. Clear the cart to retrieve this order later.');
+    if (kioskReference) return showError('Kiosk orders are already saved. Park the order to retrieve it later.');
     if (!cart.length) return showError('The cart is empty.');
     busy = true;
     $('holdBtn').disabled = $('chargeBtn').disabled = true;
@@ -2396,7 +2478,9 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     busy = false;
     render();
   });
+  $('parkKiosk').onclick = () => parkKiosk($('parkKiosk'));
   $('clearBtn').addEventListener('click', async function () {
+    if (kioskReference) return parkKiosk(this);
     if (busy) return;
     if (holdId && cfg.workspaceRevision) {
       if (await window.aesConfirm({

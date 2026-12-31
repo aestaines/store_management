@@ -22,7 +22,8 @@ The badge counts all unpaid kiosk orders including claimed ones. The visible POS
 ## Claims and timing
 
 - Loading reserves checkout for one terminal session. Other tills see the POS code. A stale queue cannot override the server lock.
-- **Clear cart** releases a claim without deleting the customer's order. To recover a closed dialog or refreshed tab on the same terminal session, use **Resume**. Reloading replaces the previous claim.
+- Before collecting payment, tap **−** to reduce an item by one or **×** to remove a line. Confirm the change with the customer. This saves the correction under the same reference, recalculates the estimate and releases surplus reserved ingredients. The original paper slip may show a different estimate. Additional products and increases require a separate order.
+- **Park order** releases the claim and keeps the unpaid order in the kiosk queue. The pause control on the last line also parks it. Use this to serve a priority customer, then load the original number again. Reapply any customer details, discounts and payment entries when resuming. To recover a closed dialog or refreshed tab on the same terminal session, use **Resume**. Reloading replaces the previous claim.
 - Claims expire two minutes after the last successful renewal. A visible, active till renews every 30 seconds while there has been interaction in the last 90 seconds. If the till disconnects, wait for expiry. Verify any uncertain payment in Transactions before retrying.
 - The existing 15-minute ingredient reservation and two-hour unpaid order lifetime run separately. Loading an order does not extend either.
 - Completed orders disappear on refresh. Paid made-to-order items follow the kitchen queue. Use the pickup number issued at checkout.

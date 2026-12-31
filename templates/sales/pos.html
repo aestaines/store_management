@@ -204,6 +204,7 @@
               <div class="input-group input-group-sm{% if restricted_workspace and not config.canHold %} d-none{% endif %}"><input id="holdLabel" class="form-control" placeholder="Hold label (optional)" maxlength="80">
                 <button id="holdBtn" type="button" class="btn btn-outline-primary"><i class="fa-solid fa-pause me-1"></i>{% if config.initial.hold_id %}Update hold{% else %}Hold{% endif %}</button></div>
               <button id="clearBtn" type="button" class="btn btn-outline-danger btn-sm"><i class="fa-solid fa-trash me-1"></i>Clear cart</button>
+              <button id="parkKiosk" style="grid-column:1/-1" data-keep-label type="button" class="btn btn-outline-primary d-none"><i class="fa-solid fa-pause me-1"></i>Park order</button>
             </div>
           </div>
         </div>
@@ -386,5 +387,5 @@
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=2"></script>
 <script src="{% static 'js/print-agent.js' %}?v=2"></script>
-<script src="{% static 'js/pos.js' %}?v=60"></script>
+<script src="{% static 'js/pos.js' %}?v=61"></script>
 {% endblock %}

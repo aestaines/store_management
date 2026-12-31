@@ -930,8 +930,12 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                                 {reference:'87654321',device:'Door',terminal:'POS99',dining:'here',total:30,minutes:3},
                                 {reference:'12345678',device:'Lobby',terminal:null,dining:'away',total:150,minutes:2}]};
                             if (body.kiosk === 'release') window.released = body.kiosk_claim;
+                            if (body.kiosk === 'reduce') {
+                                window.reduced = body.quantity;
+                                data = {ok:true,claim:'reduced-token'};
+                            }
                             if (body.kiosk === 'load') data = {ok:true,claim:'token',reference:'12345678',dining:'away',
-                                items:[{id:3,name:'Mocha',price:75,unit:'cup',quantity:2,featured:true,made_to_order:true}]};
+                                items:[{id:3,name:'Mocha',price:75,unit:'cup',quantity:window.reduced || 2,featured:true,made_to_order:true}]};
                             if (body.servings) data.servings = body.servings.map(({selection}) => ({
                                 left:selection?.picks[1]?.length ? 2 : selection?.picks[0]?.[0] === 1 ? 0 : 5,
                                 limited_by:'Beans'
@@ -951,14 +955,18 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(page.locator("#cartBody")).to_contain_text("Mocha")
                 expect(page.locator("#cartBody input")).to_be_disabled()
                 page.evaluate("window.aesConfirm = async () => true")
-                page.locator("#clearBtn").click()
+                expect(page.locator("#holdBtn")).to_be_hidden()
+                page.get_by_role("button", name="Remove one Mocha").click()
+                expect(page.locator("#cartBody input")).to_have_value("1")
+                page.locator("#parkKiosk").click()
                 expect(page.locator("#diningBox")).to_be_hidden()
-                page.wait_for_function("window.released === 'token'")
+                page.wait_for_function("window.released === 'reduced-token'")
                 page.locator("#kioskOpen").click()
                 page.locator("#kioskCode").fill("12345678")
                 page.locator("#kioskCode").press("Enter")
                 expect(page.locator("#cartBody")).to_contain_text("Mocha")
-                page.locator("#clearBtn").click()
+                expect(page.locator("#cartBody input")).to_have_value("1")
+                page.locator("#parkKiosk").click()
                 expect(page.locator("#diningBox")).to_be_hidden()
                 toggle = page.locator("#saleToggle")
                 expect(toggle).to_be_hidden()
