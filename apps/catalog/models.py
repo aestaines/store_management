@@ -264,6 +264,13 @@ class Product(TimeStampedModel):
 class ProductVariant(TimeStampedModel):
     """The sellable item. Every product has at least one (its default variant)."""
 
+    measure_mode = models.CharField("Selling mode", max_length=10, blank=True, default="",
+        choices=[("", "Standard"), ("weight", "Weight (kg / g)"), ("volume", "Volume"), ("length", "Length")],
+        help_text="Measured sales require a decimal selling unit. For manual entry only, leave scale fields blank.")
+    scale_prefix = models.CharField(max_length=2, blank=True, default="", help_text="In-store EAN-13 prefix, 20–29.")
+    scale_plu = models.CharField("Scale PLU", max_length=5, null=True, blank=True, help_text="Five digits, e.g. 00125.")
+    scale_value = models.CharField("Scale label value", max_length=6, blank=True, default="",
+        choices=[("", "No scale"), ("weight", "Weight in grams"), ("price", "Retail price in centavos")])
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="variants")
     name = models.CharField(max_length=100, default="Standard", help_text="For example 500ml, Large, Red.")
     objects = IdentifierQuerySet.as_manager()
@@ -284,6 +291,7 @@ class ProductVariant(TimeStampedModel):
         ordering = ["product__name", "-is_default", "name"]
         constraints = [
             models.UniqueConstraint(fields=["product", "name"], name="uniq_variant_name_per_product"),
+            models.UniqueConstraint(fields=["business_key", "scale_prefix", "scale_plu"], name="unique_business_scale_plu"),
             models.UniqueConstraint(fields=["business_key", "sku"], name="uniq_business_sku"),
         ]
 

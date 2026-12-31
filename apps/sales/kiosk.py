@@ -102,7 +102,7 @@ def featured(warehouse):
     from .views import _load_variants
     return business_variants(_load_variants(), warehouse.store.business_entity_id).filter(
         Q(product__made_to_order=True) | Q(stock_levels__warehouse=warehouse),
-        product__featured=True, product__is_active=True, is_active=True,
+        product__featured=True, product__is_active=True, is_active=True, measure_mode="",
     ).distinct()
 
 

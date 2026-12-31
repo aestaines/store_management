@@ -154,6 +154,14 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
             raise SaleError(f"{variant.display_name} is not available for sale.")
 
         unit = product.unit_for_sale
+        if variant.measure_mode:
+            from apps.catalog.scales import validate_mode
+            try:
+                validate_mode(product, variant.measure_mode)
+            except ValueError as exc:
+                raise SaleError(str(exc)) from exc
+            if line["quantity"] != q3(line["quantity"]):
+                raise SaleError("Use up to three decimal places for measured items.")
         qty = q3(line["quantity"])
 
         if qty <= 0:

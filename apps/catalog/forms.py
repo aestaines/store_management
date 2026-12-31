@@ -6,6 +6,7 @@ from django.db import transaction
 from apps.core.forms import BootstrapFormMixin
 
 from . import ean
+from .scales import ScaleFormMixin
 from .models import (Brand, Category, Product, ProductBarcode, ProductVariant, Subcategory, UnitConversion,
                      UnitOfMeasurement)
 from .services import (generate_internal_barcode, generate_sku, set_primary_barcode)
@@ -228,14 +229,14 @@ class ProductForm(_PriceBarcodeMixin, BootstrapFormMixin, forms.ModelForm):
         return product
 
 
-class VariantForm(_PriceBarcodeMixin, BootstrapFormMixin, forms.ModelForm):
+class VariantForm(ScaleFormMixin, _PriceBarcodeMixin, BootstrapFormMixin, forms.ModelForm):
     sku = forms.CharField(label="SKU", max_length=40, required=False, help_text="Leave blank to generate one.")
     barcode = forms.CharField(max_length=64, required=False)
     generate_barcode = forms.BooleanField(required=False, label="Generate an internal barcode (EAN-13) for me")
 
     class Meta:
         model = ProductVariant
-        fields = ["name", "sku", "barcode", "generate_barcode", "cost_price", "selling_price", "wholesale_price", "image", "is_active"]
+        fields = ["name", "sku", "measure_mode", "scale_prefix", "scale_plu", "scale_value", "barcode", "generate_barcode", "cost_price", "selling_price", "wholesale_price", "image", "is_active"]
 
     def __init__(self, *args, product, user=None, **kwargs):
         super().__init__(*args, **kwargs)

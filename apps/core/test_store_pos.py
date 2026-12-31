@@ -880,6 +880,66 @@ class StorePosTests(TestCase):
                 self.assertIsNone(retry["drawer_ticket"])
         self.assertEqual(sum(bool(c.args) for c in queue.submit.call_args_list), 2)
 
+    def test_scale_lookup_and_fractional_checkout(self):
+        from decimal import Decimal
+        from apps.catalog import scales
+        from apps.catalog.secure_products import VariantForm
+        from apps.inventory.models import StockLevel
+        from django.test import RequestFactory
+        unit = self.variant.product.base_unit
+        unit.allow_decimal, unit.abbreviation = True, "kg"
+        unit.save()
+        form = VariantForm(dict(name="Standard", sku=self.variant.sku, measure_mode="weight",
+                                scale_prefix="21", scale_plu="00125", scale_value="weight",
+                                selling_price="350.00", wholesale_price="0", cost_price="200"), instance=self.variant)
+        self.assertTrue(form.is_valid(), form.errors)
+        variant = form.save()
+        stock = StockLevel.objects.get(warehouse=self.warehouse, variant=variant)
+        stock.quantity = 100
+        stock.save()
+        self.allow("checkout")
+        self.open_pos()
+        self.acquire()
+        lookup = reverse("sales:api_lookup")
+        def scan(code):
+            return self.client.get(lookup, {"code": code})
+        for kg in ("1.500", "0.325", "0.001"):
+            request = RequestFactory().get("/", {"kg": kg})
+            response = scales.label(request, variant, "/")
+            body = "2100125" + f"{int(Decimal(kg)*1000):05d}"
+            code = body + scales.ean.check_digit(body)
+            self.assertContains(response, code)
+            self.assertContains(response, "<svg")
+            self.assertEqual(scan(code).json()["scale_quantity"], kg)
+            self.assertEqual(scales.lookup(code, self.other.pk, None), (None, None))
+        from apps.sales.kiosk import featured
+        variant.product.featured = True
+        variant.product.save(update_fields=["featured"])
+        self.assertFalse(featured(self.warehouse).filter(pk=variant.pk).exists())
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            scales.lookup("2100125015007", variant.business_key, variant)
+        self.assertEqual(scan("2100125015001").status_code, 400)
+        self.assertEqual(scan("2100125015007").json()["scale_quantity"], "1.500")
+        self.assertEqual(scan(variant.sku).json()["measure_mode"], "weight")
+        invalid = dict(self.data, items=[dict(variant_id=variant.pk, quantity="0.0009")])
+        self.assertEqual(self.post("checkout", invalid).status_code, 400)
+        self.assertFalse(Sale.objects.exists())
+        sale = dict(self.data, items=[dict(variant_id=variant.pk, quantity=1.325)],
+                    payments=[dict(method="cash", amount="500")])
+        result = self.post("checkout", sale)
+        self.assertEqual(result.status_code, 200, result.content[:250])
+        self.assertEqual(Sale.objects.get().total, Decimal("463.75"))
+        stock.refresh_from_db()
+        self.assertEqual(stock.quantity, Decimal("98.675"))
+        variant.scale_value = "price"
+        variant.save()
+        self.assertEqual(scan("210012552500" + scales.ean.check_digit("210012552500")).json()["scale_quantity"], "1.500")
+        with self.assertRaises(ValueError):
+            scales.decode_value(variant, 52501)
+        variant.selling_price = Decimal("5")
+        with self.assertRaises(ValueError):
+            scales.decode_value(variant, 500)
+
     def test_lease_cash_checkout_retry_and_revoke(self):
         from apps.stores.models import Printer
         Printer.objects.create(store=self.branch, terminal=self.terminal, name="Counter", receipt_format="roll57")

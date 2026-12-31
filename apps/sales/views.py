@@ -113,10 +113,11 @@ def variant_json(variant, store, warehouse, *, exclude_hold=None, show_wholesale
         "wholesale": str(variant.wholesale_price) if show_wholesale_price else "0",
         "unit": unit.abbreviation,
         "allow_decimal": unit.allow_decimal,
+        "measure_mode": variant.measure_mode,
         "tax": product.tax_type,
         "available": None if product.made_to_order else format_qty(available),
         "made_to_order": product.made_to_order,
-        "featured": product.featured,
+        "featured": product.featured and not variant.measure_mode,
         "has_recipe": product.made_to_order and product.recipe.exists(),
         "menu_groups": product.menu_groups,
         "menu_revision": menu_revision(product.menu_groups),
@@ -300,12 +301,20 @@ def api_lookup(request):
         return JsonResponse({"error": "No sales location is set up."}, status=400)
     code = request.GET.get("code", "").strip()
     variant = find_variant_by_code(code, business_entity=store.business_entity)
+    from apps.catalog.scales import lookup
+    try:
+        variant, measured = lookup(code, store.business_entity_id, variant)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
     if variant is not None and variant.product.business_entity_id != store.business_entity_id:
         variant = None
     if variant is None or (hasattr(request, "operational_access") and
                            not variant.product.made_to_order and not variant.stock_levels.filter(warehouse=warehouse).exists()):
         return JsonResponse({"error": f"No product found for '{code}'."}, status=404)
-    return JsonResponse(variant_json(variant, store, warehouse, **price_options(request)))
+    result = variant_json(variant, store, warehouse, **price_options(request))
+    if measured:
+        result.update(scale_quantity=measured, scale_value=variant.scale_value)
+    return JsonResponse(result)
 
 
 @personnel_or_legacy(access_required(USE_POS))

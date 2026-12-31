@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scale label · {{ variant.display_name }}</title>
+<style>
+body{margin:0;background:#f4f5fa;color:#212134;font:16px/1.5 system-ui}main{max-width:36rem;margin:2rem auto;padding:1rem}
+form{display:flex;align-items:end;gap:.6rem;flex-wrap:wrap}input,button{display:block;padding:.75rem;font:inherit;border:1px solid #aaa;border-radius:.6rem}button{background:#5635ba;color:white;cursor:pointer}
+section{box-sizing:border-box;background:white;color:black;width:56mm;margin:1.5rem auto;padding:2mm;font:12px/1.3 Arial;text-align:center;overflow-wrap:anywhere}
+svg{display:block;width:100%;height:auto}strong{font-size:15px}article{text-align:center}article button{margin:auto}
+@media print{body,main,section{margin:0;background:white}main{padding:0}main > :not(section){display:none}section{break-inside:avoid}}
+@page{margin:0}
+</style></head><body><main>
+<a href="{{ back_url }}">← Back to product</a>
+<h1>{{ variant.display_name }}</h1>
+<p>PLU {{ variant.scale_plu }} · Prefix {{ variant.scale_prefix }} · {{ variant.get_scale_value_display }} · {{ variant.selling_price }} / kg</p>
+<form method="get"><label>Net weight (kg)<input name="kg" type="number" inputmode="decimal" step="0.001" min="0.001" required value="{{ kg }}" placeholder="0.325" oninput="document.querySelectorAll('section,article').forEach(el=>el.remove())"></label><button>Generate barcode</button></form>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if code %}
+<section><strong>{{ variant.display_name }}</strong><br>{{ quantity }} kg × {{ variant.selling_price }} / kg<br>
+<strong>Total {{ amount }}</strong>{{ barcode_svg|safe }}</section>
+<article><p>Test at POS using <b>{{ code }}</b></p><button onclick="window.print()">Print one label</button></article>
+{% endif %}
+<p>Use the actual net weight of each package. Printing a label does not deduct stock. Identical packages can share a barcode.</p>
+</main></body></html>

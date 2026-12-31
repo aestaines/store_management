@@ -232,6 +232,25 @@
     <button type="button" id="categoryApply" class="btn btn-primary" data-keep-label>Apply</button>
   </div>
 </dialog>
+<dialog id="measureDialog" class="rounded-4 shadow border bg-body text-body p-3" style="width:min(23rem,95vw)" aria-labelledby="measureTitle">
+  <form id="measureForm">
+    <h2 id="measureTitle" class="h5 text-break"></h2>
+    <label for="measureAmount" id="measureLabel"></label>
+    <div class="input-group my-2">
+      <input class="form-control form-control-lg" type="text" inputmode="decimal" id="measureAmount" autocomplete="off" maxlength="12" required>
+      <select id="measureUnit" aria-label="Input unit" class="form-select flex-grow-0" style="width:5rem"></select>
+    </div>
+    <div id="measurePreview" class="mb-2 small" aria-live="polite"></div>
+    <div id="measureQuick" class="d-flex gap-1 mb-2"></div>
+    <div class="d-grid gap-2" style="grid-template-columns:repeat(3,1fr)">
+      {% for key in "789456123.0⌫" %}<button type="button" data-key="{{ key }}" class="btn btn-lg btn-outline-secondary"{% if key == '⌫' %} aria-label="Backspace"{% endif %}>{{ key }}</button>{% endfor %}
+    </div>
+    <div class="d-flex gap-2 mt-3">
+      <button type="button" id="measureCancel" class="btn btn-secondary">Cancel</button>
+      <button id="measureSave" type="submit" class="btn btn-primary flex-fill">Add to sale</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="orderOptions" class="rounded-4 shadow border bg-body text-body p-0" aria-labelledby="orderTitle">
   <form id="orderForm">
     <header class="d-flex align-items-center justify-content-between gap-3 p-3 border-bottom">
@@ -403,5 +422,5 @@
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=2"></script>
 <script src="{% static 'js/print-agent.js' %}?v=2"></script>
-<script src="{% static 'js/pos.js' %}?v=62"></script>
+<script src="{% static 'js/pos.js' %}?v=63"></script>
 {% endblock %}

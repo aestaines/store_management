@@ -891,7 +891,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                        "canHold": True, "canViewHolds": True, "workspaceRevision": "test", "canCheckout": True,
                        "canCancelKiosk": True,
                        "urls": {"terminals": "terminals", "terminalAcquire": "acquire", "terminalHeartbeat": "heartbeat",
-                                "terminalRelease": "release", "search": "menu", "preview": "preview"}},
+                                "terminalRelease": "release", "search": "menu", "lookup": "lookup", "preview": "preview"}},
         }))
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
@@ -925,6 +925,11 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             {id:2,name:'Cookies',price:30,unit:'pc',available:0},
                             ...Array.from({length:40}, (_,i)=>({id:i+4,name:'Tea '+i,price:20,made_to_order:true}))]};
                         }
+                        if (String(url).startsWith('lookup?')) data = {
+                            id:77,name:'Onions',sku:'ON',price:100,unit:'kg',allow_decimal:true,
+                            measure_mode:'weight',available:100,
+                            ...(String(url).includes('2100125015007') ? {scale_quantity:'1.500',scale_value:'weight'} : {})
+                        };
                         if (url === 'preview') {
                             const body = JSON.parse(options.body);
                             if (body.kiosk === 'queue') data = {orders:[
@@ -980,6 +985,26 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(page.locator("#diningBox")).to_be_hidden()
                 self.assertEqual(page.evaluate("window.cancelled"), "Duplicate")
                 expect(page.locator("#cancelKiosk")).to_be_hidden()
+                scan = page.locator("#scan")
+                scan.fill("ON")
+                scan.press("Enter")
+                page.locator("#measureUnit").select_option("1000")
+                for digit in "325":
+                    page.locator(f'#measureDialog [data-key="{digit}"]').click()
+                page.locator("#measureSave").click()
+                edit = page.get_by_role("button", name="Edit quantity for Onions")
+                expect(edit).to_have_text("0.325 kg")
+                scan.fill("2100125015007")
+                scan.press("Enter")
+                expect(edit).to_have_text("1.825 kg")
+                edit.click()
+                page.locator("#measureAmount").fill("0.0001")
+                expect(page.locator("#measureSave")).to_be_disabled()
+                page.locator("#measureAmount").fill("1.2")
+                page.locator("#measureSave").click()
+                expect(edit).to_have_text("1.200 kg")
+                page.locator("#cartBody .text-danger").click()
+                expect(page.locator("#cartEmpty")).to_be_visible()
                 toggle = page.locator("#saleToggle")
                 expect(toggle).to_be_hidden()
                 page.locator("#menuToggle").click()

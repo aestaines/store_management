@@ -1329,6 +1329,7 @@
         wholesale: parseFloat(i.wholesale) || 0,
         unit: i.unit,
         allow_decimal: i.allow_decimal,
+        measure_mode: i.measure_mode,
         tax: i.tax,
         madeToOrder: !!i.made_to_order,
         recipe: !!i.has_recipe,
@@ -1350,11 +1351,81 @@
     return selection ? JSON.stringify([selection.revision, selection.picks, selection.note || ""]) : "";
   }
 
-  function addItem(item) {
+  const measureDialog = $('measureDialog');
+  const amount = $('measureAmount'), measureUnit = $('measureUnit');
+  let measurement;
+  function openMeasure(item, editing = false) {
+    if (busy || kioskReference || measureDialog.open) return;
+    const weight = item.measure_mode === 'weight';
+    measurement = {item, editing, price: unitPrice(editing ? item : normalise(item, 1))};
+    $('measureTitle').textContent = item.name;
+    $('measureLabel').textContent = weight ? 'Net weight' : 'Quantity';
+    $('measureSave').textContent = editing ? 'Update quantity' : 'Add to sale';
+    measureUnit.replaceChildren(new Option(item.unit, '1'));
+    if (weight) measureUnit.add(new Option('g', '1000'));
+    measureUnit.disabled = !weight;
+    amount.value = editing ? String(item.quantity) : '';
+    $('measureQuick').replaceChildren();
+    for (const q of [0.25, 0.5, 1, 1.5]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-sm btn-outline-primary flex-fill';
+      button.textContent = q + ' ' + item.unit;
+      button.onclick = () => {
+        measureUnit.value = '1';
+        amount.value = String(q);
+        previewMeasure();
+      };
+      $('measureQuick').append(button);
+    }
+    previewMeasure();
+    measureDialog.showModal();
+    amount.focus();
+    amount.select();
+  }
+  function previewMeasure() {
+    const {item, price} = measurement;
+    const grams = measureUnit.value === '1000';
+    const valid = grams ? /^\d+$/.test(amount.value) : /^\d*\.?\d{1,3}$/.test(amount.value);
+    const q = valid ? Number(amount.value) / Number(measureUnit.value) : 0;
+    $('measureSave').disabled = !q;
+    $('measurePreview').textContent = q ? q.toFixed(3) + ' ' + item.unit + ' × ' + money(price) +
+      ' ≈ ' + money(q * price) : grams ? 'Enter whole grams above zero.' : 'Enter a positive quantity, up to 3 decimal places.';
+    return q;
+  }
+  amount.oninput = previewMeasure;
+  measureUnit.onchange = () => { amount.value = ''; previewMeasure(); amount.focus(); };
+  measureDialog.querySelectorAll('[data-key]').forEach(button => {
+    button.onmousedown = event => event.preventDefault();
+    button.onclick = () => {
+      const back = button.dataset.key === '⌫';
+      const start = amount.selectionStart, end = amount.selectionEnd;
+      if (!back && amount.value.length >= amount.maxLength && start === end) return;
+      amount.setRangeText(back ? '' : button.dataset.key, back && start === end ? Math.max(0,start-1) : start, end, 'end');
+      previewMeasure();
+    };
+  });
+  $('measureCancel').onclick = () => measureDialog.close();
+  measureDialog.onclose = () => $('scan').focus();
+  $('measureForm').onsubmit = event => {
+    event.preventDefault();
+    const qty = previewMeasure();
+    if (!qty || busy || kioskReference) return;
+    const {item, editing} = measurement;
+    measureDialog.close();
+    if (editing) { item.quantity = qty; render(); }
+    else addItem(item, qty);
+  };
+
+  function addItem(item, measured) {
     if (kioskReference) return flash('Park this kiosk order before adding other products.', false);
     if (item.menu_groups?.length && !item.selection) return configureOrder(item);
+    if (item.scale_value === 'price' && $('priceType').value !== 'retail')
+      return flash('Use retail pricing or enter the actual weight manually.', false);
+    if (item.measure_mode && measured == null && item.scale_quantity == null) return openMeasure(item);
+    const qty = Number(measured ?? item.scale_quantity ?? 1);
     const found = cart.find(l => l.id === item.id && orderKey(l.selection) === orderKey(item.selection));
-    if (found) found.quantity = r2(found.quantity + 1); else cart.push(normalise(item, 1));
+    if (found) found.quantity = Math.round((found.quantity + qty) * 1000) / 1000; else cart.push(normalise(item, qty));
     flash('Added: ' + item.name, true);
     render();
   }
@@ -1586,7 +1657,7 @@
         (l.madeToOrder ? 'Made to order' : (over ? 'Low · ' : '') + esc(l.available) + ' ' + esc(l.unit)) + '</span></button></td>' +
         '<td class="pos-price text-end">' + priceHtml + '</td>' +
         '<td><div class="input-group input-group-sm"><button class="btn btn-outline-secondary" type="button" data-d="-1">-</button>' +
-        '<input type="number" class="form-control text-center ' + (over ? 'is-invalid' : '') + '" min="1" step="' + (l.allow_decimal ? '1' : '1') + '" value="' + l.quantity + '">' +
+        '<input type="number" class="form-control text-center ' + (over ? 'is-invalid' : '') + '" min="' + (l.allow_decimal ? '0.001' : '1') + '" step="' + (l.allow_decimal ? '0.001' : '1') + '" value="' + l.quantity + '">' +
         '<button class="btn btn-outline-secondary" type="button" data-d="1">+</button></div></td>' +
         '<td class="text-end fw-semibold">' + money(r.line) + '</td>' +
         '<td><button class="btn btn-sm btn-link text-danger" type="button" title="Remove"><i class="fa-solid fa-xmark"></i></button></td>';
@@ -1616,7 +1687,7 @@
         render();
       });
       tr.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', function () {
-        const q = r2(l.quantity + parseInt(b.dataset.d, 10));
+        const q = Math.round((l.quantity + Number(b.dataset.d)) * 1000) / 1000;
         if (kioskReference) {
           if (q < l.quantity) reduceKiosk(l, q, b);
           return;
@@ -1644,11 +1715,20 @@
         remove.setAttribute('aria-label', remove.title);
         if (cart.length === 1) remove.querySelector('i').className = 'fa-solid fa-pause';
       }
+      if (l.measure_mode && !kioskReference) {
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'btn btn-outline-primary';
+        edit.textContent = Number(l.quantity).toFixed(3) + ' ' + l.unit;
+        edit.setAttribute('aria-label', 'Edit quantity for ' + l.name);
+        edit.onclick = () => openMeasure(l, true);
+        input.parentElement.replaceWith(edit);
+      }
       body.appendChild(tr);
     });
     queueServings();
     $('cartEmpty').style.display = cart.length ? 'none' : '';
-    const itemCount = cart.reduce((sum, line) => sum + line.quantity, 0);
+    const itemCount = cart.reduce((sum, line) => sum + (line.measure_mode ? 1 : line.quantity), 0);
     $('mobileCartToggleCount').textContent = itemCount.toLocaleString('en-US') + (itemCount === 1 ? ' item' : ' items');
     $('cartItemCount').textContent = $('mobileCartToggleCount').textContent;
     $('mobileCartToggleTotal').textContent = money(c.total);
@@ -2015,7 +2095,7 @@ async function lookupBarcode() {
   } finally {
     scanning = false;
     $('scanBtn').disabled = false;
-    scan.focus();
+    if (!measureDialog.open) scan.focus();
   }
 }
 
@@ -2726,7 +2806,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
         const picture = item.image ? '<img alt="" loading="lazy" src="' + esc(item.image) + '">' :
           '<span class="menu-placeholder"><i class="fa-solid fa-mug-hot fs-3"></i></span>';
         tile.innerHTML = picture + '<span class="d-block small mt-1">' + esc(item.name) +
-          '</span><strong>' + (tile.disabled ? 'Sold out' : esc(money(unitPrice(normalise(item, 1))))) + '</strong>';
+          '</span><strong>' + (tile.disabled ? 'Sold out' : esc(money(unitPrice(normalise(item, 1)))) + (item.measure_mode ? ' / ' + esc(item.unit) : '')) + '</strong>';
         tile.onclick = () => { if (!busy && activeTerminal && !shiftBlocked()) addItem(item); };
         if (item.has_recipe) watchServings(tile, item, tile, item.menu_groups?.length ? 'options' : 'base');
         tiles.append(tile);

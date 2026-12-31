@@ -29,6 +29,7 @@ from apps.stores.business_workspace_session import current_workspace
 
 from .forms import SubcategoryChoice
 from .business_scope import business_products
+from .scales import ScaleFormMixin
 from .models import Product, ProductVariant, ProductBarcode, Subcategory, Category, Brand
 from . import ean, fulfillment
 from .services import generate_sku, generate_internal_barcode
@@ -643,10 +644,10 @@ def product_toggle(request, workspace, pk):
     return redirect(_product_destination(pk))
 
 
-class VariantForm(BootstrapFormMixin, forms.ModelForm):
+class VariantForm(ScaleFormMixin, BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = ProductVariant
-        fields = ("name", "sku", "selling_price", "wholesale_price", "cost_price")
+        fields = ("name", "sku", "measure_mode", "scale_prefix", "scale_plu", "scale_value", "selling_price", "wholesale_price", "cost_price")
 
     def clean_sku(self):
         sku = self.cleaned_data["sku"].strip().upper()
@@ -793,6 +794,9 @@ def barcode_delete(request, workspace, pk):
 
 def variant_label(request, workspace, pk):
     variant = get_object_or_404(_variants(workspace), pk=pk, is_active=True)
+    if variant.scale_plu:
+        from .scales import label
+        return label(request, variant, _product_destination(variant.product_id))
     code = variant.barcodes.filter(business_key=workspace.business_id).order_by("-is_primary", "pk").first()
     value = code.code if code else ""
     try:
