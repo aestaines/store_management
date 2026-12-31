@@ -707,6 +707,56 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(page.locator("#tickets")).to_contain_text("No active orders")
             browser.close()
 
+    def test_kiosk_categories_and_review(self):
+        from django.template.loader import render_to_string
+        root = Path(settings.BASE_DIR)
+        menu = [dict(id=i, category=f"Group {i:03}", name=f"Item {i}", groups=[], price="25.00")
+                for i in range(1, 201)]
+        menu.append(dict(id=201, category="Group 199", name="Cake", groups=[], price="10.50"))
+        html = render_to_string("sales/kiosk.html", {
+            "menu": menu, "key": "demo", "csrf_token": "demo", "store": {"name": "Cafe", "currency_symbol": "₱"}})
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            for width in (390, 1365):
+                with self.traced_page(browser, "many-categories", width, 768) as page:
+                    url = self.live_server_url + reverse("sales:kiosk")
+                    submissions = []
+                    def screen(route):
+                        if route.request.method == "POST":
+                            submissions.append(route.request.post_data_json)
+                            route.fulfill(json={"reference": "12345678"})
+                        else:
+                            route.fulfill(content_type="text/html", body=html)
+                    page.route(url, screen)
+                    for file in ("css/kiosk.css", "js/kiosk.js"):
+                        page.route("**/" + file + "*", lambda r, req, file=file:
+                                   r.fulfill(path=str(root / "static" / file)))
+                    page.goto(url)
+                    page.locator("#itemSearch").fill("Item 200")
+                    page.locator("#tiles button").click()
+                    if width == 390:
+                        page.locator("#openCategories").click()
+                    expect(page.locator("#categories button")).to_have_count(201)
+                    page.locator("#categorySearch").fill("199")
+                    expect(page.locator("#categories button:visible")).to_have_count(2)
+                    page.locator("#categories button:visible").last.click()
+                    expect(page.locator("#categoryName")).to_have_text("Group 199")
+                    for button in page.locator("#tiles button").all():
+                        button.click()
+                    page.locator("#cartJump" if width == 390 else "#review").click()
+                    expect(page.locator("#lines h3")).to_have_text(["Group 200", "Group 199"])
+                    expect(page.locator(".subtotal")).to_contain_text(["25.00", "35.50"])
+                    expect(page.locator("#total")).to_contain_text("60.50")
+                    page.locator("[data-mode=away]").click()
+                    self.assertFalse(submissions)
+                    self.assertLessEqual(page.evaluate("document.body.scrollWidth"), width)
+                    page.locator("#send").click()
+                    expect(page.locator("#reference")).to_have_text("12345678")
+                    self.assertEqual(len(submissions), 1)
+                    self.assertEqual(submissions[0]["dining"], "away")
+                    self.assertEqual([r["variant_id"] for r in submissions[0]["items"]], [200, 199, 201])
+            browser.close()
+
     def test_kiosk_featured_menu(self):
         from apps.sales.kiosk import order_qr
         from django.template.loader import render_to_string
@@ -754,8 +804,18 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     expect(page.locator("#choices .availability")).to_have_text("2 left")
                     page.locator("#choices .primary").click()
                     expect(page.locator("#send")).to_be_disabled()
+                    review = page.locator("#cartJump" if height > width else "#review")
+                    review.click()
+                    expect(page.locator("#cartTitle")).to_have_text("Review your order")
+                    expect(page.locator("#lines h3")).to_have_text("Coffee")
+                    expect(page.locator(".subtotal")).to_contain_text("95.00")
                     page.locator("[data-mode=here]").click()
-                    page.get_by_role("button", name="Add one Iced latte").click()
+                    page.locator("#edit").click()
+                    page.locator("#tiles button").click()
+                    page.locator("#choices label").click()
+                    page.locator("#choices .primary").click()
+                    expect(page.locator("#tiles .availability")).to_have_text("Sold out")
+                    review.click()
                     expect(page.locator("#total")).to_contain_text("190.00")
                     self.assertLessEqual(page.evaluate("document.body.scrollWidth"), width)
                     expect(page.locator("#tiles .availability")).to_have_text("Sold out")
@@ -769,9 +829,11 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     expect(page.locator("#send")).to_be_disabled()
                     supply = 2
                     page.get_by_role("button", name="Remove one Iced latte").click()
-                    expect(page.locator("#tiles .availability")).to_have_text("Up to 1 left")
+                    expect(page.locator(".subtotal")).to_contain_text("95.00")
                     expect(page.locator("#lines .availability")).to_be_hidden()
                     page.get_by_role("button", name="Add one Iced latte").click()
+                    expect(page.locator("#total")).to_contain_text("Grand total")
+                    expect(page.locator("#send")).to_have_text("Proceed to payment")
                     with page.expect_request(lambda r: r.method == "POST" and r.url == url) as submitted:
                         page.locator("#send").click()
                     self.assertEqual(submitted.value.post_data_json["items"][0]["selection"]["picks"], [[0]])

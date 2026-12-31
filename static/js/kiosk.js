@@ -120,7 +120,28 @@
     finally { polling = false; }
   }
   setInterval(heartbeat, 15000);
-  $("cartJump").onclick = () => document.querySelector("aside").scrollIntoView();
+  let reviewing = false, menuScroll = 0;
+  function page(review) {
+    if (busy || (review && !cart.length)) return;
+    if (review) menuScroll = window.scrollY;
+    reviewing = review;
+    $('shop').classList.toggle('reviewing', review);
+    $('cartTitle').textContent = review ? 'Review your order' : 'Your order';
+    $('edit').hidden = $('send').hidden = !review;
+    $('review').hidden = review;
+    draw();
+    window.scrollTo(0, review ? 0 : menuScroll);
+    if (review) $('cartTitle').focus({preventScroll:true});
+  }
+  $('edit').onclick = () => page(false);
+  $('cartJump').onclick = $('review').onclick = () => page(true);
+  $('openCategories').onclick = () => {
+    $('categoryDialog').append($('picker'));
+    $('categoryDialog').showModal();
+    $('categorySearch').focus();
+  };
+  $('closeCategories').onclick = () => $('categoryDialog').close();
+  $('categoryDialog').onclose = () => $('rail').append($('picker'));
   function startOver() { if (!busy) location.reload(); }
   function idle() {
     if (completed) return;
@@ -155,7 +176,7 @@
     // Keep all cart rows (maximum 40) and the active choice in the first request.
     const rows = [...$('lines').querySelectorAll('.availability')];
     const labels = [...rows, ...document.querySelectorAll('dialog[open] .availability'),
-                    ...$('tiles').querySelectorAll('.availability')];
+                    ...(reviewing ? [] : $('tiles').querySelectorAll('.availability'))];
     if (!background) {
       for (const label of labels) label.control.disabled = true;
       $('stockNotice').textContent = '';
@@ -212,11 +233,25 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 
   function draw() {
-    $("cartJump").textContent = "Review order · " + cart.reduce((n,l) => n+l.quantity,0);
+    if (!cart.length && reviewing) return page(false);
+    const count = cart.reduce((n,l) => n+l.quantity,0);
+    $('review').disabled = $('cartJump').disabled = !count;
+    const groups = new Map();
     $('lines').replaceChildren();
     let total = 0;
     for (const line of cart) {
-      const row = node($('lines'), 'article', '');
+      let parent = $('lines');
+      if (reviewing) {
+        if (!groups.has(line.category)) {
+          const group = node(parent, 'section', '');
+          node(group, 'h3', line.category);
+          groups.set(line.category, {group, subtotal:0});
+        }
+        const bucket = groups.get(line.category);
+        bucket.subtotal += line.price * line.quantity;
+        parent = bucket.group;
+      }
+      const row = node(parent, 'article', '');
       node(row, 'strong', line.name);
       node(row, 'p', line.details);
       const controls = node(row, 'footer', '');
@@ -234,7 +269,17 @@
       node(controls, 'strong', money(line.price * line.quantity));
       total += line.price * line.quantity;
     }
-    $('total').textContent = cart.length ? 'Estimated total  ' + money(total) : 'Tap an item to add it.';
+    for (const {group, subtotal} of groups.values()) {
+      const sum = node(group, 'div', 'Subtotal');
+      sum.className = 'pair subtotal';
+      node(sum, 'strong', money(subtotal));
+    }
+    $('cartJump').textContent = count ? 'Review order (' + count + ') · ' + money(total) : 'Your order is empty';
+    $('total').textContent = count ? (reviewing ? 'Grand total' : 'Estimated total') : 'Tap an item to add it.';
+    if (count) node($('total'), 'strong', money(total));
+    $('paymentNote').textContent = reviewing
+      ? 'Get your order number and pay at the counter. The cashier confirms the final price and availability.'
+      : 'Final prices and availability are confirmed at the counter.';
     $('send').disabled = !cart.length || !dining;
     refresh();
     $('error').textContent = cart.length && !dining ? 'Choose dine-in or takeout.' : '';
@@ -248,7 +293,7 @@
     const match = cart.find(l => l.variant_id === item.id && JSON.stringify(l.selection) === JSON.stringify(selection));
     if (match && match.quantity < 99) match.quantity++;
     else if (!match && cart.length < 40)
-      cart.push({variant_id:item.id, name:item.name, selection, price, details, quantity:1});
+      cart.push({variant_id:item.id, name:item.name, category:item.category, selection, price, details, quantity:1});
     else { $('error').textContent = 'Order limit reached. Please ask the cashier.'; return; }
     draw();
   }
@@ -312,11 +357,16 @@
     $('options').showModal();
     checkChoice();
   }
+  let selected = '';
   function show(category) {
+    selected = category;
+    const search = $('itemSearch').value.trim().toLowerCase();
+    $('categoryName').textContent = category || 'All items';
     $('tiles').replaceChildren();
     for (const b of $('categories').children) b.setAttribute('aria-pressed', b.dataset.category === category);
     for (const item of menu) {
       if (category && item.category !== category) continue;
+      if (!item.name.toLowerCase().includes(search)) continue;
       const tile = node($('tiles'), 'button', '', () => choose(item));
       if (item.image) {
         const image = node(tile, 'img', '');
@@ -331,14 +381,41 @@
       }
     }
     refresh();
-    if (!menu.length) $('tiles').textContent = 'No featured items yet. Please order at the counter.';
+    const size = $('tiles').childElementCount;
+    $('itemCount').textContent = size + (size === 1 ? ' item' : ' items');
+    if (!size) $('tiles').textContent = menu.length ? 'No matches. Try another name or category.' :
+      'No featured items yet. Please order at the counter.';
   }
-  for (const category of ['', ...new Set(menu.map(item => item.category))])
-    node($('categories'), 'button', category || 'All items', () => show(category)).dataset.category = category;
+  const categories = new Map([['',menu.length]]);
+  for (const item of menu) categories.set(item.category, (categories.get(item.category) || 0) + 1);
+  for (const category of [...categories.keys()].sort((a,b) => a.localeCompare(b))) {
+    const button = node($('categories'), 'button', category || 'All items', () => {
+      if ($('categoryDialog').open) $('categoryDialog').close();
+      $('itemSearch').value = '';
+      show(category);
+      window.scrollTo(0, 0);
+    });
+    button.dataset.category = category;
+    node(button, 'span', categories.get(category));
+  }
+  $('categorySearch').oninput = () => {
+    const query = $('categorySearch').value.trim().toLowerCase();
+    let matches = 0;
+    for (const button of $('categories').children) {
+      button.hidden = !!button.dataset.category && !button.dataset.category.toLowerCase().includes(query);
+      if (!button.hidden && button.dataset.category) matches++;
+    }
+    $('noCategories').hidden = !query || matches > 0;
+    $('categories').scrollTop = 0;
+  };
+  $('itemSearch').oninput = () => {
+    show(selected);
+    if ($('filters').getBoundingClientRect().top <= 0) $('filters').scrollIntoView();
+  };
   show('');
   apply(settings);
   $('send').onclick = async () => {
-    if (busy || !cart.length || !dining) return;
+    if (busy || !reviewing || !cart.length || !dining || $('send').disabled) return;
     busy = true;
     $('shop').inert = true;
     $('send').textContent = 'Sending…';
@@ -371,7 +448,7 @@
     } finally {
       busy = false;
       $('shop').inert = false;
-      $('send').textContent = 'Get order number';
+      $('send').textContent = 'Proceed to payment';
     }
   };
 })();
