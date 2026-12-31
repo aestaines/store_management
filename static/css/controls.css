@@ -150,3 +150,11 @@ html[data-palette] .topbar .btn[data-action-label] {
   .topbar .btn[data-action-label]::after { display: block; margin: 0; font-size: .72rem; }
   #posSaleTools { max-width: 100%; }
 }
+
+/* Global navbar utility shortcuts: icon only, preserve accessible labels and badges. */
+html[data-palette] .topbar :is(.btn[data-caption="Mail"], .btn[data-caption="Chat"], .btn[data-caption="Mail and chat"], .btn[aria-label="Platform mail"], #notificationBell > summary.btn, #appearanceToggle > .btn) { display:inline-flex; align-items:center; justify-content:center; width:38px !important; min-width:38px; height:38px; padding:0 !important; flex-shrink:0; line-height:1; }
+html[data-palette] .topbar :is(.btn[data-caption="Mail"], .btn[data-caption="Chat"], .btn[data-caption="Mail and chat"], .btn[aria-label="Platform mail"], #notificationBell > summary.btn, #appearanceToggle > .btn)::after { content:none !important; display:none !important; }
+html[data-palette] .topbar :is(.btn[data-caption="Mail"], .btn[data-caption="Chat"], .btn[data-caption="Mail and chat"], .btn[aria-label="Platform mail"], #notificationBell > summary.btn, #appearanceToggle > .btn) > i { margin:0 !important; line-height:1; font-size:1rem; }
+html[data-palette] .topbar :is(.btn[data-caption="Mail"], .btn[data-caption="Chat"], .btn[data-caption="Mail and chat"], .btn[aria-label="Platform mail"], #notificationBell > summary.btn, #appearanceToggle > .btn)::marker { content:""; }
+html[data-palette] .topbar :is(.btn[data-caption="Mail"], .btn[data-caption="Chat"], .btn[data-caption="Mail and chat"], .btn[aria-label="Platform mail"], #notificationBell > summary.btn, #appearanceToggle > .btn)::-webkit-details-marker { display:none; }
+@media (pointer:coarse), (max-width:767px) { html[data-palette] .topbar :is(.btn[data-caption="Mail"], .btn[data-caption="Chat"], .btn[data-caption="Mail and chat"], .btn[aria-label="Platform mail"], #notificationBell > summary.btn, #appearanceToggle > .btn) { width:44px !important; min-width:44px; height:44px; } }
