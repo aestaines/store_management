@@ -326,6 +326,21 @@ class PurchasingTests(TestCase):
         self.plan.modules.remove(PURCHASES)
         self.assertEqual(self.client.get(url).status_code, 403)
 
+    def test_guide_follows_purchasing_actions(self):
+        url = reverse("core:help_center")
+        self.allow("orders")
+        page = self.client.get(reverse("purchases:order_list"))
+        self.assertContains(page, url + "?app=store")
+        view_only = self.client.get(url)
+        self.assertNotContains(view_only, "How do I clear a pending approval?")
+        self.assertNotContains(view_only, "How do I create a purchase order")
+        self.allow("orders", "create")
+        self.allow("approvals", "approve")
+        page = self.client.get(url)
+        self.assertContains(page, "How do I create a purchase order")
+        self.assertContains(page, "How do I clear a pending approval?")
+        self.assertNotContains(page, "How do I receive a partial delivery?")
+
     def test_submit_independent_approval_and_partial_receiving(self):
         url, data = self.draft()
         self.assertEqual(self.client.post(url, data).status_code, 302)

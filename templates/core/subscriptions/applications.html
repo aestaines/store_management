@@ -1,13 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Application directory{% endblock %}
-{% block heading %}Application directory{% endblock %}
+{% block title %}Website listings{% endblock %}
+{% block heading %}Website listings{% endblock %}
 {% block content %}
 {% include "core/subscriptions/_tabs.html" with applications_tab=True %}
 <section class="card org-panel">
   <div class="org-heading"><div><h2>Website listings <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
-  <p>Manage public descriptions and release stages. Website listings grant no system access.</p></div>
+  <p>Manage public descriptions and release stages. Website listings grant no system access.
+  To review installed features, open the <a href="{% url 'core:modules' %}">Module registry</a>.</p></div>
   <div class="d-flex gap-2"><a class="btn btn-outline-primary" href="{% url 'applications' %}">View website</a>
-  <a class="btn btn-primary" href="{% url 'core:application_new' %}"><i class="fa-solid fa-plus"></i> Add application</a></div></div>
+  <a class="btn btn-primary" href="{% url 'core:application_new' %}"><i class="fa-solid fa-plus"></i> Add listing</a></div></div>
   <form method="get" class="org-toolbar">
     <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Find an application" aria-label="Search applications">
     {% include "public/filters.html" %}{% include "partials/_filter_actions.html" %}

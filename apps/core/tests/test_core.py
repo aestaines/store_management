@@ -143,12 +143,20 @@ class HelpCenterViewTests(RoleTestCase):
         self.assertEqual(len(sections), len({part["id"] for part in sections}))
         for part in sections:
             self.assertContains(response, f'href="#{part["id"]}"')
-        for phrase in ("partial delivery", "110 labels", "split cash", "cash drawer", "Product profitability"):
+        for phrase in ("split cash", "cash drawer", "Total quantity on the receipt"):
             self.assertContains(response, phrase)
-        self.assertContains(response, "Product prices include VAT")
-        self.assertContains(response, "Total quantity on the receipt")
-        self.assertContains(response, "Regulatory approvals and invoice series")
-        self.assertContains(response, "What do the colors in the Regulatory Approval expiry column mean?")
-        self.assertContains(response, "process_expired_regulatory_approvals")
-        self.assertContains(response, "scheduled to run daily")
-        self.assertContains(response, "Does the system apply a grace period after an approval expires?")
+        for phrase in ("partial delivery", "110 labels", "Product profitability", "Regulatory approvals and invoice series"):
+            self.assertNotContains(response, phrase)
+
+    def test_guides_retain_the_complete_reference_material(self):
+        from apps.core.help_registry import guides
+        response = " ".join(str(chapter) for _, _, chapters in guides() for chapter in chapters)
+        for phrase in ("partial delivery", "110 labels", "split cash", "cash drawer", "Product profitability"):
+            self.assertIn(phrase, response)
+        self.assertIn("Product prices include VAT", response)
+        self.assertIn("Total quantity on the receipt", response)
+        self.assertIn("Regulatory approvals and invoice series", response)
+        self.assertIn("What do the colors in the Regulatory Approval expiry column mean?", response)
+        self.assertIn("process_expired_regulatory_approvals", response)
+        self.assertIn("scheduled to run daily", response)
+        self.assertIn("Does the system apply a grace period after an approval expires?", response)

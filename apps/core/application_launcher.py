@@ -120,6 +120,9 @@ def application_navigation(ctx, current):
                 {"type": "link", "label": "Store Management", "icon": "fa-store",
                  "href": reverse(STORE_HOME), "active": current == STORE_HOME},
             ])
+            help_url = reverse("core:help_center")
+            if help_url in visible:
+                ctx["nav"].append(visible[help_url])
             for group in groups:
                 ctx["nav"].append({"type": "section", "label": group["label"]})
                 ctx["nav"].extend(group["links"])

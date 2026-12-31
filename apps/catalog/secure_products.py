@@ -227,6 +227,10 @@ def filtered_products(request, workspace):
     return qs, ctx, can_cost
 
 
+def product_edit_visible(request, workspace):
+    return _button(request, workspace, "catalog:product_edit", "update")
+
+
 def station_visible(user, workspace):
     from apps.core import catalog_config
     return (catalog_config.enabled() and _synchronized(LIST) and _synchronized("catalog:weighing")
@@ -253,7 +257,7 @@ def product_list(request, workspace):
         Column("Status", "is_active", "bool"),
     ]
     actions = [{"label": "View", "url": "catalog:product_detail", "icon": "fa-eye"}] if can_detail else []
-    if _button(request, workspace, "catalog:product_edit", "update"):
+    if product_edit_visible(request, workspace):
         actions.append({"label": "Edit", "url": "catalog:product_edit", "icon": "fa-pen"})
     return render_list(
         request, qs, **filter_context,
@@ -285,7 +289,7 @@ def product_detail(request, workspace, pk):
         variant.can_toggle = not variant.is_default and rights.get("deactivate" if variant.is_active else "activate")
         for code in variant.barcodes.all():
             code.token = _version(code, workspace)
-    can_edit = _button(request, workspace, "catalog:product_edit", "update")
+    can_edit = product_edit_visible(request, workspace)
     from .workspace_tools import detail_tools
     from . import recipes
     can_cost = _allowed(request.user, workspace, _contract("view_cost"))
@@ -692,7 +696,7 @@ def variant_create(request, workspace, pk):
 
 def variant_edit(request, workspace, pk):
     variant = get_object_or_404(_variants(workspace).select_for_update(), pk=pk)
-    if variant.is_default and not _button(request, workspace, "catalog:product_edit", "update"):
+    if variant.is_default and not product_edit_visible(request, workspace):
         raise PermissionDenied
     _require_current(request, workspace, variant)
     return _variant_form(request, workspace, variant)

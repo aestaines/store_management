@@ -19,6 +19,12 @@
 {% endblock %}
 {% block content %}
 {% include "core/subscriptions/_tabs.html" %}
+<div class="alert alert-info">
+  <strong>Installed modules</strong> come from deployed code. Review registry changes here, then include ready modules in
+  <a class="alert-link" href="{% url 'core:subscription_plans' %}">Plans</a>.
+  Workspaces group related tools. Staff access also requires the appropriate permissions.
+  <a class="alert-link" href="{% url 'core:applications' %}">Website listings</a> control public descriptions.
+</div>
 {% if changes %}
 <section class="card card-body mb-3">
   <h2 class="h5">Deployment changes <span class="org-count">{{ changes|length }}</span></h2>
@@ -42,7 +48,7 @@
     {% if ready %}<a class="btn btn-primary" href="{% url 'core:subscription_publish' %}"><i class="fa-solid fa-plus me-2"></i>New plan</a>{% endif %}
   </div>
   <form method="get" class="org-toolbar">
-    <div class="org-search"><i class="fa-solid fa-magnifying-glass"></i><input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Search modules" aria-label="Search modules"></div>
+    <div class="org-search"><i class="fa-solid fa-magnifying-glass"></i><input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Search modules or workspaces" aria-label="Search modules"></div>
     <select class="form-select w-auto" name="state" aria-label="Module status"><option value="">All statuses</option>
       {% for option in states %}<option {% if option == state %}selected{% endif %}>{{ option }}</option>{% endfor %}
     </select>
@@ -52,7 +58,7 @@
   <div class="table-responsive"><table class="table org-table table-hover align-middle">
     <thead><tr><th>Module</th><th>Version</th><th>Plan readiness</th><th>Plan revisions</th><th>Active subscriptions</th><th></th></tr></thead>
     <tbody>{% for row in page_obj %}
-      <tr><td><strong>{{ row.label }}</strong><div class="org-sub">{{ row.key }}</div></td>
+      <tr><td><strong>{{ row.label }}</strong><div class="org-sub">{{ row.key }}</div><small class="text-body-secondary">{{ row.workspaces }}</small></td>
       <td data-label="Version"><span>{{ row.definition.version|default:"—" }} · {{ row.definition.status|capfirst }}</span></td>
       <td data-label="Plan readiness"><span class="org-pill {% if row.ready %}is-active{% else %}is-inactive{% endif %}">{{ row.state }}</span></td>
       <td data-label="Plan revisions">{{ row.linked|length }}</td><td data-label="Active subscriptions">{{ row.live_count }}</td>

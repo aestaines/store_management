@@ -3,8 +3,8 @@
   <a class="nav-link {% if plans_tab %}active{% endif %}" href="{% url 'core:subscription_plans' %}"><i aria-hidden="true" class="fa-solid fa-layer-group me-2"></i>Plans</a>
   <a class="nav-link {% if billing_tab %}active{% endif %}" href="{% url 'core:subscription_billing' %}"><i class="fa-solid fa-receipt me-2"></i>Billing</a>
   <a class="nav-link {% if requests_tab %}active{% endif %}" href="{% url 'core:requests' %}"><i class="fa-solid fa-inbox me-2"></i>Registration requests</a>
-  <a class="nav-link {% if applications_tab %}active{% endif %}" href="{% url 'core:applications' %}"><i class="fa-solid fa-grip me-2"></i>Applications</a>
-  <a class="nav-link {% if modules_tab %}active{% endif %}" href="{% url 'core:modules' %}"><i aria-hidden="true" class="fa-solid fa-cubes me-2"></i>Modules</a>
+  <a class="nav-link {% if applications_tab %}active{% endif %}" href="{% url 'core:applications' %}"><i class="fa-solid fa-grip me-2"></i>Website listings</a>
+  <a class="nav-link {% if modules_tab %}active{% endif %}" href="{% url 'core:modules' %}"><i aria-hidden="true" class="fa-solid fa-cubes me-2"></i>Module registry</a>
   <a class="nav-link {% if changes_tab %}active{% endif %}" href="{% url 'core:plan_changes' %}">Plan changes</a>
 </nav>
 {% if not initialized %}

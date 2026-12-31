@@ -16,3 +16,23 @@ After pulling the release, run `python manage.py migrate`. Migration core.0016 s
 The administrator switch controls retail modules across the installation. Disabling blocks the module's retail routes, removes its sidebar entries and excludes it from the plan catalog. Platform services are protected. Existing plan references, including historical revisions, and enabled dependent modules block shutdown. Use the business subscription page to suspend a module for a single business instead.
 
 Sidebar labels, groups and order apply to authorized links. Choose an existing group name or enter a new section. Lower numbers come first. Clear the group and label and set the order to zero to restore the default presentation. A reason is required for each audited change. Synchronization preserves administrator settings.
+
+## Website listings and application guides
+
+**Website listings** controls public descriptions, release stages and inquiries. Publishing a planned listing does not register a module. **Module registry** shows what the installed code supplies, how it is grouped and whether a plan can include it. The workspace labels are searchable. Review the configured application groups with `python manage.py sync_module_registry --applications`.
+
+For a new application, add its stable key and module identifiers to `apps/core/application_registry.py`. Keep planned applications in the planned state until their routes and access checks are implemented. Complete the module setup above and expose the authorized navigation link in the workspace. Application metadata alone cannot launch a page.
+
+Add a `help_topics.py` file to the installed Django app. The Help Center discovers its `HELP_TOPICS` on process startup or first use. For example, a future attendance app with a registered attendance index could supply the following after implementation.
+
+```python
+from apps.core.help_registry import chapter
+
+HELP_TOPICS = {
+    "attendance": [chapter("attendance-history", "Attendance history", "My time records",
+        ("attendance:index", "Where can I check my time records?",
+         "Open Attendance and choose the dates you want to review."))],
+}
+```
+
+Use unique chapter IDs and the authorized entry route for each question. Space-separated routes mean any one is sufficient. For approval or other privileged tasks, add the corresponding action check in `apps/core/help_registry.py` and test the allowed and denied cases. Keep shared account help under General ERP. Verify the page with the module removed from the plan and with a view-only position. Revise answers alongside workflow changes.

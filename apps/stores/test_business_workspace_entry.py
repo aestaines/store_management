@@ -160,7 +160,10 @@ class BusinessWorkspaceEntryTests(TestCase):
         self.assertEqual(self.client.session[KEY]["branch_id"], self.branch.pk)
         help_url = reverse("core:help_center")
         self.assertContains(self.client.get(self.home), f'href="{help_url}"')
-        self.assertContains(self.client.get(help_url), "Receive and verify stock")
+        page = self.client.get(help_url + "?app=store")
+        self.assertContains(page, "Account and workspace")
+        self.assertNotContains(page, "Receive and verify stock")
+        self.assertEqual(page.context["selected_app"], "")
         self.assertEqual(self.client.get(reverse("core:modules")).status_code, 403)
         member.is_active = False
         member.save(update_fields=["is_active"])

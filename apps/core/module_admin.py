@@ -114,12 +114,19 @@ def _preview(request, rows):
 @require_GET
 @transaction.atomic
 def index(request):
+    from .application_registry import APPLICATIONS
+
     rows = _inventory(_rows())
+    for row in rows:
+        labels = [app.label for app in APPLICATIONS if row.pk in app.modules]
+        if row.pk in RETAIL.values():
+            labels.insert(0, "Store Management")
+        row.workspaces = " · ".join(labels) or "Platform service"
     changes, blocked, token = _preview(request, rows)
     q = request.GET.get("q", "").strip()[:120]
     state = request.GET.get("state", "")
     results = [row for row in rows if (not state or row.state == state)
-               and q.casefold() in f"{row.label} {row.pk} {row.label_override}".casefold()]
+               and q.casefold() in f"{row.label} {row.pk} {row.label_override} {row.workspaces}".casefold()]
     return render(request, "core/modules/index.html", dict(
         initialized=True, modules_tab=True, q=q, state=state, total=len(rows),
         ready=sum(row.ready for row in rows), states=sorted({r.state for r in rows}),

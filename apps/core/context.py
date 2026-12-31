@@ -179,7 +179,7 @@ def app_context(request):
             ctx["communication_shortcuts"] = {}
         if ctx["business_workspace_enabled"] and ctx.get("workspace_business"):
             from .application_launcher import STORE_HOME, application_navigation, business_launcher
-            if (current in ("stores:business_workspace_home", STORE_HOME, "inventory:overview", "dashboard:index")
+            if (current in ("core:help_center", "stores:business_workspace_home", STORE_HOME, "inventory:overview", "dashboard:index")
                     or current.startswith(("catalog:", "inventory:", "sales:", "suppliers:", "purchases:", "customers:"))) and not getattr(request, "business_only_personnel", False):
                 ctx["launcher"] = business_launcher(user, ctx)
             business = ctx.get("workspace_business")
@@ -189,8 +189,13 @@ def app_context(request):
                 ctx["invoice_visible"], ctx["invoice_status"] = access_status(user, operational_workspace)
                 ctx["approval_visible"] = any(link.get("href") == reverse("sales:approvals") for link in ctx["nav"])
             application_navigation(ctx, current)
+        if current == "core:help_center":
+            ctx["help_workspace"] = operational_workspace
         ctx["workspace"] = workspace_navigation(ctx["nav"], request.path)
         ctx["workspace"]["page"] = current.split(":")[-1].replace("_", " ").capitalize()
+
+        from .help_registry import contextual_links
+        contextual_links(ctx, current, request.path)
 
         # Resolve only when the profile or a group-less user's header needs it.
         from apps.accounts.role_display import business_roles_by_user

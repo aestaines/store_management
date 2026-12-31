@@ -72,6 +72,19 @@ class StorePosTests(TestCase):
         self.assertTrue(result.json()["closing"])
         close["version"] = result.json()["version"]
 
+    def test_help_follows_subscription_and_pos_permissions(self):
+        url = reverse("core:help_center") + "?app=store"
+        self.assertNotContains(self.client.get(url), "How do I start a shift?")
+        self.open_pos()
+        page = self.client.get(url)
+        self.assertContains(page, "How do I start a shift?")
+        self.assertContains(page, "Account and workspace")
+        self.assertEqual(page.context["selected_app"], "store")
+        self.assertNotContains(page, "How profitable is a weighed item?")
+        self.assertNotContains(page, "Time &amp; Attendance")
+        self.plan.modules.remove(POS)
+        self.assertNotContains(self.client.get(url), "How do I start a shift?")
+
     def test_cash_payout_requires_approval_and_current_drawer(self):
         from decimal import Decimal
         from django.utils import timezone
