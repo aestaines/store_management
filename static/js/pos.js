@@ -2323,8 +2323,9 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   function syncSalePanel() {
     const workspace = $('posWorkspace');
     const button = $('saleToggle');
-    // Always show the full order for payment and barcode-only sales.
-    button.hidden = $('touchMenu').hidden || workspace.classList.contains('mobile-cart-view');
+    // Keep the order visible on narrow checkout screens and barcode-only sales.
+    const narrowCheckout = workspace.classList.contains('mobile-cart-view') && matchMedia('(max-width: 767.98px)').matches;
+    button.hidden = $('touchMenu').hidden || narrowCheckout;
     const minimized = minimizeSale && !button.hidden;
     workspace.classList.toggle('sale-minimized', minimized);
     $('saleItems').hidden = minimized;
@@ -2333,6 +2334,8 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     button.setAttribute('aria-label', button.title);
     button.querySelector('i').className = 'fa-solid fa-chevron-' + (minimized ? 'up' : 'down');
   }
+
+  matchMedia('(max-width: 767.98px)').addEventListener('change', syncSalePanel);
 
   $('saleToggle').onclick = () => {
     minimizeSale = !minimizeSale;
