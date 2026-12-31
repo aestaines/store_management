@@ -34,14 +34,15 @@ APP_ENV = os.environ.get("APP_ENV", "production").strip().lower()
 OTP_TEST_BYPASS = validate_test_bypass(
     app_env=APP_ENV, raw_value=os.environ.get("OTP_TEST_BYPASS", "false"), debug=DEBUG,
 )
-# ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS","localhost,127.0.0.1").split(",") if h.strip(), ".trycloudflare.com"]
-ALLOWED_HOSTS = ['localhost', '127.0.0.1', '.trycloudflare.com',"tlm3r2bk-8000.asse.devtunnels.ms",]
-CSRF_TRUSTED_ORIGINS = [
-    "http://localhost:8000",
-    'https://*.trycloudflare.com', 
-    "https://tlm3r2bk-8000.asse.devtunnels.ms"
-    ]
-SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+def env_list(name, default=""):
+    return [item.strip() for item in os.environ.get(name, default).split(",") if item.strip()]
+
+
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]")
+CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+if env_bool("DJANGO_TRUST_PROXY_SSL_HEADER"):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 USE_HTTPS = env_bool("USE_HTTPS", False)
 
@@ -156,7 +157,6 @@ if USE_HTTPS:
     CSRF_COOKIE_SECURE = True
     SECURE_HSTS_SECONDS = 31536000
     SECURE_SSL_REDIRECT = True
-    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 

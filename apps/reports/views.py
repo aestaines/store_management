@@ -174,7 +174,24 @@ def report_view(request, slug):
             params["supplier"] = supplier
             rows = rows.filter(warehouse__in=scope.warehouses)
             scope.purchase_records = rows.filter(**{relation + "_id": supplier}) if supplier else rows
-    data = report.func(scope, start, end, params)
+    # Default ledger browsing needs only one page. Keep full-set searches,
+    # custom sorting and downloads on the shared report path.
+    query = request.GET.copy()
+    query.pop("export", None)
+    query.setdefault("per_page", "25")
+    if report.dates:
+        query["from"], query["to"] = start.isoformat(), end.isoformat()
+    paging = None
+    if (slug == "stock-movements" and not velocity and not request.GET.get("export")
+            and not query.get("q", "").strip() and query.get("sort", "") in ("", "-1", "1")):
+        from .registry import MOVEMENT_HEADERS, ReportData, movement_query, movement_values
+        ledger = movement_query(scope, start, end)
+        if query.get("sort") == "1":
+            ledger = ledger.order_by("created_at", "-pk")
+        paging = listing_pagination(request, ledger, params=query)
+        data = ReportData(MOVEMENT_HEADERS, movement_values(paging["page_obj"].object_list))
+    else:
+        data = report.func(scope, start, end, params)
     menu_report = slug == PROFIT and params.get("breakdown") in {"menu", "ingredients"}
     warning = ""
     if not menu_report and scope.business_id is not None and (slug in EXPENSE_SLUGS or slug == PROFIT):
@@ -200,13 +217,10 @@ def report_view(request, slug):
             export_rows.append([warning] + [""] * (len(data.headers) - 1))
         return export_response(fmt, f"{slug}-{stamp}", data.headers, export_rows,
                                sheet_title=report.title, format_report=True)
-    query = request.GET.copy()
-    query.pop("export", None)
-    query.setdefault("per_page", "25")
-    if report.dates:
-        # Dates stay fixed across pages, even after midnight.
-        query["from"], query["to"] = start.isoformat(), end.isoformat()
-    paging = listing_pagination(request, matches, params=query)
+    if paging is None:
+        paging = listing_pagination(request, matches, params=query)
+    else:
+        paging["page_obj"].object_list = matches
     shown = paging["page_obj"].object_list
     rights = {}
     if workspace and slug == "expiring":

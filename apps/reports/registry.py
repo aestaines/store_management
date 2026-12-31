@@ -233,11 +233,14 @@ def inventory_valuation(scope, start, end, params):
                       note="Valued at each product's moving-average cost, not at selling price.")
 
 
-def _movement_rows(scope, qs):
+def _movement_query(scope, qs):
     if getattr(scope, "reviewed_reports", False):
         qs = qs.filter(variant__in=_inventory_variants(scope))
-    qs = qs.filter(matching_stock(), warehouse__in=scope.warehouses).select_related(
+    return qs.filter(matching_stock(), warehouse__in=scope.warehouses).select_related(
         "warehouse", "variant", "variant__product", "variant__product__base_unit", "created_by")
+
+
+def movement_values(qs):
     return [[m.created_at, m.warehouse.name, m.variant.sku, m.variant.display_name, m.get_movement_type_display(), m.quantity,
              m.variant.product.base_unit.abbreviation, m.balance_after, m.reference_label, m.created_by.username if m.created_by else "", m.note]
             for m in qs.iterator(chunk_size=500)]
@@ -246,16 +249,20 @@ def _movement_rows(scope, qs):
 MOVEMENT_HEADERS = ["When", "Location", "SKU", "Product", "Type", "Change", "Unit", "Balance", "Reference", "By", "Note"]
 
 
-def stock_movements(scope, start, end, params):
+def movement_query(scope, start, end):
     s, e = _range(start, end)
-    return ReportData(MOVEMENT_HEADERS, _movement_rows(scope, StockMovement.objects.filter(created_at__gte=s, created_at__lt=e)))
+    return _movement_query(scope, StockMovement.objects.filter(created_at__gte=s, created_at__lt=e))
+
+
+def stock_movements(scope, start, end, params):
+    return ReportData(MOVEMENT_HEADERS, movement_values(movement_query(scope, start, end)))
 
 
 def damaged_products(scope, start, end, params):
     s, e = _range(start, end)
     qs = StockMovement.objects.filter(created_at__gte=s, created_at__lt=e,
                                       movement_type__in=[StockMovement.Type.DAMAGED, StockMovement.Type.EXPIRED])
-    rows = _movement_rows(scope, qs)
+    rows = movement_values(_movement_query(scope, qs))
     return ReportData(MOVEMENT_HEADERS, rows, summary=[("Entries", len(rows))])
 
 

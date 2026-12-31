@@ -14,6 +14,7 @@ Start with these two living documents:
 
 Supporting references:
 
+- [Store release checks and operator acceptance](docs/store-release.md)
 - [Enhancement backlog](ENHANCEMENT_BACKLOG.md) — detailed issue register.
 - [Personnel administration](docs/enh-322-administration-refinements.md) — detailed account design and setup.
 - [POS workspace and user guide](docs/POS_WORKSPACE_AND_USER_GUIDE.md).
@@ -424,7 +425,7 @@ Business rules should live in the appropriate application's `services.py` files.
 - Reports aggregate in Python, which is suitable for small to medium-sized stores. Very large histories may require SQL-level aggregation.
 - Product variants have their own price, SKU, barcodes and stock but share the product's units and tax type.
 - No general REST API. The application is server-rendered with selected JSON endpoints for POS and search functionality.
-- Behind a reverse proxy, set `USE_HTTPS=True` and review `client_ip()` in `apps/core/utils.py` before relying on logged IP addresses.
+- For HTTPS set `USE_HTTPS=True`. If a trusted proxy terminates TLS and replaces X-Forwarded-Proto, set `DJANGO_TRUST_PROXY_SSL_HEADER=True` too. Review `client_ip()` in `apps/core/utils.py` before relying on logged IP addresses.
 
 ---
 

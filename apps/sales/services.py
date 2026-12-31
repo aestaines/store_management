@@ -573,12 +573,14 @@ def checkout(*, user, store, warehouse, lines, payments, idempotency_key, custom
                 existing = _existing_sale(idempotency_key, user, store)
                 if existing:
                     return existing, False
-            sale = _create_sale(user=user, store=store, warehouse=warehouse, lines=lines, payments=payments,
-                                idempotency_key=idempotency_key, customer=customer, price_type=price_type,
-                                discount_type=discount_type, discount_value=discount_value, hold_id=hold_id,
-                                can_discount=can_discount, request=request, terminal=terminal,
-                                terminal_session_key=terminal_session_key, terminal_token=terminal_token)
-            if issuer:
+            sale, created = _create_sale(
+                user=user, store=store, warehouse=warehouse, lines=lines, payments=payments,
+                idempotency_key=idempotency_key, customer=customer, price_type=price_type,
+                discount_type=discount_type, discount_value=discount_value, hold_id=hold_id,
+                can_discount=can_discount, request=request, terminal=terminal,
+                terminal_session_key=terminal_session_key, terminal_token=terminal_token,
+            )
+            if issuer and created:
                 invoice_allocation.allocate(issuer, sale)
     except invoice_allocation.AllocationError as exc:
         raise SaleError(str(exc)) from exc
@@ -587,7 +589,7 @@ def checkout(*, user, store, warehouse, lines, payments, idempotency_key, custom
         if existing:
             return existing, False
         raise
-    return sale, True
+    return sale, created
 
 
 def _allowed_hold(request, hold, store):
@@ -639,6 +641,11 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
     from .shifts import checkout_shift
     shift = checkout_shift(store, terminal, user, request)
     _lock_fulfillment(lines)
+    # A concurrent retry may have waited here while the original checkout
+    # consumed the last unit, completed a kiosk order or released a held cart.
+    existing = _existing_sale(idempotency_key, user, store)
+    if existing:
+        return existing, False
     from .kiosk import checkout_order
     dining, kiosk_order = checkout_order(
         getattr(request, "dining_request", {}), lines, warehouse, price_type, hold_id)
@@ -821,7 +828,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         kiosk_order.save(update_fields=["sale"])
     if any(p["product"].made_to_order for p in prepared):
         KitchenTicket.objects.create(sale=sale)
-    return sale
+    return sale, True
 
 
 # ------------------------------------------------------------------ held (suspended) sales
