@@ -857,6 +857,8 @@ class StorePosTests(TestCase):
         self.assertFalse(hasattr(sale, "kitchen_ticket"))
         self.assertEqual((sale.cashier, sale.store, sale.terminal), (self.staff, self.branch, self.terminal))
         receipt = self.client.get(response.json()["receipt_url"])
+        self.assertEqual(response.json()["print_job"], sale.idempotency_key.hex)
+        self.assertEqual(response.json()["printer"]["profile_id"], Printer.objects.get().pk)
         self.assertEqual(response.json()["printer"]["receipt_format"], "roll57")
         self.assertEqual(receipt.context["receipt_format"], "roll57")
         self.assertContains(receipt, 'id="new-sale"')

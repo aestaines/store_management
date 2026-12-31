@@ -19,6 +19,7 @@
     <button type="button" id="posPrinterTest" class="btn btn-outline-secondary btn-sm" title="Test print" aria-label="Test print">
       <i class="fa-solid fa-print" aria-hidden="true"></i>
     </button>
+    <button type="button" id="agentOpen" class="btn btn-outline-secondary btn-sm" hidden title="Connect Windows Print Agent" aria-label="Connect Windows Print Agent"><i class="fa-solid fa-plug"></i></button>
     <button type="button" id="terminalRelease" class="btn btn-outline-secondary btn-sm"
             title="Switch POS terminal" aria-label="Switch POS terminal">
       <i class="fa-solid fa-right-left"></i>
@@ -244,6 +245,23 @@
     </footer>
   </form>
 </dialog>
+<dialog id="agentPanel" class="rounded-4 border bg-body text-body p-4 shadow" style="width:min(94vw,440px)" aria-labelledby="agentTitle">
+  <div class="d-flex align-items-center justify-content-between mb-2">
+    <h2 class="h5 mb-0" id="agentTitle">Windows Print Agent</h2>
+    <form method="dialog" data-no-loading><button class="btn-close" aria-label="Close"></button></form>
+  </div>
+  <strong id="agentProfile"></strong>
+  <p class="small text-body-secondary mt-2">Start the agent on this computer for <code id="agentOrigin"></code>. Pairing lasts until you reload or leave this page.</p>
+  <label for="agentCode">Pairing code</label>
+  <div class="input-group mb-3"><input class="form-control" id="agentCode" type="password" autocomplete="off" maxlength="64">
+    <button type="button" class="btn btn-outline-primary" id="agentCheck">Check queue</button></div>
+  <p class="small text-break" id="agentStatus" role="status"></p>
+  <div class="d-flex flex-wrap gap-2">
+    <button type="button" class="btn btn-outline-secondary" id="agentTest" disabled>Test print</button>
+    <button type="button" class="btn btn-primary" id="agentEnable" disabled>Enable silent printing</button>
+    <button type="button" class="btn btn-outline-secondary" id="agentOff" disabled>Use browser</button>
+  </div>
+</dialog>
 <dialog id="saleComplete" aria-labelledby="saleHeading" aria-describedby="drawerReminder"
         class="rounded-4 shadow border bg-body text-body p-0">
   <div class="drawer-summary">
@@ -362,5 +380,6 @@
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=2"></script>
-<script src="{% static 'js/pos.js' %}?v=55"></script>
+<script src="{% static 'js/print-agent.js' %}?v=1"></script>
+<script src="{% static 'js/pos.js' %}?v=56"></script>
 {% endblock %}

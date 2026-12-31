@@ -634,6 +634,7 @@ def api_checkout(request):
                          "pickup_number": sale.kitchen_ticket.number if hasattr(sale, "kitchen_ticket") else None,
                          "invoice_number": getattr(getattr(sale, "invoice", None), "number", None),
                          "cash_received": str(cash_received), "printer": terminal.printer_settings(),
+                         "print_job": sale.idempotency_key.hex,
                          "total": str(sale.total), "change": str(sale.change_given or 0),
                          "receipt_url": reverse("sales:receipt", args=[sale.pk]) + "?print=1"})
 

@@ -1020,7 +1020,8 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                             window.sales.push(JSON.parse(options.body));
                             return {ok:true, json:async () => ({ok:true, number:'TEST-001',
                                 printer:window.sales.length >= 2 ? {auto_print:window.sales.length > 2, receipt_preview:true,
-                                    receipt_format:'a4_58', receipt_copies:2, simulate_drawer:false} : {},
+                                    profile_id:7, printer_label:'Counter', receipt_format:window.sales.length > 2 ? 'roll57' : 'a4_58',
+                                    receipt_copies:2, simulate_drawer:false} : {}, print_job:'a'.repeat(32),
                                 receipt_url:'/test-paper?print=1', total:'997.50', cash_received:'1000', change:'2.50'})};
                         }
                         if (url === location.origin + '/test-paper') {
@@ -1044,6 +1045,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 }""")
                 page.add_script_tag(path=str(root / "static/js/app.js"))
                 page.add_script_tag(path=str(root / "static/js/receipt-printer.js"))
+                page.add_script_tag(path=str(root / "static/js/print-agent.js"))
                 page.add_script_tag(path=str(root / "static/js/pos.js"))
                 page.locator("#shiftButton").click()
                 panel = page.locator("#shiftContent")
@@ -1222,6 +1224,45 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(page.frame_locator("#testReceiptFrame").locator(".receipt").first).to_contain_text("TEST ONLY")
                 self.assertEqual(page.evaluate("window.prints"), 5)
                 self.assertEqual(page.evaluate("window.sales.length"), 3)
+                page.evaluate("""() => {
+                    const original = window.fetch;
+                    window.jobs = [];
+                    window.fetch = async (url, opts) => {
+                        if (!url.startsWith('http://127.0.0.1:17853/')) return original(url, opts);
+                        if (opts.headers.Authorization !== 'Bearer test-code') throw Error('Wrong code');
+                        if (url.endsWith('/receipt')) {
+                            window.jobs.push(JSON.parse(opts.body));
+                            if (window.jobs.length === 2) throw Error('Offline');
+                        }
+                        return {ok:true,json:async () => ({status:url.endsWith('/status')?'ready':'queued',queue:'Test USB'})};
+                    };
+                }""")
+                page.locator("#agentOpen").click()
+                page.locator("#agentCode").fill("test-code")
+                page.locator("#agentCheck").click()
+                expect(page.locator("#agentStatus")).to_contain_text("Test USB")
+                page.locator("#agentEnable").click()
+                page.locator("#agentPanel button.btn-close").click()
+                page.locator("#autoPrint").click()
+                for result in ("Submitted to Test USB", "Offline"):
+                    page.locator("#scan").fill("SM-006")
+                    page.locator("#scan").press("Enter")
+                    expect(page.locator("#cartBody .pos-saving")).to_have_count(1)
+                    page.locator("#mobileCartToggle").click()
+                    page.locator(".pay-amount").fill("1000")
+                    page.locator("#chargeBtn").click()
+                    expect(page.locator("#receiptStatus")).to_contain_text(result)
+                    self.assertEqual(page.evaluate("window.prints"), 5)
+                    if result == "Offline":
+                        page.locator("#printReceipt").click()
+                        expect(page.frame_locator("#receiptPaper").locator(".copy-label").first).to_have_text("REPRINT")
+                        self.assertEqual(page.evaluate("window.prints"), 6)
+                    page.locator("#nextSale").click()
+                jobs = page.evaluate("window.jobs")
+                self.assertEqual(len(jobs), 2)
+                self.assertEqual((jobs[0]["profile"], jobs[0]["copies"], jobs[0]["width"]), (7, 2, 57))
+                self.assertIn("TEST-001", jobs[0]["text"])
+                self.assertEqual(page.evaluate("window.sales.length"), 5)
                 page.evaluate("window.pickup = {id:12, amount:'40', collector:'Owner', paused:false}")
                 page.locator("#shiftButton").click()
                 page.locator('#shiftMenu [data-action="history"]').click()

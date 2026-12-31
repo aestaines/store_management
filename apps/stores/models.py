@@ -311,7 +311,7 @@ class POSTerminal(TimeStampedModel):
         )}
         profile = self.receipt_printer
         if profile:
-            settings.update(printer_label=profile.name, receipt_format=profile.receipt_format)
+            settings.update(profile_id=profile.pk, printer_label=profile.name, receipt_format=profile.receipt_format)
         return settings
 
     @property

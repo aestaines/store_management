@@ -601,6 +601,7 @@
     $('autoPrint').setAttribute('aria-pressed', String(on));
     $('autoPrint').classList.toggle('btn-warning', !on);
     $('chargeBtn').textContent = printer.auto_print === false ? 'Charge' : 'Charge & print receipt';
+    window.printAgent?.update(printer);
     $('posPrinterTest').title = 'Test print · ' + (printer.printer_label || 'Browser printer');
   }
   $('posPrinterTest').addEventListener('click', () => {
@@ -2040,9 +2041,43 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   const printButton = $('printReceipt');
   let completedSale = null;
 
+  let browserCopy = false;
+
+  async function dispatchReceipt(sale) {
+    if (!window.printAgent?.connected() || browserCopy) {
+      if (browserCopy) {
+        const doc = paper.contentDocument;
+        for (const receipt of doc.querySelectorAll('.receipt')) {
+          if (receipt.querySelector('.copy-label')) continue;
+          const label = doc.createElement('strong');
+          label.className = 'copy-label';
+          label.textContent = 'REPRINT';
+          receipt.prepend(label);
+        }
+      }
+      printPaper();
+      return;
+    }
+    printButton.disabled = true;
+    $('receiptStatus').textContent = 'Sending to the Windows queue…';
+    let message;
+    try {
+      const queue = await window.printAgent.send(sale, paper.contentDocument.querySelector('.receipt'));
+      message = 'Submitted to ' + queue + '. Check the printer for output.';
+    } catch (error) {
+      message = 'Sale saved. ' + error.message + ' Check the queue before printing a browser copy.';
+    }
+    if (sale !== completedSale || !complete.open) return;
+    browserCopy = true;
+    $('receiptStatus').textContent = message;
+    printButton.textContent = 'Print browser copy';
+    printButton.disabled = false;
+  }
+
   function printPaper() {
     try {
       paper.contentWindow.print();
+      browserCopy = true;
       printButton.textContent = 'Print again';
     } catch {
       $('receiptStatus').textContent = 'Printing unavailable. The sale is saved. Try printing again.';
@@ -2079,7 +2114,10 @@ $('scanBtn').addEventListener('click', lookupBarcode);
       paper.hidden = false;
       $('receiptStatus').textContent = '';
       printButton.disabled = false;
-      if (printNow) printPaper();
+      if (browserCopy) {
+        $('receiptStatus').textContent = 'Sale already recorded. Check the printer before printing a copy.';
+        printButton.textContent = 'Print browser copy';
+      } else if (printNow) dispatchReceipt(sale);
     } catch {
       if (sale !== completedSale || !complete.open) return;
       $('receiptStatus').textContent = 'Sale saved. Receipt unavailable. Retry without charging again.';
@@ -2091,7 +2129,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   printButton.addEventListener('click', () => {
     if (!completedSale) return;
     if (paper.hidden) loadPaper(completedSale);
-    else printPaper();
+    else dispatchReceipt(completedSale);
   });
   // A scanner can send Enter or Escape while the cashier is counting change.
   complete.addEventListener('cancel', event => event.preventDefault());
@@ -2125,6 +2163,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
       history.replaceState(history.state, '', url.href);
     }
     completedSale = sale;
+    browserCopy = !!sale.duplicate;
     if (sale.printer) setPrinter(sale.printer);
     $('saleNumber').textContent = 'Receipt ' + sale.number;
     $('pickupNumber').hidden = !sale.pickup_number;
