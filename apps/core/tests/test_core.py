@@ -139,6 +139,12 @@ class HelpCenterViewTests(RoleTestCase):
         response = self.client.get("/core/help/")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Help &amp; FAQ")
+        sections = response.context["sections"]
+        self.assertEqual(len(sections), len({part["id"] for part in sections}))
+        for part in sections:
+            self.assertContains(response, f'href="#{part["id"]}"')
+        for phrase in ("partial delivery", "110 labels", "split cash", "cash drawer", "Product profitability"):
+            self.assertContains(response, phrase)
         self.assertContains(response, "Product prices include VAT")
         self.assertContains(response, "Total quantity on the receipt")
         self.assertContains(response, "Regulatory approvals and invoice series")

@@ -68,7 +68,7 @@ Weigh one pack for the customer. Issuing the code sets aside that exact amount i
 
 ### Prepacking
 
-Choose Prepacking, then select the actual product and source lot. Enter the gross kg and tare grams for **one** package. Use a quantity from 1 to 200 only for identical packages. Weigh variable packs individually. Check the required total before creating the run. Optional packaging cost is recorded per package for reference only. It does not change selling prices or cost of goods sold.
+Choose Prepacking, then select the actual product and source lot. Enter the gross kg and tare grams for **one** package. Use a quantity from 1 to 200 only for identical packages. Weigh variable packs individually. Check the required total before creating the run. Optional packaging cost is recorded per package. Profit and loss includes it once at sale or as discarded packaging on return, unpacking, reweighing or write-off. A voided misprint is excluded. The selling price is unchanged.
 
 Print one page per package. Test the printer paper settings with two labels first. Shelf labels have no order timeout. The source expiry applies, or enter an earlier date. Undated goods stay eligible until sold or closed. Reprinting keeps the original number. Remove any damaged copies.
 

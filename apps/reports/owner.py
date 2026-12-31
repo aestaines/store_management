@@ -13,9 +13,10 @@ from apps.core.exporting import export_response
 from apps.core.store_reports import PAGES, PROFIT, permitted
 from apps.core.utils import day_start, next_day_start, parse_date
 from apps.expenses.models import Expense
+from apps.inventory.models import StockMovement
 from apps.sales.models import SaleItem
 from apps.stores.business_workspace import branches
-from .registry import ZERO, cost_sources, operating_results
+from .registry import ZERO, cost_sources, loss_sources, operating_results
 from .scope import business_sales, returns_for
 
 METRICS = ("Net sales", "Gross profit", "Operating expenses", "Net operating profit")
@@ -40,6 +41,11 @@ def period_results(business, ids, start, end):
     for qs, key, amount in cost_sources(sales, returns):
         for branch, value in sums(qs, key, amount).items():
             costs[branch] += value or ZERO
+    for qs, amount in loss_sources(business, ids, start, end):
+        if qs.model is StockMovement and qs.filter(unit_cost=None).exists():
+            incomplete = True
+        for branch, value in sums(qs, "warehouse__store_id", amount).items():
+            spent[branch] = spent.get(branch, ZERO) + (value or ZERO)
     return {pk: operating_results(sold.get(pk, ZERO), refunded.get(pk, ZERO), costs[pk], spent.get(pk, ZERO))
             for pk in ids}, incomplete
 
@@ -93,7 +99,7 @@ def dashboard(request, workspace, presets):
                  profit=comparison(METRICS[3], current[b.pk][3], previous[b.pk][3]),
                  width=round(abs(current[b.pk][3]) * 100 / peak)) for b in selected]
     rows.sort(key=lambda row: -row["profit"]["value"])
-    warning = ("Incomplete results. Some expenses have no matching business category and were excluded."
+    warning = ("Incomplete results. Check excluded expense categories and missing stock loss costs."
                if missing or prior_missing else "")
     if "export" in query:
         headers = ["Branch", "Code", "Currency", "From", "To", *METRICS, "Previous from", "Previous to",

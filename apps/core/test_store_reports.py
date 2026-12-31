@@ -471,6 +471,27 @@ class StoreReportsTests(TestCase):
         download = self.client.get(url, {"export": "csv"})
         self.assertContains(download, "NET OPERATING PROFIT")
         self.assertContains(download, "Incomplete totals")
+        from apps.sales.models import WeighedPackage
+        from apps.inventory.models import StockMovement
+        WeighedPackage.objects.create(code="1234567890123", variant=self.variant, warehouse=self.warehouse,
+            operator=self.staff, gross_g=2000, tare_g=0, rate=14, sale_item=item, packaging_cost=1)
+        for location in (self.warehouse, self.sibling_warehouse):
+            StockMovement.objects.create(warehouse=location, variant=self.variant, quantity=-1, balance_after=1,
+                                         unit_cost=2, movement_type="damaged")
+        self.assertEqual([v for _, v in self.client.get(url).context["data"].summary], [12, 6, 5, 1])
+        products = self.client.get(url, {"breakdown": "products"}).context["data"]
+        # Product contribution excludes the branch's 3 in overhead.
+        self.assertEqual(products.rows[0][3:8], [12, 5, 1, 2, 4])
+        for i, disposition in enumerate(("unpacked", "voided")):
+            WeighedPackage.objects.create(code=f"988888888888{i}", variant=self.variant, warehouse=self.warehouse,
+                operator=self.staff, gross_g=500, tare_g=0, rate=14, disposition=disposition,
+                closed_at=timezone.now(), packaging_cost=1)
+        self.assertEqual([v for _, v in self.client.get(url).context["data"].summary], [12, 6, 6, 0])
+        from apps.reports.owner import period_results
+        today = timezone.localdate()
+        results, _ = period_results(self.branch.business_entity_id, [self.branch.pk], today, today)
+        self.assertEqual(results[self.branch.pk], (12, 6, 6, 0))
+        self.assertContains(self.client.get(url, {"breakdown": "products", "export": "csv"}), "Contribution")
         with self.settings(ERP_STORE_SALES_READ_ENABLED=False):
             self.assertEqual(self.client.get(url).status_code, 403)
         self.plan.modules.remove(EXPENSES)

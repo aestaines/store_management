@@ -36,6 +36,23 @@
 </nav>
 {% if overdue %}<div role="alert" class="alert alert-warning"><a class="alert-link" href="?mode=monitor&amp;status=expired">{{ overdue }} overdue or expired</a> · Inspect these packages before releasing stock.</div>{% endif %}
 {% if mode == 'monitor' %}
+<section class="card card-body mb-3">
+  <h2 class="h5">End-of-shift check · {{ location }}</h2>
+  <p>Review open orders, older labels and expired packs. Keep valid shelf packs reserved overnight.</p>
+  <div class="d-flex gap-2 flex-wrap">
+    <a class="btn btn-primary" href="?mode=monitor&amp;status=closing">Review at close · {{ closing_count }}</a>
+    <a class="btn btn-outline-secondary" href="?mode=monitor&amp;status=shelf">Available on shelf · {{ valid_shelf }}</a>
+  </div>
+  {% if discrepancies %}
+    <div class="alert alert-warning mt-3">Packed balances differ from open label reservations. Recheck the lot and its movements before adjusting stock.</div>
+    <div class="table-responsive"><table class="table">
+      <thead><tr><th>SKU</th><th>Batch</th><th>Labels</th><th>Packed stock</th></tr></thead>
+      <tbody>{% for sku,lot,labels,stock,unit in discrepancies %}
+        <tr><td>{{ sku }}</td><td>{{ lot }}</td><td>{{ labels }} {{ unit }}</td><td>{{ stock }} {{ unit }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+  {% else %}<small class="mt-2">Open reservations match packed stock. Check physical quantities separately.</small>{% endif %}
+</section>
 <div class="d-flex flex-wrap gap-3 mb-3">
   <a href="?mode=monitor&amp;status=pending" class="btn btn-outline-primary">Orders to reconcile · {{ pending }}</a>
   <a href="?mode=monitor&amp;status=issued" class="btn btn-outline-secondary">All outstanding</a>

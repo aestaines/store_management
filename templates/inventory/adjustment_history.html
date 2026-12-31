@@ -33,6 +33,7 @@
       <span class="small text-body-secondary">{{ doc.updated_at|date:"M j, Y H:i" }}</span>
     </summary>
     <p class="small mt-3">Created {{ doc.created_at|date:"M j, Y H:i" }}{% if doc.submitted_at %} · Submitted {{ doc.submitted_at|date:"M j, Y H:i" }}{% endif %}{% if doc.reviewer %} · Reviewed by {{ doc.reviewer.username }}{% endif %}
+      {% if doc.has_pdf %}<a href="?mode=history&amp;evidence={{ doc.key }}">Download evidence (PDF)</a>{% endif %}
       {% if doc.has_photo %} · <a href="?mode=history&amp;photo={{ doc.key }}" target="_blank" rel="noopener">View photo</a>{% endif %}</p>
     {% if doc.remarks %}<p class="text-break">Remarks · {{ doc.remarks }}</p>{% endif %}
     <div class="table-responsive">

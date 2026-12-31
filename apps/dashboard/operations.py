@@ -88,6 +88,8 @@ def branch_overview(request, scope, branch):
                 if require_operational_workspace(request, revision=scope.revision) != scope:
                     raise PermissionDenied
                 totals, missing = period_results(scope.business_id, [branch.pk], today, today)
+                from apps.reports.registry import loss_totals
+                result["today_loss"], result["loss_missing"] = loss_totals(scope.business_id, [branch.pk], today, today)
                 result.update(owner_dashboard=True, owner_metrics=list(zip(METRICS, totals[branch.pk])),
                               incomplete=missing)
     if store_sales.transactions_visible(user, scope):

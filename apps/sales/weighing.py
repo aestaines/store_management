@@ -195,6 +195,27 @@ def overdue_filter():
     return Q(deadline__lte=timezone.now()) | Q(expiry__lt=timezone.localdate())
 
 
+def reservation_discrepancies(outstanding, warehouse, business):
+    """Compare in base units per lot, including levels without an open sticker."""
+    from django.db.models import Sum
+    from apps.inventory.models import StockLevel
+    from apps.inventory.selectors import matching_stock
+
+    stock = StockLevel.objects.filter(matching_stock(), warehouse=warehouse, packed__gt=0,
+        variant__in=business_variants(ProductVariant.objects.all(), business))
+    fields = ("variant_id", "batch_id", "variant__sku", "batch__batch_number",
+              "variant__product__base_unit__abbreviation")
+
+    def balances(rows, field):
+        return {tuple(key): qty for *key, qty in rows.order_by().values(*fields).annotate(
+            total=Sum(field)).values_list(*fields, "total")}
+
+    labels = balances(outstanding.filter(reserved__gt=0), "reserved")
+    actual = balances(stock, "packed")
+    return sorted([(key[2], key[3] or "—", labels.get(key, 0), actual.get(key, 0), key[4])
+                   for key in labels.keys() | actual.keys() if labels.get(key) != actual.get(key)])
+
+
 def station(request, workspace):
     store = get_object_or_404(tenant_stores(request.user, workspace_business=workspace.business_id),
                               pk=workspace.branch_id, business_entity_id=workspace.business_id)
@@ -273,7 +294,14 @@ def station(request, workspace):
     choices = {"pending": "Orders to reconcile", "shelf": "Available on shelf", "expired": "Expired / overdue",
                "issued": "All outstanding", "sold": "Sold", "returned": "Returned", "voided": "Voided",
                "unpacked": "Unpacked", "damaged": "Damaged", "written_off": "Written off", "reweighed": "Reweighed"}
-    if status == "pending":
+    closing = outstanding.filter(Q(mode__in=["order", "legacy"]) | overdue)
+    if tab == "monitor":
+        ctx.update(discrepancies=reservation_discrepancies(outstanding, warehouse, workspace.business_id),
+                   closing_count=closing.count(), valid_shelf=outstanding.filter(mode="shelf").exclude(overdue).count())
+    choices["closing"] = "Review at close"
+    if status == "closing":
+        history = closing
+    elif status == "pending":
         history = outstanding.filter(mode="order")
     elif status == "expired":
         history = outstanding.filter(overdue)

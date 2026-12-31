@@ -200,6 +200,16 @@ class StockCountItem(models.Model):
         return None if self.counted_quantity is None else self.counted_quantity - self.expected_quantity
 
 
+class WasteReason(models.Model):
+    branch = models.ForeignKey("stores.Store", on_delete=models.CASCADE)
+    label = models.CharField(max_length=60)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["branch", "label"], name="unique_waste_reason")]
+
+
 class StockAdjustment(TimeStampedModel):
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
@@ -218,6 +228,7 @@ class StockAdjustment(TimeStampedModel):
     acknowledged = models.BooleanField(default=False)
     reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+")
     remarks = models.CharField(max_length=500, blank=True)
+    evidence = models.BinaryField(null=True)
     photo = models.BinaryField(null=True)
     # Preserve the quantities, units, tracking rules and labels the requester saw.
     lines = models.JSONField()

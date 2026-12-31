@@ -117,6 +117,8 @@ def adjustment_access(request, workspace):
         return "request"
     if mode == "history" and request.method == "POST":
         action = request.POST.get("decision")
+        if action == "add_reason" and "waste" in request.GET:
+            return "approve"
         if action in ("approve", "reject"):
             return "approve"
         if action in ("cancel", "submit", "acknowledge"):

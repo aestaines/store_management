@@ -99,6 +99,14 @@ def save(request, workspace, header, rows, key, requesting):
         doc.status = State.DRAFT if intent == "draft" else State.PENDING
         if doc.status == State.PENDING:
             doc.submitted_at = timezone.now()
+        if request.FILES.get("evidence") and doc.lines[0].get("target", {}).get("kind") == "waste":
+            upload = request.FILES["evidence"]
+            if upload.size > 5 * 1024 * 1024:
+                raise services.StockError("Choose a PDF of at most 5 MB.")
+            content = upload.read()
+            if not content.startswith(b"%PDF-") or b"%%EOF" not in content[-1024:]:
+                raise services.StockError("Choose a valid PDF attachment.")
+            doc.evidence = content
         if request.FILES.get("photo"):
             try:
                 doc.photo = payment_image(request.FILES["photo"])
@@ -162,6 +170,9 @@ def decide(request, workspace, header):
 def history(request, workspace, header):
     if request.method == "POST":
         try:
+            if request.POST.get("decision") == "add_reason" and "waste" in request.GET:
+                from .wastage import add_reason
+                return add_reason(request, workspace)
             messages.success(request, decide(request, workspace, header))
         except services.StockError as exc:
             messages.error(request, str(exc))
@@ -173,6 +184,10 @@ def history(request, workspace, header):
         rows = rows.filter(~Q(status=State.DRAFT) | Q(creator=request.user))
     else:
         rows = rows.filter(creator=request.user)
+    if "evidence" in request.GET:
+        doc = get_object_or_404(rows.filter(evidence__isnull=False), key=request.GET["evidence"])
+        return HttpResponse(doc.evidence, content_type="application/octet-stream", headers={
+            "Content-Disposition": f'attachment; filename="{doc.reference}.pdf"', "X-Content-Type-Options": "nosniff"})
     if "photo" in request.GET:
         doc = get_object_or_404(rows.filter(photo__isnull=False), key=request.GET["photo"])
         return HttpResponse(doc.photo, content_type="image/jpeg")
@@ -190,7 +205,7 @@ def history(request, workspace, header):
     if "waste" in request.GET:
         from . import wastage
         return wastage.monitor(request, rows, rights)
-    page = listing_pagination(request, rows.annotate(has_photo=Q(photo__isnull=False)))
+    page = listing_pagination(request, rows.defer("photo", "evidence").annotate(has_photo=Q(photo__isnull=False), has_pdf=Q(evidence__isnull=False)))
     return render(request, "inventory/adjustment_history.html", {
         **page, "rights": rights, "statuses": State.choices, "workspace": workspace, "q": q, "status": status,
     })

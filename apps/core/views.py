@@ -14,14 +14,15 @@ def home(request):
 @login_required
 def help_center(request):
     """Show practical help for workflows currently available in the system."""
-    sections = [
+    from .store_guide import STORE_CYCLE
+    sections = STORE_CYCLE + [
         {"id": "getting-started", "title": "Getting started", "description": "Basic guidance for using the store management system.", "faqs": [
             {"question": "Where should I start when setting up a store?", "answer": "Ask your Store Owner or administrator to confirm the business and store details, configure warehouses and POS terminals, set up staff access, and review product and tax settings before processing live sales."},
             {"question": "Why do I see different menu items from another user?", "answer": "Menu items are shown according to your assigned role and permissions. Contact your Store Owner or administrator if you need access to a task that is part of your job."},
         ]},
         {"id": "organization", "title": "Organization management", "description": "Configure official positions, organizational units and reporting relationships.", "faqs": [
             {"question": "How do I set up the organization?", "answer": "Authorized personnel managers open Organization Management, select the business, create unit types, units and job positions, then use Personnel Assignments to appoint personnel."},
-            {"question": "Does an official job position grant system permissions?", "answer": "No. An official position describes organizational employment. Access roles and permissions are managed separately."},
+            {"question": "Does an official job position grant system permissions?", "answer": "Access depends on the permissions assigned to the position, individual overrides and branch access. A job title alone does not guarantee access."},
             {"question": "Can personnel have more than one official position or supervisor?", "answer": "A personnel membership may have one current official position and multiple current supervisors, with at most one primary supervisor. Additional duties do not require another official position."},
             {"question": "What happens during promotion or transfer?", "answer": "Saving a different position or unit ends the previous appointment and creates a new current appointment. History remains available and system roles do not change."},
             {"question": "What happens to appointments when personnel are deactivated?", "answer": "Current appointments and incoming and outgoing reporting relationships end. History is retained. Reopening and activating personnel does not automatically restore those links."},

@@ -633,6 +633,33 @@ class StoreInventoryTests(TestCase):
         self.assertEqual(self.client.get(monitor + "&end=2000-01-01").context["total"], 0)
         self.assertContains(self.client.get(url + "?mode=history&q=" + doc.key), "Wastage · Spillage")
 
+    def test_waste_custom_reason_pdf_and_packed_limit(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.inventory.models import StockAdjustment, WasteReason
+        self.grant_tool("adj_request")
+        lot = self.dated_lot(8)
+        url = reverse("inventory:adjust")
+        create = url + f"?mode=request&waste=1&level={lot.pk}"
+        monitor = url + "?mode=history&waste=1"
+        data = self.lot_data(create)
+        change = dict(workspace_revision=data["workspace_revision"], store=self.branch.pk,
+                      decision="add_reason", label="Counter sample")
+        self.assertEqual(self.client.post(monitor, change).status_code, 403)
+        self.grant_tool("adj_approve")
+        self.assertEqual(self.client.post(monitor, change).status_code, 302)
+        reason = WasteReason.objects.get(branch=self.branch)
+        data.update(reason=f"local_{reason.pk}", intent="submit", measure=self.variant.product.base_unit_id)
+        StockLevel.objects.filter(pk=lot.pk).update(packed=3)
+        self.assertEqual(self.client.post(create, data).status_code, 200)
+        self.assertFalse(StockAdjustment.objects.exists())
+        StockLevel.objects.filter(pk=lot.pk).update(packed=0)
+        pdf = b"%PDF-1.4\n%%EOF"
+        data["evidence"] = SimpleUploadedFile("loss.pdf", pdf)
+        self.assertEqual(self.client.post(create, data).status_code, 302)
+        doc = StockAdjustment.objects.get()
+        self.assertEqual(self.client.get(url + "?mode=history&evidence=" + str(doc.key)).content, pdf)
+        self.assertContains(self.client.get(monitor), "Counter sample")
+
     def test_waste_expired_lot_quarantine_and_rejection(self):
         from apps.inventory.models import StockAdjustment, StockMovement
         self.grant_tool("adj_request")

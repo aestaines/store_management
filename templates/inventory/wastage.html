@@ -12,7 +12,7 @@
 <section class="card card-body mx-auto" style="max-width:42rem">
   <h2 class="h5">{{ level.variant.display_name }}</h2>
   <p>{{ level.variant.sku }} · {{ level.warehouse.name }} · {{ level.batch.batch_number|default:"No batch" }} {{ level.batch.expiry_date|date:"M j, Y" }}</p>
-  <p><strong>{{ available|qty }} {{ level.variant.product.base_unit.abbreviation }}</strong> outside quarantine</p>
+  <p><strong>{{ available|qty }} {{ level.variant.product.base_unit.abbreviation }}</strong> available outside quarantine and sealed packages</p>
   <form method="post" enctype="multipart/form-data">
     {% csrf_token %}
     <input type="hidden" name="store" value="{{ workspace.branch_id }}">
@@ -25,6 +25,8 @@
       {% for field in form %}<div class="{% if field.name == 'quantity' or field.name == 'measure' %}col-sm-6{% else %}col-12{% endif %}">
         {{ field.label_tag }} {{ field }} {{ field.errors }}
       </div>{% endfor %}
+      <div class="col-12"><label for="evidence">Supporting document (optional PDF, up to 5 MB)</label>
+        <input type="file" name="evidence" id="evidence" accept="application/pdf" class="form-control"></div>
       <div class="col-12"><label for="photo">Supporting photo (optional, up to 5 MB)</label>
         <input type="file" name="photo" id="photo" accept="image/jpeg,image/png,image/webp" class="form-control"></div>
     </div>
@@ -34,15 +36,37 @@
 </section>
 {% else %}
 <section class="card card-body">
-  {% if selecting %}<h2 class="h5">Choose an item and batch</h2><p>Quantities exclude quarantined stock.</p>
-  {% elif costs %}<h2 class="h5">Approved losses · {% money total %}</h2>
+  {% if selecting %}<h2 class="h5">Choose an item and batch</h2><p>Quantities exclude quarantined stock and sealed packages.</p>
+  {% elif costs %}<h2 class="h5">Approved requests · estimated loss {% money total %}</h2>
     <p class="text-body-secondary">Estimates use stock costs at submission and cover all matching pages.</p>{% endif %}
+  {% if rights.approve %}
+    <details class="mb-3"><summary>Add branch wastage reason</summary>
+    <form method="post" action="?mode=history&amp;waste=1" class="d-flex gap-2 mt-2">
+      {% csrf_token %}<input type="hidden" name="store" value="{{ workspace.branch_id }}">
+      <input type="hidden" name="workspace_revision" value="{{ workspace.revision }}">
+      <input name="label" maxlength="60" class="form-control" placeholder="New reason" aria-label="New reason" required>
+      <button class="btn btn-primary" name="decision" value="add_reason">Add reason</button>
+    </form></details>
+  {% endif %}
+  {% if groups_data %}
+  <details class="mb-3"><summary>Approved requests by {{ group }} · top 20</summary>
+    <table class="table"><thead><tr><th>{{ group|capfirst }}</th><th>Requests</th>{% if costs %}<th>Estimated loss</th>{% endif %}</tr></thead>
+    <tbody>{% for label,n,value in groups_data %}<tr><td>{{ label }}</td><td>{{ n }}</td>{% if costs %}<td>{% money value %}</td>{% endif %}</tr>{% endfor %}</tbody></table>
+  </details>
+  {% endif %}
   {{ period.errors }}
   <form method="get" class="d-flex gap-2 flex-wrap align-items-end mb-3">
     <input type="hidden" name="mode" value="{% if selecting %}request{% else %}history{% endif %}">
     <input type="hidden" name="waste" value="1">
     <input class="form-control flex-fill w-auto" type="search" name="q" value="{{ q }}" maxlength="100" aria-label="Search stock" placeholder="Product, SKU, batch or location">
     {% if not selecting %}
+      <label>Group by<select class="form-select" name="group">
+        <option value="product">Product SKU</option>
+        <option value="category" {% if group == 'category' %}selected{% endif %}>Category</option>
+        <option value="person" {% if group == 'person' %}selected{% endif %}>Reported by</option>
+        <option value="location" {% if group == 'location' %}selected{% endif %}>Location</option>
+        <option value="reason" {% if group == 'reason' %}selected{% endif %}>Reason</option>
+      </select></label>
       {% for date in period %}<div>{{ date.label_tag }} {{ date }}</div>{% endfor %}
       <select name="reason" class="form-select w-auto" aria-label="Reason"><option value="">All reasons</option>
         {% for code,label in reasons.items %}<option value="{{ code }}" {% if request.GET.reason == code %}selected{% endif %}>{{ label }}</option>{% endfor %}

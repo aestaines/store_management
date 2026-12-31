@@ -16,7 +16,7 @@ from apps.inventory.models import StockMovement
 from apps.inventory.selectors import expiring_levels, matching_stock, variant_stock_total
 from apps.purchases.models import PurchaseOrder
 from apps.purchases.selectors import annotate_order_balance, annotate_supplier_balance
-from apps.sales.models import IngredientUsage, Payment, SaleItem, SaleItemAllocation, SaleReturnItem
+from apps.sales.models import IngredientUsage, Payment, SaleItem, SaleItemAllocation, SaleReturnItem, WeighedPackage
 
 ZERO = Decimal("0")
 BIG = DecimalField(max_digits=30, decimal_places=8)
@@ -462,7 +462,72 @@ def cost_sources(sales, returns):
          ExpressionWrapper(F("quantity") * F("unit_cost"), output_field=BIG)),
         (SaleReturnItem.objects.filter(sale_return__in=returns), "sale_return__sale__store_id",
          ExpressionWrapper(-F("restocked_base_quantity") * F("sale_item__unit_cost"), output_field=BIG)),
+        (WeighedPackage.objects.filter(matching_stock(), sale_item__sale__in=sales,
+            variant_id=F("sale_item__variant_id"), warehouse_id=F("sale_item__sale__warehouse_id")),
+         "sale_item__sale__store_id", F("packaging_cost")),
     )
+
+
+def loss_sources(business, ids, start, end):
+    """Only posted movements and consumed wrappers. A voided misprint has no cost."""
+    begin, finish = _range(start, end)
+    scope = dict(warehouse__store_id__in=ids, warehouse__store__business_entity_id=business,
+                 variant__in=business_variants(ProductVariant.objects.all(), business))
+    movements = StockMovement.objects.filter(matching_stock(), **scope, movement_type__in=["damaged", "expired"],
+                                             quantity__lt=0, created_at__gte=begin, created_at__lt=finish)
+    packs = WeighedPackage.objects.filter(matching_stock(), **scope, sale_item__isnull=True,
+        closed_at__gte=begin, closed_at__lt=finish, packaging_cost__gt=0,
+        disposition__in=["returned", "unpacked", "damaged", "written_off", "reweighed"])
+    return ((movements, ExpressionWrapper(-F("quantity") * F("unit_cost"), output_field=BIG)),
+            (packs, F("packaging_cost")))
+
+
+def loss_totals(business, ids, start, end):
+    total, missing = ZERO, 0
+    for qs, amount in loss_sources(business, ids, start, end):
+        values = qs.aggregate(total=Sum(amount), known=Count(amount), entries=Count("pk"))
+        total += values["total"] or ZERO
+        missing += values["entries"] - values["known"]
+    return r2(total), missing
+
+
+def product_results(scope, start, end, sales, returns):
+    # Sum each ledger independently. Joining allocations, returns and ingredients
+    # in one query would multiply a line split over several lots.
+    totals = defaultdict(lambda: defaultdict(lambda: ZERO))
+
+    def add(qs, key, field, amount):
+        for pk, value in qs.order_by().values(key).annotate(sub=Sum(amount)).values_list(key, "sub"):
+            totals[pk][field] += value or ZERO
+
+    add(SaleItem.objects.filter(sale__in=sales), "variant_id", "sales", "net_amount")
+    add(SaleReturnItem.objects.filter(sale_return__in=returns), "sale_item__variant_id", "refund", "net_amount")
+    for qs, _, amount in cost_sources(sales, returns):
+        if qs.model is WeighedPackage:
+            add(qs, "variant_id", "packaging", amount)
+        else:
+            key = "sale_item__variant_id" if qs.model is SaleReturnItem else "item__variant_id"
+            add(qs, key, "cost", amount)
+    missing = set()
+    for qs, amount in loss_sources(scope.business_id, scope.stores, start, end):
+        add(qs, "variant_id", "loss", amount)
+        if qs.model is StockMovement:
+            missing.update(qs.filter(unit_cost=None).values_list("variant_id", flat=True))
+    variants = business_variants(ProductVariant.objects.select_related("product__category"), scope.business_id)
+    rows = []
+    for v in variants.filter(pk__in=totals.keys()).order_by("sku", "pk"):
+        values = totals[v.pk]
+        revenue = r2(values["sales"] - values["refund"])
+        cost, packaging, loss = (r2(values[k]) for k in ("cost", "packaging", "loss"))
+        contribution = revenue - cost - packaging - loss
+        margin = f"{contribution * 100 / revenue:.2f}%" if revenue > 0 else "—"
+        rows.append([v.sku, v.display_name, str(v.product.category or "Unclassified"), revenue, cost,
+                     packaging, loss, contribution, "Missing loss cost" if v.pk in missing else margin])
+    return ReportData(["SKU", "Product", "Category", "Net sales", "Stock and ingredients", "Packaging",
+                       "Posted losses", "Contribution", "Margin"], rows,
+        note="Contribution excludes general operating expenses. Costs use recorded values. "
+             "Check missing loss costs and zero costs before relying on margins. "
+             "Refunds reverse only restocked stock costs. Discarded wrappers appear in posted losses.")
 
 
 def operating_results(sold_net, refund_net, cost, expenses):
@@ -473,6 +538,8 @@ def operating_results(sold_net, refund_net, cost, expenses):
 
 
 def profit_and_loss(scope, start, end, params):
+    if params.get("breakdown") == "products":
+        return product_results(scope, start, end, _sales(scope, start, end), _returns(scope, start, end))
     if params.get("breakdown") in {"menu", "ingredients"}:
         return menu_results(scope, start, end, usage_only=params["breakdown"] == "ingredients")
     sales = _sales(scope, start, end)
@@ -485,7 +552,8 @@ def profit_and_loss(scope, start, end, params):
 
     gross, disc, tax, total = (r2(s[k]) for k in ("gross", "disc", "tax", "total"))
     refund, refund_net, refund_tax = r2(r["refund"]), r2(r["net"]), r2(r["tax"])
-    net_sales, gross_profit, expenses, net_profit = operating_results(sold_net, refund_net, cogs, expenses)
+    losses, missing = loss_totals(scope.business_id, scope.stores, start, end)
+    net_sales, gross_profit, expenses, net_profit = operating_results(sold_net, refund_net, cogs, expenses + losses)
     rows = [
         ["Gross sales (price x quantity, before discounts)", gross],
         ["Less: discounts given", -disc],
@@ -497,14 +565,17 @@ def profit_and_loss(scope, start, end, params):
         ["NET SALES / REVENUE (excluding tax)", net_sales],
         ["Less: cost of goods sold", -cogs],
         ["GROSS PROFIT", gross_profit],
-        ["Less: operating expenses", -expenses],
+        ["Less: posted damage, expiry and discarded packaging", -losses],
+        ["Less: other operating expenses", losses - expenses],
         ["NET OPERATING PROFIT", net_profit],
     ]
     return ReportData(["Line", "Amount"], rows,
                       summary=[("Net sales (revenue)", net_sales), ("Gross profit", gross_profit),
                                ("Expenses", expenses), ("Net operating profit", net_profit)],
                       note="Revenue is net of discounts, refunds and tax. Gross profit = revenue - cost of goods sold. "
-                           "Net operating profit = gross profit - expenses. Money collected from customers is not profit.")
+                           "Net operating profit = gross profit - expenses. Sales costs include recorded packaging. "
+                           "Do not enter posted losses again as expenses."
+                           + (f" Incomplete totals. {missing} losses lack cost." if missing else ""))
 
 
 REPORTS = [
@@ -541,7 +612,7 @@ REPORTS = [
               "Compare category totals and shares of spending.", expenses_by_category,
               perms_any=("accounts.view_financial_reports",)),
     ReportDef("profit-and-loss", "Profit and loss", "Financial", "fa-sack-dollar", "Operating results, menu profitability and ingredient usage.", profit_and_loss,
-              options=(("breakdown", "View", (("summary", "Operating results"), ("menu", "Menu profitability"),
+              options=(("breakdown", "View", (("summary", "Operating results"), ("products", "Product profitability"), ("menu", "Menu profitability"),
                                                ("ingredients", "Ingredient usage"))),),
               perms_any=("accounts.view_financial_reports",)),
 ]

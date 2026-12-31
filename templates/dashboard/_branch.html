@@ -9,7 +9,13 @@
   {% for tool in store_links %}{% if tool.href == pos_url %}
     <a class="btn btn-success mb-3" href="{{ tool.href }}"><i class="fa-solid fa-cash-register me-2"></i>Open POS</a>
   {% endif %}{% endfor %}
-  {% if incomplete %}<p class="alert alert-warning">Incomplete results. Check expense categories for this branch.</p>{% endif %}
+  {% if incomplete %}<p class="alert alert-warning">Incomplete results. Check expense categories and missing stock loss costs for this branch.</p>{% endif %}
+  {% if today_loss or loss_missing %}
+  <div class="alert alert-warning">Posted losses today · {{ branch_currency }}{{ today_loss|floatformat:2 }}
+    {% if loss_missing %} · {{ loss_missing }} missing costs{% endif %}
+    <a class="alert-link" href="{% url 'reports:report' 'profit-and-loss' %}?breakdown=products&amp;from={{ dashboard_date|date:'Y-m-d' }}&amp;to={{ dashboard_date|date:'Y-m-d' }}">Review products</a>
+  </div>
+  {% endif %}
   {% if owner_metrics %}
   <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-2 mb-3">
     {% for name, amount in owner_metrics %}<div class="col"><div class="card card-body h-100">

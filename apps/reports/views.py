@@ -192,7 +192,7 @@ def report_view(request, slug):
         data = ReportData(MOVEMENT_HEADERS, movement_values(paging["page_obj"].object_list))
     else:
         data = report.func(scope, start, end, params)
-    menu_report = slug == PROFIT and params.get("breakdown") in {"menu", "ingredients"}
+    menu_report = slug == PROFIT and params.get("breakdown") in {"menu", "ingredients", "products"}
     warning = ""
     if not menu_report and scope.business_id is not None and (slug in EXPENSE_SLUGS or slug == PROFIT):
         from apps.expenses.models import Expense
