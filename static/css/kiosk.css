@@ -78,8 +78,14 @@ body.portrait nav { position:sticky; top:0; background:var(--bg); padding-block:
 }
 header div { min-width:0; overflow-wrap:anywhere }
 header button { flex-shrink:0 }
-.availability { display:block; width:fit-content; padding:.2rem .55rem; border-radius:.6rem; font-weight:700; background:#d5f6e8; color:#08523d }
+.availability { display:block; width:fit-content; padding:.2rem .55rem; border-radius:.6rem; font-weight:650; letter-spacing:normal; background:#d5f6e8; color:#08523d }
 .availability.unavailable { background:#ffe1df; color:#8a1c19 }
+#lines .availability:not(.unavailable) { display:none }
+#lines .availability { margin-top:.65rem }
+@media (prefers-color-scheme:dark) {
+  .availability { background:#173d34; color:#a3efd2 }
+  .availability.unavailable { background:#50282f; color:#ffc5c5 }
+}
 #tiles button:disabled { opacity:1 }
 #tiles button:disabled :is(img,span) { filter:grayscale(1); opacity:.6 }
 #stockNotice:empty { display:none }

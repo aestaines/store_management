@@ -721,6 +721,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             for width, height, mode in ((390, 800, "display"), (1024, 800, "manual"),
                                         (1080, 1920, "auto"), (820, 1180, "silent")):
                 with self.traced_page(browser, "kiosk", width, height) as page:
+                    page.emulate_media(color_scheme="dark" if mode in ("display", "manual") else "light")
                     url = self.live_server_url + reverse("sales:kiosk")
                     result = {"reference": "12345678", "qr": order_qr("12345678"), "dining": "here", "time": "2026-12-30 09:30",
                               "preferences": {"printing": mode, "paper": 58, "copies": 2, "reprint": True},
@@ -758,15 +759,18 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     expect(page.locator("#total")).to_contain_text("190.00")
                     self.assertLessEqual(page.evaluate("document.body.scrollWidth"), width)
                     expect(page.locator("#tiles .availability")).to_have_text("Sold out")
+                    expect(page.locator("#lines .availability")).to_be_hidden()
                     expect(page.locator("#tiles button")).to_be_disabled()
                     expect(page.get_by_role("button", name="Add one Iced latte")).to_be_disabled()
                     supply = 1
                     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                    expect(page.locator("#lines .availability")).to_be_visible()
                     expect(page.locator("#lines .availability")).to_have_text("Reduce quantity")
                     expect(page.locator("#send")).to_be_disabled()
                     supply = 2
                     page.get_by_role("button", name="Remove one Iced latte").click()
                     expect(page.locator("#tiles .availability")).to_have_text("Up to 1 left")
+                    expect(page.locator("#lines .availability")).to_be_hidden()
                     page.get_by_role("button", name="Add one Iced latte").click()
                     with page.expect_request(lambda r: r.method == "POST" and r.url == url) as submitted:
                         page.locator("#send").click()

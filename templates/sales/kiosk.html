@@ -1,7 +1,7 @@
 {% load static %}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Order here · {{ store.name|default:"AESBizNiz" }}</title>
-<link rel="stylesheet" href="{% static 'css/kiosk.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'css/kiosk.css' %}?v=4">
 {% if pair or paused %}<meta http-equiv="refresh" content="8">{% endif %}</head>
 <body>
 {% if paused %}
@@ -30,5 +30,5 @@
 <section id="paper" aria-hidden="true"></section>
 <p id="testStatus" role="status" hidden></p>
 {{ preferences|json_script:"device-settings" }}
-{{ menu|json_script:"menu-data" }}<script src="{% static 'js/kiosk.js' %}?v=5"></script>
+{{ menu|json_script:"menu-data" }}<script src="{% static 'js/kiosk.js' %}?v=6"></script>
 {% endif %}</body></html>

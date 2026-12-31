@@ -182,9 +182,8 @@
             const inCart = label.closest('article');
             label.control.disabled = label.limit || left === 0;
             label.classList.toggle('unavailable', short || (!inCart && left === 0));
-            if (short && inCart) label.textContent = 'Reduce quantity';
+            if (inCart) label.textContent = short ? 'Reduce quantity' : '';
             else if (left === null) label.textContent = choose ? 'Choose options' : 'Available';
-            else if (inCart) label.textContent = left + ' more available';
             else if (!left) label.textContent = label.closest('dialog') ? 'Unavailable · change options' : 'Sold out';
             else label.textContent = (label.configurable ? 'Up to ' : '') + left + ' left';
           });
