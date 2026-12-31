@@ -124,17 +124,53 @@ def checked(items, warehouse):
     return lines
 
 
+def order_qr(reference):
+    # Version 1, medium error correction. Encode only the public numeric reference.
+    from reportlab.graphics.barcode.qrencoder import QRCode, QRErrorCorrectLevel
+    qr = QRCode(1, QRErrorCorrectLevel.M)
+    qr.addData(reference)
+    qr.make()
+    return "".join(f"M{x} {y}h1v1h-1z" for y in range(21) for x in range(21) if qr.isDark(y, x))
+
+
+def open_orders(warehouse):
+    return KioskOrder.objects.filter(device__warehouse=warehouse, sale=None,
+                                     created_at__gte=timezone.now() - timedelta(hours=2))
+
+
+def claimed(order, now):
+    return bool(order.claim_terminal_id and order.claim_until and order.claim_until > now)
+
+
+def verify_claim(order, data, terminal, lease_token):
+    if (not claimed(order, timezone.now()) or not terminal or order.claim_terminal_id != terminal.pk
+            or str(order.claim_lease) != str(lease_token) or str(order.claim_token) != data.get("kiosk_claim")):
+        raise SaleError("Order claim unavailable. Clear the cart and reload the order before payment.")
+
+
+def queue(warehouse):
+    now = timezone.now()
+    rows = []
+    for order in open_orders(warehouse).select_related("device", "claim_terminal").order_by("created_at", "pk"):
+        rows.append(dict(reference=order.reference, dining=order.dining, total=order.slip.get("total"),
+                         device=order.device.name or str(order.device_id)[:8],
+                         minutes=int((now - order.created_at).total_seconds() // 60),
+                         terminal=order.claim_terminal.code if claimed(order, now) else None))
+    return JsonResponse({"orders": rows})
+
+
 def pending(reference, warehouse, lock=False):
-    orders = KioskOrder.objects.select_for_update() if lock else KioskOrder.objects
-    order = orders.filter(reference=str(reference), device__warehouse=warehouse, sale=None,
-                          created_at__gte=timezone.now() - timedelta(hours=2)).first()
+    orders = open_orders(warehouse)
+    if lock:
+        orders = orders.select_for_update()
+    order = orders.filter(reference=str(reference)).first()
     if not order:
         raise SaleError("Order not found, already paid or expired. Check the number and branch.")
     return order
 
 
 def cashier(request, data, warehouse):
-    from .views import get_owned_terminal, variant_json
+    from .views import get_owned_terminal
     if not hasattr(request, "pos_revision") or not store_pos.permitted(
             request.user, request.shift_workspace, (store_pos.OPEN, store_pos.CHECKOUT)):
         raise PermissionDenied
@@ -150,15 +186,40 @@ def cashier(request, data, warehouse):
                 expires_at=timezone.now() + timedelta(hours=12)):
             raise SaleError("Invalid or expired pairing code.")
         return JsonResponse({"ok": True})
-    order = pending(value, warehouse)
+    if data["kiosk"] == "queue":
+        return queue(warehouse)
+    return handle_claim(data, value, warehouse, terminal, request.session["pos_terminal_token"])
+
+
+@transaction.atomic
+def handle_claim(data, value, warehouse, terminal, lease_token):
+    from .views import variant_json
+    order = pending(value, warehouse, lock=True)
+    now = timezone.now()
+    action = data["kiosk"]
+    if action in ("release", "renew"):
+        verify_claim(order, data, terminal, lease_token)
+        if action == "release":
+            order.claim_terminal = order.claim_until = order.claim_token = order.claim_lease = None
+        else:
+            order.claim_until = now + timedelta(minutes=2)
+        order.save(update_fields=["claim_terminal", "claim_until", "claim_token", "claim_lease"])
+        return JsonResponse({"ok": True})
+    if claimed(order, now) and (order.claim_terminal_id != terminal.pk or str(order.claim_lease) != str(lease_token)):
+        raise SaleError(f"Order already being processed at POS {order.claim_terminal.code}.")
+    order.claim_terminal = terminal
+    order.claim_token = uuid.uuid4()
+    order.claim_lease = lease_token
+    order.claim_until = now + timedelta(minutes=2)
+    order.save(update_fields=["claim_terminal", "claim_until", "claim_token", "claim_lease"])
     lines = checked(order.items, warehouse)
-    return JsonResponse({"ok": True, "reference": order.reference, "dining": order.dining,
+    return JsonResponse({"ok": True, "claim": str(order.claim_token), "reference": order.reference, "dining": order.dining,
                          "items": [dict(variant_json(line["variant"], warehouse.store, warehouse,
                                                      show_wholesale_price=False),
                                         quantity=line["quantity"], selection=line["selection"]) for line in lines]})
 
 
-def checkout_order(data, lines, warehouse, price_type, hold_id, *, lock=True):
+def checkout_order(data, lines, warehouse, price_type, hold_id, *, lock=True, terminal=None, lease_token=None):
     dining = data.get("dining", "")
     reference = data.get("kiosk_reference")
     if not dining and not reference:
@@ -168,6 +229,8 @@ def checkout_order(data, lines, warehouse, price_type, hold_id, *, lock=True):
     if not reference:
         return dining, None
     order = pending(reference, warehouse, lock=lock)
+    if lock:
+        verify_claim(order, data, terminal, lease_token)
     original = checked(order.items, warehouse)
     def signature(rows):
         return [(r["variant"].pk, r["quantity"], r.get("selection")) for r in rows]
@@ -296,7 +359,8 @@ def screen(request):
             warehouse=warehouse, reference_type="kiosk", reference_id=str(order.pk)).first()
         until = (timezone.localtime(reservation.created_at + timedelta(minutes=StockReservation.KIOSK_MINUTES))
                  .strftime("%H:%M") if reservation else None)
-        return JsonResponse({"reference": order.reference, "dining": order.dining, "slip": order.slip,
+        return JsonResponse({"reference": order.reference, "qr": order_qr(order.reference),
+                             "dining": order.dining, "slip": order.slip,
                              "reserved_until": until,
                              "time": timezone.localtime(order.created_at).strftime("%Y-%m-%d %H:%M"),
                              "preferences": preferences(device)})

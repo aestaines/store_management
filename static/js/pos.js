@@ -924,11 +924,125 @@
   let cart = [];
   let kioskReference = '';
   const kioskDialog = $('kioskDialog');
+  let kioskClaim = null;
+  let lastInteraction = 0;
+  function dropClaim(reference, token) {
+    if (token) post(cfg.urls.preview, {kiosk:'release', code:reference, kiosk_claim:token}).catch(() => {});
+  }
   if ($('kioskOpen')) {
+    const list = $('kioskQueue'), codeInput = $('kioskCode');
+    const video = $('kioskVideo'), camera = $('kioskCamera');
+    let refreshing = false, renewing = false, cameraRun = 0;
+    function stopCamera() {
+      cameraRun++;
+      video.srcObject?.getTracks().forEach(track => track.stop());
+      video.srcObject = null;
+      video.hidden = true;
+      camera.textContent = 'Scan with camera';
+    }
+    function loadCode(code) {
+      codeInput.value = code;
+      $('kioskForm').requestSubmit($('kioskForm').querySelector('[value=load]'));
+    }
+    if (window.BarcodeDetector && navigator.mediaDevices?.getUserMedia) {
+      BarcodeDetector.getSupportedFormats().then(formats => {
+        camera.hidden = !formats.includes('qr_code');
+      }).catch(() => {});
+      camera.onclick = async () => {
+        if (!video.hidden) return stopCamera();
+        const run = ++cameraRun;
+        try {
+          const detector = new BarcodeDetector({formats:['qr_code']});
+          const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+          if (run !== cameraRun) return stream.getTracks().forEach(t => t.stop());
+          video.srcObject = stream;
+          video.hidden = false;
+          camera.textContent = 'Stop camera';
+          await video.play();
+          while (run === cameraRun) {
+            const codes = await detector.detect(video);
+            if (run !== cameraRun) return;
+            const found = codes.find(c => /^\d{8}$/.test(c.rawValue));
+            if (found) {
+              stopCamera();
+              loadCode(found.rawValue);
+              return;
+            }
+            await new Promise(resolve => setTimeout(resolve, 220));
+          }
+        } catch {
+          if (run !== cameraRun) return;
+          stopCamera();
+          $('kioskMessage').textContent = 'Camera unavailable. Enter the eight-digit order number.';
+        }
+      };
+    }
+    kioskDialog.addEventListener('close', stopCamera);
+    function drawQueue(orders) {
+      const rows = orders.map(order => {
+        const row = document.createElement('div');
+        row.className = 'border rounded p-2 d-flex align-items-center flex-wrap gap-2';
+        const text = document.createElement('div');
+        text.className = 'flex-grow-1';
+        const title = document.createElement('strong');
+        title.textContent = '#' + order.reference + ' · ' + order.device;
+        const details = document.createElement('div');
+        details.className = 'small text-body-secondary';
+        details.textContent = [order.dining === 'here' ? 'Dine-in' : 'Takeout',
+          'Est. ' + money(Number(order.total)), order.minutes + ' min'].join(' · ');
+        text.append(title, details);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.keepLabel = 'true';
+        button.disabled = !!order.terminal && order.terminal !== activeTerminal.code;
+        button.className = button.disabled ? 'btn btn-outline-secondary' : 'btn btn-primary';
+        button.textContent = button.disabled ? 'At POS ' + order.terminal : order.terminal ? 'Resume' : 'Load';
+        button.setAttribute('aria-label', button.textContent + ' order ' + order.reference);
+        button.onclick = () => loadCode(order.reference);
+        row.append(text, button);
+        return row;
+      });
+      list.replaceChildren(...(rows.length ? rows : ['No unpaid kiosk orders.']));
+    }
+    async function refreshQueue() {
+      if (refreshing || document.hidden || !activeTerminal || shiftBlocked()) return;
+      const terminal = activeTerminal;
+      refreshing = true;
+      try {
+        const response = await post(cfg.urls.preview, {kiosk:'queue'});
+        if (terminal !== activeTerminal) return;
+        const orders = response.data.orders;
+        if (!response.ok || !Array.isArray(orders)) throw Error();
+        $('kioskCount').textContent = orders.length;
+        $('kioskCount').hidden = !orders.length;
+        if (kioskDialog.open && !list.contains(document.activeElement)) drawQueue(orders);
+      } catch {
+        $('kioskCount').hidden = true;
+        list.textContent = 'Queue unavailable. Retrying…';
+      } finally { refreshing = false; }
+    }
+    setInterval(refreshQueue, 10000);
+    for (const event of ['keydown', 'pointerdown']) {
+      document.addEventListener(event, () => { lastInteraction = Date.now(); });
+    }
+    setInterval(async () => {
+      if (!kioskClaim || renewing || !activeTerminal || shiftBlocked() || document.hidden ||
+          Date.now() - lastInteraction > 90000) return;
+      const token = kioskClaim;
+      renewing = true;
+      try {
+        const result = await post(cfg.urls.preview, {kiosk:'renew', code:kioskReference, kiosk_claim:token});
+        if (!result.ok && token === kioskClaim) showError(result.data.error || 'Check kiosk order ownership.');
+      } catch {
+        if (token === kioskClaim) showError('Could not renew kiosk order. Check your connection.');
+      } finally { renewing = false; }
+    }, 30000);
     $('kioskOpen').onclick = () => {
       $('kioskCode').value = '';
       $('kioskMessage').textContent = '';
+      list.textContent = 'Loading orders…';
       kioskDialog.showModal();
+      refreshQueue();
       $('kioskCode').focus();
     };
     $('kioskCancel').onclick = () => kioskDialog.close();
@@ -955,11 +1069,16 @@
           $('kioskCode').value = '';
           return;
         }
-        if (cart.length || !activeTerminal || !kioskDialog.open) return;
+        if (cart.length || !activeTerminal || !kioskDialog.open) {
+          dropClaim(result.data.reference, result.data.claim);
+          return;
+        }
         const items = result.data.items.map(item => normalise(item, item.quantity));
         resetCart();
         cart = items;
         kioskReference = result.data.reference;
+        kioskClaim = result.data.claim;
+        lastInteraction = Date.now();
         $('dining').value = result.data.dining;
         $('priceType').value = 'retail';
         kioskDialog.close();
@@ -1890,7 +2009,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
 
   // --------------------------------------------------------------- actions
   function payload() {
-    return { key: key, dining: $('dining').value, kiosk_reference: kioskReference, hold_id: holdId, hold_version: cfg.initial.hold_version, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
+    return { key: key, dining: $('dining').value, kiosk_reference: kioskReference, kiosk_claim: kioskClaim, hold_id: holdId, hold_version: cfg.initial.hold_version, customer_id: customer ? customer.id : null, price_type: $('priceType').value,
              discount_type: $('discType').value, discount_value: $('discValue').value || 0, label: $('holdLabel').value,
              items: cart.map(cartLine),
              payments: pays
@@ -2023,6 +2142,8 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   function showError(msg) { const el = $('posError'); el.textContent = msg; el.classList.toggle('d-none', !msg); }
 
   function resetCart() {
+    dropClaim(kioskReference, kioskClaim);
+    kioskClaim = null;
     kioskReference = '';
     $('dining').value = '';
     cart = []; customer = null;
@@ -2169,6 +2290,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     $('priceType').value = 'retail';
     $('discType').value = 'percent';
     cfg.initial = {items: []};
+    kioskClaim = null;
     resetCart();
     if (!$("touchMenu").hidden) loadMenu(1);
     setCheckoutOpen(false);
@@ -2344,7 +2466,8 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     const button = $('saleToggle');
     // Keep the order visible on narrow checkout screens and barcode-only sales.
     const narrowCheckout = workspace.classList.contains('mobile-cart-view') && matchMedia('(max-width: 767.98px)').matches;
-    button.hidden = $('touchMenu').hidden || narrowCheckout;
+    const reviewingKiosk = kioskReference && workspace.classList.contains('mobile-cart-view');
+    button.hidden = $('touchMenu').hidden || narrowCheckout || !!reviewingKiosk;
     const minimized = minimizeSale && !button.hidden;
     workspace.classList.toggle('sale-minimized', minimized);
     $('saleItems').hidden = minimized;

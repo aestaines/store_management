@@ -1,5 +1,21 @@
 (() => {
   const $ = id => document.getElementById(id);
+  function orderQr(result, size) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '-4 -4 29 29');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.style.cssText = 'display:block;margin:0 auto;width:' + size + ';height:' + size;
+    const background = document.createElementNS(ns, 'rect');
+    for (const [key, value] of Object.entries({x:-4, y:-4, width:29, height:29, fill:'white'})) {
+      background.setAttribute(key, value);
+    }
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', result.qr);
+    path.setAttribute('fill', 'black');
+    svg.append(background, path);
+    return svg;
+  }
   const menu = JSON.parse($('menu-data').textContent);
   const money = cents => $('shop').dataset.currency + (cents / 100).toFixed(2);
   const cents = price => Math.round(Number(price) * 100);
@@ -46,6 +62,7 @@
         if (result) {
           node(slip, 'b', 'ORDER NUMBER');
           node(slip, 'h2', result.reference);
+          if (result.qr) slip.append(orderQr(result, '26mm'));
           node(slip, 'b', result.dining === 'here' ? 'DINE-IN' : 'TAKEOUT');
           node(slip, 'span', result.time);
           for (const item of result.slip.lines) {
@@ -337,6 +354,7 @@
         return;
       }
       $('reference').textContent = result.reference;
+      $('orderQr').replaceChildren(...(result.qr ? [orderQr(result, '174px')] : []));
       $('reservation').textContent = result.reserved_until
         ? 'Ingredients held until ' + result.reserved_until + '. After that, availability may change.' : '';
       $('shop').hidden = true;

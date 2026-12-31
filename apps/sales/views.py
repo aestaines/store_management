@@ -506,7 +506,7 @@ def api_preview(request):
         if warehouse is None:
             raise SaleError("No sales location is set up.")
 
-        if data.get("kiosk") in ("pair", "load"):
+        if data.get("kiosk") in ("pair", "load", "queue", "renew", "release"):
             from .kiosk import cashier
             return cashier(request, data, warehouse)
 

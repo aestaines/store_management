@@ -135,7 +135,7 @@
             </button>
             <button id="menuToggle" class="btn btn-sm btn-outline-primary" type="button" title="Featured menu" aria-label="Featured menu" aria-pressed="false" aria-controls="touchMenu"><i class="fa-solid fa-table-cells-large"></i></button>
             {% if config.workspaceRevision and config.canCheckout %}
-            <button id="kioskOpen" data-caption="Kiosk" class="btn btn-sm btn-outline-primary" type="button" title="Kiosk orders and pairing" aria-label="Kiosk orders and pairing"><i class="fa-solid fa-tablet-screen-button"></i></button>
+            <button id="kioskOpen" style="position:relative;overflow:visible" data-caption="Kiosk" class="btn btn-sm btn-outline-primary" type="button" title="Kiosk orders and pairing" aria-label="Kiosk orders and pairing"><i class="fa-solid fa-tablet-screen-button"></i><span id="kioskCount" style="position:absolute;right:-5px;top:-6px;font-size:10px" class="badge text-bg-warning" hidden></span></button>
             {% endif %}
           </span>
         </div>
@@ -362,19 +362,23 @@
     <div role="alert" class="text-danger small mt-2" id="shiftError"></div>
   </div>
 </dialog>
-<dialog id="kioskDialog" class="rounded-4 border bg-body text-body p-4" style="width:min(92vw,430px)">
+<dialog id="kioskDialog" class="rounded-4 border bg-body text-body p-3 p-md-4" style="width:min(96vw,640px);max-height:92dvh">
   <form id="kioskForm">
     <div class="d-flex align-items-center justify-content-between mb-3">
       <h2 class="h5 mb-0">Kiosk orders</h2>
       <button type="button" id="kioskCancel" aria-label="Close" class="btn-close"></button>
     </div>
     <label for="kioskCode" class="form-label">Customer order number or device code</label>
-    <input id="kioskCode" required maxlength="8" autocomplete="off" class="form-control text-uppercase mb-2">
+    <input placeholder="Scan QR or type a number" id="kioskCode" required maxlength="8" autocomplete="off" class="form-control text-uppercase mb-2">
     <button class="btn btn-primary w-100" type="submit" value="load" data-keep-label>Load order</button>
-    <hr>
-    <p class="small">On the store kiosk, open <strong>{{ request.get_host }}{% url 'sales:kiosk' %}</strong> in a signed-out browser. Enter the code displayed on that device above.</p>
-    <button class="btn btn-outline-secondary" type="submit" value="pair" data-keep-label>Pair device</button>
+    <button type="button" id="kioskCamera" class="btn btn-outline-secondary mt-2" hidden>Scan with camera</button>
+    <video id="kioskVideo" muted playsinline class="w-100" style="max-height:200px" hidden></video>
     <p id="kioskMessage" role="status" class="mt-2"></p>
+    <h3 class="h6">Awaiting payment</h3>
+    <div id="kioskQueue" class="vstack gap-2 mb-3" style="max-height:38dvh;overflow:auto"></div>
+    <details><summary>Pair a kiosk</summary>
+    <p class="small">On the store kiosk, open <strong>{{ request.get_host }}{% url 'sales:kiosk' %}</strong> in a signed-out browser. Enter the code displayed on that device above.</p>
+    <button class="btn btn-outline-secondary" type="submit" value="pair" data-keep-label>Pair device</button></details>
   </form>
 </dialog>
 {{ config|json_script:"pos-config" }}
@@ -382,5 +386,5 @@
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=2"></script>
 <script src="{% static 'js/print-agent.js' %}?v=2"></script>
-<script src="{% static 'js/pos.js' %}?v=59"></script>
+<script src="{% static 'js/pos.js' %}?v=60"></script>
 {% endblock %}

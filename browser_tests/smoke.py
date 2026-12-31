@@ -708,6 +708,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             browser.close()
 
     def test_kiosk_featured_menu(self):
+        from apps.sales.kiosk import order_qr
         from django.template.loader import render_to_string
         root = Path(settings.BASE_DIR)
         menu = [{"name": "Iced latte", "price": "80", "category": "Coffee", "id": 1, "made_to_order": True,
@@ -721,7 +722,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                                         (1080, 1920, "auto"), (820, 1180, "silent")):
                 with self.traced_page(browser, "kiosk", width, height) as page:
                     url = self.live_server_url + reverse("sales:kiosk")
-                    result = {"reference": "12345678", "dining": "here", "time": "2026-12-30 09:30",
+                    result = {"reference": "12345678", "qr": order_qr("12345678"), "dining": "here", "time": "2026-12-30 09:30",
                               "preferences": {"printing": mode, "paper": 58, "copies": 2, "reprint": True},
                               "slip": {"total": "190.00", "lines": [{"qty": 2, "name": "Iced latte",
                                         "details": "Large", "total": "190.00"}]}}
@@ -771,6 +772,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         page.locator("#send").click()
                     self.assertEqual(submitted.value.post_data_json["items"][0]["selection"]["picks"], [[0]])
                     expect(page.locator("#reference")).to_have_text("12345678")
+                    expect(page.locator("#orderQr svg")).to_be_visible()
                     button = page.locator("#printSlip")
                     self.assertEqual(page.evaluate("window.calls"), int(mode in ("auto", "silent")))
                     if mode == "display":
@@ -786,6 +788,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     page.emulate_media(media="print")
                     expect(page.locator("#success")).to_be_hidden()
                     expect(page.locator("#paper section")).to_have_count(2)
+                    expect(page.locator("#paper section svg")).to_have_count(2)
                     expect(page.locator("#paper section").first).to_contain_text("PAYMENT PENDING")
                     expect(page.locator("#paper section").first).to_contain_text("190.00")
                     expect(page.locator("#paper section").first).to_be_visible()
@@ -842,7 +845,11 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         }
                         if (url === 'preview') {
                             const body = JSON.parse(options.body);
-                            if (body.kiosk === 'load') data = {ok:true,reference:'12345678',dining:'away',
+                            if (body.kiosk === 'queue') data = {orders:[
+                                {reference:'87654321',device:'Door',terminal:'POS99',dining:'here',total:30,minutes:3},
+                                {reference:'12345678',device:'Lobby',terminal:null,dining:'away',total:150,minutes:2}]};
+                            if (body.kiosk === 'release') window.released = body.kiosk_claim;
+                            if (body.kiosk === 'load') data = {ok:true,claim:'token',reference:'12345678',dining:'away',
                                 items:[{id:3,name:'Mocha',price:75,unit:'cup',quantity:2,featured:true,made_to_order:true}]};
                             if (body.servings) data.servings = body.servings.map(({selection}) => ({
                                 left:selection?.picks[1]?.length ? 2 : selection?.picks[0]?.[0] === 1 ? 0 : 5,
@@ -855,13 +862,21 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 for name in ("app.js", "receipt-printer.js", "pos.js"):
                     page.add_script_tag(path=str(root / "static/js" / name))
                 page.locator("#kioskOpen").click()
-                page.locator("#kioskCode").fill("12345678")
-                page.locator("#kioskForm [value=load]").click()
+                expect(page.locator("#kioskCount")).to_have_text("2")
+                expect(page.locator("#kioskQueue button").first).to_be_disabled()
+                page.get_by_role("button", name="Load order 12345678").click()
                 expect(page.locator("#dining")).to_have_value("away")
                 expect(page.locator("#dining")).to_be_disabled()
                 expect(page.locator("#cartBody")).to_contain_text("Mocha")
                 expect(page.locator("#cartBody input")).to_be_disabled()
                 page.evaluate("window.aesConfirm = async () => true")
+                page.locator("#clearBtn").click()
+                expect(page.locator("#diningBox")).to_be_hidden()
+                page.wait_for_function("window.released === 'token'")
+                page.locator("#kioskOpen").click()
+                page.locator("#kioskCode").fill("12345678")
+                page.locator("#kioskCode").press("Enter")
+                expect(page.locator("#cartBody")).to_contain_text("Mocha")
                 page.locator("#clearBtn").click()
                 expect(page.locator("#diningBox")).to_be_hidden()
                 toggle = page.locator("#saleToggle")
@@ -945,7 +960,11 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     self.assertGreater(page.locator("#menuTiles").evaluate("el => el.clientHeight"), height)
                     page.locator("#mobileCartToggle").click()
                     expect(page.locator("#chargeBtn")).to_be_visible()
-                    expect(page.locator("#saleItems")).to_be_visible()
+                    # Wide screens preserve the minimized panel for ordinary sales.
+                    if width < 768:
+                        expect(page.locator("#saleItems")).to_be_visible()
+                    else:
+                        expect(page.locator("#saleItems")).to_be_hidden()
                     difference = page.locator(".pos-action-grid").evaluate(
                         "el => el.clientWidth - el.querySelector('#chargeBtn').offsetWidth")
                     self.assertAlmostEqual(difference, 0, delta=2)

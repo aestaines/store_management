@@ -1041,7 +1041,8 @@ class StorePosTests(TestCase):
         self.assertEqual(available().json()["counts"][0]["left"], 10)
         ref = reserve(1, str(uuid4())).json()["reference"]
         self.assertEqual(available().json()["counts"][0]["left"], 9)
-        sale = dict(self.data, dining="away", kiosk_reference=ref)
+        claim = self.post("preview", dict(kiosk="load", code=ref)).json()["claim"]
+        sale = dict(self.data, dining="away", kiosk_reference=ref, kiosk_claim=claim)
         preview = self.post("preview", dict(sale, servings=[{"id": self.variant.pk}]))
         self.assertEqual(preview.json()["servings"][0]["left"], 9)
         self.assertEqual(self.post("checkout", dict(sale, payments=[])).status_code, 400)
@@ -1215,6 +1216,37 @@ class StorePosTests(TestCase):
         self.assertEqual(self.post("preview", dict(kiosk="pair", code=pair)).status_code, 200)
         self.assertEqual(guest.get(url).context["preferences"]["name"], "Front counter")
 
+    def test_five_kiosks_share_three_tills(self):
+        from django.test import Client
+        from apps.sales.kiosk import handle_claim
+        from apps.sales.services import SaleError
+
+        self.allow("checkout")
+        self.held_access("hold", "resume")
+        product = self.variant.product
+        product.featured = product.made_to_order = True
+        product.save()
+        url = reverse("sales:kiosk")
+        references = []
+        for _ in range(5):
+            guest = Client()
+            pair = guest.get(url).context["pair"]
+            self.assertEqual(self.post("preview", dict(kiosk="pair", code=pair)).status_code, 200)
+            data = dict(key=str(uuid4()), dining="here", items=self.data["items"])
+            order = guest.post(url, data, content_type="application/json")
+            references.append(order.json()["reference"])
+        self.assertEqual(len(set(references)), 5)
+        tills = [self.terminal] + [POSTerminal.objects.create(
+            store=self.branch, code=code, name="Till " + code) for code in ("03", "04")]
+        for i, terminal in enumerate(tills):
+            handle_claim({"kiosk": "load"}, references[i], self.warehouse, terminal, uuid4())
+        rows = self.post("preview", {"kiosk": "queue"}).json()["orders"]
+        self.assertEqual([row["terminal"] for row in rows], ["01", "03", "04", None, None])
+        with self.assertRaises(SaleError):
+            handle_claim({"kiosk": "load"}, references[0], self.warehouse, tills[2], uuid4())
+        with self.assertRaises(SaleError):
+            handle_claim({"kiosk": "load"}, references[-1], self.sibling_warehouse, self.other_till, uuid4())
+
     def test_kiosk_pair_submit_retrieve_pay_once(self):
         from django.test import Client
         from apps.sales.models import KitchenTicket, KioskOrder
@@ -1245,8 +1277,41 @@ class StorePosTests(TestCase):
         self.assertEqual(submit().json()["reference"], ref)
         self.assertFalse(Sale.objects.exists())
         self.assertFalse(KitchenTicket.objects.exists())
-        self.assertEqual(self.post("preview", dict(kiosk="load", code=ref)).json()["dining"], "away")
-        sale = dict(self.data, dining="away", kiosk_reference=ref)
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.sales.kiosk import handle_claim, open_orders
+        from apps.sales.services import SaleError
+        self.assertTrue(result["qr"].startswith("M"))
+        self.assertFalse(open_orders(self.sibling_warehouse).exists())
+        second = POSTerminal.objects.create(store=self.branch, code="03", name="Other till")
+        lease = uuid4()
+        def other(action, claim=None):
+            return handle_claim(dict(kiosk=action, kiosk_claim=claim), ref, self.warehouse, second, lease)
+
+        def queue():
+            return self.post("preview", {"kiosk": "queue"}).json()["orders"]
+
+        self.assertEqual(queue()[0]["reference"], ref)
+        self.assertIsNone(queue()[0]["terminal"])
+        other("load")
+        self.assertEqual(queue()[0]["terminal"], second.code)
+        self.assertEqual(self.post("preview", dict(kiosk="load", code=ref)).status_code, 400)
+        self.assertEqual(self.post("checkout", dict(self.data, dining="away", kiosk_reference=ref)).status_code, 400)
+        KioskOrder.objects.update(claim_until=timezone.now()-timedelta(seconds=1))
+        load = self.post("preview", dict(kiosk="load", code=ref)).json()
+        self.assertEqual(load["dining"], "away")
+        token = load["claim"]
+        with self.assertRaises(SaleError):
+            other("load")
+        with self.assertRaises(SaleError):
+            other("release", token)
+        for action in ("renew", "release"):
+            response = self.post("preview", dict(kiosk=action, code=ref, kiosk_claim=token))
+            self.assertEqual(response.status_code, 200)
+        self.assertIsNone(queue()[0]["terminal"])
+        claim = self.post("preview", dict(kiosk="load", code=ref)).json()["claim"]
+        sale = dict(self.data, dining="away", kiosk_reference=ref, kiosk_claim=claim)
+        self.assertEqual(self.post("checkout", dict(sale, kiosk_claim=token)).status_code, 400)
         self.assertEqual(self.post("checkout", dict(sale, dining="here")).status_code, 400)
         self.assertEqual(self.post("checkout", dict(sale, payments=[])).status_code, 400)
         self.assertIsNone(KioskOrder.objects.get().sale_id)
@@ -1255,6 +1320,7 @@ class StorePosTests(TestCase):
         self.assertEqual(self.post("checkout", dict(sale, key=str(uuid4()))).status_code, 400)
         self.assertEqual(KitchenTicket.objects.get().sale.dining, "away")
         self.assertEqual(KioskOrder.objects.get().sale, Sale.objects.get())
+        self.assertEqual(queue(), [])
 
     def test_kitchen_paid_order(self):
         from apps.sales.models import KitchenTicket

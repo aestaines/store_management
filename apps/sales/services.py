@@ -648,7 +648,8 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         return existing, False
     from .kiosk import checkout_order
     dining, kiosk_order = checkout_order(
-        getattr(request, "dining_request", {}), lines, warehouse, price_type, hold_id)
+        getattr(request, "dining_request", {}), lines, warehouse, price_type, hold_id,
+        terminal=terminal, lease_token=terminal_token)
     if warehouse.store_id != store.pk or not warehouse.is_active:
         raise SaleError("This sales location is not available.")
     
@@ -825,7 +826,8 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
                  message=f"Sale {sale.number} completed ({sale.total:,.2f})")
     if kiosk_order:
         kiosk_order.sale = sale
-        kiosk_order.save(update_fields=["sale"])
+        kiosk_order.claim_terminal = kiosk_order.claim_lease = kiosk_order.claim_token = kiosk_order.claim_until = None
+        kiosk_order.save(update_fields=["sale", "claim_terminal", "claim_lease", "claim_token", "claim_until"])
     if any(p["product"].made_to_order for p in prepared):
         KitchenTicket.objects.create(sale=sale)
     return sale, True

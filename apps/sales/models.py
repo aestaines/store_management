@@ -895,6 +895,11 @@ class KioskDevice(models.Model):
 
 
 class KioskOrder(models.Model):
+    claim_terminal = models.ForeignKey("stores.POSTerminal", null=True, on_delete=models.SET_NULL)
+    claim_token = models.UUIDField(null=True)
+    claim_lease = models.UUIDField(null=True)
+    claim_until = models.DateTimeField(null=True)
+
     slip = models.JSONField(default=dict)
     device = models.ForeignKey(KioskDevice, on_delete=models.PROTECT)
     reference = models.CharField(max_length=10, unique=True)
@@ -905,4 +910,5 @@ class KioskOrder(models.Model):
     sale = models.OneToOneField(Sale, null=True, on_delete=models.PROTECT)
 
     class Meta:
+        indexes = [models.Index(fields=["sale", "created_at"], name="kiosk_pending_time")]
         constraints = [models.UniqueConstraint(fields=["device", "request_id"], name="kiosk_request_once")]

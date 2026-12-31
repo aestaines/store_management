@@ -22,7 +22,7 @@
 </main>
 <dialog id="options"><form id="choices"><h2></h2><div></div><footer><button type="button" id="cancel">Cancel</button><button class="primary">Add to order</button></footer></form></dialog>
 <main class="center" hidden id="success"><div><small>ORDER SENT · PAYMENT DUE</small><h1>Show this number to the cashier</h1>
-<strong class="code" id="reference"></strong><p>Pay at the counter to start preparation. Your order number is valid for two hours.</p>
+<strong class="code" id="reference"></strong><div id="orderQr"></div><p>Pay at the counter to start preparation. Your order number is valid for two hours.</p>
 <p id="reservation" role="status"></p>
 <p id="printStatus" role="status"></p>
 <button hidden id="printSlip">Print order slip</button>
@@ -30,5 +30,5 @@
 <section id="paper" aria-hidden="true"></section>
 <p id="testStatus" role="status" hidden></p>
 {{ preferences|json_script:"device-settings" }}
-{{ menu|json_script:"menu-data" }}<script src="{% static 'js/kiosk.js' %}?v=4"></script>
+{{ menu|json_script:"menu-data" }}<script src="{% static 'js/kiosk.js' %}?v=5"></script>
 {% endif %}</body></html>
