@@ -27,3 +27,13 @@ The badge counts all unpaid kiosk orders including claimed ones. The visible POS
 - Claims expire two minutes after the last successful renewal. A visible, active till renews every 30 seconds while there has been interaction in the last 90 seconds. If the till disconnects, wait for expiry. Verify any uncertain payment in Transactions before retrying.
 - The existing 15-minute ingredient reservation and two-hour unpaid order lifetime run separately. Loading an order does not extend either.
 - Completed orders disappear on refresh. Paid made-to-order items follow the kitchen queue. Use the pickup number issued at checkout.
+
+## Cancelling an unpaid order
+
+Use **Park order** to serve another customer first. Use **Cancel order** only when the entire unpaid request should be permanently closed.
+
+1. Load the customer's order and confirm the number. If you already collected payment, verify the transaction before continuing. Cancellation does not refund money.
+2. In Checkout, select **Cancel order** by the order number. This requires POS checkout access and the Held sales discard permission. Only the terminal holding the active claim can cancel.
+3. Enter a reason and choose **Confirm cancellation**. Choose **Keep order** to go back without changes.
+
+Cancellation removes that reference from the unpaid queue, releases its reservations and records the cashier, timestamp and reason. It creates no sale or kitchen ticket. The previous slip and QR code cannot reopen the order. Refresh the POS after applying the migration.

@@ -895,6 +895,10 @@ class KioskDevice(models.Model):
 
 
 class KioskOrder(models.Model):
+    cancelled_at = models.DateTimeField(null=True)
+    cancelled_by = models.ForeignKey(USER, null=True, on_delete=models.SET_NULL, related_name="+")
+    cancellation_reason = models.CharField(max_length=160, blank=True, default="")
+
     claim_terminal = models.ForeignKey("stores.POSTerminal", null=True, on_delete=models.SET_NULL)
     claim_token = models.UUIDField(null=True)
     claim_lease = models.UUIDField(null=True)

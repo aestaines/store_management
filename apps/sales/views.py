@@ -283,6 +283,7 @@ def pos(request):
         config["canCustomer"] = "select_customer" in request.pos_options
         config["canWholesale"] = show_wholesale(request)
         config["canCheckout"] = request.pos_checkout
+        config["canCancelKiosk"] = request.pos_checkout and request.pos_can_discard
         config["canViewHolds"] = request.pos_view_holds
     if hasattr(request, "operational_access"):
         config["canHold"] = "hold_sale" in request.operational_access
@@ -506,7 +507,7 @@ def api_preview(request):
         if warehouse is None:
             raise SaleError("No sales location is set up.")
 
-        if data.get("kiosk") in ("pair", "load", "queue", "renew", "release", "reduce"):
+        if data.get("kiosk") in ("pair", "load", "queue", "renew", "release", "reduce", "cancel"):
             from .kiosk import cashier
             return cashier(request, data, warehouse)
 

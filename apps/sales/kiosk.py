@@ -134,7 +134,7 @@ def order_qr(reference):
 
 
 def open_orders(warehouse):
-    return KioskOrder.objects.filter(device__warehouse=warehouse, sale=None,
+    return KioskOrder.objects.filter(device__warehouse=warehouse, sale=None, cancelled_at=None,
                                      created_at__gte=timezone.now() - timedelta(hours=2))
 
 
@@ -165,7 +165,7 @@ def pending(reference, warehouse, lock=False):
         orders = orders.select_for_update()
     order = orders.filter(reference=str(reference)).first()
     if not order:
-        raise SaleError("Order not found, already paid or expired. Check the number and branch.")
+        raise SaleError("Order not found, cancelled, already paid or expired. Check the number and branch.")
     return order
 
 
@@ -188,9 +188,35 @@ def cashier(request, data, warehouse):
         return JsonResponse({"ok": True})
     if data["kiosk"] == "queue":
         return queue(warehouse)
+    if data["kiosk"] == "cancel":
+        if "discard" not in store_pos.held_permissions(request.user, request.shift_workspace):
+            raise PermissionDenied
+        return cancel_order(request, data, value, warehouse, terminal)
     if data["kiosk"] == "reduce":
         return reduce_order(request, data, value, warehouse, terminal)
     return handle_claim(data, value, warehouse, terminal, request.session["pos_terminal_token"])
+
+
+@transaction.atomic
+def cancel_order(request, data, reference, warehouse, terminal):
+    from apps.audit_logs import services as audit
+    reason = data.get("reason")
+    if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 160:
+        raise SaleError("Enter a cancellation reason of up to 160 characters.")
+    order = pending(reference, warehouse, lock=True)
+    verify_claim(order, data, terminal, request.session["pos_terminal_token"])
+    order.cancelled_by = request.user
+    order.cancelled_at = timezone.now()
+    order.cancellation_reason = reason.strip()
+    order.claim_terminal = order.claim_until = order.claim_token = order.claim_lease = None
+    order.save(update_fields=["cancelled_at", "cancelled_by", "cancellation_reason",
+                              "claim_terminal", "claim_until", "claim_token", "claim_lease"])
+    StockReservation.objects.filter(warehouse=warehouse, reference_type="kiosk",
+                                    reference_id=str(order.pk)).delete()
+    audit.record(audit.Action.UPDATE, "sales", request=request, instance=order,
+                 old={"status": "unpaid"}, new={"status": "cancelled", "reason": order.cancellation_reason},
+                 message=f"Kiosk {reference} cancelled at POS {terminal.code}")
+    return JsonResponse({"ok": True, "cancelled": reference})
 
 
 def order_slip(prepared, totals):
@@ -405,6 +431,8 @@ def screen(request):
                                          reference_type="kiosk", reference_id=str(order.pk))
                         for key in sorted(ingredients)
                     ])
+            elif order.cancelled_at:
+                raise SaleError("This order was cancelled. Start a new order.")
             elif order.items != items or order.dining != data["dining"]:
                 raise SaleError("Order already sent. Start a new order.")
         reservation = StockReservation.active().filter(

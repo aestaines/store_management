@@ -1457,6 +1457,12 @@
       released = result.ok && result.data.ok;
     } catch { /* The server expires disconnected claims. */ }
     busy = false;
+    closeKioskCart();
+    flash(released ? 'Order #' + code + ' parked. Load the same number to resume.'
+      : 'Cart closed. Release unconfirmed. Check kiosk order #' + code + ' before resuming.', !!released);
+  }
+
+  function closeKioskCart() {
     kioskClaim = null;
     clearTimeout(ct);
     $('custSearch').value = '';
@@ -1464,10 +1470,51 @@
     resetCart();
     setCheckoutOpen(false);
     if (!$('touchMenu').hidden) loadMenu(1);
-    flash(released ? 'Order #' + code + ' parked. Load the same number to resume.'
-      : 'Cart closed. Release unconfirmed. Check kiosk order #' + code + ' before resuming.', !!released);
     $('scan').focus();
   }
+
+  const cancelDialog = $('cancelKioskDialog');
+  const cancelReason = $('cancelKioskReason');
+  function hasKioskPayment() {
+    return pays.some(p => Number(p.amount) || p.proof_file || p.proof_uploaded || p.proof_uploading || p.reference);
+  }
+  $('cancelKiosk').onclick = () => {
+    if (busy || !cfg.canCancelKiosk || !kioskClaim) return;
+    if (hasKioskPayment()) return showError('Clear payment entries before cancelling the order.');
+    $('cancelKioskNumber').textContent = kioskReference;
+    cancelReason.value = '';
+    cancelDialog.showModal();
+    cancelReason.focus();
+  };
+  $('keepKiosk').onclick = () => cancelDialog.close();
+  $('cancelKioskForm').onsubmit = async event => {
+    event.preventDefault();
+    const reason = cancelReason.value.trim();
+    if (!reason) {
+      cancelReason.value = '';
+      cancelReason.reportValidity();
+      return;
+    }
+    if (busy || !kioskClaim || !cfg.canCancelKiosk || hasKioskPayment()) return;
+    const code = kioskReference;
+    busy = true;
+    $('chargeBtn').disabled = true;
+    cancelDialog.close();
+    try {
+      const result = await post(cfg.urls.preview, {kiosk:'cancel', code, reason, kiosk_claim:kioskClaim});
+      if (result.ok && result.data.cancelled === code) {
+        closeKioskCart();
+        flash('Kiosk order #' + code + ' cancelled.', true);
+      } else {
+        showError(result.data.error || 'Cancellation refused. Check your permissions and order status.');
+      }
+    } catch {
+      showError('Cancellation unconfirmed. Check the kiosk queue before taking payment.');
+    } finally {
+      busy = false;
+      update();
+    }
+  };
 
   async function reduceKiosk(line, quantity, trigger) {
     if (busy || !kioskReference) return;
@@ -1505,6 +1552,7 @@
   const holdGroup = $('holdLabel').parentElement;
   const hideHold = holdGroup.classList.contains('d-none');
   function render(skipPreview = false) {
+    $('cancelKiosk').classList.toggle('d-none', !kioskReference || !cfg.canCancelKiosk);
     $('parkKiosk').classList.toggle('d-none', !kioskReference);
     $('clearBtn').classList.toggle('d-none', !!kioskReference);
     holdGroup.classList.toggle('d-none', hideHold || !!kioskReference);

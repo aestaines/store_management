@@ -1264,6 +1264,49 @@ class StorePosTests(TestCase):
         with self.assertRaises(SaleError):
             handle_claim({"kiosk": "load"}, references[-1], self.sibling_warehouse, self.other_till, uuid4())
 
+    def test_cancel_claimed_kiosk_order(self):
+        from django.test import Client
+        from apps.sales.models import KioskOrder, KitchenTicket
+        from apps.audit_logs.models import AuditLog
+
+        self.allow("checkout")
+        self.held_access("hold", "resume", "discard")
+        product = self.variant.product
+        product.featured = product.made_to_order = True
+        product.save()
+        guest = Client()
+        url = reverse("sales:kiosk")
+        self.post("preview", dict(kiosk="pair", code=guest.get(url).context["pair"]))
+        data = dict(key=str(uuid4()), dining="here", items=self.data["items"])
+        ref = guest.post(url, data, content_type="application/json").json()["reference"]
+        order = KioskOrder.objects.get(reference=ref)
+        for key in [str(order.pk), "unrelated"]:
+            StockReservation.objects.create(warehouse=self.warehouse, variant=self.variant, quantity=1,
+                                            reference_type="kiosk", reference_id=key)
+        token = self.post("preview", dict(kiosk="load", code=ref)).json()["claim"]
+        cancel = dict(kiosk="cancel", code=ref, kiosk_claim=token, reason="Customer changed plans")
+        self.assertEqual(self.post("preview", dict(cancel, reason=" ")).status_code, 400)
+        self.assertEqual(self.post("preview", dict(cancel, kiosk_claim="wrong")).status_code, 400)
+        self.assertEqual(self.post("preview", dict(kiosk="release", code=ref, kiosk_claim=token)).status_code, 200)
+        self.assertEqual(self.post("preview", cancel).status_code, 400)
+        self.assertEqual(StockReservation.objects.count(), 2)
+        cancel["kiosk_claim"] = self.post("preview", dict(kiosk="load", code=ref)).json()["claim"]
+        self.assertEqual(self.post("preview", cancel).json()["cancelled"], ref)
+        order.refresh_from_db()
+        self.assertEqual(order.cancelled_by, self.staff)
+        self.assertEqual(order.cancellation_reason, cancel["reason"])
+        self.assertIsNotNone(order.cancelled_at)
+        self.assertIsNone(order.claim_token)
+        self.assertTrue(AuditLog.objects.filter(user=self.staff, message__contains=ref).exists())
+        self.assertEqual(StockReservation.objects.get().reference_id, "unrelated")
+        self.assertEqual(self.post("preview", dict(kiosk="queue")).json()["orders"], [])
+        self.assertEqual(self.post("preview", dict(kiosk="load", code=ref)).status_code, 400)
+        self.assertEqual(guest.post(url, data, content_type="application/json").status_code, 400)
+        self.assertEqual(self.post("checkout", dict(self.data, kiosk_reference=ref, dining="here",
+                                                    kiosk_claim=cancel["kiosk_claim"])).status_code, 400)
+        self.assertFalse(Sale.objects.exists())
+        self.assertFalse(KitchenTicket.objects.exists())
+
     def test_kiosk_remove_park_resume_and_pay(self):
         from django.test import Client
         from apps.catalog.models import ProductVariant
@@ -1283,6 +1326,8 @@ class StorePosTests(TestCase):
                     items=[dict(variant_id=extra.pk, quantity=2), *self.data["items"]])
         ref = guest.post(url, data, content_type="application/json").json()["reference"]
         token = self.post("preview", dict(kiosk="load", code=ref)).json()["claim"]
+        denied = dict(kiosk="cancel", code=ref, kiosk_claim=token, reason="Duplicate")
+        self.assertEqual(self.post("preview", denied).status_code, 403)
         change = dict(kiosk="reduce", code=ref, index=0, quantity=0, kiosk_claim=token)
         self.assertEqual(self.post("preview", dict(change, kiosk_claim="wrong")).status_code, 400)
         updated = self.post("preview", change).json()

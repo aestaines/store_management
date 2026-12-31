@@ -889,6 +889,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             "store": {"name": "Cafe", "currency_symbol": "₱"}, "warehouse": {"name": "Floor"},
             "config": {"initial": {"items": []}, "currency": "₱", "methods": [["cash", "Cash"]],
                        "canHold": True, "canViewHolds": True, "workspaceRevision": "test", "canCheckout": True,
+                       "canCancelKiosk": True,
                        "urls": {"terminals": "terminals", "terminalAcquire": "acquire", "terminalHeartbeat": "heartbeat",
                                 "terminalRelease": "release", "search": "menu", "preview": "preview"}},
         }))
@@ -930,6 +931,10 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                                 {reference:'87654321',device:'Door',terminal:'POS99',dining:'here',total:30,minutes:3},
                                 {reference:'12345678',device:'Lobby',terminal:null,dining:'away',total:150,minutes:2}]};
                             if (body.kiosk === 'release') window.released = body.kiosk_claim;
+                            if (body.kiosk === 'cancel') {
+                                window.cancelled = body.reason;
+                                data = {ok:true,cancelled:body.code};
+                            }
                             if (body.kiosk === 'reduce') {
                                 window.reduced = body.quantity;
                                 data = {ok:true,claim:'reduced-token'};
@@ -966,8 +971,15 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.locator("#kioskCode").press("Enter")
                 expect(page.locator("#cartBody")).to_contain_text("Mocha")
                 expect(page.locator("#cartBody input")).to_have_value("1")
-                page.locator("#parkKiosk").click()
+                page.locator("#cancelKiosk").click()
+                page.locator("#keepKiosk").click()
+                expect(page.locator("#cartBody")).to_contain_text("Mocha")
+                page.locator("#cancelKiosk").click()
+                page.locator("#cancelKioskReason").fill("Duplicate")
+                page.get_by_role("button", name="Confirm cancellation").click()
                 expect(page.locator("#diningBox")).to_be_hidden()
+                self.assertEqual(page.evaluate("window.cancelled"), "Duplicate")
+                expect(page.locator("#cancelKiosk")).to_be_hidden()
                 toggle = page.locator("#saleToggle")
                 expect(toggle).to_be_hidden()
                 page.locator("#menuToggle").click()

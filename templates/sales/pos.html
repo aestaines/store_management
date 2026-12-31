@@ -162,7 +162,10 @@
         <div class="card-body p-3">
           {% if restricted_workspace and not config.canCustomer %}<div class="small text-muted mb-2">Walk-in sale · {{ store.name }}</div>{% endif %}
           <div id="diningBox" class="mb-2" hidden>
-            <label class="form-label small" for="dining" id="diningLabel">Order type</label>
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+              <label class="form-label small mb-0" for="dining" id="diningLabel">Order type</label>
+              <button id="cancelKiosk" class="btn btn-sm btn-outline-danger d-none" type="button" data-keep-label>Cancel order</button>
+            </div>
             <select id="dining" class="form-select form-select-sm"><option value="">Standard sale</option><option value="here">Dine-in</option><option value="away">Takeout</option></select>
           </div>
           <div class="mb-2 position-relative{% if restricted_workspace and not config.canCustomer %} d-none{% endif %}">
@@ -363,6 +366,19 @@
     <div role="alert" class="text-danger small mt-2" id="shiftError"></div>
   </div>
 </dialog>
+<dialog id="cancelKioskDialog" class="rounded-4 border bg-body text-body p-4" style="width:min(94vw,450px)" aria-labelledby="cancelKioskTitle">
+  <form id="cancelKioskForm" method="post">
+    {% csrf_token %}
+    <h2 class="h5" id="cancelKioskTitle">Cancel order #<span id="cancelKioskNumber"></span>?</h2>
+    <p>This releases reserved ingredients. The order cannot be resumed. To serve another customer first, use Park order.</p>
+    <label for="cancelKioskReason" class="form-label">Reason for cancellation</label>
+    <input id="cancelKioskReason" class="form-control" maxlength="160" autocomplete="off" required>
+    <div class="d-flex flex-wrap gap-2 mt-3 justify-content-end">
+      <button type="button" id="keepKiosk" class="btn btn-outline-secondary" data-keep-label>Keep order</button>
+      <button type="submit" class="btn btn-danger" data-keep-label>Confirm cancellation</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="kioskDialog" class="rounded-4 border bg-body text-body p-3 p-md-4" style="width:min(96vw,640px);max-height:92dvh">
   <form id="kioskForm">
     <div class="d-flex align-items-center justify-content-between mb-3">
@@ -387,5 +403,5 @@
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=2"></script>
 <script src="{% static 'js/print-agent.js' %}?v=2"></script>
-<script src="{% static 'js/pos.js' %}?v=61"></script>
+<script src="{% static 'js/pos.js' %}?v=62"></script>
 {% endblock %}
