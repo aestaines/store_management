@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=12">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=13">{% endblock %}
 {% block topbar_extra %}
   <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
@@ -15,7 +15,7 @@
     <button type="button" class="btn btn-outline-secondary btn-sm" id="posExpand" title="Full screen" aria-label="Full screen" aria-pressed="false">
       <i class="fa-solid fa-expand" aria-hidden="true"></i>
     </button>
-    <button type="button" id="autoPrint" data-user="{{ request.user.pk }}" class="btn btn-outline-secondary btn-sm text-nowrap" title="Automatic receipt printing for this tab">Auto-print</button>
+    <button type="button" id="autoPrint" data-user="{{ request.user.pk }}" class="btn btn-outline-secondary btn-sm text-nowrap" title="Automatic receipt printing for this tab" aria-label="Automatic receipt printing"><i class="fa-solid fa-print" aria-hidden="true"></i></button>
     <button type="button" id="posPrinterTest" class="btn btn-outline-secondary btn-sm" title="Test print" aria-label="Test print">
       <i class="fa-solid fa-print" aria-hidden="true"></i>
     </button>
@@ -381,5 +381,5 @@
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=2"></script>
 <script src="{% static 'js/print-agent.js' %}?v=1"></script>
-<script src="{% static 'js/pos.js' %}?v=56"></script>
+<script src="{% static 'js/pos.js' %}?v=57"></script>
 {% endblock %}

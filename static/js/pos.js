@@ -597,9 +597,13 @@
       if (printKey && sessionStorage.getItem(printKey) !== null) printer.auto_print = sessionStorage.getItem(printKey) === 'on';
     } catch {}
     const on = printer.auto_print !== false;
-    $('autoPrint').textContent = 'Auto-print ' + (on ? 'on' : 'off');
-    $('autoPrint').setAttribute('aria-pressed', String(on));
-    $('autoPrint').classList.toggle('btn-warning', !on);
+    const autoPrintButton = $('autoPrint');
+    const autoPrintLabel = 'Auto-print ' + (on ? 'on' : 'off');
+    autoPrintButton.title = autoPrintLabel;
+    autoPrintButton.setAttribute('aria-label', autoPrintLabel);
+    autoPrintButton.setAttribute('aria-pressed', String(on));
+    autoPrintButton.classList.remove('btn-outline-secondary', 'btn-warning', 'btn-success');
+    autoPrintButton.classList.add(on ? 'btn-success' : 'btn-warning');
     $('chargeBtn').textContent = printer.auto_print === false ? 'Charge' : 'Charge & print receipt';
     window.printAgent?.update(printer);
     $('posPrinterTest').title = 'Test print · ' + (printer.printer_label || 'Browser printer');

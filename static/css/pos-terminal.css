@@ -232,3 +232,30 @@ body.pos-expanded .main { margin-left:0 !important; }
 #categoryCards button i { float:right; margin-left:.25rem; }
 #categoryCards button[aria-pressed=false] i { visibility:hidden; }
 #categoryCards small { display:block; margin-top:.25rem; }
+
+/* POS-only compact navbar; retain labels for shift and workspace controls. */
+html[data-palette] body:has(#posPageContent) .topbar .btn[data-action-label]::after {
+  content: none !important;
+  display: none !important;
+}
+html[data-palette] body:has(#posPageContent) .topbar :is(.btn[data-action-label], #autoPrint) {
+  width: 38px !important;
+  min-width: 38px;
+  height: 38px;
+  padding: 0 !important;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+body:has(#posPageContent) .topbar { gap: 6px; }
+body:has(#posPageContent) #activeTerminalNav { gap: 6px !important; margin-inline: 0 !important; }
+body:has(#posPageContent) #activeTerminalNav > .badge > span { display: none !important; }
+body:has(#posPageContent) .topbar [aria-label="Account menu"] > span { display: none !important; }
+body:has(#posPageContent) .topbar .btn > i { margin: 0 !important; }
+@media (pointer: coarse) {
+  html[data-palette] body:has(#posPageContent) .topbar :is(.btn[data-action-label], #autoPrint) {
+    width: 44px !important;
+    min-width: 44px;
+    height: 44px;
+  }
+}
