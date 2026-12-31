@@ -392,6 +392,34 @@ class CatalogProductsPilotTests(TestCase):
         self.assertFalse(self.product.variants.get(sku="BLUE-1").is_default)
         self.assertEqual(self.client.post(url, data).status_code, 200)
 
+    @override_settings(ERP_CATALOG_CONFIG_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True)
+    def test_station_requires_grant_and_uses_branch(self):
+        v = self.variant_workspace()
+        self.warehouse.is_default = True
+        self.warehouse.save()
+        unit = v.product.base_unit
+        unit.abbreviation, unit.allow_decimal = "kg", True
+        unit.save()
+        v.measure_mode = "weight"
+        v.save()
+        level = StockLevel.objects.create(warehouse=self.warehouse, variant=v, quantity=50)
+        call_command("prepare_weighing_station", "--apply", stdout=StringIO())
+        call_command("prepare_weighing_station", "--apply", stdout=StringIO())
+        url = reverse("catalog:weighing")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.variant_grant("weighing", "print")
+        self.assertContains(self.client.get(self.url()), "Weighing Station")
+        self.assertContains(self.client.get(url), v.sku)
+        self.assertEqual(self.client.get(url, {"item": self.foreign.default_variant.pk}).status_code, 404)
+        selected = f"{url}?item={v.pk}"
+        self.assertContains(self.client.get(selected), "Gross")
+        data = dict(workspace_revision=self.client.session[KEY]["revision"], level=level.pk,
+                    gross="2.350", tare="50", rate="20.00")
+        result = self.client.post(selected, data, follow=True)
+        self.assertContains(result, "<svg")
+        self.assertEqual(result.context["ticket"].kg, Decimal("2.300"))
+        self.assertEqual(self.client.post(selected, dict(data, workspace_revision="old")).status_code, 403)
+
     def variant_workspace(self):
         from .catalog_config import VARIANT_ROUTES
         self.client.force_login(self.staff)

@@ -1315,7 +1315,7 @@
   }
 
   function cartLine(line) {
-    return {variant_id:line.id, quantity:line.quantity, selection:line.selection};
+    return {variant_id:line.id, quantity:line.quantity, selection:line.selection, package:line.package || undefined};
   }
 
   function normalise(i, qty) {
@@ -1329,6 +1329,7 @@
         wholesale: parseFloat(i.wholesale) || 0,
         unit: i.unit,
         allow_decimal: i.allow_decimal,
+        package: i.package,
         measure_mode: i.measure_mode,
         tax: i.tax,
         madeToOrder: !!i.made_to_order,
@@ -1424,7 +1425,9 @@
       return flash('Use retail pricing or enter the actual weight manually.', false);
     if (item.measure_mode && measured == null && item.scale_quantity == null) return openMeasure(item);
     const qty = Number(measured ?? item.scale_quantity ?? 1);
-    const found = cart.find(l => l.id === item.id && orderKey(l.selection) === orderKey(item.selection));
+    if (item.package && cart.some(l => l.package === item.package))
+      return flash('Package already scanned.', false);
+    const found = cart.find(l => !item.package && !l.package && l.id === item.id && orderKey(l.selection) === orderKey(item.selection));
     if (found) found.quantity = Math.round((found.quantity + qty) * 1000) / 1000; else cart.push(normalise(item, qty));
     flash('Added: ' + item.name, true);
     render();
@@ -1721,7 +1724,15 @@
         edit.className = 'btn btn-outline-primary';
         edit.textContent = Number(l.quantity).toFixed(3) + ' ' + l.unit;
         edit.setAttribute('aria-label', 'Edit quantity for ' + l.name);
-        edit.onclick = () => openMeasure(l, true);
+        if (l.package) {
+          edit.disabled = true;
+          edit.className = 'btn btn-outline-secondary';
+          edit.setAttribute('aria-label', 'Sealed package ' + l.package);
+          const code = document.createElement('small');
+          code.className = 'd-block text-body-secondary';
+          code.textContent = l.package;
+          info.append(code);
+        } else edit.onclick = () => openMeasure(l, true);
         input.parentElement.replaceWith(edit);
       }
       body.appendChild(tr);

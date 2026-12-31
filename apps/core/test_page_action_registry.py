@@ -54,7 +54,7 @@ class PageActionRegistryTests(SimpleTestCase):
                 key.startswith(CATALOG + ".")
                 for key in PAGE_BY_ACTION
             ),
-            48,
+            49,
         )
 
     def test_all_bound_pages_are_registered(self):

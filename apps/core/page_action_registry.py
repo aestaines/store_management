@@ -127,6 +127,12 @@ PAGE_ACTION_BINDINGS = (
         ("print",),
     ),
     (
+        "catalog.products",
+        CATALOG,
+        "weighing",
+        ("print",),
+    ),
+    (
         "catalog.product_cleanup",
         CATALOG,
         "cleanup",

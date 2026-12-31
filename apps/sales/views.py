@@ -201,7 +201,10 @@ def parse_cart(data, warehouse=None, store=None):
             variant = variants.get(pk=int(it.get("variant_id")))
         except (InvalidOperation, TypeError, ValueError, ProductVariant.DoesNotExist):
             raise SaleError("The cart contains an item that could not be found.")
-        lines.append({"variant": variant, "quantity": qty, "selection": it.get("selection")})
+        package = it.get("package")
+        if package is not None and (not isinstance(package, str) or len(package) != 13 or not package.isascii() or not package.isdigit()):
+            raise SaleError("Invalid package barcode.")
+        lines.append({"variant": variant, "quantity": qty, "selection": it.get("selection"), "package": package})
     return lines
 
 
@@ -251,7 +254,7 @@ def pos(request):
             v = variants.get(c["variant_id"])
             if v and v.is_active and v.product.is_active:
                 initial["items"].append({**variant_json(v, store, warehouse, exclude_hold=hold.pk, **price_options(request)),
-                                         "quantity": c["quantity"], "selection": c.get("selection")})
+                                         "quantity": c["quantity"], "selection": c.get("selection"), "package": c.get("package")})
         if hasattr(request, "pos_revision") and len(initial["items"]) != len(hold.cart):
             messages.error(request, "Some held products are unavailable. The original cart is still reserved.")
             return redirect("sales:hold_list")
@@ -306,12 +309,27 @@ def api_lookup(request):
         variant, measured = lookup(code, store.business_entity_id, variant)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
+    package = None
+    if len(code) == 13 and code.startswith("2") and code.isascii() and code.isdigit():
+        from .weighing import WeighedPackage, catalogue, check_package
+        package = WeighedPackage.objects.filter(code=code, warehouse=warehouse).first()
+        if package:
+            if variant:
+                return JsonResponse({"error": "Package barcode conflict. Check the catalog."}, status=400)
+            variant = catalogue(warehouse).filter(pk=package.variant_id).first()
+            if variant:
+                try:
+                    check_package(package, warehouse, variant)
+                except ValueError as exc:
+                    return JsonResponse({"error": str(exc)}, status=400)
     if variant is not None and variant.product.business_entity_id != store.business_entity_id:
         variant = None
     if variant is None or (hasattr(request, "operational_access") and
                            not variant.product.made_to_order and not variant.stock_levels.filter(warehouse=warehouse).exists()):
         return JsonResponse({"error": f"No product found for '{code}'."}, status=404)
     result = variant_json(variant, store, warehouse, **price_options(request))
+    if package:
+        result.update(package=code, scale_quantity=str(package.kg))
     if measured:
         result.update(scale_quantity=measured, scale_value=variant.scale_value)
     return JsonResponse(result)

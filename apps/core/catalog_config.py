@@ -24,7 +24,8 @@ PRODUCT_TOOLS = {
 
 
 def tool_contracts():
-    return [action_for(CATALOG, "product_conversions" if name == "product_conversion_create" else "products", code)
+    return [action_for(CATALOG, "weighing", "print")] + [
+            action_for(CATALOG, "product_conversions" if name == "product_conversion_create" else "products", code)
             for name, codes in PRODUCT_TOOLS.items() for code in codes]
 
 

@@ -60,6 +60,7 @@ urlpatterns = [
     path("variants/<int:pk>/toggle/", views.variant_toggle, name="variant_toggle"),
     path("variants/<int:pk>/barcodes/new/", views.barcode_create, name="barcode_create"),
     path("barcodes/<int:pk>/delete/", views.barcode_delete, name="barcode_delete"),
+    path("weighing/", unavailable, name="weighing"),
     path("variants/<int:pk>/label/", views.variant_label, name="variant_label"),
     path("api/variants/search/", views.api_variant_search, name="api_variant_search"),
     path("api/categories/<int:category_id>/subcategories/",views.api_category_subcategories,name="api_category_subcategories",),

@@ -47,6 +47,7 @@ REVIEWED = {
     "catalog:variant_toggle": ("POST",),
     "catalog:barcode_create": ("GET", "HEAD", "POST"),
     "catalog:barcode_delete": ("POST",),
+    "catalog:weighing": ("GET", "HEAD", "POST"),
     "catalog:variant_label": ("GET", "HEAD"),
     "catalog:product_import": ("GET", "HEAD", "POST"),
     "catalog:product_import_template": ("GET", "HEAD"),
@@ -107,6 +108,8 @@ def protect_catalog_route(legacy, name):
     @login_required
     def dispatch(request, *args, **kwargs):
         from apps.core import catalog_config
+        if name == "weighing" and not catalog_config.enabled():
+            raise PermissionDenied
         if catalog_config.enabled() and route in catalog_config.ROUTES:
             return catalog_config.dispatch(request, route, args, kwargs)
         if (name in catalog_config.VARIANT_ROUTES or name in catalog_config.PRODUCT_TOOLS) and not catalog_config.enabled():
@@ -228,6 +231,9 @@ def product_list(request, workspace):
     from .workspace_tools import list_tools
     qs, filter_context, can_cost = filtered_products(request, workspace)
     filter_context.update(list_tools(request, workspace))
+    from apps.core import catalog_config
+    filter_context["weighing"] = (catalog_config.enabled() and _synchronized("catalog:weighing")
+        and _allowed(request.user, workspace, _contract("view"), action_for(CATALOG, "weighing", "print")))
     can_detail = _synchronized("catalog:product_detail")
     columns = [
         Column("SKU", "default_variant.sku", "badge"),
@@ -810,7 +816,13 @@ def variant_label(request, workspace, pk):
     })
 
 
+def weighing(request, workspace):
+    from apps.sales.weighing import station
+    return station(request, workspace)
+
+
 HANDLERS = {
+    "weighing": weighing,
     "variant_create": variant_create,
     "variant_edit": variant_edit,
     "variant_toggle": variant_toggle,

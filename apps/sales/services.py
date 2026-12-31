@@ -120,9 +120,12 @@ def merge_lines(lines):
         if selection is not None:
             selection = dict(revision=selection["revision"], note=selection.get("note", "").strip(),
                              picks=selection["picks"])
-        key = (variant.pk, identity)
+        package = line.get("package")
+        key = (variant.pk, identity, package)
+        if package and key in merged:
+            raise SaleError("This package is already in the cart.")
         if key not in merged:
-            merged[key] = dict(variant=variant, quantity=Decimal("0"), extra=extra,
+            merged[key] = dict(variant=variant, package=package, quantity=Decimal("0"), extra=extra,
                                customization=description, selection=selection)
         merged[key]["quantity"] += Decimal(line["quantity"])
     return merged
@@ -183,6 +186,7 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
         price = unit_price(variant, price_type) + line["extra"]
 
         prepared.append({
+            "package": line["package"],
             "customization": line["customization"],
             "selection": line["selection"],
             "variant": variant,
@@ -755,12 +759,22 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
     for p in prepared:
         variant = p["variant"]
 
-        plan = [] if variant.product.made_to_order else stock.allocate(
-            variant,
-            warehouse,
-            p["base_qty"],
-            allow_negative=store.allow_negative_stock,
-        )
+        package = None
+        if p["package"]:
+            from .weighing import WeighedPackage, check_package
+            package = WeighedPackage.objects.select_for_update().filter(
+                code=p["package"], warehouse=warehouse, variant=variant).first()
+            try:
+                base = check_package(package, warehouse, variant, lock=True)
+            except ValueError as exc:
+                raise SaleError(str(exc)) from exc
+            if package.kg != p["quantity"] or base != p["base_qty"] or package.rate != p["price"]:
+                raise SaleError("Package weight or price changed. Reweigh at the counter.")
+            plan = [(package.batch, base)]
+        else:
+            plan = [] if variant.product.made_to_order else stock.allocate(
+                variant, warehouse, p["base_qty"], allow_negative=store.allow_negative_stock,
+            )
             
         item = SaleItem.objects.create(
             needs_preparation=variant.product.made_to_order,
@@ -790,6 +804,9 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
             line_total=p["line_total"],
             )
         
+        if package:
+            package.sale_item = item
+            package.save(update_fields=["sale_item"])
         recipes.consume(p, variants, item, sale, warehouse, user)
         for batch, part in plan:
             stock.post_movement(warehouse=warehouse, variant=variant, quantity=-part,
@@ -875,6 +892,7 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
             line["base_qty"] = base
         variants, required = recipes.plan_stock(merged.values(), warehouse, store)
         cart = [{"variant_id": row["variant"].pk, "quantity": str(row["quantity"]),
+                 **({"package": row["package"]} if row["package"] else {}),
                  **({"selection": row["selection"]} if row["selection"] else {})}
                 for row in merged.values()]
         data = dict(store=store, warehouse=warehouse, shift=shift, cashier=user, customer=customer, label=label[:80],

@@ -880,6 +880,51 @@ class StorePosTests(TestCase):
                 self.assertIsNone(retry["drawer_ticket"])
         self.assertEqual(sum(bool(c.args) for c in queue.submit.call_args_list), 2)
 
+    def test_station_sells_selected_package_once(self):
+        from datetime import timedelta
+        from decimal import Decimal
+        from django.utils import timezone
+        from apps.inventory.models import Batch, StockLevel
+        from apps.sales.weighing import issue
+        v = self.variant
+        unit = v.product.base_unit
+        unit.allow_decimal, unit.abbreviation = True, "kg"
+        unit.save()
+        v.measure_mode, v.selling_price = "weight", Decimal("350.00")
+        v.save()
+        expiry = timezone.localdate() + timedelta(days=7)
+        batch = Batch.objects.create(variant=v, batch_number="Counter B", expiry_date=expiry)
+        early = Batch.objects.create(variant=v, batch_number="Counter A", expiry_date=expiry - timedelta(days=1))
+        a, b = [StockLevel.objects.create(variant=v, warehouse=self.warehouse, batch=batch_row, quantity=50)
+                for batch_row in (early, batch)]
+        data = dict(gross="2.350", tare="50", level=str(b.pk), rate="350.00")
+        with self.assertRaises(ValueError):
+            issue(self.warehouse, v, self.staff, dict(data, tare="2350"))
+        pack = issue(self.warehouse, v, self.staff, data)
+        self.assertEqual(pack.amount, Decimal("805"))
+        self.allow("checkout")
+        self.open_pos()
+        self.acquire()
+        lookup = reverse("sales:api_lookup")
+        self.assertEqual(self.client.get(lookup, {"code": pack.code}).json()["scale_quantity"], "2.300")
+        row = dict(variant_id=v.pk, quantity=2.3, package=pack.code)
+        def pay(items):
+            return self.post("checkout", dict(self.data, key=str(uuid4()), items=items,
+                                               payments=[dict(method="cash", amount="2000")]))
+        self.assertEqual(pay([dict(row, quantity=1)]).status_code, 400)
+        self.assertEqual(pay([row, row]).status_code, 400)
+        b.refresh_from_db()
+        self.assertEqual(b.quantity, 50)
+        response = pay([row])
+        self.assertEqual(response.status_code, 200, response.content[:200])
+        self.assertEqual(pay([row]).status_code, 400)
+        self.assertEqual(self.client.get(lookup, {"code": pack.code}).status_code, 400)
+        a.refresh_from_db()
+        b.refresh_from_db()
+        self.assertEqual(a.quantity, 50)
+        self.assertEqual(b.quantity, Decimal("47.700"))
+        self.assertEqual(Sale.objects.get().total, Decimal("805.00"))
+
     def test_scale_lookup_and_fractional_checkout(self):
         from decimal import Decimal
         from apps.catalog import scales

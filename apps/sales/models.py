@@ -916,3 +916,30 @@ class KioskOrder(models.Model):
     class Meta:
         indexes = [models.Index(fields=["sale", "created_at"], name="kiosk_pending_time")]
         constraints = [models.UniqueConstraint(fields=["device", "request_id"], name="kiosk_request_once")]
+
+
+class WeighedPackage(TimeStampedModel):
+    """One station sticker. A reprint keeps the same identity."""
+    code = models.CharField(max_length=13, unique=True)
+    warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT)
+    variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT)
+    batch = models.ForeignKey("inventory.Batch", null=True, on_delete=models.PROTECT)
+    expiry = models.DateField(null=True)
+    operator = models.ForeignKey(USER, on_delete=models.PROTECT)
+    name = models.CharField(max_length=350)
+    gross_g = models.PositiveIntegerField()
+    tare_g = models.PositiveIntegerField()
+    rate = models.DecimalField(max_digits=14, decimal_places=2)
+    sale_item = models.OneToOneField("SaleItem", null=True, on_delete=models.PROTECT)
+
+    class Meta:
+        indexes = [models.Index(fields=["warehouse", "-id"], name="weigh_history")]
+
+    @property
+    def kg(self):
+        return Decimal(self.gross_g - self.tare_g).scaleb(-3)
+
+    @property
+    def amount(self):
+        from apps.catalog.scales import total
+        return total(self.rate, self.gross_g - self.tare_g)

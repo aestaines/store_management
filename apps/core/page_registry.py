@@ -234,6 +234,7 @@ PAGES = (
         "catalog:variant_toggle",
         "catalog:barcode_create",
         "catalog:barcode_delete",
+        "catalog:weighing",
         "catalog:variant_label",
     )),
     Page("settings.catalog.categories", "aes.retail.catalog", "Categories", (

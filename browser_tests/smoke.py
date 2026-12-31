@@ -875,6 +875,29 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     expect(page.locator("#orderQr svg, #paper section, #lines article")).to_have_count(0)
             browser.close()
 
+    def test_weighing_station(self):
+        from django.template import Context, Template
+        from apps.catalog import ean
+        source = (Path(settings.BASE_DIR) / "templates/sales/weighing.html").read_text(encoding="utf-8")
+        html = Template("".join(source.split("{% block " + name + " %}")[1].split("{% endblock %}")[0]
+                                for name in ("page_styles", "content", "extra_js")))
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            with self.traced_page(browser, "weighing", 768, 1024) as page:
+                page.set_content(html.render(Context(dict(item=dict(selling_price=350), lots=[dict(pk=1)]))))
+                for digit in "2.350":
+                    page.locator(f'[data-digit="{digit}"]').click()
+                page.locator('[name=tare]').fill("50")
+                expect(page.locator("#net")).to_have_text("2.300 kg")
+                expect(page.locator("#price")).to_have_text("805.00")
+                page.set_content(html.render(Context(dict(ticket=dict(name="Liempo", kg=2.3, amount=805),
+                                                           svg=ean.svg("2100125023002")))))
+                page.emulate_media(media="print")
+                expect(page.locator("#onlyLabel svg")).to_be_visible()
+                expect(page.locator("#history")).to_be_hidden()
+                expect(page.locator("#printPack")).to_be_hidden()
+            browser.close()
+
     def test_touch_order_and_promotion_picker(self):
         from django.template import Context, Template
         root = Path(settings.BASE_DIR)
@@ -928,6 +951,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         if (String(url).startsWith('lookup?')) data = {
                             id:77,name:'Onions',sku:'ON',price:100,unit:'kg',allow_decimal:true,
                             measure_mode:'weight',available:100,
+                            ...(String(url).includes('2222222222222') ? {scale_quantity:'2.300',package:'2222222222222'} : {}),
                             ...(String(url).includes('2100125015007') ? {scale_quantity:'1.500',scale_value:'weight'} : {})
                         };
                         if (url === 'preview') {
@@ -1003,6 +1027,13 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 page.locator("#measureAmount").fill("1.2")
                 page.locator("#measureSave").click()
                 expect(edit).to_have_text("1.200 kg")
+                for _ in range(2):
+                    scan.fill("2222222222222")
+                    scan.press("Enter")
+                    expect(scan).to_have_value("")
+                expect(page.locator("#cartBody tr")).to_have_count(2)
+                expect(page.get_by_role("button", name="Sealed package 2222222222222")).to_be_disabled()
+                page.locator("#cartBody .text-danger").last.click()
                 page.locator("#cartBody .text-danger").click()
                 expect(page.locator("#cartEmpty")).to_be_visible()
                 toggle = page.locator("#saleToggle")

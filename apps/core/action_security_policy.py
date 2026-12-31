@@ -38,6 +38,7 @@ _OPERATIONAL = frozenset({
     f"{CATALOG}.variants.update",
     f"{CATALOG}.barcodes.create",
     f"{CATALOG}.labels.print",
+    f"{CATALOG}.weighing.print",
 })
 
 

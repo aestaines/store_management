@@ -27,3 +27,31 @@ Run `python manage.py migrate` and refresh each open POS. Existing variants stay
 ## Price-only scales
 
 Prefer labels encoding grams (1–99,999 g). If the scale encodes retail centavos instead, choose **Retail price in centavos** (up to ₱999.99). Keep prices synchronized and replace old labels when rates change. At lookup, the POS infers grams only when one whole-gram weight rounds to the encoded amount at the current rate. Ambiguous amounts require reweighing. A stale price can still imply a different valid weight. Check the printed weight and use manual entry for price discrepancies. Checkout prices the combined quantity using the POS price and applicable discounts. Rounding can differ from adding individually rounded stickers.
+
+## Dedicated Weighing Station
+
+Use this counter when staff weigh individual packages and the cashier must sell the exact lot. The original variant label generator above is still available for simulating external PLU-based scales.
+
+### Upgrade an existing store
+
+With the business workspace, Products and catalog configuration enabled, run the following on the application server.
+
+```powershell
+python manage.py migrate
+python manage.py prepare_weighing_station --apply
+```
+
+The command registers the station on the existing active Products page and enables its permission definition. It assigns no staff grants. Run it before a general page registry sync on an existing installation. For a fresh installation, prepare Products first.
+
+Give counter staff access to the assigned branch, the Products page, View products and Weighing Station → Print. Refresh the POS in every browser. Cashiers use their existing POS permissions to scan stickers. All stations and tills in the branch must use the same database and default sales location.
+
+### Weigh and sell
+
+1. Open **Products → Weighing Station** (`/catalog/weighing/`). Search by SKU, product, variant or PLU, or filter by category. The station lists active Weight variants with a positive retail rate and an inventory record at the default location. A scale PLU is optional for station stickers.
+2. Choose Pork Liempo at ₱350.00/kg and select the actual lot. Lots with earlier expiry appear first. Expired or fully quarantined stock cannot be selected. The displayed on-hand balance is before any partial quarantine or reservations. The server checks availability again.
+3. For a 2.350 kg gross reading with a 50 g tray, enter **2.350** and **50**. Expect **2.300 kg** and **₱805.00**. Set tare to zero when the scale already subtracted the tray.
+4. Choose **Create label**, then **Print label**. Select a compatible printer in the browser and check the 48 mm printable area, margins and paper feed. Adhesive media requires a compatible printer. The station uses manual readings and browser printing.
+5. Use **Next package** for a different pack, even at the same weight. For a damaged sticker, reprint the original from history and discard the old copy. Issued means a label was generated. The browser cannot confirm physical printing.
+6. Scan all 13 digits at a POS in that branch. Each station package has a unique lookup number, so the weight cannot be read from the digits alone. Verify the locked weight and use retail pricing. Discounts and tax rules still apply. If the rate, stock or expiry changed, verify the lot and replace incorrect stickers.
+
+Issuing a sticker does not reserve or deduct stock. Checkout validates the package and deducts the selected lot atomically. A sold code cannot be sold again. Use the original sale for returns. Keep the workstation and POS online. External scale labels and manually entered weights still follow the ordinary inventory allocation rules.

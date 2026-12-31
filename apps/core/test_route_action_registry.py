@@ -16,7 +16,7 @@ class RouteActionRegistryTests(SimpleTestCase):
         self.assertEqual(len(INVENTORY_ROUTES), 11)
 
     def test_catalog_route_count(self):
-        self.assertEqual(len(CATALOG_ROUTES), 41)
+        self.assertEqual(len(CATALOG_ROUTES), 42)
 
     def test_inventory_overview(self):
         self.assertEqual(

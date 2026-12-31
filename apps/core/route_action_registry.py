@@ -98,6 +98,7 @@ CATALOG_ROUTES = CONFIG_ROUTES + (
     ("catalog:barcode_create", FORM, CATALOG, "barcodes", "create"),
     ("catalog:barcode_delete", POST, CATALOG, "barcodes", "delete"),
     ("catalog:product_conversion_create", FORM, CATALOG, "product_conversions", "create"),
+    ("catalog:weighing", ("GET", "HEAD", "POST"), CATALOG, "weighing", "print"),
     ("catalog:variant_label", READ, CATALOG, "labels", "print"),
 )
 

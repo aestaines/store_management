@@ -123,6 +123,7 @@ CATALOG_ACTIONS = CONFIG_ACTIONS + (
     ActionContract(CATALOG, "product_conversions", "delete", "Delete product conversions"),
     ActionContract(CATALOG, "cleanup", "view", "View product cleanup"),
     ActionContract(CATALOG, "cleanup", "execute", "Execute product cleanup"),
+    ActionContract(CATALOG, "weighing", "print", "Use weighing station and print package labels"),
     ActionContract(CATALOG, "labels", "print", "Print barcode labels"),
 )
 
