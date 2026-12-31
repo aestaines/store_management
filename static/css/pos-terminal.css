@@ -238,7 +238,7 @@ html[data-palette] body:has(#posPageContent) .topbar .btn[data-action-label]::af
   content: none !important;
   display: none !important;
 }
-html[data-palette] body:has(#posPageContent) .topbar :is(.btn[data-action-label], #autoPrint) {
+html[data-palette] body:has(#posPageContent) .topbar :is(.btn[data-action-label], #autoPrint, #posExpand, #posPrinterTest, #agentOpen, #terminalRelease, [aria-label="Account menu"]) {
   width: 38px !important;
   min-width: 38px;
   height: 38px;
@@ -253,9 +253,21 @@ body:has(#posPageContent) #activeTerminalNav > .badge > span { display: none !im
 body:has(#posPageContent) .topbar [aria-label="Account menu"] > span { display: none !important; }
 body:has(#posPageContent) .topbar .btn > i { margin: 0 !important; }
 @media (pointer: coarse) {
-  html[data-palette] body:has(#posPageContent) .topbar :is(.btn[data-action-label], #autoPrint) {
+  html[data-palette] body:has(#posPageContent) .topbar :is(.btn[data-action-label], #autoPrint, #posExpand, #posPrinterTest, #agentOpen, #terminalRelease, [aria-label="Account menu"]) {
     width: 44px !important;
     min-width: 44px;
     height: 44px;
   }
 }
+
+/* Center glyphs in the button box, including details/summary shortcuts. */
+html[data-palette] body:has(#posPageContent) .topbar
+:is(.btn[data-action-label], #autoPrint, #posExpand, #posPrinterTest, #agentOpen, #terminalRelease, [aria-label="Account menu"]):not([hidden], .d-none) {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+body:has(#posPageContent) .topbar .btn > i { line-height: 1; }
+body:has(#posPageContent) .topbar summary.btn[data-action-label]::marker { content: ""; }
+body:has(#posPageContent) .topbar summary.btn[data-action-label]::-webkit-details-marker { display: none; }
