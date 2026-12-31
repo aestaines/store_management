@@ -10,6 +10,7 @@ from apps.core import store_reports, store_sales
 from apps.core.models import BillingStatement, BusinessSubscription, PlanChangeRequest, RegistrationRequest
 from apps.core.operational_workspace import require_operational_workspace
 from apps.core.runtime_module_security import coordinated_runtime_transaction
+from apps.core.tables import format_qty, status_badge
 from apps.core.utils import day_start, next_day_start
 from apps.stores.models import BusinessEntity
 
@@ -48,14 +49,35 @@ def platform():
     }
 
 
+def activity_panel(rows, today, title, route, link, describe):
+    """Count both local calendar days in one query and materialize only four examples."""
+    midnight = day_start(today)
+    rows = rows.filter(created_at__gte=day_start(today - timedelta(days=1)),
+                       created_at__lt=next_day_start(today))
+    counts = rows.aggregate(today=Count("pk", filter=Q(created_at__gte=midnight)),
+                            yesterday=Count("pk", filter=Q(created_at__lt=midnight)))
+    peak = max(1, *counts.values())
+    return {
+        "title": title, "route": route, "link": link, **counts,
+        "bars": [(label.title(), count, round(count * 100 / peak, 2)) for label, count in counts.items()],
+        "entries": [(row.created_at, *describe(row)) for row in rows.order_by("-created_at", "-pk")[:4]],
+    }
+
+
 def branch_overview(request, scope, branch):
     from apps.reports.owner import METRICS, period_results
     from apps.reports.scope import branch_sales
+    from apps.core import store_inventory, store_purchasing
+    from apps.accounts.tenant_access import tenant_warehouses
+    from apps.inventory.models import StockMovement
+    from apps.inventory.selectors import matching_stock
+    from apps.purchases.scope import PurchaseScope
 
     if not scope or (scope.business_id, scope.branch_id) != (branch.business_entity_id, branch.pk):
         raise PermissionDenied
     user = request.user
     today = timezone.localdate()
+    panels = []
     role = business_administration_role(user, scope.business_id)
     result = {"dashboard_role": {"owner": "Business owner", "administrator": "Business administrator"}.get(
         role, "Personnel"), "dashboard_date": today, "branch_currency": branch.currency_symbol}
@@ -73,13 +95,51 @@ def branch_overview(request, scope, branch):
             if store_sales.transactions_visible(user, scope):
                 if require_operational_workspace(request, revision=scope.revision) != scope:
                     raise PermissionDenied
-                own = branch_sales(branch).filter(
-                    Q(terminal__isnull=True) | Q(terminal__store=branch), cashier=user,
-                    created_at__gte=day_start(today), created_at__lt=next_day_start(today))
-                result["my_receipts"] = own.count()
-                result["recent_receipts"] = list(own.order_by("-created_at", "-pk").values(
-                    "number", "created_at", "status")[:4])
-    from apps.core import store_inventory
+                sales = branch_sales(branch).filter(Q(terminal__isnull=True) | Q(terminal__store=branch))
+                wide = store_sales.visible(user, scope, "sales:sale_list", branch_wide=True)
+                if not wide:
+                    sales = sales.filter(cashier=user)
+                panel = activity_panel(
+                    sales.only("created_at", "number", "status", "total"), today,
+                    "Branch receipts" if wide else "My receipts", "sales:sale_list", "View transactions",
+                    lambda sale: (sale.number or "Receipt", status_badge(sale.get_status_display(), sale.status),
+                                  f"{branch.currency_symbol}{sale.total:,.2f}"))
+                panels.append(panel)
+                if not wide:
+                    result["my_receipts"] = panel["today"]
+    if store_inventory.visible(user, scope, "inventory:movement_list"):
+        with coordinated_runtime_transaction(scope.business_id, (store_reports.INVENTORY,)):
+            if store_inventory.visible(user, scope, "inventory:movement_list"):
+                if require_operational_workspace(request, revision=scope.revision) != scope:
+                    raise PermissionDenied
+                locations = tenant_warehouses(user, store=branch.pk, workspace_business=scope.business_id)
+                moves = StockMovement.objects.filter(
+                    matching_stock(), warehouse__in=locations, warehouse__store=branch,
+                ).select_related("variant__product__base_unit", "warehouse").only(
+                    "created_at", "movement_type", "quantity", "variant__product__name",
+                    "variant__product__base_unit__abbreviation", "warehouse__name")
+
+                def describe_move(move):
+                    product = move.variant.product
+                    sign = "+" if move.quantity > 0 else ""
+                    return (product.name, f"{move.get_movement_type_display()} · {move.warehouse.name}",
+                            f"{sign}{format_qty(move.quantity)} {product.base_unit.abbreviation}")
+
+                panels.append(activity_panel(
+                    moves, today, "Stock movements", "inventory:movement_list", "View stock movements",
+                    describe_move))
+    if store_purchasing.visible(user, scope, "purchases:order_list"):
+        with coordinated_runtime_transaction(scope.business_id, (store_reports.PURCHASES,)):
+            if store_purchasing.visible(user, scope, "purchases:order_list"):
+                if require_operational_workspace(request, revision=scope.revision) != scope:
+                    raise PermissionDenied
+                orders = PurchaseScope(user, branch=branch).orders().select_related("supplier").only(
+                    "created_at", "number", "supplier__name", "status")
+                panels.append(activity_panel(
+                    orders, today, "Purchase orders created", "purchases:order_list", "View purchase orders",
+                    lambda order: (order.number or "Purchase order", order.supplier.name,
+                                   status_badge(order.get_status_display(), order.status))))
+    result["activity_panels"] = panels
     from apps.core.inventory_overview_pilot import overview_visible
     if store_inventory.enabled() and overview_visible(user, scope):
         with coordinated_runtime_transaction(scope.business_id, (store_reports.INVENTORY,)):

@@ -19,8 +19,8 @@
     <button type="button" id="posPrinterTest" class="btn btn-outline-secondary btn-sm" title="Test print" aria-label="Test print">
       <i class="fa-solid fa-print" aria-hidden="true"></i>
     </button>
-    <button type="button" id="agentOpen" class="btn btn-outline-secondary btn-sm" hidden title="Connect Windows Print Agent" aria-label="Connect Windows Print Agent"><i class="fa-solid fa-plug"></i></button>
-    <button type="button" id="terminalRelease" class="btn btn-outline-secondary btn-sm"
+    <button type="button" id="agentOpen" data-caption="Printer" class="btn btn-outline-secondary btn-sm" hidden title="Connect Windows Print Agent" aria-label="Connect Windows Print Agent"><i class="fa-solid fa-plug"></i></button>
+    <button type="button" id="terminalRelease" data-caption="Switch till" class="btn btn-outline-secondary btn-sm"
             title="Switch POS terminal" aria-label="Switch POS terminal">
       <i class="fa-solid fa-right-left"></i>
     </button>
@@ -120,7 +120,7 @@
           </button>
           <input type="search" id="featuredSearch" class="form-control form-control-sm" maxlength="100"
                  aria-label="Search featured items" placeholder="Featured item or SKU">
-          <button type="button" id="menuReset" class="btn btn-sm btn-outline-secondary" title="Reset featured filters" aria-label="Reset featured filters" hidden><i class="fa-solid fa-rotate-left"></i></button>
+          <button type="button" id="menuReset" data-caption="Reset" class="btn btn-sm btn-outline-secondary" title="Reset featured filters" aria-label="Reset featured filters" hidden><i class="fa-solid fa-rotate-left"></i></button>
         </div>
         <div id="menuTiles" class="mt-2"></div>
       </section>
@@ -134,7 +134,7 @@
               <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
             {% if config.workspaceRevision and config.canCheckout %}
-            <button id="kioskOpen" class="btn btn-sm btn-outline-primary" type="button" title="Kiosk orders and pairing" aria-label="Kiosk orders and pairing"><i class="fa-solid fa-tablet-screen-button"></i></button>
+            <button id="kioskOpen" data-caption="Kiosk" class="btn btn-sm btn-outline-primary" type="button" title="Kiosk orders and pairing" aria-label="Kiosk orders and pairing"><i class="fa-solid fa-tablet-screen-button"></i></button>
             {% endif %}
             <button id="menuToggle" class="btn btn-sm btn-outline-primary" type="button" title="Featured menu" aria-label="Featured menu" aria-pressed="false" aria-controls="touchMenu"><i class="fa-solid fa-table-cells-large"></i></button>
           </span>

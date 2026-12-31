@@ -609,3 +609,55 @@ class StoreReportsTests(TestCase):
         self.assertNotContains(page, "Net operating profit")
         transactions.delete()
         self.assertNotContains(self.client.get(url), "OWN-001")
+
+    def test_dashboard_activity_days_and_grants(self):
+        from .utils import day_start
+        self.allow("transactions")
+        self.allow("movements")
+        grant = self.allow("orders")
+        today = timezone.localdate()
+        for age in (1, 2):
+            receipt = Sale.objects.create(store=self.branch, warehouse=self.warehouse, cashier=self.staff,
+                                          subtotal=20, total=20, number=f"DAY-{age}")
+            Sale.objects.filter(pk=receipt.pk).update(created_at=day_start(today - timedelta(days=age)))
+        supplier = Supplier.objects.create(business_entity=self.business, name="Coffee vendor")
+        for location, code in ((self.warehouse, "LOCAL"), (self.sibling_warehouse, "OTHER")):
+            PurchaseOrder.objects.create(supplier=supplier, warehouse=location, number=f"ORDER-{code}")
+            StockMovement.objects.create(warehouse=location, variant=self.variant, movement_type="adjustment",
+                                         quantity=10, balance_after=10)
+        url = reverse("stores:store_management")
+        page = self.client.get(url)
+        self.assertNotContains(page, "Branch tools")
+        self.assertContains(page, "DAY-1")
+        self.assertNotContains(page, "DAY-2")
+        self.assertContains(page, "ORDER-LOCAL")
+        self.assertNotContains(page, "ORDER-OTHER")
+        panels = {p["title"]: p for p in page.context["activity_panels"]}
+        self.assertEqual(panels["My receipts"]["yesterday"], 1)
+        self.assertEqual(panels["Stock movements"]["today"], 1)
+        self.assertEqual(panels["Purchase orders created"]["today"], 1)
+        grant.delete()
+        self.assertNotContains(self.client.get(url), "ORDER-LOCAL")
+
+    @override_settings(PAGE_DASHBOARD_PILOT_ENABLED=True)
+    def test_dashboard_separate_from_work_queue(self):
+        page = BY_KEY["dashboard.home"]
+        self.plan.modules.add(*required_modules(page.module, deployment_catalog()))
+        dashboard, _ = RegisteredPage.objects.update_or_create(
+            key=page.key, defaults={"module_id": page.module, "label": page.label, "is_active": True})
+        PageRoute.objects.update_or_create(route_name="dashboard:index", slug="", defaults={"page": dashboard})
+        JobPositionPageAccess.objects.create(position=self.position, page=dashboard, is_allowed=True)
+        self.allow("transactions")
+        self.assertNotContains(self.client.get(reverse("dashboard:index")), "Branch tools")
+        work = self.client.get(reverse("stores:store_management"))
+        self.assertContains(work, "Branch work queue")
+        self.assertNotContains(work, "OWN-001")
+        self.assertContains(work, "My pending actions")
+        Sale.objects.create(store=self.branch, warehouse=self.warehouse, cashier=self.owner,
+                            number="WIDE-TEST", subtotal=21, total=21)
+        url = reverse("dashboard:index")
+        summary = self.client.get(url)
+        self.assertContains(summary, "OWN-001")
+        self.assertNotContains(summary, "WIDE-TEST")
+        self.allow("transactions", "view_branch")
+        self.assertContains(self.client.get(url), "WIDE-TEST")

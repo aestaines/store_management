@@ -1,11 +1,11 @@
 {% if user.is_superuser %}
 <a class="btn btn-light btn-sm" href="{% url 'core:communications' %}" aria-label="Platform mail" title="Platform mail"><i class="fa-regular fa-envelope"></i></a>
 {% elif shortcuts.choose %}
-<a class="btn btn-light btn-sm" href="{% url 'core:communications' %}" aria-label="Choose a business for mail and chat" title="Choose a business for mail and chat"><i class="fa-regular fa-envelope"></i></a>
+<a class="btn btn-light btn-sm" href="{% url 'core:communications' %}" data-caption="Mail and chat" aria-label="Choose a business for mail and chat" title="Choose a business for mail and chat"><i class="fa-regular fa-envelope"></i></a>
 {% elif shortcuts.business %}
 {% with org=shortcuts.business %}
 <details class="workspace-pop">
-  <summary class="btn btn-light btn-sm position-relative" aria-label="Mail ({{ shortcuts.mail_count }} unread)" title="Mail">
+  <summary class="btn btn-light btn-sm position-relative" data-caption="Mail" aria-label="Mail ({{ shortcuts.mail_count }} unread)" title="Mail">
     <i class="fa-regular fa-envelope"></i>
     {% if shortcuts.mail_count %}<span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">{{ shortcuts.mail_count }}</span>{% endif %}
   </summary>
@@ -24,7 +24,7 @@
 </details>
 {% if shortcuts.enabled %}
 <details class="workspace-pop">
-  <summary class="btn btn-light btn-sm position-relative" aria-label="Chat ({{ shortcuts.chat_count }} unread conversation{{ shortcuts.chat_count|pluralize }})" title="Chat">
+  <summary class="btn btn-light btn-sm position-relative" data-caption="Chat" aria-label="Chat ({{ shortcuts.chat_count }} unread conversation{{ shortcuts.chat_count|pluralize }})" title="Chat">
     <i class="fa-regular fa-comments"></i>
     {% if shortcuts.chat_count %}<span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">{{ shortcuts.chat_count }}</span>{% endif %}
   </summary>

@@ -372,6 +372,43 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 finally:
                     browser.close()
 
+    def test_table_icons_and_visible_action_labels(self):
+        from django.template.loader import render_to_string
+        root = Path(settings.BASE_DIR) / "static"
+        markup = render_to_string("dashboard/_branch.html", {
+            "store_links": [{"href": reverse("sales:pos")}], "dashboard_role": "Personnel",
+            "activity_panels": [{"title": "My receipts", "bars": [("Today", 5, 100), ("Yesterday", 1, 20)],
+                                 "route": "sales:sale_list", "link": "View transactions"}],
+        })
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                with self.traced_page(browser, "dashboard-actions", 768, 1024) as page:
+                    page.set_content('<html data-palette="signature" data-bs-theme="dark"><main>' + markup + """
+                        <form><button class="btn">Save changes</button></form>
+                        <a class="btn org-icon" title="Add product"><i class="fa-solid fa-plus"></i></a>
+                        <table><tbody><tr><td><button class="btn">Edit</button></td></tr></tbody></table>
+                        </main></html>""")
+                    page.add_style_tag(path=str(root / "css/controls.css"))
+                    # Simulate a loaded icon font without relying on the external CDN.
+                    page.add_style_tag(content='.fa-solid::before { content: "+"; }')
+                    page.evaluate("document.fonts.load = async () => [{}]")
+                    page.add_script_tag(path=str(root / "js/controls.js"))
+                    expect(page.locator("td .erp-action")).to_have_count(1)
+                    expect(page.locator("[data-action-label='Add product']")).to_have_count(1)
+                    expect(page.get_by_text("View transactions", exact=False)).to_be_visible()
+                    for size in (390, 768, 1280):
+                        page.set_viewport_size({"width":size, "height":844})
+                        for label in ("Save changes", "Refresh", "Open POS"):
+                            action = page.get_by_text(label, exact=True)
+                            expect(action).to_be_visible()
+                            self.assertGreater(action.evaluate("el => parseFloat(getComputedStyle(el).fontSize)"), 0)
+                        self.assertEqual(page.locator("td .btn").evaluate("el => getComputedStyle(el).fontSize"), "0px")
+                    page.evaluate("document.querySelector('form').insertAdjacentHTML('beforeend', '<button class=btn>Approve</button>')")
+                    expect(page.locator("form .erp-action")).to_have_count(0)
+            finally:
+                browser.close()
+
     def test_thermal_receipt_widths_and_copies(self):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)

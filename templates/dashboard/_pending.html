@@ -1,0 +1,13 @@
+<div class="card card-body mb-3" id="dashboard-actions">
+  <div class="d-flex align-items-center flex-wrap gap-2">
+    <h3 class="h5 me-auto mb-0">My pending actions <span class="badge text-bg-warning" data-total></span></h3>
+    <button class="btn btn-sm btn-outline-secondary" type="button" title="Refresh pending actions" aria-label="Refresh pending actions" data-refresh><i class="fa-solid fa-rotate me-1"></i>Refresh</button>
+  </div>
+  <input type="search" class="form-control mt-3" placeholder="Search actions or references" aria-label="Search pending actions" hidden>
+  <div data-list class="mt-2"></div>
+  <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+    <small data-status class="text-body-secondary me-auto" role="status">Checking for required actions…</small>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-prev hidden aria-label="Previous actions"><i class="fa-solid fa-chevron-left me-1"></i>Previous</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-next hidden aria-label="Next actions"><i class="fa-solid fa-chevron-right me-1"></i>Next</button>
+  </div>
+</div>

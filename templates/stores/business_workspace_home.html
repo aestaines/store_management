@@ -51,7 +51,7 @@
               Store Management
             </h3>
             {% if store_links %}
-              <p class="mb-0">{% for link in store_links %}{{ link.label }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+              <p class="mb-0">{{ store_links|length }} available page{{ store_links|length|pluralize }} · {{ strict_workspace_branch.name }}</p>
               <a class="btn btn-primary mt-auto" href="{% url 'stores:store_management' %}">Open Store Management <i class="fa-solid fa-arrow-right ms-2" aria-hidden="true"></i></a>
             {% else %}
               <p class="mb-0">Select a branch to check which store tools you can use.</p>

@@ -80,7 +80,22 @@
   window.addEventListener('scroll', hide, true);
   window.addEventListener('resize', hide);
 
+  let iconsReady = false;
   function enhance(el) {
+    // Only compact row actions. A form submit, toolbar or card must explain itself on touch.
+    if (!el.closest('td')) {
+      el.classList.remove('erp-action');
+      const label = el.dataset.caption || el.getAttribute('aria-label') || el.title;
+      if ((el.dataset.caption || !labelOf(el)) && label && el.querySelector(':scope > i') &&
+          !el.closest('.pagination, [role="tablist"]') && !el.matches('.dropdown-toggle')) {
+        el.dataset.actionLabel = label;
+      } else {
+        delete el.dataset.actionLabel;
+      }
+      return;
+    }
+    delete el.dataset.actionLabel;
+    if (!iconsReady) return;
     if (el.closest('dialog,.dropdown-menu,.pagination,[role="tablist"],[data-keep-label]') ||
         el.matches('.dropdown-toggle,.nav-link,[data-bs-toggle="tab"],[aria-pressed]')) return;
     const wrapper = el.parentElement;
@@ -133,17 +148,19 @@
   // Without the webfont, text is a safer fallback than empty buttons.
   document.fonts.load('900 16px "Font Awesome 6 Free"', '\uf304').then(faces => {
     if (!faces.length) return;
+    iconsReady = true;
     scan(document.body);
-    new MutationObserver(changes => {
-      for (const change of changes) {
-        if (change.type === 'attributes' && !change.target.matches(selector)) continue;
-        if (change.target.matches(selector)) {
-          if (!change.target.querySelector('i')) change.target.classList.remove('erp-action');
-          enhance(change.target);
-        }
-        for (const node of change.addedNodes) if (node.nodeType === 1) scan(node);
-      }
-      if (current && !current.isConnected) hide();
-    }).observe(document.body, {childList: true, subtree: true, attributeFilter: ['disabled', 'hidden']});
   }).catch(() => {});
+  scan(document.body);
+  new MutationObserver(changes => {
+    for (const change of changes) {
+      if (change.type === 'attributes' && !change.target.matches(selector)) continue;
+      if (change.target.matches(selector)) {
+        if (!change.target.querySelector('i')) change.target.classList.remove('erp-action');
+        enhance(change.target);
+      }
+      for (const node of change.addedNodes) if (node.nodeType === 1) scan(node);
+    }
+    if (current && !current.isConnected) hide();
+  }).observe(document.body, {childList: true, subtree: true, attributeFilter: ['disabled', 'hidden', 'title', 'aria-label']});
 })();

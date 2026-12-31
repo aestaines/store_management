@@ -122,3 +122,31 @@ dialog.choice-search::backdrop { background: #080d1966; }
 .choice-search .list-group { max-height: 48dvh; overscroll-behavior: contain; }
 .choice-search .list-group-item { min-height: 44px; text-align: start; }
 .choice-search .list-group-item.active { background: var(--brand); border-color: var(--brand); color:white; }
+
+/* Give authored icon buttons the same visible name as their accessible label. */
+html[data-palette] .btn[data-action-label] {
+  width: auto !important;
+  max-width: 100%;
+  height: auto;
+  min-height: 2.3rem;
+  padding: .4rem .7rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+html[data-palette] .btn.org-icon[data-action-label] { display: inline-flex; align-items: center; }
+.btn[data-action-label]::after { content: attr(data-action-label); margin-inline-start: .4rem; }
+@media (pointer: coarse), (max-width: 767px) {
+  main :is(.org-toolbar,.org-heading,.card-footer,.erp-actions,form) .btn:not(.erp-action),
+  html[data-palette] .btn[data-action-label] { min-height: 44px; }
+  main :is(.org-toolbar,.org-heading,.card-footer,.erp-actions) { flex-wrap: wrap; }
+}
+.topbar, #activeTerminalNav, #posSaleTools { flex-wrap: wrap; }
+html[data-palette] .topbar .btn[data-action-label] {
+  padding: .3rem .5rem;
+  font-size: .8rem;
+}
+@media (max-width: 900px) {
+  .topbar:has([data-action-label]) { gap: .35rem; }
+  .topbar .btn[data-action-label]::after { display: block; margin: 0; font-size: .72rem; }
+  #posSaleTools { max-width: 100%; }
+}

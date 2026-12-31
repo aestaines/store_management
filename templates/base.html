@@ -10,8 +10,8 @@
   <link rel="stylesheet" href="{% static 'css/workspace.css' %}?v=branch2">
   <link rel="stylesheet" href="{% static 'css/confirm.css' %}">
   {% block page_styles %}{% endblock %}
-  <link rel="stylesheet" href="{% static 'css/controls.css' %}?v=3">
-  <script src="{% static 'js/controls.js' %}?v=1" defer></script>
+  <link rel="stylesheet" href="{% static 'css/controls.css' %}?v=4">
+  <script src="{% static 'js/controls.js' %}?v=2" defer></script>
   <script src="{% static 'js/choice-search.js' %}?v=2" defer></script>
 </head>
 <body>
@@ -38,13 +38,13 @@
 
 <div class="main" id="main">
   <header class="topbar">
-    <button class="btn btn-light btn-sm" id="sidebarToggle" type="button" aria-label="Toggle menu"><i class="fa-solid fa-bars"></i></button>
+    <button class="btn btn-light btn-sm" id="sidebarToggle" data-caption="Menu" type="button" aria-label="Toggle menu"><i class="fa-solid fa-bars"></i></button>
     {% include "partials/_workspace.html" %}
     {% block topbar_extra %}{% endblock %}
     {% include "partials/communication_shortcuts.html" with shortcuts=communication_shortcuts %}
     {% if not restricted_workspace or strict_workspace_branch and branch_switch_revision %}
     <details class="workspace-pop" id="notificationBell">
-      <summary class="btn btn-light btn-sm position-relative" aria-label="Notifications" title="Notifications">
+      <summary class="btn btn-light btn-sm position-relative" aria-label="Notifications" title="Notifications" data-caption="Alerts">
         <i class="fa-regular fa-bell"></i>
         <span id="notificationCount" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" aria-live="polite"
               {% if restricted_workspace or not unread_notifications %}hidden{% endif %}>{% if not restricted_workspace %}{{ unread_notifications }}{% endif %}</span>
@@ -66,7 +66,7 @@
     {% endif %}
     {% if not request.business_only_personnel %}
     <form id="appearanceToggle" action="{% url 'accounts:appearance' %}" method="post" data-no-loading>{% csrf_token %}
-      <button type="button" class="btn btn-light btn-sm" aria-label="Switch display mode" title="Switch display mode"><i class="fa-solid fa-moon" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-light btn-sm" data-caption="Theme" aria-label="Switch display mode" title="Switch display mode"><i class="fa-solid fa-moon" aria-hidden="true"></i></button>
       <span class="visually-hidden" role="status"></span>
     </form>
     {% endif %}

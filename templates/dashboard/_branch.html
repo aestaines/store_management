@@ -1,4 +1,4 @@
-{% load ui %}
+{% load ui l10n %}
 <section aria-labelledby="branch-overview" class="mb-4">
   <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-3">
     <div><div class="small text-body-secondary">{{ strict_workspace_branch.name }} · {{ dashboard_date|date:"D, M j, Y" }}</div>
@@ -26,33 +26,36 @@
     {% endfor %}
   </div>
   {% endif %}
-  <div class="row g-3">
-    <div class="{% if my_receipts != None %}col-lg-8{% else %}col-12{% endif %}">
-      <div class="card card-body h-100" id="dashboard-actions">
-        <div class="d-flex align-items-center flex-wrap gap-2">
-          <h3 class="h5 me-auto mb-0">My pending actions <span class="badge text-bg-warning" data-total></span></h3>
-          <button class="btn btn-sm btn-outline-secondary" type="button" title="Refresh pending actions" aria-label="Refresh pending actions" data-refresh><i class="fa-solid fa-rotate"></i></button>
-        </div>
-        <input type="search" class="form-control mt-3" placeholder="Search actions or references" aria-label="Search pending actions" hidden>
-        <div data-list class="mt-2"></div>
-        <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
-          <small data-status class="text-body-secondary me-auto" role="status">Checking for required actions…</small>
-          <button type="button" class="btn btn-sm btn-outline-secondary" data-prev hidden aria-label="Previous actions"><i class="fa-solid fa-chevron-left"></i></button>
-          <button type="button" class="btn btn-sm btn-outline-secondary" data-next hidden aria-label="Next actions"><i class="fa-solid fa-chevron-right"></i></button>
-        </div>
-      </div>
-    </div>
-    {% if my_receipts != None %}
-    <div class="col-lg-4"><div class="card card-body h-100">
-      <h3 class="h5">My receipts today <span class="badge text-bg-primary">{{ my_receipts }}</span></h3>
-      {% for receipt in recent_receipts %}
-      <div class="d-flex justify-content-between flex-wrap border-top py-2 gap-1">
-        <span class="text-break">{{ receipt.number|default:"Receipt" }} · {{ receipt.created_at|date:"H:i" }}</span>
-        {% if receipt.status == "returned" %}<span class="badge text-bg-secondary">Returned</span>{% elif receipt.status == "partially_returned" %}<span class="badge text-bg-warning">Partially returned</span>{% else %}<span class="badge text-bg-success">Completed</span>{% endif %}
-      </div>
-      {% empty %}<p class="small text-body-secondary">You haven’t issued any receipts here today.</p>{% endfor %}
-      <a class="mt-auto" href="{% url 'sales:sale_list' %}">View transactions →</a>
-    </div></div>
-    {% endif %}
+  {% if activity_panels %}
+  <div class="d-flex gap-2 align-items-baseline flex-wrap mb-2">
+    <h3 class="h5 mb-0">Recent activity</h3>
+    <span class="text-body-secondary small">Today so far and yesterday · Latest four per section</span>
   </div>
+  <div class="row row-cols-1 {% if activity_panels|length > 1 %}row-cols-lg-2{% endif %} {% if activity_panels|length == 3 %}row-cols-xxl-3{% endif %} g-3 mb-3">
+    {% for panel in activity_panels %}
+    <div class="col"><article class="card card-body h-100">
+      <h4 class="h6 fw-bold mb-3">{{ panel.title }}</h4>
+      {% for label, count, percent in panel.bars %}
+      <div class="d-flex align-items-center gap-2 mb-2 small">
+        <span style="min-width:5rem">{{ label }}</span>
+        <div class="progress flex-grow-1" style="height:.65rem" aria-hidden="true">
+          <div class="progress-bar {% if forloop.first %}bg-primary{% else %}bg-secondary{% endif %}" style="width:{{ percent|unlocalize }}%"></div>
+        </div>
+        <strong class="text-end" style="min-width:2rem">{{ count }}</strong>
+      </div>
+      {% endfor %}
+      <ul class="list-unstyled mt-2 mb-3">
+      {% for time, name, detail, value in panel.entries %}
+        <li class="border-top py-2 text-break">
+          <div class="d-flex justify-content-between flex-wrap gap-1"><strong>{{ name }}</strong><span class="fw-semibold">{{ value }}</span></div>
+          <div class="small text-body-secondary">{{ time|date:"M j, g:i A" }} · {{ detail }}</div>
+        </li>
+      {% empty %}<li class="small text-body-secondary">No activity today or yesterday.</li>{% endfor %}
+      </ul>
+      <a class="mt-auto" href="{% url panel.route %}">{{ panel.link }} →</a>
+    </article></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% include "dashboard/_pending.html" %}
 </section>

@@ -159,7 +159,10 @@ def store_management(request):
             status__in=ACTIVE).count()
     from apps.inventory.adjustment_review import alerts
     from apps.dashboard.operations import branch_overview
+    # Keep a summary for users whose position has no separate dashboard entry.
+    summary = {} if context.get("store_dashboard_available") else branch_overview(
+        request, workspace, context["strict_workspace_branch"])
     return render(request, "stores/store_management.html", {
-        **branch_overview(request, workspace, context["strict_workspace_branch"]),
+        **summary,
         "title": "Store Management", "open_transfers": pending, **alerts(request.user, workspace),
     })
