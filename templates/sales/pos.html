@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=16">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=17">{% endblock %}
 {% block topbar_extra %}
   <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
@@ -133,10 +133,10 @@
                     title="Minimize current sale" aria-label="Minimize current sale" aria-expanded="true" aria-controls="saleItems">
               <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
+            <button id="menuToggle" class="btn btn-sm btn-outline-primary" type="button" title="Featured menu" aria-label="Featured menu" aria-pressed="false" aria-controls="touchMenu"><i class="fa-solid fa-table-cells-large"></i></button>
             {% if config.workspaceRevision and config.canCheckout %}
             <button id="kioskOpen" data-caption="Kiosk" class="btn btn-sm btn-outline-primary" type="button" title="Kiosk orders and pairing" aria-label="Kiosk orders and pairing"><i class="fa-solid fa-tablet-screen-button"></i></button>
             {% endif %}
-            <button id="menuToggle" class="btn btn-sm btn-outline-primary" type="button" title="Featured menu" aria-label="Featured menu" aria-pressed="false" aria-controls="touchMenu"><i class="fa-solid fa-table-cells-large"></i></button>
           </span>
         </div>
         <div id="saleItems" class="card-body p-0 pos-cart-card-body">

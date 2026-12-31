@@ -272,13 +272,13 @@ body:has(#posPageContent) .topbar .btn > i { line-height: 1; }
 body:has(#posPageContent) .topbar summary.btn[data-action-label]::marker { content: ""; }
 body:has(#posPageContent) .topbar summary.btn[data-action-label]::-webkit-details-marker { display: none; }
 
-/* Compact sale toolbar: only the panel and featured-menu toggles are icon-only. */
-html[data-palette] #posSaleTools :is(#saleToggle, #menuToggle):not([hidden], .d-none) {
+/* Compact sale toolbar: panel, featured-menu and kiosk controls are icon-only. */
+html[data-palette] #posSaleTools :is(#saleToggle, #menuToggle, #kioskOpen):not([hidden], .d-none) {
   display:inline-flex; align-items:center; justify-content:center;
   width:38px !important; min-width:38px; height:38px; padding:0 !important; line-height:1;
 }
-#posSaleTools :is(#saleToggle, #menuToggle)::after { content:none !important; display:none !important; }
-#posSaleTools :is(#saleToggle, #menuToggle) > i { margin:0 !important; line-height:1; }
+#posSaleTools :is(#saleToggle, #menuToggle, #kioskOpen)::after { content:none !important; display:none !important; }
+#posSaleTools :is(#saleToggle, #menuToggle, #kioskOpen) > i { margin:0 !important; line-height:1; }
 @media (pointer:coarse), (max-width:767px) {
-  html[data-palette] #posSaleTools :is(#saleToggle, #menuToggle):not([hidden], .d-none) { width:44px !important; min-width:44px; height:44px; }
+  html[data-palette] #posSaleTools :is(#saleToggle, #menuToggle, #kioskOpen):not([hidden], .d-none) { width:44px !important; min-width:44px; height:44px; }
 }
