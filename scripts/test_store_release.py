@@ -40,8 +40,12 @@ BROWSER_CASES = ["browser_tests.smoke.BrowserSmokeTests.test_" + name for name i
 
 
 def run(*args, **settings):
-    subprocess.run([sys.executable, "manage.py", *args], cwd=ROOT, check=True,
-                   env={**os.environ, **settings})
+    result = subprocess.run(
+        [sys.executable, "manage.py", *args], cwd=ROOT, env={**os.environ, **settings}
+    )
+    if result.returncode:
+        # Django already printed the failure. Propagate its exit code without a second traceback.
+        raise SystemExit(result.returncode)
 
 
 if __name__ == "__main__":
