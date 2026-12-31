@@ -630,6 +630,8 @@ class StoreReportsTests(TestCase):
         self.assertNotContains(page, "Branch tools")
         self.assertContains(page, "DAY-1")
         self.assertNotContains(page, "DAY-2")
+        shortcut = f'data-store-shortcut href="{reverse("purchases:order_list")}"'
+        self.assertContains(page, shortcut, count=1)
         self.assertContains(page, "ORDER-LOCAL")
         self.assertNotContains(page, "ORDER-OTHER")
         panels = {p["title"]: p for p in page.context["activity_panels"]}
@@ -637,7 +639,9 @@ class StoreReportsTests(TestCase):
         self.assertEqual(panels["Stock movements"]["today"], 1)
         self.assertEqual(panels["Purchase orders created"]["today"], 1)
         grant.delete()
-        self.assertNotContains(self.client.get(url), "ORDER-LOCAL")
+        restricted = self.client.get(url)
+        self.assertNotContains(restricted, "ORDER-LOCAL")
+        self.assertNotContains(restricted, shortcut)
 
     @override_settings(PAGE_DASHBOARD_PILOT_ENABLED=True)
     def test_dashboard_separate_from_work_queue(self):
@@ -651,12 +655,15 @@ class StoreReportsTests(TestCase):
         self.assertNotContains(self.client.get(reverse("dashboard:index")), "Branch tools")
         work = self.client.get(reverse("stores:store_management"))
         self.assertContains(work, "Branch work queue")
+        self.assertContains(work, "Page shortcuts")
+        self.assertContains(work, f'data-store-shortcut href="{reverse("sales:sale_list")}"', count=1)
         self.assertNotContains(work, "OWN-001")
         self.assertContains(work, "My pending actions")
         Sale.objects.create(store=self.branch, warehouse=self.warehouse, cashier=self.owner,
                             number="WIDE-TEST", subtotal=21, total=21)
         url = reverse("dashboard:index")
         summary = self.client.get(url)
+        self.assertNotContains(summary, "data-store-shortcut")
         self.assertContains(summary, "OWN-001")
         self.assertNotContains(summary, "WIDE-TEST")
         self.allow("transactions", "view_branch")
