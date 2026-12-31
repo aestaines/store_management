@@ -5,7 +5,9 @@
 <style>
   body { background: #eee; }
   .receipt { width: 80mm; margin: 18px auto; background: #fff; padding: 8px 10px; font-family: "Courier New", monospace; font-size: 12px; color: #000; }
-  .receipt table { width: 100%; } .receipt td { vertical-align: top; padding: 1px 0; } .r { text-align: right; }
+  .receipt table { width: 100%; font: inherit; border-collapse: collapse; } .receipt td { vertical-align: top; padding: 1px 0; }
+  .receipt td.r { width: 1%; padding-left: 1ch; text-align: right; }
+  .receipt td.r, .receipt .unit-price { white-space: nowrap; }
   hr { border-top: 1px dashed #000; opacity: 1; margin: 6px 0; }
   @media print { body { background: #fff; } .no-print { display: none !important; } .receipt { margin: 0; width: 100%; } @page { size: auto; margin: 0; } }
   {% if receipt_copy and not reprinting %}@media print { .receipt { display: none !important; } }{% endif %}
@@ -59,7 +61,7 @@
   <hr>
   <table>{% for i in items %}
     <tr><td colspan="2">{{ i.product_name }}{% if i.customization %}<div class="small" style="overflow-wrap:anywhere">{{ i.customization }}</div>{% endif %}</td></tr>
-    <tr><td>&nbsp;&nbsp;{{ i.quantity|qty }} {{ i.unit }} x {{ i.unit_price|floatformat:2 }}</td><td class="r">{{ i.gross_amount|floatformat:2 }}</td></tr>
+    <tr><td>&nbsp;&nbsp;{{ i.quantity|qty }} {{ i.unit }} x <span class="unit-price">{{ i.unit_price|floatformat:2 }}</span></td><td class="r">{{ i.gross_amount|floatformat:2 }}</td></tr>
     {% if i.discount_amount %}<tr><td>&nbsp;&nbsp;&nbsp;Discount</td><td class="r">-{{ i.discount_amount|floatformat:2 }}</td></tr>{% endif %}
     <tr><td>&nbsp;&nbsp;&nbsp;Line total</td><td class="r">{{ i.line_total|floatformat:2 }}</td></tr>
   {% endfor %}
