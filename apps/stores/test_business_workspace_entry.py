@@ -149,6 +149,23 @@ class BusinessWorkspaceEntryTests(TestCase):
             employee_id="ENTRY001", restricted_login=True, lifecycle_status="active", is_active=True,
         )
 
+    def test_branch_personnel_can_open_advertised_help_without_operational_grants(self):
+        member = self.make_personnel()
+        UserStoreAssignment.objects.update_or_create(user=self.worker, store=self.branch, defaults={"is_active": True})
+        self.worker.store = self.branch
+        self.worker.save(update_fields=["store"])
+        self.client.force_login(self.worker)
+        self.client.post(self.select, {"business": self.a.pk})
+        self.client.post(self.switch, {"branch": self.branch.pk})
+        self.assertEqual(self.client.session[KEY]["branch_id"], self.branch.pk)
+        help_url = reverse("core:help_center")
+        self.assertContains(self.client.get(self.home), f'href="{help_url}"')
+        self.assertContains(self.client.get(help_url), "Receive and verify stock")
+        self.assertEqual(self.client.get(reverse("core:modules")).status_code, 403)
+        member.is_active = False
+        member.save(update_fields=["is_active"])
+        self.assertEqual(self.client.get(help_url).status_code, 403)
+
     def test_business_only_personnel_does_not_gain_branch_operations(self):
         self.make_personnel()
         self.assertEqual(list(business_context_businesses(self.worker)), [self.a])

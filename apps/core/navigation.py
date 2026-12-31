@@ -187,7 +187,7 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
         route = item["url"]
         if route in ROUTES:
             return ROUTES[route] in capabilities
-        return (route in ALLOWED_VIEWS or route == "core:help_center") and _allowed(user, item)
+        return route in ALLOWED_VIEWS and _allowed(user, item)
 
     from .page_pilot_policy import pilot_enabled_for
     pilot = pilot_enabled_for(user, "dashboard:index")
