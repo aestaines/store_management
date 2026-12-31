@@ -158,6 +158,11 @@ def stock_requirements(lines, store):
 
 def plan_stock(lines, warehouse, store, exclude_hold=None):
     variants, amounts, ingredients = stock_requirements(lines, store)
+    # Sealed packages already own their lot balance. Only loose lines need a hold.
+    for row in lines:
+        if row.get("package"):
+            amounts[row["variant"].pk] -= row["base_qty"]
+    amounts = {key: qty for key, qty in amounts.items() if qty}
     for key in sorted(amounts):
         v = variants[key]
         if key not in ingredients and store.allow_negative_stock and not stock.has_quarantine(v, warehouse):

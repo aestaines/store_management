@@ -159,10 +159,18 @@ def overview(request):
         total = (qs.aggregate(total=Sum("value"))["total"] or 0) if pilot else inventory_valuation(warehouses=scope)
         summary.append(("Stock value at cost", f"{symbol}{total:,.2f}"))
     
+    from .models import StockLevel
+    show_packs = StockLevel.objects.filter(matching_stock(), warehouse__in=scope, packed__gt=0,
+                                            variant__in=variants).exists()
+    if show_packs:
+        qs = qs.annotate(sealed=variant_stock_total(warehouses=scope, packed=True)).annotate(
+            unpacked=F("qty") - F("sealed"))
+        columns[4:4] = [Column("Unpacked", "unpacked", "qty", "end"),
+                        Column("In packages", "sealed", "qty", "end")]
     qs = qs.order_by("product__name", "name", "pk")
     toolbar = reporting.downloads(request, "stock")
     if request.GET.get("format"):
-        return reporting.stock_file(request.GET["format"], qs, cost)
+        return reporting.stock_file(request.GET["format"], qs, cost, show_packs)
     adjust = store_inventory.visible(request.user, workspace, "inventory:adjust") if full else False
     if full:
         toolbar.insert(0, {"url": "inventory:overview", "label": "Inventory monitor",

@@ -1192,6 +1192,11 @@ class StoreInventoryTests(TestCase):
         self.assertEqual(self.client.get(self.url, {"format": "csv"}).status_code, 403)
         self.grant_report("stock", "export")
         response = self.client.get(self.url, {"format": "csv"})
+        level = StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant)
+        level.packed = 1
+        level.save()
+        self.assertContains(self.client.get(self.url), "In packages")
+        self.assertContains(self.client.get(self.url, {"format": "csv"}), "Unpacked,In packages")
         self.assertContains(response, "PIL-LOCAL")
         self.assertNotContains(response, "PIL-FOREIGN")
         self.assertNotContains(response, "Value (cost)")

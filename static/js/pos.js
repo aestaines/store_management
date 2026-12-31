@@ -1421,6 +1421,7 @@
   function addItem(item, measured) {
     if (kioskReference) return flash('Park this kiosk order before adding other products.', false);
     if (item.menu_groups?.length && !item.selection) return configureOrder(item);
+    if (item.shelf_only && !item.package) return flash('Scan the shelf package barcode.', false);
     if (item.scale_value === 'price' && $('priceType').value !== 'retail')
       return flash('Use retail pricing or enter the actual weight manually.', false);
     if (item.measure_mode && measured == null && item.scale_quantity == null) return openMeasure(item);

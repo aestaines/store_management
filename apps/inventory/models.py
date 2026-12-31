@@ -29,11 +29,15 @@ class StockLevel(TimeStampedModel):
                                              help_text="Batch id, or 0 when the stock has no batch (keeps uniqueness working on MySQL).")
     quantity = models.DecimalField(max_digits=14, decimal_places=3, default=0)
 
+    packed = models.DecimalField(max_digits=14, decimal_places=3, default=0, editable=False)
     quarantined = models.DecimalField(max_digits=14, decimal_places=3, default=0, editable=False)
     quarantine_version = models.PositiveBigIntegerField(default=0, editable=False)
 
     class Meta:
         constraints = [
+            models.CheckConstraint(condition=models.Q(packed=0) | models.Q(
+                packed__gt=0, quantity__gte=models.F("packed") + models.F("quarantined")),
+                name="valid_packed_balance"),
             models.UniqueConstraint(fields=["warehouse", "variant", "lot_key"], name="uniq_stock_level"),
             models.CheckConstraint(
                 condition=models.Q(quarantined=0) | models.Q(

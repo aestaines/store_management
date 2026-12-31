@@ -880,6 +880,101 @@ class StorePosTests(TestCase):
                 self.assertIsNone(retry["drawer_ticket"])
         self.assertEqual(sum(bool(c.args) for c in queue.submit.call_args_list), 2)
 
+    def test_bulk_to_shelf_and_order_reconciliation(self):
+        from datetime import timedelta
+        from decimal import Decimal
+        from types import SimpleNamespace
+        from django.utils import timezone
+        from apps.inventory import services as stock
+        from apps.inventory.models import StockLevel
+        from apps.sales.weighing import issue, resolve, WeighedPackage
+        v = self.variant
+        unit = v.product.base_unit
+        unit.allow_decimal, unit.abbreviation = True, "kg"
+        unit.save()
+        v.measure_mode, v.selling_price = "weight", Decimal("100.00")
+        v.save()
+        level = StockLevel.objects.get(warehouse=self.warehouse, variant=v)
+        level.quantity = 100
+        level.save()
+        def make(gross, count=1, mode="shelf"):
+            return issue(self.warehouse, v, self.staff, dict(gross=gross, level=str(level.pk),
+                         rate="100.00", mode=mode, count=str(count)))
+        def balance(physical, free):
+            level.refresh_from_db()
+            self.assertEqual(level.quantity, Decimal(physical))
+            self.assertEqual(stock.available_for_sale(v, self.warehouse), Decimal(free))
+        first = make("0.25", 40)
+        half = make("0.5", 40)
+        make("1", 30)
+        history = WeighedPackage.objects.filter(warehouse=self.warehouse)
+        self.assertEqual(history.count(), 110)
+        self.assertIsNone(half.deadline)
+        balance(100, 40)
+        with self.assertRaises(ValueError):
+            make("41")
+        with self.assertRaises(stock.StockError):
+            stock.allocate(v, self.warehouse, 41)
+        self.allow("checkout")
+        self.open_pos()
+        self.acquire()
+        def scan(ticket):
+            return self.client.get(reverse("sales:api_lookup"), {"code": ticket.code})
+        sale = dict(self.data, items=[dict(variant_id=v.pk, quantity=0.5, package=half.code)])
+        result = self.post("checkout", sale)
+        self.assertEqual(result.status_code, 200, result.content[:200])
+        self.assertEqual(Sale.objects.get().total, Decimal("50.00"))
+        balance("99.5", 40)
+        self.assertEqual(self.post("checkout", sale).status_code, 200)
+        def close(pack, action, **extra):
+            request = SimpleNamespace(user=self.staff, POST=dict(action=action, code=pack.code, reason="Inspected", **extra))
+            return resolve(request, None, self.warehouse, history)
+        with self.assertRaises(ValueError):
+            close(half, "unpacked")
+        close(first, "unpacked")
+        self.assertEqual(scan(first).status_code, 400)
+        balance("99.5", "40.25")
+        order = make("2.3", mode="order")
+        balance("99.5", "37.95")
+        history.filter(pk=order.pk).update(deadline=timezone.now()-timedelta(minutes=1))
+        self.assertEqual(scan(order).status_code, 400)
+        balance("99.5", "37.95")
+        close(order, "returned")
+        balance("99.5", "40.25")
+        with self.assertRaises(ValueError):
+            close(order, "returned")
+        old = make("1")
+        with self.assertRaises(ValueError):
+            close(old, "reweighed", gross="50")
+        balance("99.5", "39.25")
+        new = close(old, "reweighed", gross="0.750")
+        self.assertEqual(scan(old).status_code, 400)
+        self.assertEqual(scan(new).status_code, 200)
+        balance("99.5", "39.50")
+
+        from unittest.mock import patch
+        from django.core.exceptions import PermissionDenied
+        with patch("apps.core.store_inventory.adjustment_allowed", return_value=False):
+            with self.assertRaises(PermissionDenied):
+                close(new, "damaged")
+        balance("99.5", "39.5")
+        with patch("apps.core.store_inventory.adjustment_allowed", return_value=True):
+            close(new, "damaged")
+        balance("98.75", "39.5")
+        fixed = make("0.5")
+        v.pack_pricing = "current"
+        v.save()
+        floating = make("0.5")
+        v.selling_price = Decimal("120.00")
+        v.save()
+        self.assertEqual(scan(fixed).json()["price"], "100.00")
+        self.assertEqual(scan(floating).json()["price"], "120.00")
+        both = dict(self.data, key=str(uuid4()), payments=[dict(method="cash", amount="200")],
+                    items=[dict(variant_id=v.pk, quantity=0.5, package=t.code) for t in (fixed, floating)])
+        self.assertEqual(self.post("checkout", both).status_code, 200)
+        self.assertEqual(Sale.objects.get(idempotency_key=both["key"]).total, Decimal("110.00"))
+        balance("97.75", "38.5")
+
     def test_station_sells_selected_package_once(self):
         from datetime import timedelta
         from decimal import Decimal

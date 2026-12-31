@@ -227,13 +227,17 @@ def filtered_products(request, workspace):
     return qs, ctx, can_cost
 
 
+def station_visible(user, workspace):
+    from apps.core import catalog_config
+    return (catalog_config.enabled() and _synchronized(LIST) and _synchronized("catalog:weighing")
+            and _allowed(user, workspace, _contract("view"), action_for(CATALOG, "weighing", "print")))
+
+
 def product_list(request, workspace):
     from .workspace_tools import list_tools
     qs, filter_context, can_cost = filtered_products(request, workspace)
     filter_context.update(list_tools(request, workspace))
-    from apps.core import catalog_config
-    filter_context["weighing"] = (catalog_config.enabled() and _synchronized("catalog:weighing")
-        and _allowed(request.user, workspace, _contract("view"), action_for(CATALOG, "weighing", "print")))
+    filter_context["weighing"] = station_visible(request.user, workspace)
     can_detail = _synchronized("catalog:product_detail")
     columns = [
         Column("SKU", "default_variant.sku", "badge"),
@@ -653,7 +657,8 @@ def product_toggle(request, workspace, pk):
 class VariantForm(ScaleFormMixin, BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = ProductVariant
-        fields = ("name", "sku", "measure_mode", "scale_prefix", "scale_plu", "scale_value", "selling_price", "wholesale_price", "cost_price")
+        fields = ("name", "sku", "measure_mode", "pack_mode", "order_minutes", "pack_pricing", "prevent_repack",
+                  "scale_prefix", "scale_plu", "scale_value", "selling_price", "wholesale_price", "cost_price")
 
     def clean_sku(self):
         sku = self.cleaned_data["sku"].strip().upper()

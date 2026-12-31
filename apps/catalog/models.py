@@ -264,6 +264,13 @@ class Product(TimeStampedModel):
 class ProductVariant(TimeStampedModel):
     """The sellable item. Every product has at least one (its default variant)."""
 
+    pack_mode = models.CharField("Weighing method", max_length=10, blank=True, default="",
+        choices=[("", "Both"), ("order", "Weigh to order only"), ("shelf", "Prepacked only")])
+    order_minutes = models.PositiveIntegerField("Order label validity (minutes)", null=True, blank=True,
+        validators=[MinValueValidator(1)], help_text="Default 120. Shelf stock has no timer.")
+    pack_pricing = models.CharField("Package pricing", max_length=10, blank=True, default="",
+        choices=[("", "Fixed at packing"), ("current", "Current retail at checkout")])
+    prevent_repack = models.BooleanField("Disable reweighing", default=False)
     measure_mode = models.CharField("Selling mode", max_length=10, blank=True, default="",
         choices=[("", "Standard"), ("weight", "Weight (kg / g)"), ("volume", "Volume"), ("length", "Length")],
         help_text="Measured sales require a decimal selling unit. For manual entry only, leave scale fields blank.")

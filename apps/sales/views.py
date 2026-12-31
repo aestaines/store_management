@@ -114,6 +114,7 @@ def variant_json(variant, store, warehouse, *, exclude_hold=None, show_wholesale
         "unit": unit.abbreviation,
         "allow_decimal": unit.allow_decimal,
         "measure_mode": variant.measure_mode,
+        "shelf_only": variant.measure_mode == "weight" and variant.pack_mode == "shelf",
         "tax": product.tax_type,
         "available": None if product.made_to_order else format_qty(available),
         "made_to_order": product.made_to_order,
@@ -204,6 +205,21 @@ def parse_cart(data, warehouse=None, store=None):
         package = it.get("package")
         if package is not None and (not isinstance(package, str) or len(package) != 13 or not package.isascii() or not package.isdigit()):
             raise SaleError("Invalid package barcode.")
+        if not package and variant.measure_mode == "weight" and variant.pack_mode == "shelf":
+            raise SaleError("This product requires a prepacked station barcode.")
+        if package:
+            from .weighing import WeighedPackage, check_package
+            pack = WeighedPackage.objects.filter(warehouse=warehouse, variant=variant, code=package).first()
+            try:
+                if not (pack and pack.sale_item_id and str(pack.sale_item.sale.idempotency_key) == data.get("key")):
+                    check_package(pack, warehouse, variant)
+            except ValueError as exc:
+                raise SaleError(str(exc)) from exc
+            if qty != pack.kg:
+                raise SaleError("Package weight changed. Scan again.")
+            if not pack.current_price:
+                variant.selling_price = pack.rate
+            variant.wholesale_price = 0
         lines.append({"variant": variant, "quantity": qty, "selection": it.get("selection"), "package": package})
     return lines
 
@@ -253,8 +269,15 @@ def pos(request):
         for c in hold.cart:
             v = variants.get(c["variant_id"])
             if v and v.is_active and v.product.is_active:
-                initial["items"].append({**variant_json(v, store, warehouse, exclude_hold=hold.pk, **price_options(request)),
-                                         "quantity": c["quantity"], "selection": c.get("selection"), "package": c.get("package")})
+                entry = variant_json(v, store, warehouse, exclude_hold=hold.pk, **price_options(request))
+                if c.get("package"):
+                    from .models import WeighedPackage
+                    pack = WeighedPackage.objects.filter(code=c["package"], warehouse=warehouse, variant=v).first()
+                    if pack:
+                        entry.update(available=str(pack.kg), wholesale="0",
+                                     price=str(v.selling_price if pack.current_price else pack.rate))
+                initial["items"].append({**entry, "quantity": c["quantity"], "selection": c.get("selection"),
+                                         "package": c.get("package")})
         if hasattr(request, "pos_revision") and len(initial["items"]) != len(hold.cart):
             messages.error(request, "Some held products are unavailable. The original cart is still reserved.")
             return redirect("sales:hold_list")
@@ -329,7 +352,10 @@ def api_lookup(request):
         return JsonResponse({"error": f"No product found for '{code}'."}, status=404)
     result = variant_json(variant, store, warehouse, **price_options(request))
     if package:
-        result.update(package=code, scale_quantity=str(package.kg))
+        result.update(package=code, scale_quantity=str(package.kg), available=str(package.kg),
+                      price=str(variant.selling_price if package.current_price else package.rate), wholesale="0")
+    if not package and variant.measure_mode == "weight" and variant.pack_mode == "shelf":
+        return JsonResponse({"error": "Scan the shelf package barcode."}, status=400)
     if measured:
         result.update(scale_quantity=measured, scale_value=variant.scale_value)
     return JsonResponse(result)

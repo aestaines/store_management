@@ -95,6 +95,8 @@ def post_movement(*, warehouse, variant, quantity, movement_type, batch=None, un
             level.quarantine_version += 1
         elif level.quarantined and new_balance < level.quarantined:
             raise StockError("This would use quarantined stock. Review the batch first.")
+        if level.packed and new_balance < level.packed + level.quarantined:
+            raise StockError("This quantity includes sealed packages. Reconcile them at the weighing station first.")
         if new_balance < 0 and not allow_negative:
             raise InsufficientStock(variant, level.quantity, -quantity)
         level.quantity = new_balance
@@ -128,7 +130,7 @@ def available_quantities(ids, warehouse, exclude_hold=None, *, exclude_kiosk=Non
     if exclude_hold is not None:
         reservations = reservations.exclude(reference_type="hold", reference_id=str(exclude_hold))
     balances = defaultdict(Decimal)
-    for row in levels.values("variant_id").annotate(qty=Sum(F("quantity") - F("quarantined"))):
+    for row in levels.values("variant_id").annotate(qty=Sum(F("quantity") - F("quarantined") - F("packed"))):
         balances[row["variant_id"]] = row["qty"]
     for row in reservations.values("variant_id").annotate(qty=Sum("quantity")):
         balances[row["variant_id"]] -= row["qty"]
@@ -139,7 +141,7 @@ def sellable_on_hand(variant, warehouse, today=None):
     """Stock that may be sold: expired batches do not count."""
     today = today or timezone.localdate()
     qs = _sellable_levels(warehouse, today).filter(variant=variant)
-    return qs.aggregate(t=Sum(F("quantity") - F("quarantined")))["t"] or Decimal("0")
+    return qs.aggregate(t=Sum(F("quantity") - F("quarantined") - F("packed")))["t"] or Decimal("0")
 
 
 def has_quarantine(variant, warehouse):
@@ -205,10 +207,10 @@ def allocate(variant, warehouse, quantity, *, allow_negative=False, include_expi
     levels = list(StockLevel.objects.select_for_update().filter(
         matching_stock(), warehouse=warehouse, variant=variant, quantity__gt=0).select_related("batch"))
     # A shortage must not turn into an unbatched negative sale while a lot is isolated.
-    if any(level.quarantined for level in levels):
+    if any(level.quarantined or level.packed for level in levels):
         allow_negative = False
         for level in levels:
-            level.quantity -= level.quarantined
+            level.quantity -= level.quarantined + level.packed
         levels = [level for level in levels if level.quantity > 0]
     if not include_expired:
         levels = [l for l in levels if not (l.batch and l.batch.expiry_date and l.batch.expiry_date < today)]

@@ -54,4 +54,31 @@ Give counter staff access to the assigned branch, the Products page, View produc
 5. Use **Next package** for a different pack, even at the same weight. For a damaged sticker, reprint the original from history and discard the old copy. Issued means a label was generated. The browser cannot confirm physical printing.
 6. Scan all 13 digits at a POS in that branch. Each station package has a unique lookup number, so the weight cannot be read from the digits alone. Verify the locked weight and use retail pricing. Discounts and tax rules still apply. If the rate, stock or expiry changed, verify the lot and replace incorrect stickers.
 
-Issuing a sticker does not reserve or deduct stock. Checkout validates the package and deducts the selected lot atomically. A sold code cannot be sold again. Use the original sale for returns. Keep the workstation and POS online. External scale labels and manually entered weights still follow the ordinary inventory allocation rules.
+## Package lifecycle
+
+Run `python manage.py migrate` before opening the updated application. Refresh all open tills after deployment. For an existing station the permission stays the same. New installations also need the setup command above.
+
+**Before switching over**, reconcile outstanding labels from earlier versions. They are marked Legacy and remain unreserved because the original physical package may no longer exist. Inspect and void old labels before creating replacements. Changes here apply to unique station labels. External PLU barcodes carry no individual package record.
+
+Open Products → Variants & barcodes → Edit variant. Use Weight and choose the weighing method. Both is the default. Prepacked only requires a station barcode for POS sales. Set the timeout for customer orders (default 120 minutes), select a pricing policy and optionally disable reweighing. Fixed pricing uses the retail rate when packed. Current pricing uses the retail rate at checkout and prints an estimate. Ordinary discounts and tax rules still apply.
+
+### Weigh to order
+
+Weigh one pack for the customer. Issuing the code sets aside that exact amount in the selected lot. If the customer walks away, the deadline blocks scanning. The package remains reserved until inspected. Open Package monitoring → Orders to reconcile at the end of the day. Overdue packages appear in pending actions for authorized branch staff. A label deadline does not determine food safety.
+
+### Prepacking
+
+Choose Prepacking, then select the actual product and source lot. Enter the gross kg and tare grams for **one** package. Use a quantity from 1 to 200 only for identical packages. Weigh variable packs individually. Check the required total before creating the run. Optional packaging cost is recorded per package for reference only. It does not change selling prices or cost of goods sold.
+
+Print one page per package. Test the printer paper settings with two labels first. Shelf labels have no order timeout. The source expiry applies, or enter an earlier date. Undated goods stay eligible until sold or closed. Reprinting keeps the original number. Remove any damaged copies.
+
+For example, pack 40 × 250 g, 40 × 500 g and 30 × 1 kg from 100 kg of sugar. Physical inventory stays at 100 kg with 60 kg in packages and 40 kg loose. Selling one 500 g pack leaves 99.5 kg physical, 59.5 kg in packages and 40 kg loose. The available loose total also excludes expired lots, quarantines and other reservations.
+
+### Reconciliation
+
+Scan the code under Package monitoring or search by product, SKU or batch. Open the box action and enter a reason. Every closure invalidates the original code.
+
+- Return inspected unsold orders, unpack shelf stock, or void an incorrect label to release its reserved weight. Remove the old sticker first.
+- Reweigh to issue a new code from the same lot. It keeps any earlier expiry. A failed replacement leaves the old reservation intact.
+- Damaged goods or expired product write-offs require direct inventory adjustment permission and reduce physical stock. Product expiry blocks release into loose inventory. Handle paid returns through Sales returns.
+- Stock counts include sealed packages. Reconcile missing goods before posting a correction below the packed balance.

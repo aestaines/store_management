@@ -19,6 +19,8 @@ class ScaleFormMixin:
         data = super().clean()
         product = getattr(self, "product", None) or self.instance.product
         mode = data.get("measure_mode")
+        if (data.get("order_minutes") or 0) > 525600:
+            self.add_error("order_minutes", "Enter at most 525600 minutes.")
         plu, prefix = data.get("scale_plu") or None, data.get("scale_prefix") or ""
         data["scale_plu"] = plu
         try:

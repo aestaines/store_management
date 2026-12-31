@@ -927,6 +927,30 @@ class WeighedPackage(TimeStampedModel):
     expiry = models.DateField(null=True)
     operator = models.ForeignKey(USER, on_delete=models.PROTECT)
     name = models.CharField(max_length=350)
+    mode = models.CharField(max_length=10, default="legacy")
+    run = models.UUIDField(null=True, db_index=True)
+    reserved = models.DecimalField(max_digits=14, decimal_places=3, default=0)
+    deadline = models.DateTimeField(null=True, db_index=True)
+    current_price = models.BooleanField(default=False)
+    packaging_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    disposition = models.CharField(max_length=15, blank=True, default="")
+    reason = models.CharField(max_length=255, blank=True, default="")
+    closed_by = models.ForeignKey(USER, null=True, on_delete=models.PROTECT, related_name="+")
+    closed_at = models.DateTimeField(null=True)
+    replacement = models.OneToOneField("self", null=True, on_delete=models.PROTECT, related_name="original")
+
+    @property
+    def status(self):
+        from django.utils import timezone
+        if self.sale_item_id:
+            return "sold"
+        if self.disposition:
+            return self.disposition
+        if ((self.deadline and self.deadline <= timezone.now())
+                or (self.expiry and self.expiry < timezone.localdate())):
+            return "expired"
+        return "shelf" if self.mode == "shelf" else "issued"
+
     gross_g = models.PositiveIntegerField()
     tare_g = models.PositiveIntegerField()
     rate = models.DecimalField(max_digits=14, decimal_places=2)

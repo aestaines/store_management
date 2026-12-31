@@ -34,7 +34,7 @@ def product_stock_total(*, business_entity_id=...):
     return Coalesce(Subquery(sub, output_field=QTY), ZERO, output_field=QTY)
 
 
-def variant_stock_total(warehouse_id=None, store_id=None, *, warehouses=None):
+def variant_stock_total(warehouse_id=None, store_id=None, *, warehouses=None, packed=False):
     levels = StockLevel.objects.filter(matching_stock(), variant=OuterRef("pk"))
     if warehouses is not None:
         levels = levels.filter(warehouse__in=warehouses)
@@ -46,7 +46,7 @@ def variant_stock_total(warehouse_id=None, store_id=None, *, warehouses=None):
     sub = (
         levels.order_by()
         .values("variant")
-        .annotate(total=Sum("quantity"))
+        .annotate(total=Sum("packed" if packed else "quantity"))
         .values("total")[:1]
     )
     return Coalesce(Subquery(sub, output_field=QTY), ZERO, output_field=QTY)

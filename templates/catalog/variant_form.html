@@ -51,6 +51,10 @@
             </div>
             {% include "partials/_product_field.html" with f=form.generate_barcode %}
             {% include "partials/_product_field.html" with f=form.measure_mode %}
+            {% include "partials/_product_field.html" with f=form.pack_mode %}
+            {% include "partials/_product_field.html" with f=form.order_minutes %}
+            {% include "partials/_product_field.html" with f=form.pack_pricing %}
+            {% include "partials/_product_field.html" with f=form.prevent_repack %}
             {% include "partials/_product_field.html" with f=form.scale_prefix %}
             {% include "partials/_product_field.html" with f=form.scale_plu %}
             {% include "partials/_product_field.html" with f=form.scale_value %}

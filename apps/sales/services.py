@@ -761,15 +761,19 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
 
         package = None
         if p["package"]:
-            from .weighing import WeighedPackage, check_package
+            from .weighing import WeighedPackage, check_package, release
             package = WeighedPackage.objects.select_for_update().filter(
                 code=p["package"], warehouse=warehouse, variant=variant).first()
             try:
                 base = check_package(package, warehouse, variant, lock=True)
             except ValueError as exc:
                 raise SaleError(str(exc)) from exc
-            if package.kg != p["quantity"] or base != p["base_qty"] or package.rate != p["price"]:
+            if package.kg != p["quantity"] or base != p["base_qty"] or (not package.current_price and package.rate != p["price"]):
                 raise SaleError("Package weight or price changed. Reweigh at the counter.")
+            try:
+                release(package)
+            except ValueError as exc:
+                raise SaleError(str(exc)) from exc
             plan = [(package.batch, base)]
         else:
             plan = [] if variant.product.made_to_order else stock.allocate(

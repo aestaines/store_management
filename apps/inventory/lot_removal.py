@@ -44,7 +44,7 @@ def post(location, data, target, key, user):
     qty = data["quantity"]
     if quarantined and target["quarantine_version"] != level.quarantine_version:
         raise services.StockError("Quarantine changed. Review the batch and start a new request.")
-    if qty > (level.quarantined if quarantined else level.quantity - level.quarantined):
+    if qty > (level.quarantined if quarantined else level.quantity - level.quarantined - level.packed):
         raise services.StockError("The selected batch no longer has enough stock. Check its balance.")
     if not quarantined and not expired and services.reserved_quantity(variant, location) > max(
             0, services.sellable_on_hand(variant, location) - qty):
@@ -88,7 +88,7 @@ def page(request, workspace, header):
     if "source" in request.GET and request.GET.getlist("source") != ["quarantine"]:
         raise PermissionDenied
     quarantined = "source" in request.GET
-    available = level.quarantined if quarantined else level.quantity - level.quarantined
+    available = level.quarantined if quarantined else level.quantity - level.quarantined - level.packed
     today = timezone.localdate()
     days = (level.batch.expiry_date - today).days
     target = identity(level)

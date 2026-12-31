@@ -26,8 +26,10 @@ def downloads(request, resource):
     return [{"label": "Export", "icon": "fa-download", "dropdown": items}]
 
 
-def stock_file(fmt, variants, cost):
+def stock_file(fmt, variants, cost, show_packs=False):
     headers = ["SKU", "Product", "Category", "Unit", "In stock", "Reorder at", "Level"]
+    if show_packs:
+        headers.extend(["Unpacked", "In packages"])
     if cost:
         headers.append("Value (cost)")
 
@@ -35,7 +37,7 @@ def stock_file(fmt, variants, cost):
         for v in variants.iterator(chunk_size=500):
             yield [v.sku, v.display_name, getattr(v.product.category, "name", ""),
                    v.product.base_unit.abbreviation, v.qty, v.product.reorder_level,
-                   v.state] + ([v.value] if cost else [])
+                   v.state] + ([v.unpacked, v.sealed] if show_packs else []) + ([v.value] if cost else [])
 
     return export_response(fmt, "stock-overview", headers, rows(), "Stock overview")
 

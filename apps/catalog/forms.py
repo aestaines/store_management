@@ -236,7 +236,8 @@ class VariantForm(ScaleFormMixin, _PriceBarcodeMixin, BootstrapFormMixin, forms.
 
     class Meta:
         model = ProductVariant
-        fields = ["name", "sku", "measure_mode", "scale_prefix", "scale_plu", "scale_value", "barcode", "generate_barcode", "cost_price", "selling_price", "wholesale_price", "image", "is_active"]
+        fields = ["name", "sku", "measure_mode", "pack_mode", "order_minutes", "pack_pricing", "prevent_repack",
+                  "scale_prefix", "scale_plu", "scale_value", "barcode", "generate_barcode", "cost_price", "selling_price", "wholesale_price", "image", "is_active"]
 
     def __init__(self, *args, product, user=None, **kwargs):
         super().__init__(*args, **kwargs)

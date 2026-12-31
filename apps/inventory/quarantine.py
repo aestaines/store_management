@@ -25,7 +25,7 @@ def change(request, level, snapshot, qty, reason, action):
         raise stock.StockError("Enter a whole number for this unit.")
     expired = locked.batch.expiry_date < timezone.localdate()
     if action == "isolate":
-        if qty > locked.quantity - before:
+        if qty > locked.quantity - locked.packed - before:
             raise stock.StockError("Quantity exceeds the units outside quarantine.")
         if not expired and qty > stock.available_for_sale(locked.variant, locked.warehouse):
             raise stock.StockError("Quarantining this amount would use stock reserved for held sales.")
@@ -72,6 +72,6 @@ def page(request, workspace, level):
                 messages.success(request, result)
                 return redirect(reverse("inventory:expiry") + "?status=quarantine")
     return render(request, "inventory/quarantine.html", {
-        "level": level, "free": level.quantity - level.quarantined, "revision": workspace.revision,
+        "level": level, "free": level.quantity - level.quarantined - level.packed, "revision": workspace.revision,
         "expired": level.batch.expiry_date < timezone.localdate(), "form": form, "token": token,
     })

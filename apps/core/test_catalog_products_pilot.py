@@ -417,6 +417,17 @@ class CatalogProductsPilotTests(TestCase):
                     gross="2.350", tare="50", rate="20.00")
         result = self.client.post(selected, data, follow=True)
         self.assertContains(result, "<svg")
+        shelf = self.client.post(selected + "&mode=shelf", dict(data, count="3", cost="1.25"), follow=True)
+        self.assertEqual(len(shelf.context["labels"]), 3)
+        code = shelf.context["labels"][0].code
+        monitor = self.client.get(url, {"mode": "monitor", "find": code, "status": "shelf"})
+        self.assertContains(monitor, "On shelf")
+        self.assertEqual(monitor.context["history"].paginator.count, 1)
+        close = dict(workspace_revision=data["workspace_revision"], code=code, action="damaged", reason="Torn")
+        self.assertEqual(self.client.post(url, close).status_code, 403)
+        self.assertEqual(self.client.post(url, dict(close, action="unpacked")).status_code, 302)
+        level.refresh_from_db()
+        self.assertEqual(level.packed, Decimal("6.900"))
         self.assertEqual(result.context["ticket"].kg, Decimal("2.300"))
         self.assertEqual(self.client.post(selected, dict(data, workspace_revision="old")).status_code, 403)
 

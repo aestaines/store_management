@@ -884,16 +884,20 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             with self.traced_page(browser, "weighing", 768, 1024) as page:
-                page.set_content(html.render(Context(dict(item=dict(selling_price=350), lots=[dict(pk=1)]))))
+                page.set_content(html.render(Context(dict(mode="shelf", item=dict(selling_price=350), lots=[dict(pk=1)]))))
                 for digit in "2.350":
                     page.locator(f'[data-digit="{digit}"]').click()
-                page.locator('[name=tare]').fill("50")
+                page.locator('#weigh [name=tare]').fill("50")
                 expect(page.locator("#net")).to_have_text("2.300 kg")
                 expect(page.locator("#price")).to_have_text("805.00")
-                page.set_content(html.render(Context(dict(ticket=dict(name="Liempo", kg=2.3, amount=805),
-                                                           svg=ean.svg("2100125023002")))))
+                page.locator('#weigh [name=count]').fill('10')
+                expect(page.locator("#runTotal")).to_have_text("23.000 kg required")
+                labels = [dict(name="Liempo", kg=2.3, amount=805, svg=ean.svg(code))
+                          for code in ("2100125023002", "2100125015007")]
+                page.set_content(html.render(Context(dict(ticket=labels[0], labels=labels))))
                 page.emulate_media(media="print")
-                expect(page.locator("#onlyLabel svg")).to_be_visible()
+                expect(page.locator("#onlyLabel svg")).to_have_count(2)
+                expect(page.locator("#onlyLabel svg").first).to_be_visible()
                 expect(page.locator("#history")).to_be_hidden()
                 expect(page.locator("#printPack")).to_be_hidden()
             browser.close()

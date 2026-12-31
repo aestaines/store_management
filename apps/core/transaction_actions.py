@@ -161,6 +161,16 @@ def feed(request):
     def add(title, route, pk=None, label="", query="", count=1):
         tasks.append(dict(title=title, label=label, url=reverse(route, args=[pk] if pk else []) + query, count=count))
 
+    from apps.catalog.secure_products import station_visible
+    from apps.sales.weighing import overdue_filter, WeighedPackage
+    if station_visible(user, scope):
+        count = WeighedPackage.objects.filter(
+            overdue_filter(), warehouse__store=branch, warehouse__is_default=True, warehouse__is_active=True,
+            variant__business_key=scope.business_id, variant__product__business_entity_id=scope.business_id,
+            sale_item=None, disposition="").count()
+        if count:
+            add("Reconcile overdue packages", "catalog:weighing", query="?mode=monitor&status=expired", count=count)
+
     for enabled, queue in ((store_purchasing.enabled, purchasing), (store_inventory.enabled, inventory),
                            (store_sales.enabled, sales), (store_pos.ready, cash)):
         if enabled():
