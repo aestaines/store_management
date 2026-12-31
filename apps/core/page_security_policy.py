@@ -31,7 +31,7 @@ _SENSITIVE = frozenset({
 _OWNER_CONTROLLED = frozenset({
     "organization.structure", "organization.appointments",
     "administration.personnel", "administration.business_users",
-    "settings.branches", "settings.warehouses", "settings.terminals",
+    "settings.branches", "settings.warehouses", "settings.terminals", "settings.printers",
     "settings.regulatory", "settings.invoice_series",
     "catalog.product_cleanup",
 })

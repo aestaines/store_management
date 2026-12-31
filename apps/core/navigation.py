@@ -100,7 +100,7 @@ NAVIGATION = [
         {"label": "Platform Login history", "icon": "fa-clock-rotate-left", "url": "accounts:login_history", "platform_only": True,
          "perms": [P + "view_users"], "match": ["accounts:login_history"]},
         {"label": "Settings", "icon": "fa-gear", "url": "stores:settings",
-         "perms": [P + "manage_settings"], "match": ["stores:settings", "stores:business_entity", "stores:store_", "stores:warehouse_", "stores:pos_terminal", "stores:regulatory_approval", "stores:registration_document"]},
+         "perms": [P + "manage_settings"], "match": ["stores:settings", "stores:business_entity", "stores:store_", "stores:warehouse_", "stores:pos_terminal", "stores:printer_", "stores:regulatory_approval", "stores:registration_document"]},
         {"label": "Audit logs", "icon": "fa-clipboard-list", "url": "audit_logs:list",
          "perms": [P + "view_audit_logs"], "match": ["audit_logs:"]},
     ]},

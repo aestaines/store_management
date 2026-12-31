@@ -20,15 +20,15 @@ from .setup_scope import SetupScope, owned_businesses, regulatory_entities
 
 from .forms import (
     BUSINESS_ENTITY_FIELDS, STORE_FIELDS, WAREHOUSE_FIELDS,
-    BusinessEntityForm, POSTerminalForm, PRINTER_FIELDS, StoreForm, WarehouseForm,
+    BusinessEntityForm, POSTerminalForm, PrinterForm, PRINTER_FIELDS, StoreForm, WarehouseForm,
 )
 from .models import (
-    BusinessEntity, POSTerminal, RegistrationDocument, RegistrationVerificationStatus, Store, Warehouse,
+    BusinessEntity, POSTerminal, Printer, RegistrationDocument, RegistrationVerificationStatus, Store, Warehouse,
 )
 
 Action = audit.Action
 BACK = "stores:settings"
-REGISTRATION_TABS = {"business", "branches", "terminals", "warehouses"}
+REGISTRATION_TABS = {"business", "branches", "terminals", "warehouses", "printers"}
 
 
 def _settings_url(tab="business"):
@@ -71,7 +71,10 @@ def settings_view(request):
                      .order_by("name", "pk"), ("name", "code", "branch_code", "business_entity__registered_name", "city")),
         "warehouses": (annotate_usage(scope.warehouses).select_related("store__business_entity").order_by("name", "pk"),
                        ("name", "code", "store__name", "store__code", "store__business_entity__registered_name")),
-        "terminals": (scope.terminals.select_related("store", "store__business_entity").order_by("name", "pk"),
+        "printers": (Printer.objects.filter(store__in=scope.stores).select_related(
+            "store__business_entity", "terminal").order_by("store__name", "name", "pk"),
+            ("name", "store__name", "store__code", "terminal__name", "terminal__code", "connection", "purpose")),
+        "terminals": (scope.terminals.prefetch_related("printers").select_related("store", "store__business_entity").order_by("name", "pk"),
                       ("name", "code", "store__name", "store__code", "store__business_entity__registered_name",
                        "store__business_entity__business_name", "store__business_entity__code", "machine_serial_number", "machine_identification_number")),
     }
@@ -272,6 +275,32 @@ def warehouse_toggle(request, pk):
                  message=f"Warehouse {'activated' if warehouse.is_active else 'deactivated'}")
     messages.success(request, f"Warehouse '{warehouse.name}' is now {'active' if warehouse.is_active else 'inactive'}.")
     return redirect(_settings_url(request.GET.get("tab", "warehouses")))
+
+
+@access_required()
+def printer_setup(request, pk=None):
+    scope = SetupScope.for_request(request)
+    instance = get_object_or_404(Printer, pk=pk, store__in=scope.stores) if pk is not None else None
+    fields = PrinterForm.Meta.fields
+    old = audit.snapshot(instance, fields) if instance else {}
+    form = PrinterForm(request.POST if request.method == "POST" else None, instance=instance,
+                       scope=scope, selected=current(request))
+    if request.method == "POST" and form.is_valid():
+        try:
+            _save(request, form, fields, old, "Printer", created=instance is None)
+        except IntegrityError:
+            if not (Printer.objects.filter(store=form.instance.store, name=form.instance.name).exclude(pk=pk).exists()
+                    or (form.instance.terminal_id and Printer.objects.filter(
+                        terminal=form.instance.terminal, purpose=form.instance.purpose).exclude(pk=pk).exists())):
+                raise
+            form.add_error(None, "Printer name or terminal assignment already in use. Refresh and try again.")
+        else:
+            messages.success(request, "Printer settings saved.")
+            return redirect(_settings_url("printers"))
+    return render(request, "form_page.html", {
+        "form": form, "title": "Edit printer" if instance else "Register printer",
+        "back_url": _settings_url("printers"), "submit_label": "Save printer",
+    })
 
 
 @access_required()

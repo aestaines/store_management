@@ -295,19 +295,30 @@ class POSTerminal(TimeStampedModel):
 
     store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="terminals")
     printer_label = models.CharField("Printer name (reference only)", max_length=120, blank=True)
-    receipt_format = models.CharField("Paper and receipt width", max_length=8, default="roll80", choices=[
+    FORMATS = [
         ("a4_80", "A4 · 80 mm receipt"), ("a4_58", "A4 · 58 mm receipt"),
-        ("roll80", "80 mm roll"), ("roll58", "58 mm roll"),
-    ])
+        ("roll80", "80 mm roll"), ("roll58", "58 mm roll"), ("roll57", "57 mm roll"),
+    ]
+    receipt_format = models.CharField("Paper and receipt width", max_length=8, default="roll80", choices=FORMATS)
     receipt_copies = models.PositiveSmallIntegerField(default=1, choices=[(1, "1 copy"), (2, "2 copies"), (3, "3 copies")])
     auto_print = models.BooleanField("Print automatically after checkout", default=True)
     receipt_preview = models.BooleanField("Show receipt preview in POS", default=False)
     simulate_drawer = models.BooleanField("Show simulated drawer for cash payments", default=True)
 
     def printer_settings(self):
-        return {name: getattr(self, name) for name in (
+        settings = {name: getattr(self, name) for name in (
             "printer_label", "receipt_format", "receipt_copies", "auto_print", "receipt_preview", "simulate_drawer",
         )}
+        profile = self.receipt_printer
+        if profile:
+            settings.update(printer_label=profile.name, receipt_format=profile.receipt_format)
+        return settings
+
+    @property
+    def receipt_printer(self):
+        if self.pk:
+            return next((p for p in self.printers.all() if p.store_id == self.store_id
+                         and p.is_active and p.purpose == "receipt"), None)
 
     code = models.CharField(max_length=20)
     name = models.CharField(max_length=100)
@@ -347,6 +358,39 @@ class POSTerminal(TimeStampedModel):
                 POSTerminal.objects.filter(store=self.store, is_default=True).exclude(pk=self.pk).update(is_default=False)
             super().save(*args, **kwargs)
 
+
+
+class Printer(TimeStampedModel):
+    """Branch printer profile. Browser printing still requires a local destination."""
+
+    store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="printers")
+    name = models.CharField("Printer name", max_length=120)
+    connection = models.CharField(max_length=12, choices=[
+        ("usb", "USB"), ("bluetooth", "Bluetooth"), ("network", "Network"), ("other", "Other"),
+    ], default="usb")
+    purpose = models.CharField(max_length=12, choices=[
+        ("receipt", "POS receipt"), ("kitchen", "Kitchen ticket"), ("kiosk", "Kiosk number"),
+    ], default="receipt", help_text="Kitchen and kiosk assignments are for reference until direct printing is enabled.")
+    receipt_format = models.CharField("Paper and print width", max_length=8, choices=POSTerminal.FORMATS, default="roll57")
+    terminal = models.ForeignKey(POSTerminal, blank=True, null=True, on_delete=models.PROTECT,
+                                 related_name="printers", help_text="Leave blank to register without assigning.")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["store", "name"], name="uniq_branch_printer_name"),
+            models.UniqueConstraint(fields=["terminal", "purpose"], name="uniq_terminal_printer_role"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        if self.terminal_id and self.terminal.store_id != self.store_id:
+            raise ValidationError({"terminal": "Choose a terminal at this branch."})
+        if self.terminal_id and not self.is_active:
+            raise ValidationError({"terminal": "Unassign the terminal before deactivating this printer."})
 
 
 class RegulatoryApproval(TimeStampedModel):

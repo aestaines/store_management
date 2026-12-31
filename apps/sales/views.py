@@ -1189,7 +1189,11 @@ def receipt_context(sale):
         "province": store.province,
         "postal_code": store.postal_code,
     }
+    terminal = sale.terminal
+    receipt_format = (terminal.printer_settings()["receipt_format"]
+                      if terminal and terminal.store_id == sale.store_id else "roll80")
     return {
+        "receipt_format": receipt_format,
         "sale": sale,
         "items": items,
         "total_quantity": total_quantity,

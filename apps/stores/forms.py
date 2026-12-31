@@ -7,7 +7,7 @@ from PIL import Image, UnidentifiedImageError
 
 from apps.core.forms import BootstrapFormMixin
 
-from .models import BusinessEntity, POSTerminal, Store, Warehouse
+from .models import BusinessEntity, POSTerminal, Printer, Store, Warehouse
 
 BUSINESS_ENTITY_FIELDS = [
     "code", "registered_name", "business_name", "tin", "tax_registration_status",
@@ -307,6 +307,21 @@ class POSTerminalForm(BranchSetupForm):
 
     def clean_code(self):
         return self.cleaned_data["code"].strip().upper()
+
+
+class PrinterForm(BranchSetupForm):
+    class Meta:
+        model = Printer
+        fields = ["store", "name", "connection", "purpose", "receipt_format", "terminal", "is_active"]
+
+    def __init__(self, *args, scope, selected, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["store"].queryset = scope.stores.filter(is_active=True)
+        setup_hierarchy(scope.restrict(self), scope, selected)
+        terminals = scope.terminals.filter(store__in=self.fields["store"].queryset).select_related("store")
+        self.fields["terminal"].queryset = terminals
+        self.fields["terminal"].empty_label = "Unassigned"
+        self.terminal_branches = dict(terminals.values_list("pk", "store_id"))
 
 
 class RegulatoryApprovalForm(BootstrapFormMixin, forms.ModelForm):

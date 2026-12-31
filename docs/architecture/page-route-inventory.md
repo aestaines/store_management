@@ -95,6 +95,7 @@ Candidate route families, not active grants. Namespace prefixes are explicit.
 | stores | settings.branches | store_create, store_edit |
 | stores | settings.warehouses | warehouse_create, warehouse_edit, warehouse_toggle |
 | stores | settings.terminals | pos_terminal_create, pos_terminal_edit |
+| stores | settings.printers | printer_create, printer_edit |
 | stores | settings.regulatory | api_regulatory_approval_terminal_options, regulatory_approval_list, regulatory_approval_create, regulatory_approval_edit, regulatory_approval_action |
 | stores | platform.business_registration | owner_user_options, business_entity_assign_owner, business_entity_create, business_entity_verify, store_verify |
 | core | platform.modules | modules, module_refresh, module_configure |

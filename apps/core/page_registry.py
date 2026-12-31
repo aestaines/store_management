@@ -76,6 +76,9 @@ PAGES = (
         "stores:pos_terminal_create",
         "stores:pos_terminal_edit",
     )),
+    Page("settings.printers", "aes.platform.settings", "Printers", (
+        "stores:printer_create", "stores:printer_edit",
+    )),
     Page("settings.regulatory", "aes.platform.settings", "Regulatory approvals", (
         "stores:api_regulatory_approval_terminal_options",
         "stores:regulatory_approval_list",

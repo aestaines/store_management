@@ -840,6 +840,8 @@ class StorePosTests(TestCase):
             self.assertEqual(Sale.objects.count(), 1)
 
     def test_lease_cash_checkout_retry_and_revoke(self):
+        from apps.stores.models import Printer
+        Printer.objects.create(store=self.branch, terminal=self.terminal, name="Counter", receipt_format="roll57")
         grant = self.allow("checkout")
         self.assertEqual(self.client.get(self.pos).status_code, 403)
         self.assertTrue(self.open_pos().context["config"]["canCheckout"])
@@ -855,6 +857,8 @@ class StorePosTests(TestCase):
         self.assertFalse(hasattr(sale, "kitchen_ticket"))
         self.assertEqual((sale.cashier, sale.store, sale.terminal), (self.staff, self.branch, self.terminal))
         receipt = self.client.get(response.json()["receipt_url"])
+        self.assertEqual(response.json()["printer"]["receipt_format"], "roll57")
+        self.assertEqual(receipt.context["receipt_format"], "roll57")
         self.assertContains(receipt, 'id="new-sale"')
         self.assertContains(receipt, f'href="{self.pos}"')
         fresh = self.client.get(self.pos)

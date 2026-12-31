@@ -50,13 +50,16 @@
           {% endif %}
           {% include "partials/_form_fields.html" %}
           {% if form.products and form.discount_type %}{% include "promotions/_price_preview.html" %}{% endif %}
-          {% if form.receipt_format and form.printer_label %}
+          {% if form.terminal_branches != None %}
+          {{ form.terminal_branches|json_script:"terminal-branches" }}
+          {% endif %}
+          {% if form.receipt_format %}
           <div class="bg-body-tertiary border rounded-3 p-3 mb-4">
             <button id="printerTest" type="button" class="btn btn-outline-primary"><i class="fa-solid fa-print me-2"></i>Test print</button>
-            <div class="form-text">Uses the current form values without saving. Set browser copies to 1. No sale or stock movement is recorded.</div>
+            <div class="form-text">Choose the same printer and paper in the print dialog. Use 100% scale and disable headers and footers. Set browser copies to 1. No sale or stock movement is recorded.</div>
             <div role="status" id="printerTestStatus" class="small mt-1"></div>
           </div>
-          <script defer src="{% static 'js/receipt-printer.js' %}?v=1"></script>
+          <script defer src="{% static 'js/receipt-printer.js' %}?v=2"></script>
           {% endif %}
       <button class="btn btn-primary" type="submit"><i class="fa-solid fa-check me-1"></i>{{ submit_label|default:"Save" }}</button>
       <a href="{{ back_url }}" class="btn btn-light">Cancel</a>

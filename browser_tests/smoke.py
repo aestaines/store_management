@@ -372,6 +372,25 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 finally:
                     browser.close()
 
+    def test_thermal_receipt_widths_and_copies(self):
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                with self.traced_page(browser, "thermal-paper", 390, 760) as page:
+                    page.emulate_media(media="print")
+                    for width in (57, 58, 80):
+                        page.set_content('<div class="receipt"><table><tr><td>' + 'Coffee' * 20 +
+                                         '</td><td class="r">₱123,456.78</td></tr></table></div>')
+                        page.add_script_tag(path=str(settings.BASE_DIR / "static/js/receipt-printer.js"))
+                        page.evaluate("width => receiptPrinter.layout(document, {receipt_format:'roll'+width, receipt_copies:2})", width)
+                        copies = page.locator(".receipt")
+                        self.assertEqual(copies.count(), 2)
+                        for copy in copies.all():
+                            self.assertAlmostEqual(copy.bounding_box()["width"], width * 96 / 25.4, delta=1)
+                            self.assertTrue(copy.evaluate("el => el.scrollWidth <= el.clientWidth"))
+            finally:
+                browser.close()
+
     def test_checkout_print_returns_to_pos_only_for_new_sales(self):
         from django.template.loader import render_to_string
         from django.test import RequestFactory
