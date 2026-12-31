@@ -791,6 +791,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     for file in ("css/kiosk.css", "js/kiosk.js"):
                         page.route("**/" + file + "*", lambda r, req, file=file:
                                    r.fulfill(path=str(root / "static" / file)))
+                    page.clock.install()
                     page.goto(url)
                     page.evaluate("() => { window.calls = 0; window.print = () => {window.calls++;}; }")
                     if mode == "silent":
@@ -841,6 +842,10 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     expect(page.locator("#orderQr svg")).to_be_visible()
                     button = page.locator("#printSlip")
                     self.assertEqual(page.evaluate("window.calls"), int(mode in ("auto", "silent")))
+                    if mode != "auto":
+                        expect(page.locator("#resetCountdown")).to_contain_text("60 seconds")
+                    else:
+                        expect(page.locator("#resetCountdown")).to_contain_text("10 seconds")
                     if mode == "display":
                         expect(button).to_be_hidden()
                         continue
@@ -848,7 +853,9 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         expect(page.locator("#printStatus")).to_contain_text("Printer unavailable")
                         expect(page.locator("#reference")).to_be_visible()
                         continue
+                    page.clock.fast_forward(7000 if mode == "auto" else 55000)
                     button.click()
+                    expect(page.locator("#resetCountdown")).to_contain_text("10 seconds")
                     self.assertEqual(page.evaluate("window.calls"), 1 if mode == "manual" else 2)
                     expect(button).to_have_text("Reprint slip")
                     page.emulate_media(media="print")
@@ -858,6 +865,14 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                     expect(page.locator("#paper section").first).to_contain_text("PAYMENT PENDING")
                     expect(page.locator("#paper section").first).to_contain_text("190.00")
                     expect(page.locator("#paper section").first).to_be_visible()
+                    page.emulate_media(media="screen")
+                    page.clock.fast_forward(8500)
+                    expect(page.locator("#reference")).to_be_visible()
+                    with page.expect_navigation():
+                        page.clock.fast_forward(1600)
+                    expect(page.locator("#shop")).to_be_visible()
+                    expect(page.locator("#reference")).to_be_empty()
+                    expect(page.locator("#orderQr svg, #paper section, #lines article")).to_have_count(0)
             browser.close()
 
     def test_touch_order_and_promotion_picker(self):

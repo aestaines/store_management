@@ -8,7 +8,7 @@
 <a class="ms-auto" href="{% url 'sales:kiosk_manage' %}"><i class="fa-solid fa-rotate me-1"></i>Refresh status</a>
 </div>
 <p>Open <strong>{{ request.get_host }}{% url 'sales:kiosk' %}</strong> in a signed-out browser at the kiosk. Enter its pairing code on the cashier POS.</p>
-<div class="alert alert-info">Set the paper size and default printer on the kiosk. Automatic printing may open a dialog. Silent printing requires a managed browser configured for unattended printing. Test slips print from the kiosk, even in display-only mode.</div>
+<div class="alert alert-info">Set the paper size and default printer on the kiosk. Automatic printing may open a dialog. Silent printing requires a managed browser configured for unattended printing. Test slips print from the kiosk, even in display-only mode. The screen resets 10 seconds after the print dialog closes. The configured reset time applies while waiting for a manual print, in display-only mode or if printing fails to start.</div>
 <div class="row g-3">
 {% for device, form, paired, online in devices %}
 <section class="col-12 col-xl-6"><div class="card h-100">

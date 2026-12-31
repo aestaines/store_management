@@ -43,6 +43,22 @@
     }
     draw();
   }
+  let countdown, resetTimeout;
+  function stopCountdown() {
+    clearInterval(countdown);
+    clearTimeout(resetTimeout);
+  }
+  function resetAfter(seconds) {
+    stopCountdown();
+    const deadline = Date.now() + seconds * 1000;
+    function update() {
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      $('resetCountdown').textContent = 'Returning to the menu in ' + left + (left === 1 ? ' second.' : ' seconds.');
+    }
+    update();
+    countdown = setInterval(update, 1000);
+    resetTimeout = setTimeout(startOver, seconds * 1000);
+  }
   function print(result) {
     if (printing) return;
     const paper = $('paper'), status = result ? $('printStatus') : $('testStatus');
@@ -83,7 +99,10 @@
         }
         if (settings.copies > 1) node(slip, 'span', 'Copy ' + (copy + 1) + ' of ' + settings.copies);
       }
+      if (result) stopCountdown();
       window.print();
+      // A browser cannot distinguish cancellation from a successful print.
+      if (result) resetAfter(10);
       status.textContent = result ? 'No slip? Show the number above.' : 'Test requested. Check the printer.';
       if (result) {
         button.hidden = !settings.reprint;
@@ -94,6 +113,7 @@
       if (result) {
         button.hidden = false;
         button.textContent = 'Retry printing';
+        resetAfter(settings.reset);
       }
     } finally {
       button.disabled = false;
@@ -142,7 +162,17 @@
   };
   $('closeCategories').onclick = () => $('categoryDialog').close();
   $('categoryDialog').onclose = () => $('rail').append($('picker'));
-  function startOver() { if (!busy) location.reload(); }
+  function startOver() {
+    if (busy) return;
+    stopCountdown();
+    if (completed) {
+      // Clear sensitive content even if the menu reload is slow or offline.
+      $('success').hidden = true;
+      for (const id of ['reference', 'orderQr', 'paper', 'reservation', 'lines']) $(id).replaceChildren();
+      completed = null;
+    }
+    location.reload();
+  }
   function idle() {
     if (completed) return;
     clearTimeout(timer);
@@ -442,7 +472,7 @@
       settings = {...settings, ...result.preferences};
       $('printSlip').hidden = settings.printing !== 'manual';
       if (['auto','silent'].includes(settings.printing)) print(result);
-      setTimeout(startOver, settings.reset * 1000);
+      else resetAfter(settings.reset);
     } catch {
       $('error').textContent = 'Order not confirmed. Retry or ask the cashier.';
     } finally {

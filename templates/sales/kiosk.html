@@ -53,10 +53,11 @@
 <strong class="code" id="reference"></strong><div id="orderQr"></div><p>Pay at the counter to start preparation. Your order number is valid for two hours.</p>
 <p id="reservation" role="status"></p>
 <p id="printStatus" role="status"></p>
+<p id="resetCountdown" role="timer"></p>
 <button hidden id="printSlip">Print order slip</button>
 <button class="primary" id="next">Next customer</button></div></main>
 <section id="paper" aria-hidden="true"></section>
 <p id="testStatus" role="status" hidden></p>
 {{ preferences|json_script:"device-settings" }}
-{{ menu|json_script:"menu-data" }}<script src="{% static 'js/kiosk.js' %}?v=7"></script>
+{{ menu|json_script:"menu-data" }}<script src="{% static 'js/kiosk.js' %}?v=8"></script>
 {% endif %}</body></html>
