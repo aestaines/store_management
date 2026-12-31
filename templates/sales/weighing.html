@@ -41,7 +41,15 @@
   <div class="ws-grid">
     {% for v in cards %}
     <a class="card ws-product" {% if v.pk == item.pk %}aria-current="true"{% endif %} href="?item={{ v.pk }}&amp;q={{ q|urlencode }}&amp;category={{ category|urlencode }}&amp;p={{ cards.number }}">
-      <div class="ws-photo">{% if v.image or v.product.image %}<img src="{% firstof v.image.url v.product.image.url %}" alt="" loading="lazy">{% else %}<i class="fa-solid fa-weight-scale fs-2 text-secondary"></i>{% endif %}</div>
+      <div class="ws-photo">
+        {% if v.image %}
+          <img src="{{ v.image.url }}" alt="" loading="lazy">
+        {% elif v.product.image %}
+          <img src="{{ v.product.image.url }}" alt="" loading="lazy">
+        {% else %}
+          <i class="fa-solid fa-weight-scale fs-2 text-secondary"></i>
+        {% endif %}
+      </div>
       <small class="text-body-secondary">{{ v.sku }}</small><strong>{{ v.display_name }}</strong>
       <span class="mt-auto pt-2">{{ branch.currency_symbol }}{{ v.selling_price }} / kg</span>
     </a>
