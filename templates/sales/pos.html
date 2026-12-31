@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=14">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=15">{% endblock %}
 {% block topbar_extra %}
   <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
@@ -11,7 +11,7 @@
     </span>
     <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap" id="shiftButton" aria-expanded="false" aria-controls="shiftMenu" hidden>Shift</button>
     <div id="shiftMenu" popover class="bg-body text-body border shadow rounded-3 p-1"></div>
-    <button type="button" id="closeShift" class="btn btn-outline-danger btn-sm text-nowrap" hidden>Close shift</button>
+    <button type="button" id="closeShift" class="btn btn-outline-danger btn-sm" title="Close shift" aria-label="Close shift" hidden><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i></button>
     <button type="button" class="btn btn-outline-secondary btn-sm" id="posExpand" title="Full screen" aria-label="Full screen" aria-pressed="false">
       <i class="fa-solid fa-expand" aria-hidden="true"></i>
     </button>
