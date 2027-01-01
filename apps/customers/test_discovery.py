@@ -411,3 +411,32 @@ class CustomerDiscoveryTests(TestCase):
         self.assertContains(self.client.get(self.url("home")), 'data-palette="emerald"')
         self.assertFalse(AccountAppearance.objects.filter(user=self.owner).exists())
         self.assertEqual(self.client.get(self.url("manage")).status_code, 403)
+
+    def test_compact_storefront_header_preserves_connection_and_description(self):
+        shop = self.shop()
+        shop.display_name = "ALEXIS MINIMART"
+        shop.description = "  Alexis   Minimart  "
+        shop.save(update_fields=["display_name", "description"])
+        self.client.force_login(self.buyer)
+        url = self.url("catalog", shop.pk)
+        response = self.client.get(url)
+        self.assertContains(response, '<h1 id="catalog-storefront-name">ALEXIS MINIMART</h1>', html=True)
+        self.assertNotContains(response, 'class="catalog-description"')
+        self.assertNotContains(response, 'class="catalog-hero"')
+        self.assertContains(response, 'id="connection-name"')
+        self.assertContains(response, "Request connection")
+
+        shop.description = "Local groceries, supplies and bulk replenishment."
+        shop.save(update_fields=["description"])
+        response = self.client.get(url)
+        self.assertContains(response, shop.description)
+        self.assertRedirects(self.client.post(self.url("connect", shop.pk), {"name": "Demo Ana"}), url)
+        response = self.client.get(url)
+        self.assertContains(response, "catalog-status-pending")
+        self.assertNotContains(response, 'id="connection-name"')
+        relation = CustomerRelationship.objects.get(business=self.business, profile=self.profile)
+        self.review_connection(relation, "link", self.customer)
+        self.client.force_login(self.buyer)
+        response = self.client.get(url)
+        self.assertContains(response, "catalog-status-approved")
+        self.assertContains(response, shop.description)

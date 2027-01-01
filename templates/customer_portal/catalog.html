@@ -2,36 +2,40 @@
 {% load static humanize %}
 {% block title %}{{ storefront.display_name }} catalog{% endblock %}
 {% block main_class %}catalog-shell container-xxl py-3 py-md-4{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/customer-catalog.css' %}?v=1">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/customer-catalog.css' %}?v=2">{% endblock %}
 {% block content %}
 <a class="catalog-back" href="{% url 'customer_portal:discover' %}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Discover businesses</a>
-<section class="catalog-hero">
-  <div class="catalog-hero-intro">
+<section class="catalog-storefront" aria-labelledby="catalog-storefront-name">
+  <div class="catalog-storefront-intro">
     <div class="catalog-shop-icon"><i class="fa-solid fa-store" aria-hidden="true"></i></div>
-    <div>
-      <h1>{{ storefront.display_name }}</h1>
-      {% if storefront.description %}<p class="catalog-description">{{ storefront.description }}</p>{% endif %}
-      <p class="catalog-hero-meta"><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i> {{ all_count|intcomma }} published product{{ all_count|pluralize }} <span aria-hidden="true">·</span> {{ categories|length }} categor{{ categories|length|pluralize:"y,ies" }}</p>
+    <div class="catalog-storefront-heading">
+      <h1 id="catalog-storefront-name">{{ storefront.display_name }}</h1>
+      {% if description %}<p class="catalog-description">{{ description }}</p>{% endif %}
+      <p class="catalog-storefront-meta">{{ all_count|intcomma }} product{{ all_count|pluralize }} <span aria-hidden="true">·</span> {{ categories|length }} categor{{ categories|length|pluralize:"y,ies" }}</p>
     </div>
   </div>
-  <div class="catalog-connection">
-    {% if relationship %}
-      <div class="catalog-connection-label">Your connection</div>
-      <div class="catalog-connection-status">{{ relationship.get_status_display }}</div>
-      <a class="btn btn-outline-light btn-sm mt-2" href="{% url 'customer_portal:home' %}">My businesses <i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i></a>
-    {% elif can_connect %}
-      <form method="post" action="{% url 'customer_portal:connect' storefront.pk %}">{% csrf_token %}
-        <label class="form-label" for="connection-name">Connect with this business</label>
-        <input id="connection-name" class="form-control mb-2" name="name" value="{{ default_name }}" placeholder="Your name or business name" maxlength="150" required>
-        <button class="btn btn-light w-100">Request connection</button>
-        <small class="d-block mt-2">Business owner approval required.</small>
-      </form>
-    {% else %}
-      <p class="mb-0">New connections are not currently available.</p>
-    {% endif %}
-  </div>
+  {% if relationship %}
+    <div class="catalog-connection">
+      <span class="catalog-connection-label">Connection</span>
+      <span class="catalog-status catalog-status-{{ relationship.status }}">
+        {% if relationship.status == 'approved' %}<i class="fa-solid fa-circle-check" aria-hidden="true"></i>{% elif relationship.status == 'pending' %}<i class="fa-regular fa-clock" aria-hidden="true"></i>{% else %}<i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>{% endif %}
+        {{ relationship.get_status_display }}
+      </span>
+    </div>
+  {% elif can_connect %}
+    <form class="catalog-connect-form" method="post" action="{% url 'customer_portal:connect' storefront.pk %}">{% csrf_token %}
+      <label class="form-label" for="connection-name">Your name or business name</label>
+      <div class="catalog-connect-fields">
+        <input id="connection-name" class="form-control form-control-sm" name="name" value="{{ default_name }}" placeholder="Your name or business name" maxlength="150" required>
+        <button class="btn btn-primary btn-sm">Request connection</button>
+      </div>
+      <small>Business owner approval required.</small>
+    </form>
+  {% else %}
+    <p class="catalog-connection-closed">New connections are not currently available.</p>
+  {% endif %}
 </section>
-<p class="catalog-notice"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> <span>Browse reference prices per selling unit. Stock, final pricing and fulfillment are subject to seller confirmation. {% if can_order %}Select quantities and send an order or quotation request.{% elif ordering_available %}An approved customer connection is required to order.{% else %}Online ordering is not enabled for this storefront.{% endif %}</span></p>
+<p class="catalog-notice"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> <span>Reference prices are per selling unit. Availability, final pricing and fulfillment require seller confirmation. {% if can_order %}Select quantities to send an order or quotation request.{% elif ordering_available %}An approved customer connection is required to order.{% else %}Online ordering is not enabled for this storefront.{% endif %}</span></p>
 
 <div class="catalog-layout">
   <aside class="catalog-categories">
@@ -52,9 +56,9 @@
       </form>
       <div class="catalog-results">
         <h2>{% if q %}Search results{% else %}Products{% endif %}</h2>
-        {% if can_order %}<a href="{% url 'customer_portal:cart' storefront.pk %}" class="btn btn-primary"><i class="fa-solid fa-cart-shopping me-1" aria-hidden="true"></i> Cart (<span id="catalog-cart-count">{{ cart_count }}</span>)</a>{% endif %}
         <span id="catalog-count" class="text-body-secondary">{{ page.paginator.count|intcomma }} item{{ page.paginator.count|pluralize }}</span>
         {% if q or category_id %}<a class="catalog-reset" href="{% url 'customer_portal:catalog' storefront.pk %}">Clear filters</a>{% endif %}
+        {% if can_order %}<a href="{% url 'customer_portal:cart' storefront.pk %}" class="btn btn-primary catalog-cart-link"><i class="fa-solid fa-cart-shopping" aria-hidden="true"></i> <span>Cart (<span id="catalog-cart-count">{{ cart_count }}</span>)</span></a>{% endif %}
       </div>
     </div>
     <div id="catalog-groups">

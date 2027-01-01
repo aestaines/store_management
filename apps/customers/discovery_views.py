@@ -208,8 +208,13 @@ def catalog(request, pk):
             .annotate(count=Count("pk")).order_by("variant__product__category__name", "variant__product__category_id")
     ]
     relationship = CustomerRelationship.objects.filter(profile__user=request.user, business_id=row.business_id).first()
+    # A seller may use the storefront name again as its description. Display real
+    # descriptive information, but don't repeat the title just to fill the header.
+    description = row.description.strip()
+    if " ".join(description.split()).casefold() == " ".join(row.display_name.split()).casefold():
+        description = ""
     return render(request, "customer_portal/catalog.html", {
-        **content, "storefront": row, "page": page, "q": query, "category_id": category_id,
+        **content, "storefront": row, "description": description, "page": page, "q": query, "category_id": category_id,
         "categories": categories, "all_count": sum(item["count"] for item in categories),
         "all_url": catalog_url(row, query), "next_url": next_url,
         "relationship": relationship, "can_connect": (not relationship and row.business.primary_owner_id != request.user.pk
