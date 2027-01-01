@@ -122,8 +122,18 @@ for compatibility. Direct legacy expense creation remains blocked when the
 controlled workflow applies. Once paid, the existing expense register and
 Treasury ledger receive the linked records atomically.
 
-For an existing local development database synchronize page routes, actions and
-menus, then prepare the Expenses definitions:
+For an existing local development database with an active Expenses page, first
+register the two explicitly reviewed new route selectors. The generic page sync
+intentionally rejects expansion of a page that already has live grants.
+
+    python manage.py register_expense_request_routes
+    python manage.py register_expense_request_routes --apply
+
+This command checks existing base selectors, module ownership and the exact
+read/create action contracts; it leaves all page and action grants and activation
+unchanged. Fresh databases use normal page synchronization instead.
+
+Then synchronize page routes, actions and menus, and prepare the Expenses definitions:
 
     python manage.py sync_module_registry --menus --apply
     python manage.py sync_page_registry --apply

@@ -69,6 +69,63 @@ class PageRegistrySyncTests(TestCase):
         self.assertEqual(list(PageRoute.objects.order_by("pk").values()), before)
         self.assertTrue(RegisteredPage.objects.get(pk=page.key).is_active)
 
+    def test_reviewed_expense_upgrade_preserves_grants_and_activation(self):
+        from apps.accounts.business_access import create_business_entity
+        from apps.accounts.models import User
+        from apps.organization.models import JobPosition, JobPositionPageAccess
+        from apps.core.management.commands.register_expense_request_routes import BASE, PAGE, REQUESTS
+
+        self.sync(True)
+        page = RegisteredPage.objects.get(pk=PAGE)
+        page.is_active = True
+        page.save(update_fields=["is_active"])
+        owner = User.objects.create_user(username="expense-upgrade-owner", email="expense-upgrade@example.test")
+        business = create_business_entity(owner=owner, code="EXPUP", registered_name="Expense Upgrade")
+        position = JobPosition.objects.create(business_entity=business, code="clerk", title="Clerk")
+        grant = JobPositionPageAccess.objects.create(position=position, page=page, is_allowed=True)
+        additions = PageRoute.objects.filter(route_name__in=REQUESTS)
+        additions.delete()
+        with self.assertRaisesMessage(CommandError, "register_expense_request_routes"):
+            self.sync(True)
+
+        def upgrade(apply=False):
+            out = StringIO()
+            call_command("register_expense_request_routes", apply=apply, stdout=out)
+            return out.getvalue()
+
+        self.assertIn("Preview 2 expense request route(s)", upgrade())
+        self.assertFalse(additions.exists())
+        # A route owned by another page must never be reassigned or partially upgraded.
+        other = RegisteredPage.objects.get(pk="settings.expense_categories")
+        conflict = PageRoute.objects.create(page=other, route_name="expenses:request_submit", slug="")
+        with self.assertRaisesMessage(CommandError, "Unexpected route ownership"):
+            upgrade(True)
+        self.assertEqual(additions.count(), 1)
+        conflict.delete()
+        # Existing base routes are mandatory; the reviewed command cannot repair a different expansion.
+        base = PageRoute.objects.get(page=page, route_name="expenses:expense_list")
+        base.delete()
+        with self.assertRaisesMessage(CommandError, "missing base Expenses routes"):
+            upgrade(True)
+        PageRoute.objects.create(page=page, route_name="expenses:expense_list", slug="")
+        extra = PageRoute.objects.create(page=page, route_name="expenses:unreviewed", slug="")
+        with self.assertRaisesMessage(CommandError, "Unexpected route ownership"):
+            upgrade(True)
+        extra.delete()
+        with patch("apps.core.management.commands.register_expense_request_routes.ROUTE_ACTIONS", {}):
+            with self.assertRaisesMessage(CommandError, "permission mapping changed"):
+                upgrade(True)
+        self.assertFalse(additions.exists())
+        self.assertIn("Applied 2 expense request route(s)", upgrade(True))
+        self.assertIn("Applied 0 expense request route(s)", upgrade(True))
+        self.assertEqual(set(page.routes.values_list("route_name", flat=True)), BASE | set(REQUESTS))
+        page.refresh_from_db()
+        grant.refresh_from_db()
+        self.assertTrue(page.is_active)
+        self.assertTrue(grant.is_allowed)
+        self.assertEqual(grant.page_id, PAGE)
+        self.assertIn("Applied 0 change(s)", self.sync(True))
+
     def test_inactive_page_with_retained_permissions_rejects_expansion(self):
         from apps.accounts.business_access import create_business_entity, add_business_administrator
         from apps.accounts.models import User, BusinessEntityStaffMembership

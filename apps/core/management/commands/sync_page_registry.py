@@ -50,7 +50,10 @@ class Command(BaseCommand):
                 raise CommandError("Route ownership changed: " + route)
             page = existing.get(definition.key)
             if old is None and page is not None and page.is_active:
-                raise CommandError("Review route expansion of active page before synchronization: " + definition.key + " / " + route)
+                hint = ("; run register_expense_request_routes (preview), then register_expense_request_routes --apply"
+                        if definition.key == "business.expenses" and not slug
+                        and route in {"expenses:request_list", "expenses:request_submit"} else "")
+                raise CommandError("Review route expansion of active page before synchronization: " + definition.key + " / " + route + hint)
             if old is None and page is not None and not page.is_active:
                 if (JobPositionPageAccess.objects.filter(page_id=page.pk).exists()
                         or PersonnelPageOverride.objects.filter(page_id=page.pk).exists()
