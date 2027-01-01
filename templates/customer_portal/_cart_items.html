@@ -1,0 +1,78 @@
+{% load humanize %}
+{% if lines %}
+<div class="cart-selection-bar">
+  <form method="post" action="{% url 'customer_portal:cart_change' storefront.pk %}" data-cart-mutation>
+    {% csrf_token %}<input type="hidden" name="revision" value="{{ basket.revision }}"><input type="hidden" name="operation" value="select_all">
+    <input type="hidden" name="selected" value="{% if selection.all_selected or not selection.available_count %}0{% else %}1{% endif %}">
+    <button type="submit" class="cart-switch-control" role="switch" aria-checked="{% if selection.all_selected %}true{% else %}false{% endif %}" aria-label="Select all available products" data-cart-focus="select-all" {% if not selection.available_count and not selection.selected_count %}disabled{% endif %}>
+      <span class="cart-switch" aria-hidden="true"></span><span>Select all</span>
+    </button>
+  </form>
+  <span class="cart-selected-count">{{ selection.selected_count }} of {{ selection.total_count }} selected</span>
+</div>
+<div class="cart-cards">
+{% for row in lines %}
+<article class="cart-item-card{% if row.line.selected %} is-selected{% endif %}">
+  <div class="cart-item-main">
+    <div class="cart-item-photo{% if row.item.image_url %} has-photo{% endif %}">
+      <i class="fa-solid fa-box-open" aria-hidden="true"></i>
+      {% if row.item.image_url %}<img src="{{ row.item.image_url }}" alt="" loading="lazy" decoding="async" width="88" height="88">{% endif %}
+    </div>
+    <div class="cart-item-info">
+      {% if row.item %}
+        <h2>{{ row.item.name }}</h2><p class="cart-item-unit">Per {{ row.item.unit }}</p>
+        {% for price in row.prices %}
+        <div class="cart-item-price" data-cart-kind="{{ price.kind }}" {% if price.kind != 'rfq' %}hidden{% endif %}>
+          {% if price.invalid %}<span class="text-danger">Price unavailable</span>
+          {% elif price.price != None %}<strong>{{ storefront.branch.currency_symbol }}{{ price.price|floatformat:"2g" }}</strong> <span>{{ price.label }}</span>
+          {% else %}<span>Price on request</span>{% endif %}
+        </div>
+        {% endfor %}
+      {% else %}
+        <h2>Unavailable item</h2><p class="cart-item-unit text-danger">Switch off or remove to continue.</p>
+      {% endif %}
+    </div>
+    <div class="cart-item-actions">
+      <form method="post" action="{% url 'customer_portal:cart_change' storefront.pk %}" data-cart-mutation>
+        {% csrf_token %}<input type="hidden" name="listing" value="{{ row.line.listing_id }}"><input type="hidden" name="revision" value="{{ basket.revision }}"><input type="hidden" name="operation" value="select"><input type="hidden" name="selected" value="{% if row.line.selected %}0{% else %}1{% endif %}">
+        <button type="submit" class="cart-switch-control" role="switch" aria-checked="{% if row.line.selected %}true{% else %}false{% endif %}" aria-label="Include {{ row.item.name|default:'unavailable item' }} in request" data-cart-focus="select-{{ row.line.listing_id }}" {% if not row.item and not row.line.selected %}disabled{% endif %}>
+          <span class="cart-switch" aria-hidden="true"></span><span>{% if row.line.selected %}On{% else %}Off{% endif %}</span>
+        </button>
+      </form>
+      <form method="post" action="{% url 'customer_portal:cart_change' storefront.pk %}" data-cart-mutation>
+        {% csrf_token %}<input type="hidden" name="listing" value="{{ row.line.listing_id }}"><input type="hidden" name="revision" value="{{ basket.revision }}"><input type="hidden" name="operation" value="remove">
+        <button class="cart-remove" type="submit" title="Remove item" aria-label="Remove {{ row.item.name|default:'unavailable item' }}" data-cart-focus="remove-{{ row.line.listing_id }}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i><span>Remove</span></button>
+      </form>
+    </div>
+  </div>
+  {% if row.item %}
+  <div class="cart-item-footer">
+    <form class="cart-quantity-form" method="post" action="{% url 'customer_portal:cart_change' storefront.pk %}" data-cart-mutation data-cart-quantity>
+      {% csrf_token %}<input type="hidden" name="listing" value="{{ row.line.listing_id }}"><input type="hidden" name="revision" value="{{ basket.revision }}">
+      <label class="cart-field-label" for="quantity-{{ row.line.listing_id }}">Quantity</label>
+      <div class="cart-quantity-controls">
+        <button type="submit" class="cart-quantity-update btn btn-outline-secondary btn-sm" name="operation" value="set" data-cart-focus="set-{{ row.line.listing_id }}">Update</button>
+        <div class="cart-stepper">
+          <button class="cart-stepper-btn" name="operation" value="decrement" type="submit" formnovalidate title="Decrease by one unit" aria-label="Decrease {{ row.item.name }} quantity by one" data-cart-focus="minus-{{ row.line.listing_id }}" {% if not row.can_decrease %}disabled{% endif %}><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
+          <input class="form-control" id="quantity-{{ row.line.listing_id }}" aria-label="Quantity of {{ row.item.name }}" type="number" name="quantity" min="{{ row.item.step }}" max="1000000" step="{{ row.item.step }}" value="{{ row.line.quantity|floatformat:'-3u' }}" required>
+          <button class="cart-stepper-btn" name="operation" value="increment" type="submit" formnovalidate title="Increase by one unit" aria-label="Increase {{ row.item.name }} quantity by one" data-cart-focus="plus-{{ row.line.listing_id }}" {% if not row.can_increase %}disabled{% endif %}><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
+        </div>
+      </div>
+    </form>
+    <div class="cart-line-total">
+      <span class="cart-field-label">Reference subtotal</span>
+      {% for price in row.prices %}
+      <div data-cart-kind="{{ price.kind }}" {% if price.kind != 'rfq' %}hidden{% endif %}>
+        {% if price.subtotal != None %}<strong>{{ storefront.branch.currency_symbol }}{{ price.subtotal|floatformat:"2g" }}</strong>{% elif price.invalid %}<span class="text-danger">Unavailable</span>{% else %}<span class="cart-unpriced">To be quoted</span>{% endif %}
+      </div>
+      {% endfor %}
+      {% if not row.line.selected %}<small>Not included</small>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</article>
+{% endfor %}
+</div>
+{% else %}
+<div class="cart-empty"><i class="fa-solid fa-cart-shopping" aria-hidden="true"></i><h2>Your cart is empty</h2><a class="btn btn-primary" href="{% url 'customer_portal:catalog' storefront.pk %}">Browse products</a></div>
+{% endif %}

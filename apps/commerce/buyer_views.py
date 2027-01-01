@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
@@ -31,7 +32,7 @@ def cart(request, pk):
     form = forms.SubmitForm(settings_row=settings_row, initial={"revision": basket.revision}) if lines else None
     return render(request, "customer_portal/cart.html", {
         **context(request), "storefront": storefront, "basket": basket, "lines": lines, "form": form,
-        "unavailable": any(not row["item"] for row in lines),
+        "selection": services.summarize_cart(lines),
     })
 
 
@@ -40,16 +41,23 @@ def cart(request, pk):
 @require_POST
 def cart_change(request, pk):
     policy.buyer(request.user)
-    fields(request, ("listing", "operation", "quantity", "revision"))
+    fields(request, ("listing", "operation", "quantity", "revision", "selected"))
+    operation = request.POST.get("operation")
     raw = request.POST.get("listing", "")
-    if not raw.isascii() or not raw.isdecimal() or len(raw) > 19 or not valid_scope_id(int(raw)):
-        raise Http404
+    listing_id = None
+    if operation == "select_all":
+        if "listing" in request.POST:
+            raise Http404
+    else:
+        if not raw.isascii() or not raw.isdecimal() or len(raw) > 19 or not valid_scope_id(int(raw)):
+            raise Http404
+        listing_id = int(raw)
     is_json = request.headers.get("Accept") == "application/json"
     try:
-        count = services.change_cart(request.user, pk, listing_id=int(raw),
-                                     operation=request.POST.get("operation"),
+        count = services.change_cart(request.user, pk, listing_id=listing_id,
+                                     operation=operation,
                                      raw_quantity=request.POST.get("quantity"),
-                                     revision=request.POST.get("revision"))
+                                     revision=request.POST.get("revision"), selected=request.POST.get("selected"))
     except ValidationError as exc:
         error = " ".join(exc.messages)
         if is_json:
@@ -57,7 +65,19 @@ def cart_change(request, pk):
         messages.error(request, error)
     else:
         if is_json:
-            return JsonResponse({"count": count, "message": "Cart updated."})
+            result = {"count": count, "message": "Cart updated."}
+            if request.headers.get("X-Cart-View") == "1":
+                storefront = policy.buyer_storefront(pk)
+                policy.require_ordering(request.user, storefront)
+                basket, lines = services.view_cart(request.user, storefront)
+                data = {"storefront": storefront, "basket": basket, "lines": lines,
+                        "selection": services.summarize_cart(lines)}
+                result.update(
+                    count=len(lines), empty=not lines, revision=str(basket.revision) if basket else "",
+                    items_html=render_to_string("customer_portal/_cart_items.html", data, request=request),
+                    summary_html=render_to_string("customer_portal/_cart_summary.html", data, request=request),
+                )
+            return JsonResponse(result)
         messages.success(request, "Cart updated.")
     return redirect("customer_portal:cart", pk=pk)
 

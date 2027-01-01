@@ -1,0 +1,16 @@
+<div class="cart-summary-selection"><span>Selected products</span><strong>{{ selection.selected_count }}</strong></div>
+{% for summary in selection.summaries %}
+<div data-cart-kind="{{ summary.kind }}" data-cart-blocked="{% if summary.blocked %}true{% else %}false{% endif %}" {% if summary.kind != 'rfq' %}hidden{% endif %}>
+  <div class="cart-summary-total">
+    <span>{% if summary.pending_count or summary.invalid_count or summary.unavailable_count %}Known reference subtotal{% else %}Reference subtotal{% endif %}</span>
+    {% if summary.known_count %}<strong>{{ storefront.branch.currency_symbol }}{{ summary.known_total|floatformat:"2g" }}</strong>
+    {% elif summary.pending_count %}<strong class="cart-summary-quote">To be quoted</strong>{% else %}<strong>—</strong>{% endif %}
+  </div>
+  {% if not selection.selected_count %}<p class="cart-summary-message" role="status">Switch on at least one product to send your request.</p>{% endif %}
+  {% if summary.pending_count %}<p class="cart-summary-message" {% if summary.kind == 'order' %}role="status"{% endif %}>
+    {{ summary.pending_count }} selected product{{ summary.pending_count|pluralize }} {% if summary.kind == 'order' %}require a quotation. Choose a quotation request or switch them off.{% else %}still require seller pricing; the final total is not yet known.{% endif %}
+  </p>{% endif %}
+  {% if summary.unavailable_count %}<p class="cart-summary-message text-danger" role="status">Switch off or remove {{ summary.unavailable_count }} unavailable selected product{{ summary.unavailable_count|pluralize }}.</p>{% endif %}
+  {% if summary.invalid_count %}<p class="cart-summary-message text-danger" role="status">A selected product has an unavailable price. Switch it off and contact the seller.</p>{% endif %}
+</div>
+{% endfor %}

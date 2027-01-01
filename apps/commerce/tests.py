@@ -291,3 +291,112 @@ class CommerceTests(TestCase):
         page = self.client.get(reverse("stores:business_workspace_home"))
         self.assertContains(page, "Enable ERP_COMMERCE_ENABLED")
         self.assertNotContains(page, 'href="' + reverse("commerce:queue") + '"')
+
+    def cart_mutation(self, operation, row=None, *, revision=None, **extra):
+        data = {"operation": operation, "revision": str(revision or Cart.objects.get(buyer=self.buyer).revision), **extra}
+        if operation != "select_all":
+            data["listing"] = (row or self.listing).pk
+        return self.client.post(self.url("cart_change", self.shop.pk), data,
+                                HTTP_ACCEPT="application/json", HTTP_X_CART_VIEW="1")
+
+    def test_selected_only_submission_keeps_off_items_and_replay_is_safe(self):
+        self.buyer_login()
+        self.assertEqual(self.add(qty="2").status_code, 200)
+        self.assertEqual(self.add(self.quote, qty="3").status_code, 200)
+        cart = Cart.objects.get()
+        token = cart.revision
+        response = self.client.get(self.url("cart", self.shop.pk))
+        self.assertContains(response, 'role="switch"')
+        self.assertContains(response, "2 of 2 selected")
+        self.assertContains(response, "To be quoted")
+        self.assertEqual(response.context["selection"]["summaries"][0]["known_total"], Decimal("100"))
+        self.assertTrue(response.context["selection"]["summaries"][1]["blocked"])
+
+        result = self.cart_mutation("select", self.quote, selected="0").json()
+        self.assertIn("1 of 2 selected", result["items_html"])
+        self.assertIn("100.00", result["summary_html"])
+        self.assertNotEqual(result["revision"], str(token))
+        self.assertFalse(CartLine.objects.get(listing=self.quote).selected)
+        self.assertEqual(self.cart_mutation("increment", revision=token).status_code, 400)
+        self.assertEqual(self.cart_mutation("increment").status_code, 200)
+        self.assertEqual(CartLine.objects.get(listing=self.listing).quantity, Decimal("3"))
+        self.assertFalse(CartLine.objects.get(listing=self.quote).selected)
+        response = self.client.get(self.url("cart", self.shop.pk))
+        self.assertFalse(response.context["selection"]["summaries"][1]["blocked"])
+        self.assertEqual(response.context["selection"]["summaries"][1]["known_total"], Decimal("150"))
+        cart.refresh_from_db()
+        token = cart.revision
+        self.submit(token, kind="order")
+        order = OrderRequest.objects.get()
+        self.assertEqual(order.lines.count(), 1)
+        self.assertEqual(order.lines.get().variant_id, self.listing.variant_id)
+        self.assertEqual(order.lines.get().subtotal, Decimal("150"))
+        self.assertEqual(CartLine.objects.count(), 1)
+        self.assertEqual(CartLine.objects.get().listing_id, self.quote.pk)
+        self.assertFalse(CartLine.objects.get().selected)
+        self.submit(token, kind="order")
+        self.assertEqual(OrderRequest.objects.count(), 1)
+        self.submit()
+        self.assertEqual(OrderRequest.objects.count(), 1)
+        self.assertEqual(self.cart_mutation("select", self.quote, selected="1").status_code, 200)
+        self.submit()
+        self.assertEqual(OrderRequest.objects.count(), 2)
+        self.assertFalse(CartLine.objects.exists())
+
+    def test_select_all_and_unavailable_items(self):
+        self.buyer_login()
+        self.add()
+        self.add(self.quote)
+        self.assertEqual(self.cart_mutation("select_all", selected="0").status_code, 200)
+        self.assertFalse(CartLine.objects.filter(selected=True).exists())
+        self.submit()
+        self.assertFalse(OrderRequest.objects.exists())
+        self.assertEqual(self.cart_mutation("select_all", selected="anything").status_code, 400)
+        self.quote.published = False
+        self.quote.save(update_fields=["published"])
+        self.assertEqual(self.cart_mutation("select", self.quote, selected="1").status_code, 400)
+        self.assertEqual(self.cart_mutation("select_all", selected="1").status_code, 200)
+        self.assertTrue(CartLine.objects.get(listing=self.listing).selected)
+        self.assertFalse(CartLine.objects.get(listing=self.quote).selected)
+        response = self.client.get(self.url("cart", self.shop.pk))
+        self.assertTrue(response.context["selection"]["all_selected"])
+        self.assertEqual(response.context["selection"]["selected_count"], 1)
+        self.assertContains(response, "Unavailable item")
+        self.submit()
+        self.assertEqual(OrderRequest.objects.get().lines.count(), 1)
+        self.assertTrue(CartLine.objects.filter(listing=self.quote, selected=False).exists())
+
+    def test_decimal_quantity_stepper_and_trade_reference_totals(self):
+        unit = self.listing.variant.product.unit_for_sale
+        unit.allow_decimal = True
+        unit.save(update_fields=["allow_decimal"])
+        CustomerCreditPolicy.objects.create(customer=self.customer, classification="reseller",
+                                           currency_symbol=self.branch.currency_symbol, updated_by=self.owner)
+        self.buyer_login()
+        self.assertEqual(self.add(qty="2.5").status_code, 200)
+        self.assertEqual(self.cart_mutation("increment").status_code, 200)
+        self.assertEqual(CartLine.objects.get().quantity, Decimal("3.5"))
+        self.assertEqual(self.cart_mutation("decrement").status_code, 200)
+        self.assertEqual(CartLine.objects.get().quantity, Decimal("2.5"))
+        selection = self.client.get(self.url("cart", self.shop.pk)).context["selection"]
+        self.assertEqual(selection["summaries"][0]["known_total"], Decimal("100"))
+        self.assertEqual(selection["summaries"][1]["known_total"], Decimal("125"))
+        self.assertEqual(self.cart_mutation("set", quantity="0.25").status_code, 200)
+        self.assertEqual(self.cart_mutation("decrement").status_code, 400)
+        self.assertEqual(CartLine.objects.get().quantity, Decimal("0.25"))
+        self.submit()
+        self.assertEqual(OrderRequest.objects.get().lines.get().subtotal, Decimal("10"))
+
+    def test_selection_mutation_rejects_foreign_buyer_and_bad_inputs(self):
+        self.buyer_login()
+        self.add()
+        revision = Cart.objects.get().revision
+        self.assertEqual(self.cart_mutation("select", self.quote, selected="0").status_code, 400)
+        self.assertEqual(self.cart_mutation("select", selected="2").status_code, 400)
+        self.assertEqual(self.cart_mutation("set", quantity="1", selected="0").status_code, 400)
+        self.assertEqual(self.client.post(self.url("cart_change", self.shop.pk), {
+            "operation": "select_all", "selected": "0", "revision": str(revision), "listing": self.listing.pk},
+            HTTP_ACCEPT="application/json").status_code, 404)
+        self.client.force_login(self.stranger)
+        self.assertEqual(self.cart_mutation("select_all", revision=revision, selected="0").status_code, 403)
+        self.assertTrue(CartLine.objects.get().selected)

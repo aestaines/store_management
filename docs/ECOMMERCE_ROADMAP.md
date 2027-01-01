@@ -231,3 +231,23 @@ to grant **View branch online order requests** and optionally **Review or reject
 online order requests** to the appropriate position. Configuration remains
 primary-owner-only; granting review never grants configuration. Employees need
 the selected branch assignment as well. The owner does not need position grants.
+
+### Selective shopping cart requests
+
+Each saved cart line has a persistent On/Off selection; existing and newly added
+lines default to On. The master switch selects all currently eligible lines or
+deselects all. Only the selected lines are validated and copied into an order
+request or RFQ, and only those submitted lines are removed; switched-off lines
+stay in the cart. Unavailable lines can be switched off or removed but cannot
+be switched on again until they are eligible. The cart revision rotates on
+quantity or selection changes to reject stale submissions, and duplicate
+submission of an already consumed revision remains idempotent.
+
+Each card displays the buyer-authorized price reference and quantity subtotal
+for the chosen request type. Regular orders use published retail prices and
+require a price for all submitted items; RFQs use approved trade prices when
+available, otherwise retail or price on request. Unknown prices never count as
+zero. The summary shows the sum of known selected line subtotals and clearly
+identifies any pricing still required. Plus/minus adjusts one selling unit,
+and direct entry supports fractional quantities only for decimal selling units.
+These are reference amounts, not a binding quotation, payment or invoice.

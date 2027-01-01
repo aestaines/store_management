@@ -41,6 +41,7 @@ class CartLine(models.Model):
     listing = models.ForeignKey("customers.CustomerCatalogListing", on_delete=models.CASCADE)
     quantity = models.DecimalField(max_digits=12, decimal_places=3)
     selling_unit_id = models.PositiveBigIntegerField()
+    selected = models.BooleanField(default=True)
 
     class Meta:
         default_permissions = ()

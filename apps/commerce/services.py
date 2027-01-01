@@ -60,10 +60,30 @@ def rotate(cart):
     cart.save(update_fields=["revision", "updated_at"])
 
 
-def view_cart(actor, storefront):
-    cart = cart_rows(actor, storefront).first()
-    if not cart:
-        return None, []
+def reference_price(item, request_kind):
+    """Use exactly the same buyer-visible price policy in cart and request snapshots."""
+    if request_kind == OrderRequest.Kind.RFQ and item["trade"] is not None:
+        return item["trade"], OrderLine.PriceKind.TRADE
+    if item["retail"] is not None:
+        return item["retail"], OrderLine.PriceKind.RETAIL
+    return None, OrderLine.PriceKind.QUOTE
+
+
+def price_options(item, qty):
+    options = []
+    for kind in (OrderRequest.Kind.RFQ, OrderRequest.Kind.ORDER):
+        price, price_kind = reference_price(item, kind)
+        invalid = price is not None and price < 0
+        options.append({
+            "kind": kind, "price": None if invalid else price, "invalid": invalid,
+            "label": price_kind.label, "subtotal": None if invalid or price is None else
+            (qty * price).quantize(Decimal("0.01")),
+        })
+    return options
+
+
+def cart_items(actor, storefront, cart):
+    """Reproject current listings and validate stored quantity/unit; no stale price disclosure."""
     lines = list(cart.lines.order_by("pk"))
     listings = {row.pk: row for row in discovery_policy.listings(storefront).filter(
         pk__in=[line.listing_id for line in lines])}
@@ -82,14 +102,52 @@ def view_cart(actor, storefront):
                 else:
                     item = discovery_policy.project(listing, trade)
                     item["step"] = "0.001" if unit.allow_decimal else "1"
-        result.append({"line": line, "item": item})
-    return cart, result
+        result.append({
+            "line": line, "item": item,
+            "prices": price_options(item, line.quantity) if item else [],
+            "can_decrease": line.quantity > 1,
+            "can_increase": line.quantity + 1 <= MAX_QUANTITY,
+        })
+    return result
 
 
-def change_cart(actor, storefront_id, *, listing_id, operation, raw_quantity, revision=None):
+def view_cart(actor, storefront):
+    cart = cart_rows(actor, storefront).first()
+    return (cart, cart_items(actor, storefront, cart)) if cart else (None, [])
+
+
+def summarize_cart(lines):
+    selected = [row for row in lines if row["line"].selected]
+    available = [row for row in lines if row["item"]]
+    unavailable = sum(not row["item"] for row in selected)
+    summaries = []
+    for kind in (OrderRequest.Kind.RFQ, OrderRequest.Kind.ORDER):
+        prices = [price for row in selected for price in row["prices"] if price["kind"] == kind]
+        invalid = sum(price["invalid"] for price in prices)
+        pending = sum(price["price"] is None and not price["invalid"] for price in prices)
+        known = [price["subtotal"] for price in prices if price["subtotal"] is not None]
+        summaries.append({
+            "kind": kind, "known_total": sum(known, Decimal("0.00")),
+            "known_count": len(known), "pending_count": pending, "invalid_count": invalid,
+            "unavailable_count": unavailable,
+            "blocked": not selected or bool(unavailable or invalid or (kind == OrderRequest.Kind.ORDER and pending)),
+        })
+    return {
+        "selected_count": len(selected), "total_count": len(lines), "available_count": len(available),
+        "all_selected": bool(available) and len(selected) == len(available) and not unavailable,
+        "summaries": summaries, "rfq_blocked": summaries[0]["blocked"],
+    }
+
+
+def change_cart(actor, storefront_id, *, listing_id, operation, raw_quantity, revision=None, selected=None):
     with buyer_transaction(actor, storefront_id) as (storefront, settings_row, connection):
-        if operation not in {"add", "set", "remove"}:
+        if operation not in {"add", "set", "remove", "increment", "decrement", "select", "select_all"}:
             raise ValidationError("Invalid cart operation.")
+        if operation in {"select", "select_all"}:
+            if selected not in ("0", "1"):
+                raise ValidationError("Choose on or off for the cart selection.")
+        elif selected is not None:
+            raise ValidationError("Invalid cart selection.")
         cart = cart_rows(actor, storefront).select_for_update().first()
         if operation != "add" and (not cart or str(cart.revision) != revision):
             raise ValidationError("Your cart changed. Refresh and try again.")
@@ -98,12 +156,35 @@ def change_cart(actor, storefront_id, *, listing_id, operation, raw_quantity, re
                 raise ValidationError("That item is not in your cart.")
             rotate(cart)
             return cart.lines.count()
+        if operation in {"select", "select_all"}:
+            rows = cart_items(actor, storefront, cart)
+            eligible = {row["line"].pk for row in rows if row["item"]}
+            if operation == "select_all":
+                cart.lines.update(selected=False)
+                if selected == "1":
+                    cart.lines.filter(pk__in=eligible).update(selected=True)
+            else:
+                line = cart.lines.filter(listing_id=listing_id).first()
+                if line is None:
+                    raise ValidationError("That item is not in your cart.")
+                if selected == "1" and line.pk not in eligible:
+                    raise ValidationError("That item is no longer available.")
+                line.selected = selected == "1"
+                line.save(update_fields=["selected"])
+            rotate(cart)
+            return cart.lines.count()
         listing = get_object_or_404(discovery_policy.listings(storefront), pk=listing_id)
         unit = listing.variant.product.unit_for_sale
-        qty = quantity(raw_quantity, unit)
         if not cart:
             cart = Cart.objects.create(buyer=actor, storefront=storefront, branch_id=storefront.branch_id)
         current = cart.lines.filter(listing=listing).first()
+        if operation in {"increment", "decrement"}:
+            if current is None:
+                raise ValidationError("That item is not in your cart.")
+            delta = Decimal("1") if operation == "increment" else Decimal("-1")
+            qty = valid_quantity(current.quantity + delta, unit)
+        else:
+            qty = quantity(raw_quantity, unit)
         if current:
             if current.selling_unit_id != unit.pk:
                 raise ValidationError("The selling unit changed. Remove this item and add it again.")
@@ -111,7 +192,7 @@ def change_cart(actor, storefront_id, *, listing_id, operation, raw_quantity, re
                 qty = valid_quantity(current.quantity + qty, unit)
             current.quantity = qty
             current.save(update_fields=["quantity"])
-        elif operation == "set":
+        elif operation != "add":
             raise ValidationError("That item is not in your cart.")
         else:
             if cart.lines.count() >= MAX_LINES:
@@ -140,7 +221,7 @@ def submit(actor, storefront_id, data, request=None):
         cart = cart_rows(actor, storefront).select_for_update().first()
         if not cart or cart.revision != token:
             raise ValidationError("Your cart changed. Reopen it before submitting.")
-        lines = list(cart.lines.order_by("pk"))
+        lines = list(cart.lines.filter(selected=True).order_by("pk"))
         if not 1 <= len(lines) <= MAX_LINES:
             raise ValidationError("Select at least one product and at most 100 product lines.")
         listings = {row.pk: row for row in discovery_policy.listings(storefront).filter(
@@ -150,24 +231,16 @@ def submit(actor, storefront_id, data, request=None):
         for line in lines:
             listing = listings.get(line.listing_id)
             if not listing:
-                raise ValidationError("An item is no longer published. Remove it before submitting.")
+                raise ValidationError("A selected item is no longer published. Switch it off or remove it before submitting.")
             variant = listing.variant
             unit = variant.product.unit_for_sale
             if unit.pk != line.selling_unit_id:
-                raise ValidationError("A selling unit changed. Remove the affected item and add it again.")
+                raise ValidationError("A selected selling unit changed. Switch it off or remove the affected item and add it again.")
             qty = valid_quantity(line.quantity, unit)
             item = discovery_policy.project(listing, trade)
-            if values["kind"] == OrderRequest.Kind.ORDER:
-                price = item["retail"]
-                if price is None:
-                    raise ValidationError("Price-on-request or trade-only items require a quotation request.")
-                kind = OrderLine.PriceKind.RETAIL
-            elif item["trade"] is not None:
-                kind, price = OrderLine.PriceKind.TRADE, item["trade"]
-            elif item["retail"] is not None:
-                kind, price = OrderLine.PriceKind.RETAIL, item["retail"]
-            else:
-                kind, price = OrderLine.PriceKind.QUOTE, None
+            price, kind = reference_price(item, values["kind"])
+            if values["kind"] == OrderRequest.Kind.ORDER and price is None:
+                raise ValidationError("Selected price-on-request or trade-only items require a quotation request.")
             if price is not None and price < 0:
                 raise ValidationError("An item has an invalid price. Contact the seller.")
             snapshots.append(dict(variant=variant, name=item["name"], unit=item["unit"], quantity=qty,
@@ -181,7 +254,7 @@ def submit(actor, storefront_id, data, request=None):
             contact=values["contact"], address=values["address"], note=values["note"],
         )
         OrderLine.objects.bulk_create([OrderLine(order=order, **item) for item in snapshots])
-        cart.lines.all().delete()
+        cart.lines.filter(pk__in=[line.pk for line in lines]).delete()
         rotate(cart)
         audit.record(audit.Action.CREATE, "commerce", request=request, user=actor, instance=order,
                      new={"kind": order.kind, "status": order.status, "lines": len(snapshots)},

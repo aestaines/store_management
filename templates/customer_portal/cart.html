@@ -1,26 +1,39 @@
 {% extends "customer_portal/base.html" %}
+{% load static %}
 {% block title %}Shopping cart · {{ storefront.display_name }}{% endblock %}
+{% block main_class %}cart-shell container-xxl py-3 py-md-4{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/customer-cart.css' %}?v=1">{% endblock %}
 {% block content %}
-<a href="{% url 'customer_portal:catalog' storefront.pk %}" class="text-decoration-none"><i class="fa-solid fa-arrow-left me-1"></i> Continue shopping</a>
-<h1 class="mt-3">Your cart</h1><p class="text-body-secondary">{{ storefront.display_name }} · {{ storefront.branch.name }}</p>
+<a href="{% url 'customer_portal:catalog' storefront.pk %}" class="cart-back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Continue shopping</a>
+<div class="cart-heading"><div><h1>Your cart</h1><p>{{ storefront.display_name }} · {{ storefront.branch.name }}</p></div></div>
 {% if lines %}
-<div class="row g-4">
-  <div class="col-lg-7"><div class="card rounded-4 shadow-sm"><div class="card-body">
-    {% for row in lines %}
-    <div class="d-flex flex-wrap align-items-center gap-3 py-3 {% if not forloop.last %}border-bottom{% endif %}">
-      <div class="flex-grow-1">
-        {% if row.item %}<h5 class="mb-1">{{ row.item.name }}</h5><small class="text-body-secondary">Per {{ row.item.unit }} · {% if row.item.retail != None %}Retail {{ storefront.branch.currency_symbol }}{{ row.item.retail|floatformat:"2g" }}{% else %}Price on request{% endif %}{% if row.item.trade != None %} · Trade {{ storefront.branch.currency_symbol }}{{ row.item.trade|floatformat:"2g" }}{% endif %}</small>
-        {% else %}<strong>Unavailable item</strong><p class="small mb-0 text-danger">Remove this item before submitting.</p>{% endif %}
-        {% if row.item %}<form method="post" class="d-flex gap-2 mt-2" action="{% url 'customer_portal:cart_change' storefront.pk %}">{% csrf_token %}<input type="hidden" name="listing" value="{{ row.line.listing_id }}"><input type="hidden" name="revision" value="{{ basket.revision }}"><input type="hidden" name="operation" value="set"><input class="form-control" style="max-width:10rem" aria-label="Quantity of {{ row.item.name }}" type="number" name="quantity" min="{{ row.item.step }}" max="1000000" step="{{ row.item.step }}" value="{{ row.line.quantity|floatformat:'-3u' }}" required><button class="btn btn-outline-primary">Update</button></form>{% endif %}
+<div class="cart-layout">
+  <section aria-label="Cart products" class="cart-products">
+    <div id="cart-feedback" class="cart-feedback" role="status" aria-live="polite"></div>
+    <div id="cart-items">{% include "customer_portal/_cart_items.html" %}</div>
+  </section>
+  <aside class="cart-checkout">
+    <form method="post" action="{% url 'customer_portal:order_submit' storefront.pk %}" id="cart-request-form">
+      {% csrf_token %}{{ form.revision }}
+      <div class="cart-checkout-header">
+        <h2>Request summary</h2>
+        <label class="cart-field-label" for="{{ form.kind.id_for_label }}">Request type</label>{{ form.kind }}
+        <div id="cart-summary" class="cart-summary" aria-live="polite">{% include "customer_portal/_cart_summary.html" %}</div>
+        <p class="cart-checkout-note">Only selected products are submitted. Prices and stock are subject to seller confirmation; no payment is collected.</p>
+        <noscript><p class="cart-checkout-note">The displayed reference subtotal is for a quotation request. Your selected request type determines the actual price references.</p></noscript>
       </div>
-      <form method="post" action="{% url 'customer_portal:cart_change' storefront.pk %}">{% csrf_token %}<input type="hidden" name="listing" value="{{ row.line.listing_id }}"><input type="hidden" name="revision" value="{{ basket.revision }}"><input type="hidden" name="operation" value="remove"><button class="btn btn-outline-danger btn-sm" aria-label="Remove {% if row.item %}{{ row.item.name }}{% else %}unavailable item{% endif %}"><i class="fa-solid fa-trash"></i> Remove</button></form>
-    </div>
-    {% endfor %}
-  </div></div></div>
-  <div class="col-lg-5"><div class="card rounded-4 shadow-sm"><div class="card-body">
-    <h2 class="h4">Send your request</h2><p class="small text-body-secondary">Choose a regular order request or request a quotation for negotiated, bulk or unpublished prices. The seller must confirm availability, prices and fulfillment. No payment is collected.</p>
-    <form method="post" action="{% url 'customer_portal:order_submit' storefront.pk %}">{% csrf_token %}{{ form.as_p }}<button class="btn btn-primary w-100" {% if unavailable %}disabled{% endif %}><i class="fa-solid fa-paper-plane me-1"></i> Send request</button></form>
-  </div></div></div>
+      <div class="cart-request-details">
+        <h3>Fulfillment details</h3>
+        <div class="cart-field"><label class="cart-field-label" for="{{ form.method.id_for_label }}">Method</label>{{ form.method }}</div>
+        <div class="cart-field"><label class="cart-field-label" for="{{ form.requested_date.id_for_label }}">Requested date <span>(optional)</span></label>{{ form.requested_date }}</div>
+        <div class="cart-field"><label class="cart-field-label" for="{{ form.contact.id_for_label }}">Contact</label>{{ form.contact }}</div>
+        <div class="cart-field" id="cart-address-field"><label class="cart-field-label" for="{{ form.address.id_for_label }}">Delivery address</label>{{ form.address }}</div>
+        <div class="cart-field"><label class="cart-field-label" for="{{ form.note.id_for_label }}">Note <span>(optional)</span></label>{{ form.note }}</div>
+        <button class="btn btn-primary w-100" type="submit" id="cart-send" {% if selection.rfq_blocked %}disabled{% endif %}><i class="fa-solid fa-paper-plane me-1" aria-hidden="true"></i> Send request</button>
+      </div>
+    </form>
+  </aside>
 </div>
-{% else %}<div class="card rounded-4 p-5 text-center"><i class="fa-solid fa-cart-shopping fs-1 text-body-secondary"></i><h2 class="h4 mt-3">Your cart is empty</h2><a class="btn btn-primary mx-auto" href="{% url 'customer_portal:catalog' storefront.pk %}">Browse products</a></div>{% endif %}
+{% else %}{% include "customer_portal/_cart_items.html" %}{% endif %}
 {% endblock %}
+{% block extra_js %}<script src="{% static 'js/customer-cart.js' %}?v=1" defer></script>{% endblock %}
