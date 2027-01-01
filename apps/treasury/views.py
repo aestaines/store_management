@@ -7,7 +7,7 @@ from django.db.models import Exists, OuterRef, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
-from apps.core import store_treasury
+from apps.core import store_treasury, store_expenses
 from apps.expenses.models import ExpenseCategory
 from apps.sales.models import CashCollection, CashDeposit, DepositAllocation, StatementCheck
 from apps.stores.models import Store
@@ -46,7 +46,7 @@ def workspace_tabs(rights, *, can_funds, can_expenses):
         tabs.extend({"key": key, "label": label, "icon": icon, "url": tab_url(key)}
                     for key, label, icon, action in FUND_TABS if not action or rights[action])
     if can_expenses:
-        tabs.append({"key": "expenses", "label": "Expense requests", "icon": "fa-file-invoice-dollar",
+        tabs.append({"key": "expenses", "label": "Expense approvals & payments", "icon": "fa-file-invoice-dollar",
                      "url": reverse("treasury:expense_list")})
     return tabs
 
@@ -212,7 +212,11 @@ def expense_list(request, scope):
             rights["pay"] and row.status == ExpenseRequest.Status.APPROVED) else []
     can_funds = store_treasury.allowed(request.user, scope, "funds")
     fund_rights = permissions(request, scope, "funds", FUND_ACTIONS) if can_funds else {}
+    operational_submit = store_expenses.visible(request.user, scope, "expenses:request_submit")
+    operational_history = store_expenses.visible(request.user, scope, "expenses:request_list")
     return render(request, "treasury/expenses.html", dict(branch=store, revision=scope.revision, rights=rights, rows=rows,
+        operational_submit=operational_submit, operational_history=operational_history,
+        request_action=reverse("treasury:expense_request"),
         tabs=workspace_tabs(fund_rights, can_funds=can_funds, can_expenses=True), tab="expenses",
         categories=ExpenseCategory.objects.filter(business_entity_id=scope.business_id, is_active=True),
         owner_exception=owner_exception, can_funds=can_funds, summary=summary,

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Expense requests{% endblock %}
+{% block title %}Expense approvals & payments{% endblock %}
 {% block heading %}Funds & Treasury{% endblock %}
 {% block content %}
 <div class="org-workspace treasury-workspace">
@@ -7,25 +7,16 @@
 <div class="row row-cols-1 row-cols-sm-3 g-3 mb-4">
   {% for label,value in summary %}<div class="col"><div class="card card-body h-100"><span class="text-body-secondary">{{ label }}</span><strong class="fs-4">{{ branch.currency_symbol }}{{ value|floatformat:"2g" }}</strong></div></div>{% endfor %}
 </div>
-{% if rights.request %}
-<section class="card card-body mb-4">
-  <h2 class="h5">Submit expense request</h2>
-  <p class="text-body-secondary">Submit a bill or planned expense. The funding account is selected at payment, after approval. No money is deducted until payment is recorded.</p>
-  {% if owner_exception %}<div class="alert alert-info py-2">As the primary business owner, you can approve your own request. Your decision will be marked as owner-approved for audit purposes.</div>{% endif %}
-  {% if categories %}
-  <form method="post" action="{% url 'treasury:expense_request' %}" class="row g-3">{% include "treasury/_revision.html" %}
-    <input type="hidden" name="key" value="{{ request_key }}">
-    <label class="col-md-4">Category<select name="category" class="form-select" required><option value="">Choose category</option>{% for c in categories %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}</select></label>
-    <label class="col-md-4">Payee / service provider<input name="payee" class="form-control" required maxlength="150" placeholder="e.g. Electric utility"></label>
-    <label class="col-md-4">Amount ({{ branch.currency_symbol }})<input name="amount" class="form-control" type="number" required min="0.01" step="0.01"></label>
-    <label class="col-12">Description / billing period<input name="description" class="form-control" maxlength="255" required placeholder="e.g. Electricity bill for January"></label>
-    <div class="col-12"><button class="btn btn-primary">Submit request</button></div>
-  </form>
-  {% else %}<div class="alert alert-info mb-0">Create an active expense category for this business before submitting a request.</div>{% endif %}
-</section>
+{% if operational_submit %}
+<div class="card card-body mb-4"><div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
+  <div><h2 class="h5 mb-1">Expense approvals & payments</h2><p class="text-body-secondary mb-0">Requests are submitted in Expenses. Review and release funds here.</p></div>
+  <a class="btn btn-primary" href="{% url 'expenses:request_list' %}#submit-request">Submit expense request</a>
+</div>{% if owner_exception %}<p class="small text-body-secondary mt-2 mb-0">As the primary business owner, you can approve your own request. Your decision is recorded for audit purposes.</p>{% endif %}</div>
+{% elif rights.request %}
+{% include "expenses/_request_form.html" %}
 {% endif %}
 <section class="card org-panel">
-  <div class="org-heading"><div><h2>Expense requests</h2><p>{{ rows.paginator.count }} matching requests</p></div></div>
+  <div class="org-heading"><div><h2>Expense approvals & payments</h2><p>{{ rows.paginator.count }} matching requests</p></div>{% if operational_history %}<a class="btn btn-outline-secondary" href="{% url 'expenses:request_list' %}">Expense request history</a>{% endif %}</div>
   <form class="org-toolbar" method="get">
     <div class="org-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input name="q" type="search" value="{{ q }}" class="form-control" placeholder="Search payee, category or description" aria-label="Search expenses"></div>
     <select name="status" class="form-select" aria-label="Request status"><option value="">All statuses</option>{% for value,label in statuses %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>

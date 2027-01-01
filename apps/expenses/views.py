@@ -1,5 +1,7 @@
 from django.contrib import messages
-from django.db.models import Sum
+from django.db.models import Q, Sum
+from django.core.paginator import Paginator
+from uuid import uuid4
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -45,16 +47,23 @@ def expense_list(request):
     controlled = store_treasury.controls_expenses(branch)
     from apps.stores.business_workspace_session import current_workspace
     scope = current_workspace(request.user, request.session) if controlled else None
-    new_request = controlled and store_treasury.allowed(request.user, scope, "expenses", "request")
-    can_view_requests = controlled and store_treasury.allowed(request.user, scope, "expenses")
+    if store_expenses.enabled():
+        request_route = "expenses:request_list"
+        new_request = controlled and store_expenses.visible(request.user, scope, "expenses:request_submit")
+        can_view_requests = controlled and store_expenses.visible(request.user, scope, request_route)
+    else:
+        # Preserve existing Treasury-only installations before the reviewed Expenses rollout.
+        request_route = "treasury:expense_list"
+        new_request = controlled and store_treasury.allowed(request.user, scope, "expenses", "request")
+        can_view_requests = controlled and store_treasury.allowed(request.user, scope, "expenses")
     toolbar = [{"url": "expenses:category_list", "icon": "fa-tags", "label": "Categories"}] if _allows(request, "category_list") else []
     if can_view_requests:
-        toolbar.append({"url": "treasury:expense_list", "icon": "fa-file-invoice-dollar", "label": "Expense requests"})
+        toolbar.append({"url": request_route, "icon": "fa-file-invoice-dollar", "label": "Expense requests"})
     return render_list(
         request, qs, title="Expenses", icon="fa-wallet", search_placeholder="Search payee, description or category",
         date_filters=True, date_from=request.GET.get("from", ""), date_to=request.GET.get("to", ""),
         summary=[("Total in this view", f"{symbol}{total:,.2f}")],
-        create_url=(reverse("treasury:expense_list") if new_request else None) if controlled else (
+        create_url=(reverse(request_route) + "#submit-request" if new_request else None) if controlled else (
             reverse("expenses:expense_create") if _allows(request, "expense_create") else None),
         create_label="Request expense" if controlled else "Add expense",
         toolbar=toolbar,
@@ -96,9 +105,68 @@ def _save_expense(request, expense):
 def expense_create(request):
     if store_treasury.controls_expenses(getattr(request, "expense_branch", None)):
         if request.method != "GET":
-            raise PermissionDenied("Submit an expense request through treasury.")
-        return redirect("treasury:expense_list")
+            raise PermissionDenied("Submit an expense request through Expenses.")
+        return redirect("expenses:request_list" if store_expenses.enabled() else "treasury:expense_list")
     return _save_expense(request, None)
+
+
+@store_expenses.access
+def request_list(request):
+    """Operational history: own requests by default, never funding-account access."""
+    from apps.treasury.models import ExpenseRequest
+    scope = getattr(request, "expense_scope", None)
+    if not store_expenses.requests_available(scope):
+        raise PermissionDenied
+    branch = request.expense_branch
+    wide = store_expenses.branch_requests_visible(request.user, scope)
+    rows = ExpenseRequest.objects.filter(store=branch, category__business_entity_id=scope.business_id)
+    if not wide:
+        rows = rows.filter(requested_by=request.user)
+    totals = {item["status"]: item["amount"] for item in rows.order_by().values("status").annotate(amount=Sum("amount"))}
+    status = request.GET.get("status", "")
+    if status not in ExpenseRequest.Status.values:
+        status = ""
+    query = request.GET.get("q", "").strip()[:100]
+    if status:
+        rows = rows.filter(status=status)
+    if query:
+        rows = rows.filter(Q(payee__icontains=query) | Q(description__icontains=query) | Q(category__name__icontains=query))
+    rows = Paginator(rows.select_related("category", "requested_by", "reviewed_by"), 30).get_page(request.GET.get("page"))
+    can_submit = store_expenses.visible(request.user, scope, "expenses:request_submit")
+    return render(request, "expenses/requests.html", {
+        "branch": branch, "revision": scope.revision, "rows": rows, "wide": wide,
+        "summary": [(label, totals.get(value, 0)) for value, label in ExpenseRequest.Status.choices if value != "rejected"],
+        "status": status, "statuses": ExpenseRequest.Status.choices, "q": query, "can_submit": can_submit,
+        "categories": available_categories(branch).filter(is_active=True) if can_submit else [],
+        "category_url": reverse("expenses:category_list") if _allows(request, "category_list") else "",
+        "request_key": uuid4(), "request_action": reverse("expenses:request_submit"),
+        "can_finance": store_treasury.allowed(request.user, scope, "expenses"),
+    })
+
+
+@store_expenses.access
+@require_POST
+def request_submit(request):
+    from apps.treasury.forms import ExpenseRequestForm
+    from apps.treasury import services
+    scope = getattr(request, "expense_scope", None)
+    if not store_expenses.requests_available(scope) or request.GET or request.FILES:
+        raise PermissionDenied
+    form = ExpenseRequestForm(request.POST)
+    if set(request.POST) - set(form.fields) - {"csrfmiddlewaretoken", "workspace_revision"}:
+        raise PermissionDenied
+    if not form.is_valid():
+        messages.error(request, "; ".join(str(error) for errors in form.errors.values() for error in errors))
+    else:
+        data = form.cleaned_data
+        try:
+            services.request_expense(scope, request.user, key=data["key"], category_id=data["category"],
+                                     amount=data["amount"], payee=data["payee"], description=data["description"])
+        except services.TreasuryError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Expense request submitted for approval. No funds were deducted.")
+    return redirect("expenses:request_list")
 
 
 @store_expenses.access

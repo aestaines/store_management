@@ -215,12 +215,14 @@ PAGES = (
         "treasury:fund", "treasury:transfer", "treasury:reconcile",
         "treasury:import_collection", "treasury:import_deposit",
     )),
-    Page("treasury.expenses", "aes.platform.treasury", "Expense requests", (
+    Page("treasury.expenses", "aes.platform.treasury", "Expense approvals & payments", (
         "treasury:expense_list", "treasury:expense_request", "treasury:expense_review", "treasury:expense_pay",
     )),
     Page("business.expenses", "aes.retail.expenses", "Expenses", (
         "expenses:expense_list",
         "expenses:expense_create",
+        "expenses:request_list",
+        "expenses:request_submit",
         "expenses:expense_edit",
         "expenses:expense_delete",
         "expenses:expense_receipt",

@@ -222,7 +222,8 @@ CUSTOMER_ACTIONS = (
 EXPENSES = "aes.retail.expenses"
 EXPENSE_ACTIONS = (
     ActionContract(EXPENSES, "records", "view", "View branch expenses"),
-    ActionContract(EXPENSES, "records", "create", "Add expenses"),
+    ActionContract(EXPENSES, "records", "create", "Add expenses or submit expense requests"),
+    ActionContract(EXPENSES, "records", "view_requests_branch", "View all expense requests in the selected branch"),
     ActionContract(EXPENSES, "records", "update", "Edit branch expenses"),
     ActionContract(EXPENSES, "records", "delete", "Delete expenses"),
     ActionContract(EXPENSES, "records", "receipt", "View expense receipts"),

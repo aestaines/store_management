@@ -144,7 +144,7 @@ class FullOwnerSidebarTests(TestCase):
         store = self.check_page("stores:store_management", (
             "catalog:product_list", "inventory:overview", "sales:pos",
             "sales:sale_list", "purchases:order_list", "promotions:list",
-            "expenses:expense_list", "reports:index"))
+            "expenses:request_list", "expenses:expense_list", "reports:index"))
         self.assertGreaterEqual(len(store.groups), 7)
         self.check_page("stores:business_workspace_home", (
             "treasury:index", "treasury:expense_list", "organization:index",

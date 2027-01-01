@@ -1,0 +1,15 @@
+<section class="card card-body mb-4" id="submit-request">
+  <h2 class="h5">Submit expense request</h2>
+  <p class="text-body-secondary">Submit a bill or planned expense. The funding account is selected at payment, after approval. No money is deducted until payment is recorded.</p>
+  {% if owner_exception %}<div class="alert alert-info py-2">As the primary business owner, you can approve your own request. Your decision will be marked as owner-approved for audit purposes.</div>{% endif %}
+  {% if categories %}
+  <form method="post" action="{{ request_action }}" class="row g-3">{% include "treasury/_revision.html" %}
+    <input type="hidden" name="key" value="{{ request_key }}">
+    <label class="col-md-4">Category<select name="category" class="form-select" required><option value="">Choose category</option>{% for c in categories %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}</select></label>
+    <label class="col-md-4">Payee / service provider<input name="payee" class="form-control" required maxlength="150" placeholder="e.g. Electric utility"></label>
+    <label class="col-md-4">Amount ({{ branch.currency_symbol }})<input name="amount" class="form-control" type="number" required min="0.01" step="0.01"></label>
+    <label class="col-12">Description / billing period<input name="description" class="form-control" maxlength="255" required placeholder="e.g. Electricity bill for January"></label>
+    <div class="col-12"><button class="btn btn-primary">Submit request</button></div>
+  </form>
+  {% else %}<div class="alert alert-info mb-0">Create an active expense category for this business before submitting a request.{% if category_url %} <a href="{{ category_url }}">Manage categories</a>.{% endif %}</div>{% endif %}
+</section>

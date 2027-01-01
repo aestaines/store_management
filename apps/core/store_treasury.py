@@ -18,7 +18,7 @@ from .runtime_authorization import authorized_runtime_transaction
 
 ROUTES = frozenset(row[0] for row in TREASURY_ROUTES)
 TOOLS = {"treasury:index": "Manage verified funds and transfers.",
-         "treasury:expense_list": "Submit, review and pay expense requests."}
+         "treasury:expense_list": "Review and disburse approved expenses."}
 PAGES = {"treasury.funds", "treasury.expenses"}
 
 
@@ -26,11 +26,15 @@ def enabled():
     return settings.ERP_BUSINESS_WORKSPACE_ENABLED and settings.ERP_TREASURY_ENABLED
 
 
-def controls_expenses(branch):
+def controls_expense_scope(business_id, branch_id):
     """Once entitled and enabled, new expenses must use controlled payment."""
     from .entitlements import module_status
-    return bool(enabled() and branch and branch.business_entity_id and module_status(
-        business_id=branch.business_entity_id, branch_id=branch.pk, key=TREASURY).ready)
+    return bool(enabled() and business_id and branch_id and module_status(
+        business_id=business_id, branch_id=branch_id, key=TREASURY).ready)
+
+
+def controls_expenses(branch):
+    return bool(branch and controls_expense_scope(branch.business_entity_id, branch.pk))
 
 
 def synchronized(page_key):

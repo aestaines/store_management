@@ -169,6 +169,8 @@ PURCHASING_ROUTES = (
 EXPENSE_ROUTES = (
     ("expenses:expense_list", READ, EXPENSES, "records", "view"),
     ("expenses:expense_create", FORM, EXPENSES, "records", "create"),
+    ("expenses:request_list", READ, EXPENSES, "records", "view"),
+    ("expenses:request_submit", POST, EXPENSES, "records", "create"),
     ("expenses:expense_edit", FORM, EXPENSES, "records", "update"),
     ("expenses:expense_delete", POST, EXPENSES, "records", "delete"),
     ("expenses:expense_receipt", READ, EXPENSES, "records", "receipt"),

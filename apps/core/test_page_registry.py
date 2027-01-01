@@ -57,6 +57,8 @@ class PageRegistryTests(SimpleTestCase):
             "purchases:order_receive": "purchases.receiving",
             "purchases:payment_create": "purchases.payments",
             "expenses:category_edit": "settings.expense_categories",
+            "expenses:request_list": "business.expenses",
+            "expenses:request_submit": "business.expenses",
             "promotions:report_pdf": "reports.promotions",
         }
         for route, key in cases.items():

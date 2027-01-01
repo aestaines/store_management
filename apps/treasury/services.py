@@ -194,8 +194,12 @@ def request_expense(scope, actor, *, key, category_id, amount, payee, descriptio
                 store.pk, actor.pk, category.pk, amount, payee, description):
             raise TreasuryError("This expense request reference was already used.")
         return prior
-    return ExpenseRequest.objects.create(key=key, store=store, category=category, amount=amount,
-                                         payee=payee, description=description, requested_by=actor)
+    row = ExpenseRequest.objects.create(key=key, store=store, category=category, amount=amount,
+                                        payee=payee, description=description, requested_by=actor)
+    audit.record(audit.Action.CREATE, "treasury", user=actor, instance=row,
+                 new={"status": row.status, "amount": amount, "category": category.pk},
+                 message="Expense request submitted")
+    return row
 
 
 def expense_row(scope, pk):

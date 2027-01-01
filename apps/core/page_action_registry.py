@@ -27,7 +27,7 @@ PAGE_ACTION_BINDINGS = (
       for slug, _ in REVIEWED_REPORTS),
     ("business.promotions", PROMOTIONS, "offers", ("view", "create", "update", "status", "delete")),
     ("reports.promotions", PROMOTIONS, "performance", ("view", "export")),
-    ("business.expenses", EXPENSES, "records", ("view", "create", "update", "delete", "receipt")),
+    ("business.expenses", EXPENSES, "records", ("view", "create", "view_requests_branch", "update", "delete", "receipt")),
     ("settings.expense_categories", EXPENSES, "categories", ("view", "create", "update")),
     ("settings.catalog.categories", CATALOG, "categories", ("view", "create", "update", "status", "delete")),
     ("settings.catalog.subcategories", CATALOG, "subcategories", ("view", "create", "update", "status", "delete")),

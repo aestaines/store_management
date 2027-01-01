@@ -102,3 +102,34 @@ The paid record appears in Expenses and in the Treasury transaction history.
 An approved request may instead be paid from the authorized POS drawer if the
 review explicitly permits it. Funding is never fabricated or silently deducted
 from sales. Historical legacy expenses are not backfilled automatically.
+
+### Operational expense requests and financial control
+
+When the Expenses and Treasury workspace flags are enabled and both modules are
+entitled, Expenses → Expense requests is the personnel entry point. The existing
+Expenses page grant and records.view action allow monitoring one's own requests;
+records.create permits submission. No Treasury page or action grant is needed to
+submit, and the operational history does not render funding account names,
+balances, approval controls or disbursement forms. Grant the optional
+records.view_requests_branch action explicitly for cross-requester monitoring
+within the selected branch; it does not grant approval or payment authority.
+
+Finance personnel still use Funds & Treasury → Expense approvals & payments.
+Review and payment continue using the original Treasury capabilities and the
+same ExpenseRequest records, including the primary-owner-only self-approval
+policy. Treasury-only roles/installations retain the existing submission form
+for compatibility. Direct legacy expense creation remains blocked when the
+controlled workflow applies. Once paid, the existing expense register and
+Treasury ledger receive the linked records atomically.
+
+For an existing local development database synchronize page routes, actions and
+menus, then prepare the Expenses definitions:
+
+    python manage.py sync_module_registry --menus --apply
+    python manage.py sync_page_registry --apply
+    python manage.py sync_operational_capabilities --apply
+    python manage.py prepare_store_expenses --apply
+
+No new schema migration or automatic personnel grant is required. Existing
+Expenses records.view and records.create grants continue to apply. Review the
+optional branch monitoring permission separately.
