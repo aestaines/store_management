@@ -1,0 +1,13 @@
+<form method="get" class="org-toolbar">
+  <div class="org-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input class="form-control" type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Search name or reference" aria-label="Search obligations"></div>
+  <label class="visually-hidden" for="obligation-status">Status</label>
+  <select class="form-select" id="obligation-status" name="status">
+    <option value="open"{% if status == 'open' %} selected{% endif %}>Outstanding</option>
+    <option value="overdue"{% if status == 'overdue' %} selected{% endif %}>Overdue</option>
+    <option value="settled"{% if status == 'settled' %} selected{% endif %}>Settled</option>
+    {% if resource == 'payables' %}<option value="credit"{% if status == 'credit' %} selected{% endif %}>Supplier credit</option>{% endif %}
+    <option value="all"{% if status == 'all' %} selected{% endif %}>All records</option>
+  </select>
+  <button class="btn btn-primary">Apply filters</button>
+  <a class="btn btn-outline-secondary" href="?">Clear filters</a>
+</form>

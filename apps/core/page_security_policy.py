@@ -26,7 +26,7 @@ _SENSITIVE = frozenset({
     "purchases.receiving", "purchases.payments", "purchases.returns",
     "inventory.adjustments", "inventory.transfers", "inventory.counts",
     "business.promotions", "business.expenses", "settings.expense_categories", "reports.promotions",
-    "administration.audit", "treasury.funds", "treasury.expenses",
+    "administration.audit", "treasury.funds", "treasury.expenses", "obligations.payables", "obligations.receivables",
 })
 _OWNER_CONTROLLED = frozenset({
     "organization.structure", "organization.appointments",

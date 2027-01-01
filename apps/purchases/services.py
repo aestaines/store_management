@@ -248,6 +248,9 @@ def record_payment(*, supplier, user, amount, method, reference="", paid_on=None
             raise PurchaseError("Payment exceeds the available balance. Review outstanding credits and payments.")
         if amount > due:
             raise PurchaseError(f"The payment of {amount:,.2f} is more than the {due:,.2f} currently owed on {scope}.")
+        if reference and PurchasePayment.objects.filter(supplier=supplier, reference__iexact=reference[:80],
+                                                        treasury_settlement__isnull=False).exists():
+            raise PurchaseError("This payment reference is already linked to a treasury payment.")
         payment = PurchasePayment.objects.create(
             supplier=supplier, purchase_order=purchase_order, amount=amount, method=method, reference=reference[:80],
             paid_on=paid_on or dt.date.today(), note=note[:255], recorded_by=user)

@@ -31,7 +31,7 @@ APPLICATIONS = (
     Application("hris", "HRIS", "Human resources", "fa-users", order=60),
     Application("attendance", "Time & Attendance", "Work schedules and time records", "fa-clock", order=70),
     Application("payroll", "Payroll", "Compensation and benefits", "fa-wallet", order=80),
-    Application("accounting", "Accounting", "Financial management", "fa-calculator", ("aes.platform.treasury",), "development", 90),
+    Application("accounting", "Accounting", "Financial management", "fa-calculator", ("aes.platform.treasury", "aes.platform.obligations"), "development", 90),
     Application("education", "Education", "School management and enrollment", "fa-graduation-cap", order=100),
     Application("transportation", "Transportation", "Fleet and transport services", "fa-bus", order=110),
     Application("automotive", "Automotive Services", "Vehicle and workshop services", "fa-wrench", order=120),

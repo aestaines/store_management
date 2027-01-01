@@ -136,12 +136,14 @@ def app_context(request):
                         if store_pos.ready():
                             allowed.add(reverse("sales:pos"))
                         from . import store_sales, store_purchasing
-                        from . import store_customers, store_expenses, store_treasury
+                        from . import store_customers, store_expenses, store_treasury, store_obligations
                         from . import store_promotions, store_reports
                         if store_reports.enabled():
                             allowed.add(reverse("reports:index"))
                         if store_promotions.enabled():
                             allowed.update(reverse(name) for name in store_promotions.TOOLS)
+                        if store_obligations.enabled():
+                            allowed.update(reverse(name) for name in store_obligations.TOOLS)
                         if store_treasury.enabled():
                             allowed.update(reverse(name) for name in store_treasury.TOOLS)
                         if store_expenses.enabled():

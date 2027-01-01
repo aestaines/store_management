@@ -76,7 +76,7 @@ def record(store, actor, *, key, kind, amount, source=None, destination=None, re
         raise TreasuryError("Insufficient available funds.")
     if kind in {FundEntry.Kind.CAPITAL, FundEntry.Kind.LOAN, FundEntry.Kind.EXTERNAL} and (
             FundEntry.objects.filter(store=store, destination=destination, kind__in=[
-                FundEntry.Kind.CAPITAL, FundEntry.Kind.LOAN, FundEntry.Kind.EXTERNAL],
+                FundEntry.Kind.CAPITAL, FundEntry.Kind.LOAN, FundEntry.Kind.EXTERNAL, FundEntry.Kind.CUSTOMER_RECEIPT],
                 reference__iexact=ref).exists()):
         raise TreasuryError("This external funding reference is already recorded for this account.")
     # Opening balance is one-time and must precede all ledger movements.

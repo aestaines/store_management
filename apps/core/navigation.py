@@ -77,6 +77,8 @@ NAVIGATION = [
          "perms": [P + "manage_customers"], "match": ["customers:"]},
         {"label": "Promotions", "icon": "fa-tags", "url": "promotions:list",
          "perms": [P + "view_products"], "match": ["promotions:"]},  
+        {"label": "Accounts payable", "icon": "fa-file-invoice-dollar", "url": "obligations:payables", "perms": [], "match": ["obligations:payables"]},
+        {"label": "Accounts receivable", "icon": "fa-hand-holding-dollar", "url": "obligations:receivables", "perms": [], "match": ["obligations:receivables"]},
         {"label": "Funds & Treasury", "icon": "fa-landmark", "url": "treasury:index", "perms": [], "match": ["treasury:index"]},
         {"label": "Expense requests", "icon": "fa-file-invoice-dollar", "url": "treasury:expense_list", "perms": [], "match": ["treasury:expense"]},
         {"label": "Expenses", "icon": "fa-wallet", "url": "expenses:expense_list",
@@ -152,13 +154,15 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
 
     from . import store_inventory, store_sales, store_pos, store_purchasing
 
-    from . import store_customers, store_expenses, store_promotions, store_treasury
+    from . import store_customers, store_expenses, store_promotions, store_treasury, store_obligations
 
     from . import catalog_config
 
     from . import store_reports
 
     def visible(item):
+        if item["url"] in store_obligations.TOOLS:
+            return store_obligations.visible(user, operational_workspace, item["url"])
         if item["url"] in store_treasury.TOOLS:
             return store_treasury.visible(user, operational_workspace, item["url"])
         if item["url"] == "reports:index" and store_reports.enabled():

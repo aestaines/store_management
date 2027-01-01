@@ -41,6 +41,8 @@ class FundEntry(TimeStampedModel):
         EXTERNAL = "external", "Verified external receipts"
         TRANSFER = "transfer", "Internal transfer"
         EXPENSE = "expense", "Expense payment"
+        SUPPLIER_PAYMENT = "supplier_pay", "Supplier payment"
+        CUSTOMER_RECEIPT = "customer_rc", "Customer collection"
         COLLECTION = "collection", "Verified POS collection"
         DEPOSIT = "deposit", "Matched POS deposit"
 
@@ -64,8 +66,8 @@ class FundEntry(TimeStampedModel):
             models.CheckConstraint(condition=Q(amount__gt=0), name="fund_amount_positive"),
             models.CheckConstraint(condition=(
                 Q(kind="transfer", source__isnull=False, destination__isnull=False) |
-                Q(kind="expense", source__isnull=False, destination__isnull=True) |
-                Q(kind__in=["opening", "capital", "loan", "external", "collection", "deposit"],
+                Q(kind__in=["expense", "supplier_pay"], source__isnull=False, destination__isnull=True) |
+                Q(kind__in=["opening", "capital", "loan", "external", "collection", "deposit", "customer_rc"],
                   source__isnull=True, destination__isnull=False)
             ), name="fund_entry_direction"),
             models.CheckConstraint(condition=~Q(source=models.F("destination")), name="fund_distinct_accounts"),

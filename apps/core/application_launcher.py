@@ -44,7 +44,9 @@ def business_launcher(user, ctx):
     snapshot = subscription_snapshot(business.pk)
     catalog = snapshot[3]
     routes = {"core:communications"}
-    from . import store_treasury
+    from . import store_treasury, store_obligations
+    if store_obligations.enabled():
+        routes.add("obligations:payables")
     if store_treasury.enabled():
         routes.add("treasury:index")
     if browse:
@@ -55,6 +57,11 @@ def business_launcher(user, ctx):
     if ctx["catalog_products_pilot_enabled"]:
         routes.add("catalog:product_list")
     reviewed = {key: item for key, item in catalog.items() if item["route"] in routes}
+    # Receivables-only personnel can launch the same module from their authorized entry.
+    key = "aes.platform.obligations"
+    if (key in reviewed and reverse("obligations:payables") not in visible
+            and reverse("obligations:receivables") in visible):
+        reviewed[key] = dict(reviewed[key], route="obligations:receivables")
 
     def status_for(key):
         return module_status(business_id=business.pk, key=key, branch_id=branch.pk if branch else None,

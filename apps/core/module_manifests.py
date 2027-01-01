@@ -62,6 +62,8 @@ PLUGINS = (
             ("warehouses", "warehouses.manage"), ("terminals", "terminals.manage"),
             ("regulatory", "regulatory.manage"),
         )),
+        Module("obligations", "Financial obligations", "obligations:payables", (("view", None), ("manage", None)),
+               requires=("aes.platform.treasury", "aes.retail.purchases", "aes.retail.customers"), setup=BRANCH),
         Module("treasury", "Funds & Treasury", "treasury:index", (("view", None), ("manage", None)), setup=BRANCH),
         Module("audit", "Audit logs", "audit_logs:list",
                (("view", "accounts.view_audit_logs"),), delegates=(("view", "audit.view"),)),

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Accounts payable{% endblock %}
+{% block heading %}Financial Obligations{% endblock %}
+{% block content %}
+<div class="org-workspace">
+  {% include "obligations/_summary.html" %}
+  {% if detail %}
+  <section class="card org-panel mb-4">
+    <div class="org-heading"><div><h2>Payment history · {{ detail.number }}</h2><p>{{ detail.supplier }}</p></div><a class="btn btn-outline-secondary" href="?status={{ status }}&amp;q={{ q|urlencode }}">Close history</a></div>
+    <div class="table-responsive"><table class="table org-table mb-0"><thead><tr><th>Date</th><th>Reference</th><th>Method</th><th>Funding source</th><th class="text-end">Amount</th></tr></thead><tbody>
+    {% for payment in payments %}<tr><td>{{ payment.paid_on|date:"M j, Y" }}</td><td>{{ payment.reference|default:"—" }}</td><td>{{ payment.get_method_display }}</td><td>{% if payment.treasury_settlement %}{{ payment.treasury_settlement.fund_entry.source }} · ledger #{{ payment.treasury_settlement.fund_entry_id }}{% else %}Not linked to treasury{% endif %}</td><td class="text-end">{{ branch.currency_symbol }}{{ payment.amount|floatformat:"2g" }}</td></tr>
+    {% empty %}<tr><td colspan="5" class="text-center py-3">No recorded payments.</td></tr>{% endfor %}</tbody></table></div>
+  </section>
+  {% endif %}
+  <section class="card org-panel">
+    <div class="org-heading"><div><h2>Supplier obligations</h2><p>Actual receipts less supplier returns and recorded payments. Unallocated supplier payments or credits may reduce the amount payable.</p></div></div>
+    {% include "obligations/_filter.html" %}
+    <div class="table-responsive">
+      <table class="table org-table align-middle mb-0">
+        <thead><tr><th>Purchase order / supplier</th><th>Due date</th><th class="text-end">Received</th><th class="text-end">Credits</th><th class="text-end">Paid</th><th class="text-end">Balance</th><th>Actions</th></tr></thead>
+        <tbody>{% for row in page %}
+          <tr><td class="fw-semibold">{{ row.number|default:row.pk }}<div class="small fw-normal text-body-secondary">{{ row.supplier }}</div></td>
+            <td class="text-nowrap">{% if row.due_on %}{{ row.due_on|date:"M j, Y" }}{% if row.order_due > 0 and row.due_on < today %}<div class="small text-danger">Overdue</div>{% endif %}{% else %}<span class="text-body-secondary">Not scheduled</span>{% endif %}</td>
+            <td class="text-end">{{ row.received_sum|floatformat:"2g" }}</td><td class="text-end">{{ row.credit_sum|floatformat:"2g" }}</td><td class="text-end">{{ row.paid_sum|floatformat:"2g" }}</td><td class="fw-semibold text-end">{{ branch.currency_symbol }}{{ row.order_due|floatformat:"2g" }}</td>
+            <td><a class="btn btn-sm btn-outline-secondary" href="?order={{ row.pk }}&amp;status={{ status }}&amp;q={{ q|urlencode }}">History</a></td></tr>
+          {% if row.order_due > 0 and can_due or row.order_due > 0 and can_settle %}
+          <tr><td colspan="7">
+            <div class="d-flex flex-wrap gap-3">
+              {% if can_due %}<details><summary>Set due date · {{ row.number }}</summary><form method="post" action="{% url 'obligations:set_due' %}" class="d-grid gap-2 mt-2">{% include "treasury/_revision.html" %}<input type="hidden" name="order" value="{{ row.pk }}"><label>Agreed payment due date<input name="due_on" type="date" required class="form-control" value="{{ row.due_on|date:'Y-m-d' }}"></label><button class="btn btn-outline-primary">Save due date</button></form></details>{% endif %}
+              {% if can_settle %}<details><summary>Pay from treasury · {{ row.number }}</summary>{% if accounts %}<form method="post" action="{% url 'obligations:settle' %}" class="d-grid gap-2 mt-2">{% include "treasury/_revision.html" %}<input type="hidden" name="order" value="{{ row.pk }}"><input type="hidden" name="key" value="{{ row.key }}">{% include "obligations/_account_fields.html" %}<label>Payment method<select name="method" class="form-select" required><option value="">Select method</option>{% for value,label in methods %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label><button class="btn btn-primary">Record verified payment</button></form>{% else %}<p class="text-body-secondary">No active treasury account.</p>{% endif %}</details>{% endif %}
+            </div></td></tr>{% endif %}
+        {% empty %}<tr><td colspan="7" class="text-center py-4 text-body-secondary">No supplier obligations match the filter.</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% include "obligations/_pager.html" %}
+  </section>
+</div>
+{% endblock %}

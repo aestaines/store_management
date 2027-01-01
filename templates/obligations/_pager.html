@@ -1,0 +1,7 @@
+{% if page.paginator.num_pages > 1 %}
+<nav class="org-pager border-top" aria-label="Obligation pagination">
+  {% if page.has_previous %}<a class="btn btn-outline-secondary" href="?status={{ status }}&amp;q={{ q|urlencode }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+  <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a class="btn btn-outline-secondary" href="?status={{ status }}&amp;q={{ q|urlencode }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
+</nav>
+{% endif %}

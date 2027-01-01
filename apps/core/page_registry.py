@@ -204,6 +204,12 @@ PAGES = (
         "promotions:report_excel",
         "promotions:report_pdf",
     )),
+    Page("obligations.payables", "aes.platform.obligations", "Accounts payable", (
+        "obligations:payables", "obligations:set_due", "obligations:settle",
+    )),
+    Page("obligations.receivables", "aes.platform.obligations", "Accounts receivable", (
+        "obligations:receivables", "obligations:register", "obligations:collect",
+    )),
     Page("treasury.funds", "aes.platform.treasury", "Funds & Treasury", (
         "treasury:index", "treasury:account_create", "treasury:account_deactivate",
         "treasury:fund", "treasury:transfer", "treasury:reconcile",

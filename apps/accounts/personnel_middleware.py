@@ -81,12 +81,13 @@ class RestrictedPersonnelMiddleware:
         purchasing = store_purchasing.enabled() and name in store_purchasing.ROUTES
         from apps.core import store_customers
         customers = store_customers.enabled() and name in store_customers.ROUTES
-        from apps.core import store_expenses, store_promotions, store_reports, store_treasury
+        from apps.core import store_expenses, store_promotions, store_reports, store_treasury, store_obligations
         promotions = store_promotions.enabled() and name in store_promotions.ROUTES
         expense = store_expenses.enabled() and name in store_expenses.ROUTES
         reports = store_reports.enabled() and name in {"reports:index", "reports:report"}
         treasury = store_treasury.enabled() and name in store_treasury.ROUTES
-        reviewed_route = treasury or reports or promotions or expense or customers or purchasing or pos_route or sales_read or reviewed_inventory_route or reviewed_catalog_route or (
+        obligations = store_obligations.enabled() and name in store_obligations.ROUTES
+        reviewed_route = obligations or treasury or reports or promotions or expense or customers or purchasing or pos_route or sales_read or reviewed_inventory_route or reviewed_catalog_route or (
             enabled() and name in {"stores:workspace_switch", "stores:workspace_search"}
         )
         if not pilot and not reviewed_route and name not in ALLOWED_VIEWS and name not in ROUTES:

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Accounts receivable{% endblock %}
+{% block heading %}Financial Obligations{% endblock %}
+{% block content %}
+<div class="org-workspace">
+  {% include "obligations/_summary.html" %}
+  {% if can_register %}
+  <details class="card card-body mb-4">
+    <summary class="fw-semibold">Register an outstanding customer document</summary>
+    <p class="text-body-secondary mt-2">Use only verified unpaid external invoices or opening customer balances. Do not register a paid POS sale. This does not create sales, inventory or tax records.</p>
+    {% if customers %}
+    <form method="post" action="{% url 'obligations:register' %}" class="row g-3">{% include "treasury/_revision.html" %}
+      <label class="col-md-6">Customer<select name="customer" class="form-select" required><option value="">Choose customer</option>{% for customer in customers %}<option value="{{ customer.pk }}">{{ customer.name }}</option>{% endfor %}</select></label>
+      <label class="col-md-6">Document reference<input class="form-control" name="reference" maxlength="100" required></label>
+      <label class="col-md-4">Issue date<input type="date" name="issued_on" class="form-control" max="{{ today|date:'Y-m-d' }}" required></label>
+      <label class="col-md-4">Agreed payment due date<input type="date" name="due_on" class="form-control" required></label>
+      <label class="col-md-4">Outstanding amount ({{ branch.currency_symbol }})<input type="number" name="amount" min=".01" step=".01" class="form-control" required></label>
+      <label class="col-12">Source or verification notes<input class="form-control" name="note" maxlength="255" required></label>
+      <div class="col-12"><button class="btn btn-primary">Register verified credit</button></div>
+    </form>
+    {% else %}<p class="text-body-secondary">Add an active customer to the business first.</p>{% endif %}
+  </details>
+  {% endif %}
+  {% if detail %}
+  <section class="card org-panel mb-4"><div class="org-heading"><div><h2>Collection history · {{ detail.reference }}</h2><p>{{ detail.customer }} · {{ detail.note }}</p></div><a class="btn btn-outline-secondary" href="?status={{ status }}&amp;q={{ q|urlencode }}">Close history</a></div>
+    <div class="table-responsive"><table class="table org-table mb-0"><thead><tr><th>Date</th><th>Reference</th><th>Destination</th><th>Recorded by</th><th class="text-end">Amount</th></tr></thead><tbody>
+    {% for collection in collections %}<tr><td>{{ collection.created_at|date:"M j, Y H:i" }}</td><td>{{ collection.fund_entry.reference }}</td><td>{{ collection.fund_entry.destination }} · ledger #{{ collection.fund_entry_id }}</td><td>{{ collection.fund_entry.actor }}</td><td class="text-end">{{ branch.currency_symbol }}{{ collection.fund_entry.amount|floatformat:"2g" }}</td></tr>
+    {% empty %}<tr><td colspan="5" class="text-center py-3">No recorded collections.</td></tr>{% endfor %}</tbody></table></div>
+  </section>
+  {% endif %}
+  <section class="card org-panel">
+    <div class="org-heading"><div><h2>Customer obligations</h2><p>Verified outstanding documents less posted collections.</p></div></div>
+    {% include "obligations/_filter.html" %}
+    <div class="table-responsive"><table class="table org-table align-middle mb-0"><thead><tr><th>Document / customer</th><th>Due date</th><th class="text-end">Original</th><th class="text-end">Collected</th><th class="text-end">Balance</th><th>Actions</th></tr></thead><tbody>
+      {% for row in page %}<tr><td class="fw-semibold">{{ row.reference }}<div class="small text-body-secondary fw-normal">{{ row.customer }} · {{ row.issued_on|date:"M j, Y" }}</div></td><td class="text-nowrap">{{ row.due_on|date:"M j, Y" }}{% if row.order_due > 0 and row.due_on < today %}<div class="small text-danger">Overdue</div>{% endif %}</td><td class="text-end">{{ row.amount|floatformat:"2g" }}</td><td class="text-end">{{ row.paid_sum|floatformat:"2g" }}</td><td class="text-end fw-semibold">{{ branch.currency_symbol }}{{ row.order_due|floatformat:"2g" }}</td><td><a class="btn btn-sm btn-outline-secondary" href="?receivable={{ row.pk }}&amp;status={{ status }}&amp;q={{ q|urlencode }}">History</a></td></tr>
+        {% if can_collect and row.order_due > 0 %}<tr><td colspan="6"><details><summary>Record collection · {{ row.reference }}</summary>
+          {% if accounts %}<form method="post" action="{% url 'obligations:collect' %}" class="d-grid gap-2 mt-2" style="max-width:36rem">{% include "treasury/_revision.html" %}<input type="hidden" name="receivable" value="{{ row.pk }}"><input type="hidden" name="key" value="{{ row.key }}">{% include "obligations/_account_fields.html" %}<button class="btn btn-primary">Record verified collection</button></form>{% else %}<p class="text-body-secondary">No active treasury account.</p>{% endif %}
+        </details></td></tr>{% endif %}
+      {% empty %}<tr><td colspan="6" class="text-center py-4 text-body-secondary">No customer obligations match the filter.</td></tr>{% endfor %}</tbody></table></div>
+    {% include "obligations/_pager.html" %}
+  </section>
+</div>
+{% endblock %}

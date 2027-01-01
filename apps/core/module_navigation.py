@@ -11,6 +11,8 @@ RETAIL = {key.split(".")[-1]: key for key in ENTRY.values() if key.startswith("a
 
 def module_key(route):
     namespace, _, view = route.partition(":")
+    if namespace == "obligations":
+        return "aes.platform.obligations"
     if namespace == "treasury":
         return "aes.platform.treasury"
     if route == "sales:hold_list":

@@ -293,7 +293,20 @@ TREASURY_ACTIONS = tuple(
 )
 
 
-ACTION_CONTRACTS = TREASURY_ACTIONS + REPORT_ACTIONS + PROMOTION_ACTIONS + EXPENSE_ACTIONS + CUSTOMER_ACTIONS + INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
+OBLIGATIONS = "aes.platform.obligations"
+OBLIGATION_ACTIONS = tuple(
+    ActionContract(OBLIGATIONS, resource, action, label)
+    for resource, action, label in (
+        ("payables", "view", "View supplier obligations"),
+        ("payables", "set_due", "Set supplier payment due date"),
+        ("payables", "settle", "Pay supplier from treasury"),
+        ("receivables", "view", "View customer obligations"),
+        ("receivables", "register", "Register verified customer credit"),
+        ("receivables", "collect", "Record customer collection into treasury"),
+    )
+)
+
+ACTION_CONTRACTS = OBLIGATION_ACTIONS + TREASURY_ACTIONS + REPORT_ACTIONS + PROMOTION_ACTIONS + EXPENSE_ACTIONS + CUSTOMER_ACTIONS + INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
 
 BY_KEY = build_action_index(ACTION_CONTRACTS)
 
