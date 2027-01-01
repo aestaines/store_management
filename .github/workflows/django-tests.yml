@@ -4,14 +4,14 @@ on:
   push:
     branches:
       - master
-      - erp/secure-business-workspace
+      - develop
   schedule:
     - cron: "0 18 * * *" # 02:00 Asia/Manila
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches:
       - master
-      - erp/secure-business-workspace
+      - develop
   workflow_dispatch:
 
 permissions:
@@ -172,8 +172,8 @@ jobs:
         run: |
           set -o pipefail
           read -ra labels <<< "$TARGETS"
-          # Serial execution preserves migration exception tracebacks.
-          python manage.py test "${labels[@]}" --parallel 1 --failfast --durations 20 --verbosity 2 2>&1 | tee django-test-results.log
+          # Serial execution preserves migration exception tracebacks; run all selected tests to report every failure.
+          python manage.py test "${labels[@]}" --parallel 1 --durations 20 --verbosity 2 2>&1 | tee django-test-results.log
 
       - name: Upload Django test log
         if: always()

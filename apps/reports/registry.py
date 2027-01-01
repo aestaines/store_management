@@ -560,7 +560,7 @@ def profit_and_loss(scope, start, end, params):
         ["Add: tax charged on top of prices (if any)", r2(total - (gross - disc))],
         ["Total billed to customers", total],
         ["Less: refunds paid out", -refund],
-        ["Net billed after refunds (cash in, NOT profit)", r2(total - refund)],
+        ["Net billed after refunds (NOT profit)", r2(total - refund)],
         ["Less: tax included in those sales", -r2(tax - refund_tax)],
         ["NET SALES / REVENUE (excluding tax)", net_sales],
         ["Less: cost of goods sold", -cogs],
@@ -572,7 +572,8 @@ def profit_and_loss(scope, start, end, params):
     return ReportData(["Line", "Amount"], rows,
                       summary=[("Net sales (revenue)", net_sales), ("Gross profit", gross_profit),
                                ("Expenses", expenses), ("Net operating profit", net_profit)],
-                      note="Revenue is net of discounts, refunds and tax. Gross profit = revenue - cost of goods sold. "
+                      note="Net billed after refunds is not profit and may differ from actual cash collections. "
+                           "Revenue is net of discounts, refunds and tax. Gross profit = revenue - cost of goods sold. "
                            "Net operating profit = gross profit - expenses. Sales costs include recorded packaging. "
                            "Do not enter posted losses again as expenses."
                            + (f" Incomplete totals. {missing} losses lack cost." if missing else ""))

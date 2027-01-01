@@ -42,8 +42,9 @@ class ReportContentTests(ReportBase):
         self.assertEqual(summary["Net operating profit"], D("10.00"))
         rows = {r[0]: r[1] for r in data.rows}
         self.assertEqual(rows["Total billed to customers"], D("224.00"))
-        self.assertEqual(rows["Net billed after refunds (cash in, NOT profit)"], D("112.00"))
+        self.assertEqual(rows["Net billed after refunds (NOT profit)"], D("112.00"))
         self.assertIn("not profit", data.note.lower())
+        self.assertIn("may differ from actual cash collections", data.note.lower())
 
     def test_sales_summary_groups_by_period(self):
         data = self.run_report("sales-summary", period="daily").context["data"]
