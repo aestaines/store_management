@@ -25,7 +25,7 @@ Give page access and the corresponding actions to only authorized personnel:
 view funds, create/deactivate accounts, record external funding, transfer,
 reconcile, import verified POS cash; view/request/approve/pay expenses; pay from
 POS drawer. Drawer payment also needs the existing POS cash-out permission and
-active shift. The operator who requests an expense cannot approve that request.
+active shift. Personnel and delegated administrators need an independent reviewer. The currently designated primary business owner may approve their own request, with an immutable owner-self-approved marker and audit event.
 No setup command gives business users grants or creates balances.
 
 ## Funding
@@ -40,7 +40,7 @@ old deposit register. Move such cash from safe to bank using a treasury
 transfer with the deposit reference.
 
 ## Expenses
-Request, independently review, then pay. A successful payment writes the
+Request, review, then pay. Only the primary owner can self-approve; other users require an independent reviewer. A successful payment writes the
 linked funding entry or POS cash-out event and an expense in a single
 transaction. An insufficient balance, rejected request or already-paid request
 cannot post a second expense. Reports continue to read the Expense table.
@@ -86,3 +86,19 @@ Use the tabs to work in one area at a time:
 Only authorized tabs appear; expense access remains independent of funds access.
 Successful and rejected treasury write attempts return to their operation tab.
 This navigation change needs no new database migration or registry synchronization.
+
+
+### Single-owner utility bill example
+
+Create an active Electricity, Water or Internet category for the business.
+In Funds & Treasury > Accounts create the real bank, cash safe, petty cash or
+wallet account, then record verified opening funds or import verified collections.
+In Expense requests submit the bill (category, provider, amount, description),
+approve it and open Pay from treasury. The account selector shows current balances
+and only accounts with sufficient available funds; the service recalculates the
+balance at posting. Approval never posts an expense or reduces a balance.
+Attach the actual payment receipt and reference if available (reference required).
+The paid record appears in Expenses and in the Treasury transaction history.
+An approved request may instead be paid from the authorized POS drawer if the
+review explicitly permits it. Funding is never fabricated or silently deducted
+from sales. Historical legacy expenses are not backfilled automatically.

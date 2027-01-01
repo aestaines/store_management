@@ -9,7 +9,7 @@ from django.core.exceptions import PermissionDenied
 from apps.audit_logs import services as audit
 from apps.expenses.models import Expense, ExpenseCategory
 from apps.sales.models import CashCollection, CashDeposit, DepositAllocation
-from apps.stores.models import Store
+from apps.stores.models import BusinessEntity, Store
 from .models import ExpenseRequest, FundAccount, FundEntry, FundReconciliation
 
 
@@ -204,18 +204,33 @@ def expense_row(scope, pk):
         category__business_entity_id=scope.business_id).first()
 
 
+def can_owner_self_approve(actor, business_id):
+    """Only the current active primary owner, never platform staff or delegated administrators."""
+    return bool(actor.is_authenticated and actor.is_active and not actor.is_staff and not actor.is_superuser
+                and BusinessEntity.objects.filter(pk=business_id, is_active=True, primary_owner=actor).exists())
+
+
 @transaction.atomic
 def review(scope, actor, *, pk, approve, drawer_allowed=False, note=""):
     branch(scope)
     row = expense_row(scope, pk)
-    if not row or row.status != ExpenseRequest.Status.PENDING or row.requested_by_id == actor.pk:
-        raise TreasuryError("The request is unavailable or requires a different reviewer.")
+    if not row or row.status != ExpenseRequest.Status.PENDING:
+        raise TreasuryError("The request is unavailable or already reviewed.")
+    self_review = row.requested_by_id == actor.pk
+    if self_review and (not approve or not can_owner_self_approve(actor, scope.business_id)):
+        raise TreasuryError("Only the primary business owner may approve their own pending request. Other requesters need an independent reviewer.")
     if not approve:
         reference(note, 255)
     row.status = ExpenseRequest.Status.APPROVED if approve else ExpenseRequest.Status.REJECTED
     row.drawer_allowed = bool(approve and drawer_allowed)
+    row.owner_self_approved = self_review
     row.reviewed_by, row.reviewed_at, row.review_note = actor, timezone.now(), note
-    row.save(update_fields=["status", "drawer_allowed", "reviewed_by", "reviewed_at", "review_note", "updated_at"])
+    row.save(update_fields=["status", "drawer_allowed", "reviewed_by", "reviewed_at", "review_note",
+                            "owner_self_approved", "updated_at"])
+    audit.record(audit.Action.UPDATE, "treasury", user=actor, instance=row,
+                 new={"status": row.status, "owner_self_approved": row.owner_self_approved,
+                      "drawer_allowed": row.drawer_allowed, "note": note},
+                 message="Primary owner approved own expense request" if self_review else "Expense request reviewed")
     return row
 
 

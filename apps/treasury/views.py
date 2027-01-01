@@ -3,7 +3,7 @@ from uuid import uuid4
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
@@ -187,17 +187,36 @@ def expense_list(request, scope):
     rows = ExpenseRequest.objects.filter(store=store, category__business_entity_id=scope.business_id)
     if not (rights["approve"] or rights["pay"]):
         rows = rows.filter(requested_by=request.user)
+    owner_exception = rights["approve"] and services.can_owner_self_approve(request.user, scope.business_id)
+    totals = {item["status"]: item["amount"] for item in rows.order_by().values("status").annotate(amount=Sum("amount"))}
+    summary = [(label, totals.get(value, 0)) for value, label in ExpenseRequest.Status.choices if value != "rejected"]
+    status = request.GET.get("status", "")
+    if status and status not in ExpenseRequest.Status.values:
+        status = ""
+    q = request.GET.get("q", "").strip()[:100]
+    if status:
+        rows = rows.filter(status=status)
+    if q:
+        rows = rows.filter(Q(payee__icontains=q) | Q(description__icontains=q) | Q(category__name__icontains=q))
     rows = Paginator(rows.select_related("category", "requested_by", "reviewed_by", "paid_by",
                                          "fund_entry__source", "drawer_event__shift__terminal"), 30).get_page(request.GET.get("page"))
+    accounts = list(FundAccount.objects.filter(store=store, is_active=True)) if rights["pay"] else []
+    for account in accounts:
+        account.current_balance = account.balance
     for row in rows:
         row.payment_key = uuid4()
+        row.self_review = row.requested_by_id == request.user.pk
+        row.can_review = rights["approve"] and row.status == ExpenseRequest.Status.PENDING and (
+            not row.self_review or owner_exception)
+        row.payment_accounts = [a for a in accounts if a.current_balance >= row.amount] if (
+            rights["pay"] and row.status == ExpenseRequest.Status.APPROVED) else []
     can_funds = store_treasury.allowed(request.user, scope, "funds")
     fund_rights = permissions(request, scope, "funds", FUND_ACTIONS) if can_funds else {}
     return render(request, "treasury/expenses.html", dict(branch=store, revision=scope.revision, rights=rights, rows=rows,
         tabs=workspace_tabs(fund_rights, can_funds=can_funds, can_expenses=True), tab="expenses",
         categories=ExpenseCategory.objects.filter(business_entity_id=scope.business_id, is_active=True),
-        accounts=FundAccount.objects.filter(store=store, is_active=True) if rights["pay"] else [],
-        request_key=uuid4()))
+        owner_exception=owner_exception, can_funds=can_funds, summary=summary,
+        status=status, statuses=ExpenseRequest.Status.choices, q=q, request_key=uuid4()))
 
 
 @store_treasury.access

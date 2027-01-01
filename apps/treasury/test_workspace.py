@@ -72,6 +72,8 @@ class TreasuryWorkspaceTests(TestCase):
         self.allow(resource, "view")
 
     def test_tabs_are_independent_and_permission_filtered(self):
+        from apps.expenses.models import ExpenseCategory
+        ExpenseCategory.objects.create(business_entity=self.business, name="Utilities")
         self.grant_page("funds")
         safe = FundAccount.objects.create(store=self.branch, name="Branch safe", kind="cash")
         FundAccount.objects.create(store=self.branch, name="Branch bank", kind="bank")
@@ -175,3 +177,65 @@ class TreasuryWorkspaceTests(TestCase):
         self.assertEqual(self.client.get(self.url, {"page": 2}).context["tab"], "ledger")
         self.assertEqual(self.client.post(reverse("treasury:fund") + "?tab=funding",
                                          {"workspace_revision": revision}).status_code, 403)
+
+    def test_primary_owner_can_submit_approve_and_pay_own_request(self):
+        from apps.expenses.models import Expense, ExpenseCategory
+        from .models import ExpenseRequest
+        self.client.force_login(self.owner)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(self.switch, {"branch": self.branch.pk})
+        category = ExpenseCategory.objects.create(business_entity=self.business, name="Electricity")
+        url = reverse("treasury:expense_list")
+        response = self.client.get(url)
+        self.assertContains(response, "As the primary business owner")
+        revision = response.context["revision"]
+
+        def submit(route, **data):
+            return self.client.post(reverse("treasury:" + route), {"workspace_revision": revision, **data})
+
+        self.assertRedirects(submit("expense_request", key=uuid4(), category=category.pk, amount="5000",
+                                    payee="Utility", description="January electricity"), url)
+        row = ExpenseRequest.objects.get()
+        response = self.client.get(url)
+        self.assertContains(response, "Approve my request")
+        self.assertRedirects(submit("expense_review", request_id=row.pk, decision="approve", note="Checked statement"), url)
+        row.refresh_from_db()
+        self.assertTrue(row.owner_self_approved)
+        self.assertEqual(row.status, "approved")
+        self.assertFalse(Expense.objects.exists())
+        self.assertContains(self.client.get(url), "No individual active treasury account has sufficient funds")
+        self.assertRedirects(submit("account_create", name="Business bank", kind="bank"), self.url + "?tab=accounts")
+        bank = FundAccount.objects.get(store=self.branch, name="Business bank")
+        self.assertRedirects(submit("fund", key=uuid4(), account=bank.pk, kind="opening", amount="30000",
+                                    reference="Opening statement"), self.url + "?tab=funding")
+        response = self.client.get(url, {"status": "approved", "q": "Electricity"})
+        self.assertContains(response, "Business bank")
+        self.assertContains(response, "30,000.00")
+        self.assertRedirects(submit("expense_pay", request_id=row.pk, account=bank.pk, key=uuid4(),
+                                    reference="Receipt 001"), url)
+        row.refresh_from_db()
+        self.assertEqual(row.status, "paid")
+        self.assertEqual(bank.balance, Decimal("25000"))
+        self.assertEqual(Expense.objects.get().funding_source, "Business bank")
+        self.assertContains(self.client.get(url, {"status": "paid"}), "Owner self-approved")
+
+    def test_staff_cannot_self_approve_even_with_approval_capability(self):
+        from apps.expenses.models import ExpenseCategory
+        from .models import ExpenseRequest
+        self.grant_page("expenses")
+        self.allow("expenses", "request")
+        self.allow("expenses", "approve")
+        category = ExpenseCategory.objects.create(business_entity=self.business, name="Water")
+        url = reverse("treasury:expense_list")
+        revision = self.client.get(url).context["revision"]
+        self.client.post(reverse("treasury:expense_request"), {"workspace_revision": revision, "key": uuid4(),
+            "category": category.pk, "amount": "300", "payee": "Water provider", "description": "January water"})
+        row = ExpenseRequest.objects.get()
+        response = self.client.get(url)
+        self.assertContains(response, "Awaiting an independent approver")
+        self.assertNotContains(response, "Approve my request")
+        self.client.post(reverse("treasury:expense_review"), {"workspace_revision": revision,
+                         "request_id": row.pk, "decision": "approve"})
+        row.refresh_from_db()
+        self.assertEqual(row.status, "pending")
+        self.assertFalse(row.owner_self_approved)

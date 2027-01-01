@@ -286,7 +286,7 @@ TREASURY_ACTIONS = tuple(
         ("funds", "import", "Import verified POS collections or deposits"),
         ("expenses", "view", "View expense requests"),
         ("expenses", "request", "Submit expense requests"),
-        ("expenses", "approve", "Independently approve or reject expense requests"),
+        ("expenses", "approve", "Approve or reject expense requests (primary owner exception)"),
         ("expenses", "pay", "Record approved expense payments from treasury"),
         ("expenses", "pay_drawer", "Pay approved expenses from own active POS drawer"),
     )

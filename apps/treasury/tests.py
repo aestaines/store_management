@@ -172,3 +172,34 @@ class TreasuryTests(TestCase):
             s.import_deposit(self.scope, self.actor, deposit_id=deposit.pk, account_id=bank.pk, key=uuid4())
         self.assertEqual(bank.balance, Decimal("300"))
         self.assertEqual(self.cash.balance, 0)
+
+    def test_primary_owner_self_approval_audited_and_payment_separate(self):
+        from django.db import IntegrityError, transaction
+        from django.utils import timezone
+
+        self.business.primary_owner = self.actor
+        self.business.save(update_fields=["primary_owner"])
+        self.fund()
+        row = self.request()
+        approved = s.review(self.scope, self.actor, pk=row.pk, approve=True, note="Monthly utility")
+        self.assertTrue(approved.owner_self_approved)
+        self.assertEqual(approved.reviewed_by_id, self.actor.pk)
+        self.assertEqual(self.cash.balance, Decimal("1000"))
+        self.assertFalse(Expense.objects.exists())
+        self.business.primary_owner = self.reviewer
+        self.business.save(update_fields=["primary_owner"])
+        other = self.request()
+        with self.assertRaises(s.TreasuryError):
+            s.review(self.scope, self.actor, pk=other.pk, approve=True)
+        # The prior decision remains valid history after a change of owner.
+        paid = s.pay(self.scope, self.reviewer, pk=row.pk, account_id=self.cash.pk,
+                     key=uuid4(), ref="Utility receipt")
+        self.assertTrue(paid.owner_self_approved)
+        self.assertEqual(self.cash.balance, Decimal("800"))
+        self.assertEqual(Expense.objects.count(), 1)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            ExpenseRequest.objects.filter(pk=other.pk).update(
+                status="approved", reviewed_by=self.actor, reviewed_at=timezone.now())
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            ExpenseRequest.objects.filter(pk=other.pk).update(
+                status="approved", reviewed_by=self.reviewer, reviewed_at=timezone.now(), owner_self_approved=True)

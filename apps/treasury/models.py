@@ -110,6 +110,7 @@ class ExpenseRequest(TimeStampedModel):
     reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
     reviewed_at = models.DateTimeField(null=True)
     review_note = models.CharField(max_length=255, blank=True)
+    owner_self_approved = models.BooleanField(default=False, editable=False)
     drawer_allowed = models.BooleanField(default=False)
     expense = models.OneToOneField("expenses.Expense", null=True, on_delete=models.PROTECT, related_name="funding_request")
     fund_entry = models.OneToOneField(FundEntry, null=True, on_delete=models.PROTECT)
@@ -121,7 +122,12 @@ class ExpenseRequest(TimeStampedModel):
         ordering = ["-pk"]
         constraints = [
             models.CheckConstraint(condition=Q(amount__gt=0), name="treasury_expense_positive"),
-            models.CheckConstraint(condition=~Q(requested_by=models.F("reviewed_by")), name="treasury_expense_independent"),
+            # The owner exception is recorded at decision time, not recalculated after ownership transfer.
+            models.CheckConstraint(condition=(
+                (Q(owner_self_approved=False) & ~Q(requested_by=models.F("reviewed_by"))) |
+                Q(owner_self_approved=True, requested_by=models.F("reviewed_by"), status__in=["approved", "paid"],
+                  reviewed_by__isnull=False)
+            ), name="treasury_expense_review_policy"),
             models.CheckConstraint(condition=(
                 Q(status="pending", reviewed_by__isnull=True, reviewed_at__isnull=True) |
                 Q(status__in=["approved", "rejected", "paid"], reviewed_by__isnull=False, reviewed_at__isnull=False)

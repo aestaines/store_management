@@ -46,6 +46,10 @@ def expense_list(request):
     from apps.stores.business_workspace_session import current_workspace
     scope = current_workspace(request.user, request.session) if controlled else None
     new_request = controlled and store_treasury.allowed(request.user, scope, "expenses", "request")
+    can_view_requests = controlled and store_treasury.allowed(request.user, scope, "expenses")
+    toolbar = [{"url": "expenses:category_list", "icon": "fa-tags", "label": "Categories"}] if _allows(request, "category_list") else []
+    if can_view_requests:
+        toolbar.append({"url": "treasury:expense_list", "icon": "fa-file-invoice-dollar", "label": "Expense requests"})
     return render_list(
         request, qs, title="Expenses", icon="fa-wallet", search_placeholder="Search payee, description or category",
         date_filters=True, date_from=request.GET.get("from", ""), date_to=request.GET.get("to", ""),
@@ -53,7 +57,7 @@ def expense_list(request):
         create_url=(reverse("treasury:expense_list") if new_request else None) if controlled else (
             reverse("expenses:expense_create") if _allows(request, "expense_create") else None),
         create_label="Request expense" if controlled else "Add expense",
-        toolbar=[{"url": "expenses:category_list", "icon": "fa-tags", "label": "Categories"}] if _allows(request, "category_list") else [],
+        toolbar=toolbar,
         filters=[choice_filter(request, "category", "All categories", available_categories(branch).values_list("pk", "name"))],
         columns=[Column("Date", "expense_date", "date"), Column("Category", "category.name", "badge"),
                  Column("Payee", "payee"), Column("Description", "description"), Column("Store", "store.name"),
