@@ -1,0 +1,14 @@
+{% extends "public/base.html" %}
+{% block title %}About the software{% endblock %}
+{% block content %}
+<section class="wrap" style="padding-block: 3rem">
+  <h1>About AESBizNiz ERP</h1>
+  <p>Enterprise resource planning and business management software developed by AESBizNiz Technologies.</p>
+  <h2>Copyright and intellectual property</h2>
+  <p>© {% now "Y" %} AESBizNiz Technologies. All rights reserved.</p>
+  <p>Rights in original proprietary software, branding and documentation are reserved, subject to applicable law and licensing agreements.</p>
+  <h2>Third-party software</h2>
+  <p>Third-party components remain subject to their respective copyright notices and license terms. This notice does not replace or restrict those licenses.</p>
+  <p><a href="{% url 'home' %}">Return to home</a></p>
+</section>
+{% endblock %}

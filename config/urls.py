@@ -15,6 +15,7 @@ urlpatterns = [
     path("applications/<slug:slug>/", directory.detail, name="application"),
     path("applications/<slug:slug>/request/", acquisition.register, name="application_request"),
     path("interest/received/", TemplateView.as_view(template_name="public/interest_received.html"), name="interest_received"),
+    path("about-software/", TemplateView.as_view(template_name="public/software_about.html"), name="software_about"),
     path("features/", TemplateView.as_view(template_name="public/features.html"), name="features"),
     path("pricing/", acquisition.pricing, name="pricing"),
     path("register/", acquisition.register, name="register"),
