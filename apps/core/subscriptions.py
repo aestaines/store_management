@@ -1,4 +1,5 @@
 """Platform-only administration of module plans. No live user grants."""
+from datetime import timedelta
 from decimal import Decimal
 from functools import wraps
 
@@ -18,7 +19,7 @@ from apps.audit_logs.models import AuditLog
 from apps.audit_logs.services import Action, record
 from apps.stores.models import BusinessEntity
 from .entitlements import deployment_catalog, required_modules
-from .models import BillingStatement, BusinessSubscription, RegisteredModule, SubscriptionPlan
+from .models import BillingStatement, BusinessSubscription, PlanChangeRequest, RegisteredModule, SubscriptionPlan
 from .registry import synchronize
 from .utils import listing_pagination
 
@@ -75,7 +76,8 @@ def index(request):
     active = Q(businesssubscription__is_active=True, businesssubscription__plan__is_active=True)
     filters = {
         "Unenrolled": Q(businesssubscription__isnull=True),
-        "Paused": Q(businesssubscription__closure="") & (
+        "Awaiting initial payment": Q(businesssubscription__initial_payment_pending=True),
+        "Paused": Q(businesssubscription__closure="", businesssubscription__initial_payment_pending=False) & (
             Q(businesssubscription__is_active=False) | Q(businesssubscription__plan__is_active=False)),
         "Terminated": Q(businesssubscription__closure="terminated"),
         "Cancelled": Q(businesssubscription__closure="cancelled"),
@@ -85,11 +87,31 @@ def index(request):
             Q(businesssubscription__ends_at__isnull=True) | Q(businesssubscription__ends_at__gt=now)),
     }
     status = request.GET.get("status")
+    business_rows = BusinessEntity.objects.filter(is_active=True)
+    filters["Expiring soon"] = filters["Active"] & Q(businesssubscription__ends_at__lte=now + timedelta(days=7))
+    filters["Closed"] = Q(businesssubscription__closure__in=["cancelled", "terminated"])
+    business_view = request.GET.get("view") == "businesses" or bool(q or status)
+    pending = PlanChangeRequest.objects.filter(status="pending")
+    reviewing = BillingStatement.objects.filter(status="review")
+    awaiting = BillingStatement.objects.filter(status="open")
+    scheduled = PlanChangeRequest.objects.filter(status="scheduled")
+    operations = None
+    if not business_view:
+        operations = {
+            "requests": pending.count(), "review": reviewing.count(), "awaiting": awaiting.count(),
+            "scheduled": scheduled.count(), "active": business_rows.filter(filters["Active"]).count(),
+            "expiring": business_rows.filter(filters["Expiring soon"]).count(),
+            "expired": business_rows.filter(filters["Expired"]).count(),
+            "closed": business_rows.filter(filters["Closed"]).count(),
+            "recent_requests": pending.select_related("subscription__business", "target").order_by("created_at", "pk")[:5],
+            "recent_payments": reviewing.select_related("subscription__business", "plan").order_by("created_at", "pk")[:5],
+        }
     if status in filters:
         rows = rows.filter(filters[status])
     return render(request, "core/subscriptions/index.html", {
         **listing_pagination(request, rows.order_by("registered_name", "pk")),
         "q": q, "status": status, "statuses": filters, "now": now,
+        "operations": operations, "business_view": business_view,
         "initialized": RegisteredModule.objects.exists(), "has_plans": SubscriptionPlan.objects.filter(is_active=True).exists(),
     })
 
@@ -330,12 +352,15 @@ class TermsForm(forms.Form):
         attrs={"class": "form-check-input"}))
     reason = forms.CharField(max_length=250, label="Reason for change",
                              widget=forms.TextInput(attrs={"class": "form-control"}))
+    manual_enrollment = forms.BooleanField(required=False, label="I confirmed separate payment arrangements or an authorized waiver.")
+    manual_terms = forms.BooleanField(required=False, label="I authorize this exceptional manual change without recording a billing payment.")
 
 
 def _snapshot(sub):
     if not sub:
         return {}
-    return {**({"closure": sub.closure} if sub.closure else {}), "plan": sub.plan_id, "active": sub.is_active, "start": sub.starts_at.isoformat(),
+    return {**({"closure": sub.closure} if sub.closure else {}),
+            **({"initial_payment_pending": True} if sub.initial_payment_pending else {}), "plan": sub.plan_id, "active": sub.is_active, "start": sub.starts_at.isoformat(),
             "end": sub.ends_at.isoformat() if sub.ends_at else None,
             "suspended": sorted(sub.suspended_modules.values_list("pk", flat=True))}
 
@@ -365,9 +390,15 @@ def manage(request, pk):
     selected = int(raw) if raw.isascii() and raw.isdigit() and len(raw) < 19 else None
     plan = plans.select_for_update().filter(pk=selected).first() if posting else plans.filter(pk=selected).first()
     outstanding = sub.billingstatement_set.filter(status__in=["open", "review"]).first() if sub else None
-    context = {"outstanding": outstanding, "business": business, "sub": sub, "plans": plans.order_by("code", "-version"),
+    pending = sub.planchangerequest_set.filter(status__in=["pending", "scheduled", "awaiting_payment"]).order_by("-pk").first() if sub else None
+    context = {"outstanding": outstanding, "pending": pending, "business": business, "sub": sub, "plans": plans.order_by("code", "-version"),
                "plan": plan, "title": business.registered_name, "zone": timezone.get_current_timezone_name()}
     template = "core/subscriptions/manage.html"
+    if sub and sub.initial_payment_pending:
+        # Pending paid enrollment cannot be activated or edited through manual terms.
+        if posting:
+            messages.error(request, "Verify or cancel the initial-payment statement before editing the subscription.")
+        return render(request, template, context)
     if not plan:
         if raw or posting:
             messages.warning(request, "Choose an active plan revision.")
@@ -394,15 +425,20 @@ def manage(request, pk):
         now = timezone.now()
         end = data["ends_at"]
         reopening = bool(sub and sub.closure)
-        if reopening and outstanding:
+        manual_terms = bool(sub and not reopening and (sub.plan.price or plan.price)
+                            and (sub.plan_id != plan.pk or sub.ends_at != end))
+        if not sub and plan.price and not data["manual_enrollment"]:
+            form.add_error(None, "Issue an initial-payment statement. Exceptional manual enrollment requires explicit acknowledgement.")
+        elif reopening and outstanding:
             form.add_error(None, "Resolve the outstanding statement before reactivation.")
         elif reopening and not (set(before["suspended"]) & keys) <= set(data["suspended"]):
             form.add_error(None, "Keep all existing module suspensions during reactivation. Review them separately.")
-        elif (sub and sub.planchangerequest_set.filter(status="scheduled").exists()
-                and (sub.plan_id != plan.pk or sub.ends_at != end)):
-            form.add_error(None, "Resolve the scheduled change before replacing the plan or end date.")
+        elif pending and (sub.plan_id != plan.pk or sub.ends_at != end):
+            form.add_error(None, "Resolve the pending or scheduled plan change in Plan changes before replacing the plan or end date.")
         elif outstanding and (sub.plan_id != plan.pk or sub.ends_at != end):
             form.add_error(None, "Resolve the outstanding statement before changing its plan or end date.")
+        elif manual_terms and not data["manual_terms"]:
+            form.add_error(None, "Paid plan or term changes require explicit exceptional manual authorization. Use Plan changes or Billing for the normal payment workflow.")
         elif end and end <= max(now, sub.starts_at if sub and not reopening else now):
             form.add_error("ends_at", "Choose a future end after the subscription starts, or leave it blank.")
         else:
@@ -412,9 +448,11 @@ def manage(request, pk):
                         "plan": plan.pk, "code": plan.code, "version": plan.version,
                         "terms": plan.terms, "modules": sorted(keys), "removed": removed,
                         "state": data["state"], "end": end.isoformat() if end else None,
-                        "suspended": sorted(suspended), "blocked": sorted(blocked), "reason": data["reason"]}
+                        "suspended": sorted(suspended), "blocked": sorted(blocked), "reason": data["reason"],
+                        "manual_enrollment": bool(not sub and plan.price and data["manual_enrollment"]), "manual_terms": manual_terms}
             token = _review(request, form, proposal)
             if token is None:
+                manual_enrollment = bool(not sub and plan.price and data["manual_enrollment"])
                 sub = sub or BusinessSubscription(business=business, starts_at=now)
                 sub.plan = plan
                 sub.ends_at = end
@@ -428,7 +466,8 @@ def manage(request, pk):
                 sub.suspended_modules.set(sorted(suspended | retained))
                 record(Action.CONFIG, "core", request=request, instance=sub, old=before,
                        new={**_snapshot(sub), "business_id": pk, "code": plan.code, "version": plan.version,
-                            "modules": sorted(keys)}, message=data["reason"])
+                            "modules": sorted(keys)}, message=(("Exceptional manual enrollment: " if manual_enrollment else
+                       "Exceptional manual terms change: " if manual_terms else "") + data["reason"]))
                 from .notices import notify_business
                 notify_business(business, "subscription", "Subscription updated",
                                 f"{business.registered_name} · {plan.code} v{plan.version} · {data['state']}. "
@@ -508,8 +547,9 @@ def terminate(request, pk):
                 change.save(update_fields=["status", "reason", "updated_at"])
                 log(request, change)
             sub.is_active = False
+            sub.initial_payment_pending = False
             sub.closure = "terminated"
-            sub.save(update_fields=["is_active", "closure"])
+            sub.save(update_fields=["is_active", "closure", "initial_payment_pending"])
             record(Action.CONFIG, "core", request=request, instance=sub, old=before,
                    new={**_snapshot(sub), "business_id": pk, "closed_requests": [c.pk for c in changes]},
                    message=reason)

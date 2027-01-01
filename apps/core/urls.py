@@ -28,6 +28,7 @@ urlpatterns = [
     path("subscriptions/requests/<int:pk>/", acquisition.update_request, name="update_request"),
     path("my-subscription/", billing.dashboard, name="my_subscription"),
     path("subscriptions/billing/", billing.dashboard, name="subscription_billing"),
+    path("subscriptions/<int:pk>/initial-payment/", billing.initial_issue, name="subscription_initial_issue"),
     path("subscriptions/<int:pk>/issue/", billing.issue, name="subscription_issue"),
     path("statements/<int:pk>/", billing.statement, name="statement"),
     path("subscriptions/attachments/<int:pk>/", billing.payment_attachment, name="payment_attachment"),

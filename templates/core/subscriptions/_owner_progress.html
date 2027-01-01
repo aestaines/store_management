@@ -1,0 +1,36 @@
+{% with bill=change.adjustment %}
+<section class="card card-body mb-3" aria-label="Plan change progress">
+  <div class="d-flex justify-content-between flex-wrap align-items-start gap-2">
+    <div>
+      <h3 class="h6 mb-1">{% if change.proposal.kind == "cancel" %}Cancellation at end of term{% else %}Plan request #{{ change.pk }} · {{ change.target.public_name }} v{{ change.target.version }}{% endif %}</h3>
+      {% if change.status == "pending" %}<p class="text-body-secondary mb-2">Awaiting administrator review. No payment is due yet.</p>
+      {% elif change.status == "scheduled" %}<p class="text-body-secondary mb-2">Scheduled for {{ sub.ends_at|date:"M j, Y H:i" }}. Your current coverage remains active until the term ends.</p>
+      {% elif bill.status == "review" %}<p class="text-body-secondary mb-2">Your proof has been received. Wait for verification; do not submit another payment.</p>
+      {% else %}<p class="text-body-secondary mb-2">Your upgrade statement is ready. Pay the displayed amount and submit proof.</p>{% endif %}
+    </div>
+    {% if change.status == "pending" %}<span class="org-pill is-pending">Awaiting review</span>
+    {% elif change.status == "scheduled" %}<span class="org-pill is-pending">Scheduled</span>
+    {% elif bill.status == "review" %}<span class="org-pill is-pending">Under review</span>
+    {% else %}<span class="org-pill is-pending">Awaiting payment</span>{% endif %}
+  </div>
+  {% if change.status != "scheduled" %}
+  <ol class="list-unstyled d-flex flex-wrap gap-2 small mb-3" aria-label="Upgrade steps">
+    <li class="border rounded px-2 py-1 text-success"><i class="fa-solid fa-check me-1" aria-hidden="true"></i>Requested</li>
+    <li class="border rounded px-2 py-1 {% if change.status == 'pending' %}border-primary fw-semibold{% else %}text-success{% endif %}" {% if change.status == 'pending' %}aria-current="step"{% endif %}>Review</li>
+    <li class="border rounded px-2 py-1 {% if change.status == 'awaiting_payment' and bill.status == 'open' %}border-primary fw-semibold{% elif bill.status == 'review' %}text-success{% else %}text-body-secondary{% endif %}" {% if change.status == 'awaiting_payment' and bill.status == 'open' %}aria-current="step"{% endif %}>Payment</li>
+    <li class="border rounded px-2 py-1 {% if bill.status == 'review' %}border-primary fw-semibold{% else %}text-body-secondary{% endif %}" {% if bill.status == 'review' %}aria-current="step"{% endif %}>Verification</li>
+    <li class="border rounded px-2 py-1 text-body-secondary">Activated</li>
+  </ol>
+  {% endif %}
+  <div class="d-flex align-items-center flex-wrap gap-2">
+    {% if change.status == "awaiting_payment" and bill %}
+      <strong>₱{{ bill.amount|floatformat:"2g" }}</strong><a class="btn btn-primary" href="{% url 'core:statement' bill.pk %}">{% if bill.status == "review" %}View statement and proof{% else %}View statement / Submit payment{% endif %}</a>
+    {% elif not on_compare %}
+      <a class="btn btn-outline-primary" href="{% url 'core:compare_plans' change.subscription.business_id %}">Review request</a>
+    {% elif change.status == "pending" or sub.ends_at > now %}
+      <form method="post">{% csrf_token %}<input type="hidden" name="change" value="{{ change.pk }}"><button class="btn btn-outline-secondary" name="operation" value="withdraw">{% if change.proposal.kind == "cancel" %}Undo cancellation{% else %}Withdraw request{% endif %}</button></form>
+    {% endif %}
+    {% if sub.ends_at and sub.ends_at <= now %}<span class="text-danger small">The current term has expired. Contact your administrator before paying.</span>{% endif %}
+  </div>
+</section>
+{% endwith %}

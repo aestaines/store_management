@@ -4,15 +4,22 @@
 {% block workspace_header %}{% endblock %}
 {% block content %}
 <nav class="org-path d-print-none" aria-label="Breadcrumb">
-  {% if admin %}<a href="{% url 'core:subscription_billing' %}">Subscription billing</a>{% else %}<a href="{% url 'core:my_subscription' %}">My Subscription</a>{% endif %}
+  {% if admin %}<a href="{% url 'core:subscriptions' %}">Subscription Operations</a><i class="fa-solid fa-chevron-right" aria-hidden="true"></i><a href="{% url 'core:subscription_billing' %}">Billing</a>{% else %}<a href="{% url 'core:my_subscription' %}">My Subscription</a>{% endif %}
   <i class="fa-solid fa-chevron-right"></i><span>Statement #{{ bill.pk }}</span>
 </nav>
 <header class="org-banner workspace-banner">
   <div class="org-identity"><i class="org-mark fa-solid fa-file-invoice-dollar"></i>
-    <div><div class="org-eyebrow">AESBizNiz · {% if bill.upgrade_id %}Prorated upgrade{% else %}Subscription renewal{% endif %}</div><h1>Billing statement #{{ bill.pk }}</h1>{{ bill.subscription.business.registered_name }} · {{ bill.subscription.business.code }}</div>
+    <div><div class="org-eyebrow">AESBizNiz · {% if bill.initial_payment %}Initial subscription payment{% elif bill.upgrade_id %}{% if bill.calculation.mode == "manual" %}Agreed upgrade charge{% else %}Prorated upgrade{% endif %}{% else %}Subscription renewal{% endif %}</div><h1>Billing statement #{{ bill.pk }}</h1>{{ bill.subscription.business.registered_name }} · {{ bill.subscription.business.code }}</div>
   </div>
   <button type="button" class="btn btn-light d-print-none" onclick="window.print()"><i class="fa-solid fa-print me-2"></i>Print / Save PDF</button>
 </header>
+{% if duplicate_payment %}
+<div class="alert alert-danger d-print-none" role="alert">
+  <strong>Duplicate payment reference detected.</strong>
+  <p class="mb-2">This reference was already verified on statement #{{ duplicate_payment.statement_id }} for {{ duplicate_payment.statement.subscription.business.registered_name }} · {{ duplicate_payment.statement.subscription.business.code }}. Do not verify it again. Reconcile the original transfer before rejecting or correcting this submission.</p>
+  <a class="btn btn-sm btn-outline-danger" href="{% url 'core:statement' duplicate_payment.statement_id %}">Review original statement #{{ duplicate_payment.statement_id }}</a>
+</div>
+{% endif %}
 <section class="card org-panel mb-3">
   <div class="org-heading"><div><h2>₱{{ bill.amount|floatformat:"2g" }} · {{ bill.cycle|capfirst }}</h2>
     <p>{{ bill.plan.code }} · v{{ bill.plan.version }} · Issued {{ bill.created_at|date:"M j, Y" }} · Due {{ bill.due|date:"M j, Y" }}</p></div>
@@ -22,14 +29,16 @@
     {% if bill.upgrade_id %}
       <div class="border rounded p-3 mb-3">
         <strong>Upgrade for the remaining term</strong>
-        <p class="mb-1">₱{{ bill.calculation.new }} less ₱{{ bill.calculation.old }} · {{ bill.calculation.remaining }} of {{ bill.calculation.days }} days remaining as of {{ bill.calculation.as_of }}</p>
+        {% if bill.calculation.mode == "manual" %}<p class="mb-1">Agreed charge · {{ bill.calculation.reason }}</p>{% else %}<p class="mb-1">₱{{ bill.calculation.new }} less ₱{{ bill.calculation.old }} · {{ bill.calculation.remaining }} of {{ bill.calculation.days }} days remaining as of {{ bill.calculation.as_of }}</p>{% endif %}
         <div>Term ends {{ bill.previous_end|date:"M j, Y H:i" }}. This charge adds no renewal period.</div>
       </div>
     {% endif %}
+    {% if bill.initial_payment %}<p class="small mb-3"><strong>Initial payment:</strong> verification activates the subscription and starts the first billing cycle.</p>{% elif not bill.upgrade_id %}<p class="small mb-3"><strong>Renewal only:</strong> verification extends this subscription by one {{ bill.cycle }} billing cycle; it does not process an owner upgrade request.</p>{% else %}<a class="d-print-none small d-inline-block mb-3" href="{% if admin %}{% url 'core:plan_changes' %}?q={{ bill.subscription.business.code|urlencode }}{% else %}{% url 'core:compare_plans' bill.subscription.business_id %}{% endif %}">View plan request #{{ bill.upgrade_id }}</a>{% endif %}
     {% if bill.status == 'open' %}
       <h3 class="h6">Payment instructions</h3>{{ bill.instructions|linebreaksbr }}
-      <p class="org-sub">Transfer the exact amount outside AESBizNiz. {% if bill.upgrade_id %}Confirm the offer is current before paying. Verification must finish before expiry.{% else %}Verification renews one cycle from the later of {{ bill.previous_end|date:"M j, Y H:i" }} and verification time. A paused subscription stays paused.{% endif %}</p>
+      <p class="org-sub">Transfer the exact amount outside AESBizNiz. {% if bill.initial_payment %}Your first billing term begins once this payment is verified.{% elif bill.upgrade_id %}Confirm the offer is current before paying. Verification must finish before expiry.{% else %}Verification renews one cycle from the later of {{ bill.previous_end|date:"M j, Y H:i" }} and verification time. A paused subscription stays paused.{% endif %}</p>
     {% elif bill.status == 'review' %}Payment submitted for verification. No further payment is needed while it is under review.
+    {% elif bill.status == 'paid' and bill.initial_payment %}Subscription activated. First term ends {{ bill.renewed_until|date:"M j, Y H:i" }}.
     {% elif bill.status == 'paid' and bill.upgrade_id %}Payment verified. Upgrade applied.
     {% elif bill.status == 'paid' %}Renewed until {{ bill.renewed_until|date:"M j, Y H:i" }}. Any existing pause remains in effect.
     {% else %}This statement has been cancelled. No payment is due.{% endif %}
@@ -52,9 +61,11 @@
     {% endif %}
     {% if admin and not payment.reviewed_at and bill.status == "review" %}
       <form method="post" enctype="multipart/form-data" class="mt-3 d-print-none">{% csrf_token %}<input type="hidden" name="payment" value="{{ payment.pk }}">
+        {% if not duplicate_payment %}
         {% include "core/subscriptions/_attachments.html" %}
         <label class="d-block mb-2"><input type="checkbox" name="verified" class="form-check-input" required> I verified the amount and reference in the receiving account.</label>
-        <button class="btn btn-primary" name="operation" value="approve">{% if bill.upgrade_id %}Approve and upgrade{% else %}Approve and renew{% endif %}</button>
+        <button class="btn btn-primary" name="operation" value="approve">{% if bill.initial_payment %}Approve and activate{% elif bill.upgrade_id %}Approve and upgrade{% else %}Approve and renew{% endif %}</button>
+        {% else %}<p class="small text-danger mb-0">Approval is unavailable because this reference was already verified.</p>{% endif %}
       </form>
       <form method="post" class="mt-3 d-print-none">{% csrf_token %}<input type="hidden" name="payment" value="{{ payment.pk }}">
         <label for="reason">Reason for rejection</label><input class="form-control mb-2" name="reason" id="reason" maxlength="250" required>
@@ -71,7 +82,7 @@
   <form method="post" enctype="multipart/form-data" class="px-4 pb-4">
     {% csrf_token %}<input type="hidden" name="operation" value="submit">{{ form.as_p }}
     {% if admin %}{% include "core/subscriptions/_attachments.html" %}{% endif %}
-    <button class="btn btn-primary" type="submit">{% if admin and bill.upgrade_id %}Record payment and upgrade{% elif admin %}Record payment and renew{% else %}Submit for verification{% endif %}</button>
+    <button class="btn btn-primary" type="submit">{% if admin and bill.initial_payment %}Record payment and activate{% elif admin and bill.upgrade_id %}Record payment and upgrade{% elif admin %}Record payment and renew{% else %}Submit for verification{% endif %}</button>
   </form>
   {% if admin %}
   <form method="post" class="border-top p-3" data-confirm="Cancel this statement? The current subscription will not change.">

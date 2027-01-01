@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Upgrade statement{% endblock %}
-{% block heading %}{% if token %}Review upgrade statement{% else %}Preview prorated charge{% endif %}{% endblock %}
+{% block heading %}{% if token %}Review upgrade statement{% elif manual %}Prepare manual upgrade charge{% else %}Preview prorated charge{% endif %}{% endblock %}
 {% block content %}
 <a href="{% url 'core:plan_changes' %}">← Plan changes</a>
 <section class="card card-body my-3 mx-auto" style="max-width:50rem">
@@ -15,6 +15,10 @@
       <strong>{{ target.public_name }} v{{ target.version }}</strong><div>{{ target.terms }}</div>
     </div></div>
   </div>
+  {% if manual %}
+  <div class="alert alert-warning mt-3"><strong>Automatic proration is unavailable.</strong> {{ quote_error }} Enter the agreed charge and provide a clear pricing explanation. The charge requires verification and does not extend the term.</div>
+  {% if quote %}<div class="border rounded p-3 mb-3"><div class="text-body-secondary">Agreed upgrade charge</div><strong class="fs-4">₱{{ quote.amount|floatformat:"2g" }}</strong><p class="mb-0">{{ quote.reason }}</p></div>{% endif %}
+  {% else %}
   <div class="border-bottom py-3 mb-3">
     <div>{{ quote.start }} to {{ quote.end }} · {{ quote.remaining }} of {{ quote.days }} days remaining</div>
     <div class="d-flex justify-content-between flex-wrap align-items-center gap-2 mt-2">
@@ -23,6 +27,7 @@
     </div>
     <div class="small text-body-secondary">Includes {{ quote.as_of }} and excludes the expiry date. Verification changes access and keeps the existing end date.</div>
   </div>
+  {% endif %}
   <form method="post">{% csrf_token %}
     {{ form.non_field_errors }}
     {% if token %}

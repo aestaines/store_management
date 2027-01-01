@@ -33,6 +33,8 @@ def contextual_links(ctx, current, path):
         key = "business_admin"
     elif current in ("core:communications", "core:messages"):
         key = "collaboration"
+    elif current in ("core:my_subscription", "core:compare_plans"):
+        key = "subscription"
     elif current.startswith("core:") and path.startswith((reverse("core:modules"), reverse("core:subscriptions"))):
         key = "platform"
     else:
@@ -46,7 +48,7 @@ def contextual_links(ctx, current, path):
 @cache
 def guides():
     # An installed app may contribute help_topics.HELP_TOPICS under its registered key.
-    groups = {"general": "General ERP", "store": "Store Management", "platform": "Platform setup"}
+    groups = {"general": "General ERP", "store": "Store Management", "subscription": "My Subscription", "platform": "Platform setup"}
     groups.update({app.key: app.label for app in APPLICATIONS if app.status == "development"})
     chapters = {key: [] for key in groups}
     ids = set()
@@ -86,8 +88,11 @@ def help_context(request, ctx):
 
     @cache
     def allowed(route):
-        if route == "core:modules":
+        if route in {"core:modules", "core:subscriptions"}:
             return user.is_superuser
+        if route == "core:my_subscription":
+            from .billing import _workspace_owned
+            return not user.is_superuser and _workspace_owned(request).exists()
         if route in {"purchases:order_create", "purchases:order_approve", "purchases:order_receive",
                      "purchases:return_create", "purchases:record_payment"}:
             action = "purchases:payment_create" if route == "purchases:record_payment" else route

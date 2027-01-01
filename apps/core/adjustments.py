@@ -1,6 +1,7 @@
 """Optional prorated plan changes. A verified adjustment never extends a term."""
 from decimal import Decimal, ROUND_HALF_UP
 
+from django import forms
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -31,7 +32,7 @@ def calculate(sub, target, today):
         raise ValidationError("Proration needs a higher price, matching billing cycles and a fixed end date.")
     start = sub.starts_at
     renewal = sub.billingstatement_set.filter(
-        status="paid", renewed_until=sub.ends_at, upgrade__isnull=True,
+        status="paid", renewed_until=sub.ends_at, upgrade__isnull=True, initial_payment=False,
     ).order_by("-pk").first()
     if renewal:
         verified = renewal.payments.filter(verified_key__isnull=False).first()
@@ -54,6 +55,14 @@ def calculate(sub, target, today):
             "new": str(target.price), "amount": str(amount)}
 
 
+class ManualChargeForm(IssueForm):
+    amount = forms.DecimalField(label="Agreed upgrade charge (PHP)", min_value=Decimal("0.01"),
+                                max_digits=12, decimal_places=2,
+                                widget=forms.NumberInput(attrs={"class": "form-control", "step": "0.01"}))
+    pricing_reason = forms.CharField(label="Pricing explanation visible to the owner", max_length=500,
+                                     widget=forms.Textarea(attrs={"class": "form-control", "rows": 3}))
+
+
 @platform_only
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
@@ -66,13 +75,33 @@ def issue(request, pk):
         return redirect("core:plan_changes")
     try:
         target = validate_target(sub, change)
-        quote = calculate(sub, target, timezone.localdate())
     except ValidationError as exc:
         messages.error(request, " ".join(exc.messages))
         return redirect("core:plan_changes")
-    form = IssueForm(request.POST if request.method == "POST" else None)
+    # Keep automatic proration strict. When a prepaid/custom term cannot be
+    # valued automatically, an explicitly agreed and explained charge is still
+    # payable on a genuine upgrade statement (not a renewal).
+    manual = False
+    quote_error = ""
+    try:
+        quote = calculate(sub, target, timezone.localdate())
+    except ValidationError as exc:
+        old = sub.plan
+        if ((old.price and old.cycle == target.cycle and old.price == target.price)
+                or timezone.localdate(sub.ends_at) <= timezone.localdate()):
+            messages.error(request, " ".join(exc.messages))
+            return redirect("core:plan_changes")
+        manual = True
+        quote = None
+        quote_error = " ".join(exc.messages)
+    form_class = ManualChargeForm if manual else IssueForm
+    form = form_class(request.POST if request.method == "POST" else None)
     token = None
     if form.is_valid():
+        if manual:
+            quote = {"mode": "manual", "amount": str(form.cleaned_data["amount"].quantize(Decimal("0.01"))),
+                     "reason": form.cleaned_data["pricing_reason"], "as_of": timezone.localdate().isoformat(),
+                     "end": timezone.localdate(sub.ends_at).isoformat()}
         due = form.cleaned_data["due"]
         if due >= timezone.localdate(sub.ends_at):
             form.add_error("due", "Choose a date before the current term ends.")
@@ -84,18 +113,19 @@ def issue(request, pk):
                 bill = BillingStatement.objects.create(
                     subscription=sub, plan=target, upgrade=change, calculation=quote,
                     amount=Decimal(quote["amount"]), cycle=target.cycle,
-                    previous_end=sub.ends_at, **form.cleaned_data)
+                    previous_end=sub.ends_at, due=form.cleaned_data["due"], instructions=form.cleaned_data["instructions"])
                 change.status = "awaiting_payment"
                 change.save(update_fields=["status", "updated_at"])
                 log(request, change)
                 record(Action.CONFIG, "core", request=request, instance=bill,
                        new={"business_id": sub.business_id, "request": pk, "quote": quote},
-                       message="Prorated upgrade statement issued.")
+                       message="Agreed upgrade statement issued." if manual else "Prorated upgrade statement issued.")
                 notify_business(sub.business, "subscription", "Upgrade statement ready",
                                 f"Statement #{bill.pk} · ₱{bill.amount:,.2f}. Access changes after verification.")
                 return redirect("core:statement", bill.pk)
     return render(request, "core/subscriptions/adjustment.html",
-                  {"sub": sub, "target": target, "quote": quote, "form": form, "token": token})
+                  {"sub": sub, "target": target, "quote": quote, "form": form, "token": token,
+                   "manual": manual, "quote_error": quote_error})
 
 
 def check_statement(bill, sub):

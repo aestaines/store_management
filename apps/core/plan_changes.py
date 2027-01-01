@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -14,7 +15,7 @@ from apps.stores.models import BusinessEntity
 from .billing import _workspace_owned, owned
 from .entitlements import required_modules
 from .models import BusinessSubscription, PlanChangeRequest, RegisteredModule, SubscriptionPlan
-from .notices import notify_business
+from .notices import notify_business, notify_platform_plan_request
 from .subscriptions import _catalog, _plan_snapshot, _snapshot, platform_only
 from .utils import listing_pagination
 
@@ -82,11 +83,14 @@ def compare(request, pk):
     sub = locked_subscription(pk) if posting else None
     business = get_object_or_404(_workspace_owned(request), pk=pk)
     sub = sub or get_object_or_404(BusinessSubscription, business=business)
+    if sub.initial_payment_pending:
+        messages.info(request, "Complete the initial payment before requesting a plan change.")
+        return redirect("core:my_subscription")
     history = PlanChangeRequest.objects.filter(subscription=sub).select_related("target").order_by("-pk")
     pending = history.filter(status__in=["pending", "scheduled", "awaiting_payment"]).first()
     latest = history.values_list("pk", flat=True).first()
     cancel = cancellation(sub, latest)
-    outstanding = sub.billingstatement_set.filter(status__in=["open", "review"]).exists()
+    outstanding = sub.billingstatement_set.filter(status__in=["open", "review"]).first()
     if posting:
         if request.POST.get("operation") == "cancel":
             try:
@@ -123,9 +127,13 @@ def compare(request, pk):
             target = get_object_or_404(SubscriptionPlan.objects.select_for_update(), pk=signed["new"]["id"])
             if pending or signed != offer(sub, target, _catalog()) or (at_term(signed) and not sub.ends_at):
                 raise PermissionDenied("The offer changed or a request is pending. Refresh your plans.")
+            if outstanding:
+                messages.error(request, "Resolve the outstanding statement before requesting a plan change.")
+                return redirect("core:compare_plans", pk)
             change = PlanChangeRequest.objects.create(subscription=sub, target=target,
                                                        owner=request.user, proposal=signed)
             log(request, change)
+            notify_platform_plan_request(change)
             messages.success(request, "Request sent for platform review. Your current plan is unchanged.")
         return redirect("core:compare_plans", pk)
 
@@ -148,24 +156,54 @@ def compare(request, pk):
     })
 
 
+
+def payment_review(sub, change):
+    """Classify live, verified terms. Never infer a settlement from a plan edit."""
+    from .adjustments import calculate
+    from django.core.exceptions import ValidationError
+    from decimal import Decimal
+
+    if at_term(change.proposal):
+        return "scheduled", None, ""
+    old, new = change.proposal["old"], change.proposal["new"]
+    if old["price"] and old["cycle"] == new["cycle"] and Decimal(old["price"]) == Decimal(new["price"]):
+        return "no_charge", None, ""
+    try:
+        return "prorated", calculate(sub, change.target, timezone.localdate()), ""
+    except ValidationError as exc:
+        return "manual", None, " ".join(exc.messages)
+
 @platform_only
 @require_GET
 def queue(request):
-    rows = PlanChangeRequest.objects.select_related("subscription__business", "target").order_by("-pk")
+    rows = PlanChangeRequest.objects.select_related("subscription__business", "subscription__plan", "target", "owner", "adjustment").order_by("-pk")
+    q = request.GET.get("q", "").strip()[:150]
+    if q:
+        rows = rows.filter(Q(subscription__business__registered_name__icontains=q) |
+                           Q(subscription__business__code__icontains=q) | Q(target__code__icontains=q) | Q(target__display_name__icontains=q))
     history = request.GET.get("history") == "1"
     scheduled = request.GET.get("scheduled") == "1" and not history
     rows = (rows.exclude(status__in=["pending", "scheduled", "awaiting_payment"]) if history
             else rows.filter(status__in=["scheduled"] if scheduled else ["pending", "awaiting_payment"]))
     pagination = listing_pagination(request, rows)
+    catalog = _catalog()
+    labels = {module.pk: module.definition.get("label", module.pk) for module in RegisteredModule.objects.all()}
     for item in pagination["page_obj"]:
         item.deferred = at_term(item.proposal)
-        old, new = item.proposal["old"], item.proposal["new"]
-        item.can_quote = (not item.deferred and old["price"] and old["cycle"] == new["cycle"]
-                          and item.subscription.ends_at and old["price"] != new["price"])
+        if item.status == "pending":
+            item.stale = (not owned(item.owner).filter(pk=item.subscription.business_id).exists()
+                          or item.proposal != offer(item.subscription, item.target, catalog))
+            item.outstanding = item.subscription.billingstatement_set.filter(status__in=["open", "review"]).first()
+            item.payment_mode, item.quote, item.quote_error = payment_review(item.subscription, item)
+            item.can_quote = not item.stale and not item.outstanding and item.payment_mode == "prorated"
+            item.can_manual_quote = (not item.stale and not item.outstanding and item.payment_mode == "manual"
+                and item.subscription.ends_at and timezone.localdate(item.subscription.ends_at) > timezone.localdate())
         item.expired = bool(item.subscription.ends_at and item.subscription.ends_at <= timezone.now())
-        item.removed = sorted(differences(item.proposal)[1])
+        added, removed = differences(item.proposal)
+        item.added = sorted(labels.get(key, key) for key in added)
+        item.removed = sorted(labels.get(key, key) for key in removed)
     return render(request, "core/subscriptions/changes.html", {
-        **pagination, "scheduled": scheduled, "history": history, "initialized": True,
+        **pagination, "scheduled": scheduled, "history": history, "initialized": True, "q": q,
     })
 
 
@@ -199,9 +237,18 @@ def decide(request, pk):
         if sub.billingstatement_set.filter(status__in=["open", "review"]).exists():
             messages.error(request, "Resolve the outstanding statement before approval.")
             return redirect("core:plan_changes")
-        if at_term(change.proposal):
+        payment_mode, _, _ = payment_review(sub, change)
+        if payment_mode == "scheduled":
             change.status = "scheduled"
         else:
+            # Equal-price revisions need no additional payment. Every other
+            # immediate change must settle its upgrade statement or be an
+            # explicit, audited exceptional arrangement.
+            if payment_mode != "no_charge" and request.POST.get("manual_override") != "on":
+                messages.error(request, "Issue an upgrade statement, or explicitly acknowledge an exceptional payment arrangement.")
+                return redirect("core:plan_changes")
+            if payment_mode != "no_charge":
+                reason = f"Manual payment arrangement confirmed: {reason}"[:500]
             before = _snapshot(sub)
             sub.plan = target
             sub.save(update_fields=["plan"])

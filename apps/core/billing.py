@@ -17,10 +17,10 @@ from django.views.decorators.http import require_GET, require_http_methods
 
 from apps.accounts.business_access import business_entities_for_user
 from apps.audit_logs.services import Action, record
-from .models import BillingStatement, BusinessSubscription, PaymentAttachment, SubscriptionPayment
-from .notices import notify
+from .models import BillingStatement, BusinessSubscription, PaymentAttachment, PlanChangeRequest, RegisteredModule, SubscriptionPayment, SubscriptionPlan
+from .notices import notify, notify_business
 from .payment_files import admin_attachments, payment_image
-from .subscriptions import platform_only
+from .subscriptions import _catalog, _plan_snapshot, _review, _snapshot, platform_only
 from .transaction_security import lock_business_for_operation
 from .utils import listing_pagination
 
@@ -121,6 +121,19 @@ def dashboard(request):
     statuses = dict(BillingStatement._meta.get_field("status").choices)
     if status in statuses:
         rows = rows.filter(status=status)
+    if businesses is not None:
+        # Scope owner progress to exactly the businesses shown on this page.
+        businesses = list(businesses)
+        pending = {c.subscription.business_id: c for c in
+                   PlanChangeRequest.objects.filter(subscription__business_id__in=[b.pk for b in businesses],
+                        status__in=["pending", "awaiting_payment", "scheduled"])
+                   .select_related("subscription", "target", "adjustment").order_by("pk")}
+        for business in businesses:
+            business.pending_change = pending.get(business.pk)
+            business.initial_statement = None
+            sub = getattr(business, "businesssubscription", None)
+            if sub and sub.initial_payment_pending:
+                business.initial_statement = sub.billingstatement_set.filter(initial_payment=True, status__in=["open", "review"]).first()
     return render(request, "core/subscriptions/billing.html", {
         **listing_pagination(request, rows.order_by("-created_at", "-pk")),
         "admin": admin, "businesses": businesses, "now": now, "soon": now + timedelta(days=7),
@@ -134,13 +147,12 @@ def dashboard(request):
 def issue(request, pk):
     lock_business_for_operation(pk)
     sub = get_object_or_404(BusinessSubscription.objects.select_for_update(), business_id=pk, business__is_active=True)
-    if (sub.planchangerequest_set.filter(status="scheduled").exists()
-            or sub.closure):
-        messages.warning(request, "Resolve scheduled changes or reactivate the closed subscription before billing.")
-        return redirect("core:subscription_manage", pk)
     existing = sub.billingstatement_set.filter(status__in=["open", "review"]).first()
     if existing:
         return redirect("core:statement", existing.pk)
+    if sub.initial_payment_pending or sub.planchangerequest_set.filter(status__in=["pending", "scheduled", "awaiting_payment"]).exists() or sub.closure:
+        messages.warning(request, "Resolve the plan change or reactivate the closed subscription before issuing a renewal.")
+        return redirect("core:subscription_manage", pk)
     if not sub.plan.price or not sub.ends_at or sub.ends_at.year > 9997:
         messages.warning(request, "Select a priced revision and a finite end date before issuing a renewal.")
         return redirect("core:subscription_manage", pk)
@@ -157,11 +169,89 @@ def issue(request, pk):
     return render(request, "core/subscriptions/issue.html", {"sub": sub, "form": form, "end": sub.ends_at.isoformat()})
 
 
+
+@platform_only
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def initial_issue(request, pk):
+    """Issue the first paid term without granting access before verification."""
+    from apps.stores.models import BusinessEntity
+    from .entitlements import required_modules
+
+    lock_business_for_operation(pk)
+    business = get_object_or_404(BusinessEntity.objects.select_for_update(), pk=pk, is_active=True)
+    list(RegisteredModule.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
+    sub = BusinessSubscription.objects.select_for_update().filter(business=business).first()
+    if sub and not sub.initial_payment_pending:
+        messages.error(request, "This business already has a subscription. Use its existing plan or renewal workflow.")
+        return redirect("core:subscription_manage", pk)
+    if sub:
+        existing = sub.billingstatement_set.filter(status__in=["open", "review"]).first()
+        if existing:
+            return redirect("core:statement", existing.pk)
+    source = request.POST if request.method == "POST" else request.GET
+    plan_pk = source.get("plan", str(sub.plan_id) if sub else "")
+    if not plan_pk.isascii() or not plan_pk.isdigit() or len(plan_pk) > 18:
+        messages.error(request, "Choose a priced plan before issuing the first statement.")
+        return redirect("core:subscription_manage", pk)
+    plan = get_object_or_404(SubscriptionPlan.objects.select_for_update(), pk=int(plan_pk), is_active=True, price__gt=0)
+    if not business.primary_owner_id or business.primary_owner.is_superuser or not owned(business.primary_owner).filter(pk=pk).exists():
+        messages.error(request, "Assign an active primary business owner before issuing a payment statement.")
+        return redirect("core:subscription_manage", pk)
+    snapshot = _plan_snapshot(plan)
+    catalog = _catalog()
+    keys = set(snapshot["modules"])
+    if not keys or any(k not in catalog or not required_modules(k, catalog) <= keys for k in keys):
+        messages.error(request, "The selected plan has unavailable modules or missing dependencies.")
+        return redirect("core:subscription_manage", pk)
+    form = IssueForm(request.POST if request.method == "POST" else None)
+    token = None
+    if form.is_valid():
+        proposal = {"business": pk, "owner": business.primary_owner_id, "plan": snapshot,
+                    "before": _snapshot(sub), "due": form.cleaned_data["due"].isoformat(),
+                    "instructions": form.cleaned_data["instructions"]}
+        token = _review(request, form, proposal)
+        if token is None:
+            if not sub:
+                sub = BusinessSubscription(business=business, starts_at=timezone.now(), is_active=False,
+                                           initial_payment_pending=True)
+            sub.plan = plan
+            sub.save()
+            bill = BillingStatement.objects.create(subscription=sub, plan=plan, initial_payment=True,
+                calculation={"initial_plan": snapshot, "owner": business.primary_owner_id},
+                amount=plan.price, cycle=plan.cycle, previous_end=sub.starts_at, **form.cleaned_data)
+            record(Action.CONFIG, "core", request=request, instance=bill,
+                   new={"business_id": pk, "plan_id": plan.pk, "amount": str(bill.amount)},
+                   message="Initial enrollment statement issued; access awaits payment.")
+            notify_business(business, "subscription", "Initial payment statement ready",
+                            f"Statement #{bill.pk} · ₱{bill.amount:,.2f}. Your first term begins after verification.")
+            return redirect("core:statement", bill.pk)
+    return render(request, "core/subscriptions/initial_issue.html",
+                  {"business": business, "plan": plan, "form": form, "token": token})
+
+
+def _check_initial(bill, sub):
+    from .entitlements import required_modules
+    plan = SubscriptionPlan.objects.select_for_update().get(pk=bill.plan_id)
+    catalog = _catalog()
+    snapshot = _plan_snapshot(plan)
+    keys = set(snapshot["modules"])
+    if (not sub.initial_payment_pending or sub.is_active or sub.closure or sub.ends_at is not None
+            or sub.plan_id != plan.pk or sub.starts_at != bill.previous_end or not plan.is_active
+            or bill.calculation.get("initial_plan") != snapshot or bill.calculation.get("owner") != sub.business.primary_owner_id
+            or not sub.business.is_active or not sub.business.primary_owner_id
+            or not owned(sub.business.primary_owner).filter(pk=sub.business_id).exists()
+            or plan.price != bill.amount or plan.cycle != bill.cycle
+            or not keys or any(k not in catalog or not required_modules(k, catalog) <= keys for k in keys)):
+        raise ValidationError("Initial enrollment terms have changed. Reconcile this statement before proceeding.")
+
 def _settle(bill, sub, payment, user):
-    if bill.upgrade_id:
+    if bill.initial_payment:
+        _check_initial(bill, sub)
+    elif bill.upgrade_id:
         from .adjustments import check_statement, settle
         change = check_statement(bill, sub)
-    elif sub.closure or sub.plan_id != bill.plan_id or sub.ends_at != bill.previous_end:
+    elif sub.initial_payment_pending or sub.closure or sub.plan_id != bill.plan_id or sub.ends_at != bill.previous_end:
         raise ValidationError("Subscription changed. Reconcile this payment against the current terms.")
     now = timezone.now()
     payment.reviewed_by = user
@@ -173,8 +263,21 @@ def _settle(bill, sub, payment, user):
     except IntegrityError:
         if not SubscriptionPayment.objects.filter(verified_key=payment.verified_key).exists():
             raise
-        raise ValidationError("This payment reference was already verified.")
-    if bill.upgrade_id:
+        original = SubscriptionPayment.objects.select_related("statement").get(verified_key=payment.verified_key)
+        raise ValidationError(f"This payment reference was already verified on statement #{original.statement_id}. "
+                              "Reconcile that payment before approving this statement.")
+    if bill.initial_payment:
+        before = _snapshot(sub)
+        sub.starts_at = now
+        sub.ends_at = next_end(now, bill.cycle)
+        sub.initial_payment_pending = False
+        sub.is_active = True
+        sub.save(update_fields=["starts_at", "ends_at", "initial_payment_pending", "is_active"])
+        bill.renewed_until = sub.ends_at
+        record(Action.CONFIG, "core", user=user, instance=sub, old=before,
+               new={**_snapshot(sub), "business_id": sub.business_id, "statement": bill.pk},
+               message="Initial payment verified; subscription activated.")
+    elif bill.upgrade_id:
         settle(bill, sub, change, user)
     else:
         sub.ends_at = next_end(max(now, sub.ends_at), bill.cycle)
@@ -210,7 +313,9 @@ def _process(request, pk, sub_id, payment_data, attachments):
         if admin:
             _settle(bill, sub, payment, request.user)
         else:
-            if bill.upgrade_id:
+            if bill.initial_payment:
+                _check_initial(bill, sub)
+            elif bill.upgrade_id:
                 from .adjustments import check_statement
                 check_statement(bill, sub)
             payment.save()
@@ -276,10 +381,16 @@ def statement(request, pk):
     payments = bill.payments.defer("proof").annotate(
         has_proof=Case(When(proof__isnull=False, then=Value(True)), default=Value(False)),
     ).order_by("-pk")
+    duplicate_payment = None
     if request.user.is_superuser:
         payments = payments.prefetch_related(Prefetch("attachments", queryset=PaymentAttachment.objects.defer("content")))
+        pending = payments.filter(reviewed_at=None).first() if bill.status == "review" else None
+        if pending:
+            duplicate_payment = SubscriptionPayment.objects.filter(
+                verified_key=pending.method + ":" + pending.reference.upper()
+            ).select_related("statement__subscription__business").defer("proof").first()
     return render(request, "core/subscriptions/statement.html", {
-        "bill": bill, "admin": request.user.is_superuser, "form": form, "payments": payments,
+        "bill": bill, "admin": request.user.is_superuser, "form": form, "payments": payments, "duplicate_payment": duplicate_payment,
     })
 
 

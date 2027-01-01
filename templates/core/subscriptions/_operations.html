@@ -1,0 +1,60 @@
+<section class="mb-4" aria-label="Subscription operations center">
+  <div class="d-flex justify-content-between flex-wrap align-items-center mb-3 gap-2">
+    <h2 class="h5 mb-0">Subscription Operations Center</h2>
+    <a class="btn btn-sm btn-outline-primary" href="{% url 'core:subscription_billing' %}">View billing ledger</a>
+  </div>
+  <div class="row g-3 mb-3">
+    <div class="col-sm-6 col-xl-3">
+      <a class="card card-body h-100 text-decoration-none text-body border" href="{% url 'core:plan_changes' %}">
+        <div class="d-flex justify-content-between align-items-center"><span class="text-body-secondary">Plan requests</span><i class="fa-solid fa-layer-group text-primary" aria-hidden="true"></i></div>
+        <strong class="fs-3">{{ operations.requests }}</strong><span class="small text-primary">Review requests →</span>
+      </a>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+      <a class="card card-body h-100 text-decoration-none text-body border" href="{% url 'core:subscription_billing' %}?status=review">
+        <div class="d-flex justify-content-between align-items-center"><span class="text-body-secondary">Payments to verify</span><i class="fa-solid fa-receipt text-warning" aria-hidden="true"></i></div>
+        <strong class="fs-3">{{ operations.review }}</strong><span class="small text-primary">Verify payments →</span>
+      </a>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+      <a class="card card-body h-100 text-decoration-none text-body border" href="{% url 'core:subscription_billing' %}?status=open">
+        <div class="d-flex justify-content-between align-items-center"><span class="text-body-secondary">Awaiting payment</span><i class="fa-solid fa-clock text-secondary" aria-hidden="true"></i></div>
+        <strong class="fs-3">{{ operations.awaiting }}</strong><span class="small text-primary">Open statements →</span>
+      </a>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+      <a class="card card-body h-100 text-decoration-none text-body border" href="{% url 'core:plan_changes' %}?scheduled=1">
+        <div class="d-flex justify-content-between align-items-center"><span class="text-body-secondary">Scheduled changes</span><i class="fa-solid fa-calendar text-info" aria-hidden="true"></i></div>
+        <strong class="fs-3">{{ operations.scheduled }}</strong><span class="small text-primary">Review schedule →</span>
+      </a>
+    </div>
+  </div>
+  <div class="row g-3 mb-3">
+    <div class="col-sm-6 col-xl-3"><a class="card card-body h-100 text-decoration-none text-body border" href="?view=businesses&amp;status=Active"><span class="text-body-secondary">Active subscriptions</span><strong class="fs-4 text-success">{{ operations.active }}</strong></a></div>
+    <div class="col-sm-6 col-xl-3"><a class="card card-body h-100 text-decoration-none text-body border" href="?view=businesses&amp;status=Expiring+soon"><span class="text-body-secondary">Expiring within 7 days</span><strong class="fs-4 text-warning">{{ operations.expiring }}</strong></a></div>
+    <div class="col-sm-6 col-xl-3"><a class="card card-body h-100 text-decoration-none text-body border" href="?view=businesses&amp;status=Expired"><span class="text-body-secondary">Expired subscriptions</span><strong class="fs-4 text-danger">{{ operations.expired }}</strong></a></div>
+    <div class="col-sm-6 col-xl-3"><a class="card card-body h-100 text-decoration-none text-body border" href="?view=businesses&amp;status=Closed"><span class="text-body-secondary">Cancelled / terminated</span><strong class="fs-4">{{ operations.closed }}</strong></a></div>
+  </div>
+  <div class="row g-3">
+    <div class="col-xl-6">
+      <section class="card org-panel h-100"><div class="org-heading"><h2>Requests needing a decision</h2><a href="{% url 'core:plan_changes' %}">View all</a></div>
+      {% for item in operations.recent_requests %}
+        <div class="border-top p-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+          <div><strong>{{ item.subscription.business.registered_name }} · {{ item.subscription.business.code }}</strong><div class="small text-body-secondary">{{ item.proposal.old.code }} v{{ item.proposal.old.version }} → {{ item.target.public_name }} v{{ item.target.version }} · #{{ item.pk }}</div></div>
+          <a class="btn btn-sm btn-outline-primary" href="{% url 'core:plan_changes' %}?q={{ item.subscription.business.code|urlencode }}#request-{{ item.pk }}">Review</a>
+        </div>
+      {% empty %}<p class="p-3 mb-0 text-body-secondary">No pending plan requests.</p>{% endfor %}
+      </section>
+    </div>
+    <div class="col-xl-6">
+      <section class="card org-panel h-100"><div class="org-heading"><h2>Payments needing verification</h2><a href="{% url 'core:subscription_billing' %}?status=review">View all</a></div>
+      {% for bill in operations.recent_payments %}
+        <div class="border-top p-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+          <div><strong>{{ bill.subscription.business.registered_name }} · {{ bill.subscription.business.code }}</strong><div class="small text-body-secondary">#{{ bill.pk }} · {% if bill.initial_payment %}Initial payment{% elif bill.upgrade_id %}Upgrade{% else %}Renewal{% endif %} · ₱{{ bill.amount|floatformat:"2g" }}</div></div>
+          <a class="btn btn-sm btn-outline-primary" href="{% url 'core:statement' bill.pk %}">Verify</a>
+        </div>
+      {% empty %}<p class="p-3 mb-0 text-body-secondary">No payments under review.</p>{% endfor %}
+      </section>
+    </div>
+  </div>
+</section>

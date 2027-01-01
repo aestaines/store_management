@@ -3,22 +3,38 @@
 {% block heading %}{{ business.registered_name }}{% endblock %}
 {% block heading_detail %}{{ business.code }} · Business subscription{% endblock %}
 {% block content %}
+<nav class="org-path mb-3"><a href="{% url 'core:subscriptions' %}">Subscription Operations</a><i class="fa-solid fa-chevron-right" aria-hidden="true"></i><a href="{% url 'core:subscriptions' %}?view=businesses">Businesses</a><i class="fa-solid fa-chevron-right" aria-hidden="true"></i><span>{{ business.code }}</span></nav>
+{% if pending %}
+<div class="alert alert-warning d-flex justify-content-between flex-wrap align-items-center gap-3" role="status">
+  <div><strong>Plan request #{{ pending.pk }} · {{ pending.target.public_name }} v{{ pending.target.version }}</strong><div>Resolve this request before changing the plan or the term. {% if pending.status == "awaiting_payment" %}Payment statement issued.{% elif pending.status == "scheduled" %}Scheduled for term end.{% else %}Awaiting administrator review.{% endif %}</div></div>
+  <a class="btn btn-outline-primary" href="{% url 'core:plan_changes' %}?q={{ business.code|urlencode }}{% if pending.status == 'scheduled' %}&amp;scheduled=1{% endif %}#request-{{ pending.pk }}">Review plan request</a>
+</div>
+{% elif sub and not sub.closure and not sub.initial_payment_pending %}
+<div class="alert alert-info">This is manual subscription administration. Use <a href="{% url 'core:plan_changes' %}?q={{ business.code|urlencode }}">Plan changes</a> for owner requests. Editing terms here does not collect or verify payment.</div>
+{% endif %}
 <section class="card org-panel">
   <div class="org-heading"><div>
-    <h2>{% if sub.closure and token %}Review reactivation{% elif sub.closure %}Reactivate subscription{% elif token %}Review subscription{% elif sub %}Manage subscription{% else %}Enroll business{% endif %}</h2>
-    <p>{% if sub %}Current plan · {{ sub.plan.code }} v{{ sub.plan.version }} · {% if sub.closure %}{{ sub.get_closure_display }}{% else %}{{ sub.is_active|yesno:"Enabled,Paused" }}{% endif %} · Start {{ sub.starts_at|date:"M j, Y H:i" }} · {% if sub.ends_at %}{% if sub.closure %}Previous term end{% else %}Ends{% endif %} {{ sub.ends_at|date:"M j, Y H:i" }}{% else %}No end date{% endif %}{% else %}This business has no subscription.{% endif %}</p>
+    <h2>{% if sub.initial_payment_pending %}Awaiting initial payment{% elif sub.closure and token %}Review reactivation{% elif sub.closure %}Reactivate subscription{% elif token %}Review subscription{% elif sub %}Manage subscription{% else %}Enroll business{% endif %}</h2>
+    <p>{% if sub.initial_payment_pending %}Selected plan · {{ sub.plan.code }} v{{ sub.plan.version }} · First term not started{% elif sub %}Current plan · {{ sub.plan.code }} v{{ sub.plan.version }} · {% if sub.closure %}{{ sub.get_closure_display }}{% else %}{{ sub.is_active|yesno:"Enabled,Paused" }}{% endif %} · Start {{ sub.starts_at|date:"M j, Y H:i" }} · {% if sub.ends_at %}{% if sub.closure %}Previous term end{% else %}Ends{% endif %} {{ sub.ends_at|date:"M j, Y H:i" }}{% else %}No end date{% endif %}{% else %}This business has no subscription.{% endif %}</p>
   </div>
-    {% if outstanding %}<a class="btn btn-outline-primary" href="{% url 'core:statement' outstanding.pk %}">View statement</a>
+    {% if outstanding %}<a class="btn btn-outline-primary" href="{% url 'core:statement' outstanding.pk %}">View {% if outstanding.initial_payment %}initial payment{% elif outstanding.upgrade_id %}upgrade{% else %}renewal{% endif %} statement</a>
+    {% elif sub.initial_payment_pending and plan.price %}<a class="btn btn-primary" href="{% url 'core:subscription_initial_issue' business.pk %}?plan={{ plan.pk }}">Issue new initial statement</a>
+    {% elif sub.initial_payment_pending %}<span class="org-pill is-pending">Choose a priced plan</span>
     {% elif sub.closure %}<span class="org-pill is-inactive">{{ sub.get_closure_display }}</span>
-    {% elif sub.plan.price and sub.ends_at %}<a class="btn btn-primary" href="{% url 'core:subscription_issue' business.pk %}"><i class="fa-solid fa-file-invoice me-2"></i>Issue statement</a>
+    {% elif pending %}<span class="org-pill is-pending">Plan change in progress</span>
+    {% elif sub.plan.price and sub.ends_at %}<a class="btn btn-primary" href="{% url 'core:subscription_issue' business.pk %}"><i class="fa-solid fa-file-invoice me-2"></i>Issue renewal statement</a>
     {% elif sub %}<p>Renewal billing requires a priced plan and an end date.</p>{% endif %}
   </div>
-  {% if sub.closure %}
+  {% if sub.initial_payment_pending %}
+  <div class="alert alert-info mx-4">The first term has not started. Access remains inactive until the initial payment is verified. {% if not outstanding %}The previous statement was cancelled. Issue another statement to continue, or terminate the inactive enrollment.{% endif %}</div>
+  {% if not outstanding %}<div class="px-4 pb-3"><a class="btn btn-sm btn-outline-danger" href="{% url 'core:subscription_terminate' business.pk %}">Terminate enrollment</a></div>{% endif %}
+  {% elif sub.closure %}
   <div class="alert alert-warning mx-4">Reactivation starts a new term immediately. Verify payment arrangements first. Enter a future end date and keep existing module suspensions.</div>
   {% elif sub and not token and not outstanding %}
   <div class="px-4 pb-3"><a class="btn btn-sm btn-outline-danger" href="{% url 'core:subscription_terminate' business.pk %}">Terminate subscription</a></div>
   {% endif %}
-  {% if not token %}
+  {% if not token and not pending %}
+    {% if sub.initial_payment_pending and outstanding %}{% else %}
     <form class="org-toolbar" method="get">
       <label for="choosePlan" class="fw-semibold">Plan revision</label>
       <select class="form-select" name="plan" id="choosePlan" required>
@@ -28,6 +44,14 @@
       <button class="btn btn-outline-primary"><i aria-hidden="true" class="fa-solid fa-layer-group me-2"></i>Load plan</button>
     </form>
     {% if unavailable %}<div class="alert alert-warning mx-4">This plan has unavailable modules or missing dependencies. Review the registry or choose another plan.</div>{% endif %}
+    {% endif %}
+  {% endif %}
+  {% if not sub and plan.price and not token %}
+  <div class="mx-4 mt-3 border rounded p-3">
+    <h3 class="h6">Start paid subscription</h3>
+    <p class="mb-2">Issue the first payment statement for {{ plan.public_name }}. The billing cycle starts only when payment is verified.</p>
+    <a class="btn btn-primary" href="{% url 'core:subscription_initial_issue' business.pk %}?plan={{ plan.pk }}">Issue initial-payment statement</a>
+  </div>
   {% endif %}
   {% if form %}
   <form method="post">
@@ -43,6 +67,7 @@
         {% if form.state.value == "paused" %}<div class="alert alert-warning">Subscription is paused. Included modules will not be accessible until resumed.</div>{% endif %}
         {% if blocked %}<p class="alert alert-warning"><strong>Unavailable due to suspension or dependency:</strong> {{ blocked|join:", " }}</p>{% endif %}
         {% if removed %}<p class="alert alert-warning">Removed from this business · {{ removed|join:", " }}</p>{% endif %}
+        {% if not sub and plan.price %}<p class="alert alert-warning">Exceptional manual enrollment. No initial payment will be recorded.</p>{% elif form.cleaned_data.manual_terms %}<p class="alert alert-warning">Exceptional manual change. No billing payment will be recorded.</p>{% endif %}
         <p>Reason · {{ form.reason.value }}</p>
         <p class="small text-muted">This change affects role planning for this business only. It does not collect payment or change staff permissions.</p>
       {% else %}
@@ -102,6 +127,15 @@
         })();
         </script>
         {{ form.reason.label_tag }}{{ form.reason }}{{ form.reason.errors }}
+        {% if not sub and plan.price %}
+        <div class="alert alert-warning mt-3 mb-1">Exceptional manual enrollment (no billing payment recorded). Only use this when payment arrangements are separately settled or a waiver is authorized.</div>
+        <label class="form-check mt-2">{{ form.manual_enrollment }} {{ form.manual_enrollment.label }}</label>
+        {% elif sub and not sub.closure and not pending and not outstanding %}
+        {% if sub.plan.price or plan.price %}
+        <div class="border rounded p-3 mt-3"><strong>Exceptional manual terms change</strong><p class="small mb-2">Required only when a priced plan or end date is changed without normal statement verification.</p>
+        <label class="form-check">{{ form.manual_terms }} {{ form.manual_terms.label }}</label></div>
+        {% endif %}
+        {% endif %}
       {% endif %}
     </div>
     <footer class="org-toolbar border-top justify-content-end">

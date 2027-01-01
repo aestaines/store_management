@@ -3,14 +3,20 @@
 {% block heading %}Plan changes{% endblock %}
 {% block content %}
 {% include "core/subscriptions/_tabs.html" with changes_tab=True %}
-<div class="d-flex align-items-center justify-content-between mb-3">
+<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
   <h2 class="h5 mb-0">{% if scheduled %}Scheduled changes{% elif history %}Decision history{% else %}Pending requests{% endif %} · {{ page_obj.paginator.count }}</h2>
   <a href="?scheduled=1">Scheduled</a>
   {% if history or scheduled %}<a href="{% url 'core:plan_changes' %}">Pending requests</a>{% else %}<a href="?history=1">Decision history</a>{% endif %}
 </div>
+<form method="get" class="org-toolbar card card-body flex-row flex-wrap gap-2 mb-3">
+  {% if history %}<input type="hidden" name="history" value="1">{% elif scheduled %}<input type="hidden" name="scheduled" value="1">{% endif %}
+  <label class="visually-hidden" for="requestSearch">Search plan requests</label>
+  <input class="form-control flex-grow-1" style="max-width:28rem" type="search" id="requestSearch" name="q" value="{{ q }}" placeholder="Business or requested plan">
+  <button class="btn btn-primary">Search</button>
+</form>
 {% for item in page_obj %}
 {% with business=item.subscription.business old=item.proposal.old new=item.proposal.new %}
-<section class="card card-body mb-3">
+<section class="card card-body mb-3" id="request-{{ item.pk }}">
   <h3 class="h5">{{ business.business_name|default:business.registered_name }} · {{ business.code }}</h3>
   <p class="small text-body-secondary">Request #{{ item.pk }} · {{ item.created_at|date:"M j, Y H:i" }} · {{ item.status|capfirst }}</p>
   {% if item.proposal.kind == "cancel" %}
@@ -18,19 +24,22 @@
   {% else %}
   <div class="row g-3 mb-3">
     <div class="col-md-6"><div class="border rounded p-3 h-100">
-      <div class="small text-body-secondary">Original plan</div><strong>{{ old.code }} v{{ old.version }}</strong>
+      <div class="small text-body-secondary">Original plan</div><strong>{{ old.display_name|default:old.code }} v{{ old.version }}</strong>
       <div>{% if old.price %}₱{{ old.price }} · {{ old.cycle }}{% else %}Unpriced{% endif %}</div>
     </div></div>
     <div class="col-md-6"><div class="border border-primary rounded p-3 h-100">
-      <div class="small text-body-secondary">Requested plan</div><strong>{{ new.code }} v{{ new.version }}</strong>
+      <div class="small text-body-secondary">Requested plan</div><strong>{{ new.display_name|default:new.code }} v{{ new.version }}</strong>
       <div>₱{{ new.price }} · {{ new.cycle }}</div>
     </div></div>
   </div>
-  <p>Added modules · {% for key in new.modules %}{% if key not in old.modules %}<span class="org-pill">{{ key }}</span> {% endif %}{% endfor %}</p>
+  <p>Added modules · {% for label in item.added %}<span class="org-pill">{{ label }}</span> {% empty %}None{% endfor %}</p>
   {% if item.removed %}<p>Removed modules · {{ item.removed|join:", " }}</p>{% endif %}
   {% endif %}
   {% if item.status == "awaiting_payment" %}
-    <a class="btn btn-outline-primary align-self-start" href="{% url 'core:statement' item.adjustment.pk %}">Review upgrade statement #{{ item.adjustment.pk }}</a>
+    {% if item.adjustment %}
+    <div class="d-flex align-items-center flex-wrap gap-2"><span class="org-pill is-pending">{{ item.adjustment.get_status_display }}</span><strong>₱{{ item.adjustment.amount|floatformat:"2g" }}</strong>
+    <a class="btn btn-primary" href="{% url 'core:statement' item.adjustment.pk %}">{% if item.adjustment.status == "review" %}Verify payment{% else %}View upgrade statement{% endif %} #{{ item.adjustment.pk }}</a></div>
+    {% else %}<p class="alert alert-warning">The linked payment statement is missing. Reconcile this request with the administrator before taking payment.</p>{% endif %}
   {% elif scheduled %}
     <p>Term ends {{ item.subscription.ends_at|date:"M j, Y H:i" }}. {{ item.reason }}</p>
     {% if item.expired %}
@@ -43,21 +52,45 @@
     </details>{% endif %}
   {% elif history %}<div class="text-break">{{ item.reason }}</div>
   {% else %}
-    <p>{% if item.deferred %}Keep current coverage until {{ item.subscription.ends_at|date:"M j, Y H:i" }}. Renewal payment is required for the next term.{% else %}Verify payment arrangements before approval. Access changes immediately. The end date and suspensions stay in place.{% endif %}</p>
-    {% if item.can_quote %}
-    <div class="border rounded p-3 mb-3">
-      <a class="btn btn-primary" href="{% url 'core:upgrade_statement' item.pk %}">Preview prorated charge</a>
-      <div class="small mt-2">Issue a separate statement to require verified payment before switching. Use immediate approval only for arrangements settled separately.</div>
-    </div>
+    {% if item.stale %}
+      <div class="alert alert-warning">The current subscription or requested terms changed after submission. Decline this request with an explanation and ask the owner to submit again, if needed.</div>
+    {% elif item.outstanding %}
+      <div class="alert alert-warning">Resolve the existing <a href="{% url 'core:statement' item.outstanding.pk %}">statement #{{ item.outstanding.pk }}</a> before approving this request.</div>
+    {% elif item.payment_mode == "scheduled" %}
+      <div class="alert alert-info">Keep current coverage until {{ item.subscription.ends_at|date:"M j, Y H:i" }}. Renewal payment is required for the next term.</div>
+    {% elif item.payment_mode == "no_charge" %}
+      <div class="alert alert-info">Same-price plan revision. No additional charge is needed for the current term. Approval switches the plan and preserves the end date.</div>
+    {% elif item.can_quote %}
+      <div class="border rounded p-3 mb-3">
+        <div class="small text-body-secondary">Prorated upgrade charge · {{ item.quote.remaining }} of {{ item.quote.days }} days remaining</div>
+        <strong class="fs-4">₱{{ item.quote.amount|floatformat:"2g" }}</strong>
+        <p class="small mb-2">Access is upgraded only after this payment is verified. Existing term end is unchanged.</p>
+        <a class="btn btn-primary" href="{% url 'core:upgrade_statement' item.pk %}">Preview prorated charge</a>
+      </div>
+    {% else %}
+      <div class="alert alert-warning"><strong>Manual pricing review required.</strong> {{ item.quote_error }} Do not issue a renewal to collect an upgrade charge.
+      {% if item.can_manual_quote %}<p class="mb-2 mt-2">Use a reviewed custom upgrade charge with an explanation. Activation still requires verified payment.</p><a class="btn btn-primary" href="{% url 'core:upgrade_statement' item.pk %}">Prepare manual upgrade statement</a>{% else %}Review the payment arrangements or decline this request.{% endif %}</div>
     {% endif %}
     <form method="post" action="{% url 'core:decide_plan_change' item.pk %}">{% csrf_token %}
       <label class="form-label" for="reason-{{ item.pk }}">Decision note visible to the owner</label>
       <input class="form-control mb-3" id="reason-{{ item.pk }}" name="reason" required maxlength="500">
       <div class="d-flex flex-wrap gap-2 align-items-center">
-        <button class="btn btn-primary" name="decision" value="approve">{% if item.deferred %}Approve for renewal{% else %}Approve and switch plan{% endif %}</button>
-        <button class="btn btn-outline-danger" name="decision" value="decline">Decline</button>
-        <a href="{% url 'core:subscription_manage' business.pk %}">Review subscription</a>
+        {% if not item.stale and not item.outstanding %}
+          {% if item.payment_mode == "scheduled" or item.payment_mode == "no_charge" %}
+          <button class="btn btn-primary" name="decision" value="approve">{% if item.deferred %}Approve for renewal{% else %}Approve same-price upgrade{% endif %}</button>
+          {% endif %}
+        {% endif %}
+        <button class="btn btn-outline-danger" name="decision" value="decline">Decline request</button>
+        <a href="{% url 'core:subscription_manage' business.pk %}">Review current terms</a>
       </div>
+      {% if not item.stale and not item.outstanding and item.payment_mode != "scheduled" and item.payment_mode != "no_charge" %}
+      <details class="mt-3 border rounded p-3">
+        <summary class="text-body-secondary">Exceptional manual approval</summary>
+        <p class="small mt-2">Use only when the upgrade has been settled separately or a documented waiver was authorized. This action changes access immediately without recording a billing payment or extending the term.</p>
+        <label class="d-block mb-2"><input name="manual_override" type="checkbox" class="form-check-input"> I confirmed the separate payment arrangement or waiver.</label>
+        <button class="btn btn-outline-warning" name="decision" value="approve" data-confirm="Apply this exceptional manual upgrade without an upgrade statement?">Approve manual exception</button>
+      </details>
+      {% endif %}
     </form>
   {% endif %}
 </section>

@@ -1,16 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Subscriptions{% endblock %}
 {% block heading %}Subscriptions{% endblock %}
-{% block heading_detail %}Manage module plans for each business{% endblock %}
+{% block heading_detail %}Plan changes, payment verification and business subscriptions{% endblock %}
 {% block content %}
 {% include "core/subscriptions/_tabs.html" %}
+{% if operations %}{% include "core/subscriptions/_operations.html" %}{% endif %}
 <section class="card org-panel">
   <div class="org-heading">
     <div><h2>Business subscriptions <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
-    <p>Active businesses only. Plans control role planning. Staff permissions and billing remain separate.</p></div>
+    <p>Search businesses and review their current terms. Use Plan changes for owner requests and Billing for payments.</p></div>
     {% if initialized %}<a class="btn btn-primary" href="{% url 'core:subscription_publish' %}"><i aria-hidden="true" class="fa-solid fa-plus me-2"></i>New plan</a>{% endif %}
   </div>
   <form class="org-toolbar" method="get">
+    <input type="hidden" name="view" value="businesses">
     <input type="hidden" name="per_page" value="{{ per_page }}">
     <div class="org-search"><i aria-hidden="true" class="fa-solid fa-magnifying-glass"></i><input type="search" name="q" value="{{ q }}" class="form-control" placeholder="Search business or plan code" aria-label="Search businesses"></div>
     <select class="form-select" name="status" aria-label="Subscription status"><option value="">All statuses</option>
@@ -27,8 +29,9 @@
           {% if sub %}<div class="org-sub d-sm-none">{{ sub.plan.code }} · v{{ sub.plan.version }}</div>{% endif %}</td>
         <td class="d-none d-sm-table-cell">{% if sub %}{{ sub.plan.code }} · v{{ sub.plan.version }}{% else %}—{% endif %}</td>
         <td class="d-none d-lg-table-cell">{{ sub.starts_at|date:"M j, Y"|default:"—" }}</td>
-        <td class="d-none d-md-table-cell">{% if sub %}{{ sub.ends_at|date:"M j, Y H:i"|default:"Open-ended" }}{% else %}—{% endif %}</td>
+        <td class="d-none d-md-table-cell">{% if sub %}{% if sub.initial_payment_pending %}Not started{% else %}{{ sub.ends_at|date:"M j, Y H:i"|default:"Open-ended" }}{% endif %}{% else %}—{% endif %}</td>
         <td>{% if not sub %}<span class="org-pill is-inactive">Unenrolled</span>
+        {% elif sub.initial_payment_pending %}<span class="org-pill is-pending">Awaiting initial payment</span>
         {% elif sub.closure %}<span class="org-pill is-inactive">{{ sub.get_closure_display }}</span>
         {% elif not sub.is_active or not sub.plan.is_active %}<span class="org-pill is-pending">Paused</span>
         {% elif sub.starts_at > now %}<span class="org-pill">Scheduled</span>

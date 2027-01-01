@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Initial payment statement{% endblock %}
+{% block heading %}Initial payment statement{% endblock %}
+{% block content %}
+<a href="{% url 'core:subscription_manage' business.pk %}?plan={{ plan.pk }}">← Review enrollment</a>
+<section class="card card-body mt-3 mx-auto" style="max-width:50rem">
+  <h2 class="h4">{{ business.registered_name }} · {{ business.code }}</h2>
+  <div class="border rounded p-3 my-3">
+    <div class="text-body-secondary">First paid term</div>
+    <strong>{{ plan.public_name }} · v{{ plan.version }}</strong>
+    <div class="fs-4 fw-semibold">{{ plan.terms }}</div>
+    <p class="mb-0 mt-2">Access remains inactive until payment is verified. The first {{ plan.get_cycle_display|lower }} term begins on verification; this is not a renewal or upgrade.</p>
+  </div>
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="plan" value="{{ plan.pk }}">
+    {{ form.non_field_errors }}
+    {% if token %}
+      {% for field in form %}{{ field.as_hidden }}{% endfor %}
+      <input type="hidden" name="confirm" value="{{ token }}">
+      <p><strong>Due:</strong> {{ form.cleaned_data.due }}</p><div class="text-break">{{ form.cleaned_data.instructions|linebreaksbr }}</div>
+    {% else %}
+      {% for field in form %}<div class="mb-3">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
+    {% endif %}
+    <button class="btn btn-primary mt-3">{% if token %}Issue initial-payment statement{% else %}Review first payment{% endif %}</button>
+  </form>
+</section>
+{% endblock %}

@@ -52,7 +52,7 @@ class OwnerPlanChanges(TestCase):
         self.assertContains(self.client.get(reverse("core:my_subscription")), self.url)
         item = self.submit()
         self.assertEqual(self.client.post(self.url, self.payload).status_code, 403)
-        data = {"decision": "approve", "reason": "Reviewed"}
+        data = {"decision": "approve", "reason": "Reviewed", "manual_override": "on"}
         self.assertEqual(self.client.post(self.decision, data).status_code, 403)
         self.sub.refresh_from_db()
         self.assertEqual(self.sub.plan, self.old)

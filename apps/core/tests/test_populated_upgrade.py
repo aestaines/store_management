@@ -25,7 +25,7 @@ class PopulatedUpgradeTests(TransactionTestCase):
         plan = executor.migration_plan(before)
         self.assertEqual(
             [(m.app_label, m.name) for m, backwards in plan],
-            [("organization", "0009_personnel_capability_override"), ("organization", "0008_page_access"), ("organization", "0007_job_position_capability"), ("core", "0026_upgrade_statement"), ("core", "0025_subscription_closure"), ("core", "0024_plan_change_request"), ("core", "0023_administrator_capability_grant"), ("core", "0022_administrator_page_grant"), ("core", "0021_page_registry"), ("core", "0020_resource_capability"), ("core", "0019_capability_action"), ("core", "0018_module_resource"), ("core", "0017_menu_item"), ("core", "0016_module_availability_and_sidebar"), ("core", "0015_cashier_approval"), ("core", "0014_branch_role_approval"), ("core", "0013_rich_mail"), ("core", "0012_subscription_presentation"),
+            [("organization", "0009_personnel_capability_override"), ("organization", "0008_page_access"), ("organization", "0007_job_position_capability"), ("core", "0027_initial_subscription_payment"), ("core", "0026_upgrade_statement"), ("core", "0025_subscription_closure"), ("core", "0024_plan_change_request"), ("core", "0023_administrator_capability_grant"), ("core", "0022_administrator_page_grant"), ("core", "0021_page_registry"), ("core", "0020_resource_capability"), ("core", "0019_capability_action"), ("core", "0018_module_resource"), ("core", "0017_menu_item"), ("core", "0016_module_availability_and_sidebar"), ("core", "0015_cashier_approval"), ("core", "0014_branch_role_approval"), ("core", "0013_rich_mail"), ("core", "0012_subscription_presentation"),
              ("core", "0011_chat_media"), ("core", "0010_collaboration"), ("core", "0009_workspace_notifications"), ("core", "0008_application_directory"),
              ("core", "0007_public_plans_requests_and_billing_notices"), ("core", "0006_payment_attachments"), ("core", "0005_subscription_billing"), ("core", "0004_position_role_recommendations"), ("core", "0003_scoped_roles"),
              ("core", "0002_business_subscriptions"), ("core", "0001_initial")],
@@ -118,3 +118,32 @@ class PopulatedUpgradeTests(TransactionTestCase):
             self.assertFalse(preview_actions(**scope))
             self.assertFalse(module_status(business_id=scope["business_id"], key="aes.retail.pos").entitled)
         self.assertEqual(snapshot(), baseline)
+
+    def test_existing_paid_statement_and_active_subscription_survive_initial_payment_migration(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.core.models import BillingStatement, SubscriptionPayment, SubscriptionPlan
+
+        owner = User.objects.create_user(username="migration-owner", email="migration@example.test")
+        business = create_business_entity(owner=owner, code="MIGRATION", registered_name="Migration Market")
+        plan = SubscriptionPlan.objects.create(code="legacy", version=1, price=999, cycle="monthly")
+        now = timezone.now().replace(microsecond=0)
+        sub = BusinessSubscription.objects.create(business=business, plan=plan, starts_at=now,
+                                                 ends_at=now + timedelta(days=30))
+        bill = BillingStatement.objects.create(subscription=sub, plan=plan, amount=plan.price,
+            cycle="monthly", due=timezone.localdate(), previous_end=now, status="paid", renewed_until=sub.ends_at)
+        payment = SubscriptionPayment.objects.create(statement=bill, submitted_by=owner,
+            reviewed_by=owner, reviewed_at=now, reference="LEGACY-123", method="bank", verified_key="bank:LEGACY-123")
+        original = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        try:
+            MigrationExecutor(connection).migrate([("core", "0026_upgrade_statement")])
+        finally:
+            MigrationExecutor(connection).migrate(original)
+        sub.refresh_from_db()
+        bill.refresh_from_db()
+        payment.refresh_from_db()
+        self.assertTrue(sub.is_active)
+        self.assertFalse(sub.initial_payment_pending)
+        self.assertFalse(bill.initial_payment)
+        self.assertEqual(sub.ends_at, now + timedelta(days=30))
+        self.assertEqual((bill.status, bill.renewed_until, payment.verified_key), ("paid", sub.ends_at, "bank:LEGACY-123"))

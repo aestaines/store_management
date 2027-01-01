@@ -76,6 +76,7 @@ class BusinessSubscription(models.Model):
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
+    initial_payment_pending = models.BooleanField(default=False)
     suspended_modules = models.ManyToManyField(RegisteredModule, blank=True, related_name="+")
     compatibility = models.BooleanField(default=False)
     closure = models.CharField(max_length=10, blank=True, default="",
@@ -91,6 +92,10 @@ class BusinessSubscription(models.Model):
             models.CheckConstraint(
                 condition=models.Q(closure="") | models.Q(is_active=False, closure__in=["cancelled", "terminated"]),
                 name="core_closed_subscription_inactive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(initial_payment_pending=False) | models.Q(is_active=False, closure="", ends_at__isnull=True),
+                name="core_initial_subscription_inactive",
             ),
         ]
 
@@ -123,6 +128,7 @@ class BranchRoleAssignment(TimeStampedModel):
 
 
 class BillingStatement(TimeStampedModel):
+    initial_payment = models.BooleanField(default=False)
     upgrade = models.OneToOneField("PlanChangeRequest", null=True, blank=True,
                                    on_delete=models.PROTECT, related_name="adjustment")
     calculation = models.JSONField(default=dict, blank=True)
@@ -140,7 +146,11 @@ class BillingStatement(TimeStampedModel):
 
     class Meta:
         default_permissions = ()
-        constraints = [models.CheckConstraint(condition=models.Q(amount__gt=0), name="core_positive_bill")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="core_positive_bill"),
+            models.CheckConstraint(condition=models.Q(initial_payment=False) | models.Q(upgrade__isnull=True),
+                                   name="core_initial_bill_not_upgrade"),
+        ]
 
 
 class SubscriptionPayment(TimeStampedModel):

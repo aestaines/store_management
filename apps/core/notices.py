@@ -43,6 +43,16 @@ def notify_business(business, module, title, message):
     ])
 
 
+def notify_platform_plan_request(change):
+    business = change.subscription.business
+    BillingNotice.objects.bulk_create([
+        BillingNotice(recipient_id=pk, business=business, platform=True, module="plan_change",
+                      title="Plan change requested",
+                      message=f"{business.registered_name} · {business.code} · Request #{change.pk} · {change.target.public_name} v{change.target.version}"[:500])
+        for pk in User.objects.filter(is_active=True, is_superuser=True).values_list("pk", flat=True)
+    ])
+
+
 def personnel_activated(member):
     notify_business(member.business_entity, "personnel", "Personnel account activated",
                     f"{member.business_entity.registered_name} · {member.user.display_name} completed account setup.")
@@ -52,7 +62,7 @@ def inbox(user):
     rows = BillingNotice.objects.filter(recipient=user, platform=user.is_superuser)
     billing = Q(module="billing", statement__isnull=False)
     if user.is_superuser:
-        return rows.filter(billing)
+        return rows.filter(billing | Q(module="plan_change", statement__isnull=True))
     businesses = business_entities_for_user(user).filter(primary_owner=user)
     allowed = billing & Q(statement__subscription__business__in=businesses)
     for module in MODULES:
@@ -100,6 +110,9 @@ def notify(request, bill):
         for admin in User.objects.filter(is_active=True, is_superuser=True):
             deliver(admin, "Payment needs review", "Check the proof against the receiving account.", True)
         title, text = "Payment proof received", "Verification is pending. Your term has not changed yet."
+    elif bill.status == "paid" and bill.initial_payment:
+        end = timezone.localtime(bill.renewed_until).strftime("%d %b %Y, %H:%M %Z")
+        title, text = "Subscription activated", f"Your first paid subscription term has started and ends on {end}."
     elif bill.status == "paid" and bill.upgrade_id:
         end = timezone.localtime(bill.previous_end).strftime("%d %b %Y, %H:%M %Z")
         title, text = "Upgrade verified", f"Your plan has changed. The current term still ends on {end}."
@@ -135,6 +148,9 @@ def open_notice(request, pk):
     if not notice.read_at:
         notice.read_at = timezone.now()
         notice.save(update_fields=["read_at"])
+    if notice.module == "plan_change" and request.user.is_superuser:
+        from urllib.parse import urlencode
+        return redirect(reverse("core:plan_changes") + "?" + urlencode({"q": notice.business.code}))
     if notice.module in MODULES:
         destination = reverse(MODULES[notice.module][1])
         if notice.module == "personnel":
