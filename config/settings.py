@@ -87,6 +87,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "apps.accounts.otp_assurance_middleware.OTPAssuranceMiddleware",
     "apps.core.module_navigation.ModuleAvailabilityMiddleware",
+    "apps.customers.portal_policy.CustomerPortalBoundaryMiddleware",
     "apps.accounts.personnel_middleware.RestrictedPersonnelMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -234,6 +235,7 @@ ERP_TREASURY_ENABLED = env_bool("ERP_TREASURY_ENABLED", False)
 ERP_OBLIGATIONS_ENABLED = env_bool("ERP_OBLIGATIONS_ENABLED", False)
 ERP_POS_CREDIT_ENABLED = env_bool("ERP_POS_CREDIT_ENABLED", False)
 ERP_STORE_CUSTOMERS_ENABLED = env_bool("ERP_STORE_CUSTOMERS_ENABLED", False)
+ERP_CUSTOMER_PORTAL_ENABLED = env_bool("ERP_CUSTOMER_PORTAL_ENABLED", False)
 ERP_STORE_PURCHASING_ENABLED = env_bool("ERP_STORE_PURCHASING_ENABLED", False)
 ERP_STORE_POS_ENABLED = env_bool("ERP_STORE_POS_ENABLED", False)
 # Explicit tenant opt-in. Invalid IDs must stop startup rather than silently omit a tenant.

@@ -78,6 +78,7 @@
       <ul class="dropdown-menu dropdown-menu-end shadow-sm">
         {% if not request.business_only_personnel %}
         <li><a class="dropdown-item" href="{% url 'accounts:profile' %}"><i class="fa-solid fa-user fa-fw me-2"></i>My profile</a></li>
+        {% if customer_portal_available %}<li><a class="dropdown-item" href="{% url 'customer_portal:home' %}"><i class="fa-solid fa-store fa-fw me-2"></i>Customer portal</a></li>{% endif %}
         {% if restricted_workspace %}
         <li><a class="dropdown-item" href="{% url 'accounts:my_permissions' %}"><i class="fa-solid fa-user-shield fa-fw me-2"></i>My access</a></li>
         {% endif %}

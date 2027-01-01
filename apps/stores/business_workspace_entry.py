@@ -29,6 +29,9 @@ def applies_to(user):
 
 def login_destination(user):
     # Both verified OTP and password-only login use the role-aware destination.
+    from apps.customers.portal_policy import portal_only
+    if portal_only(user):
+        return reverse("customer_portal:home")
     return reverse("stores:business_workspace_home") if applies_to(user) else None
 
 

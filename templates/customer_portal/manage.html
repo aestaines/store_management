@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Customer connections{% endblock %}
+{% block heading %}Customer connections{% endblock %}
+{% block content %}
+<div class="org-workspace">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <a href="{% url 'customers:customer_list' %}" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1"></i>Customers</a>
+    <a href="{% url 'customer_portal:home' %}" class="btn btn-outline-primary">My customer portal</a>
+  </div>
+  <section class="card org-panel mb-3">
+    <div class="org-heading"><div><h2>Business connection invitation</h2><p>Share the code only with customers you want to invite. Connections always require your approval.</p></div>
+    {% if connection_settings.accepting %}<span class="badge text-bg-success">Accepting requests</span>{% else %}<span class="badge text-bg-secondary">Not accepting requests</span>{% endif %}</div>
+    <div class="p-3 pt-0">
+      {% if connection_settings.accepting %}
+      <label class="form-label" for="connection-code">Connection code</label>
+      <div class="input-group mb-3" style="max-width:38rem"><input id="connection-code" class="form-control font-monospace" readonly value="{{ connection_settings.code }}" aria-label="Business connection code"><button class="btn btn-outline-secondary" type="button" id="copy-code">Copy</button></div>
+      <script>document.getElementById('copy-code').addEventListener('click', async function () {const input=document.getElementById('connection-code');input.select();try{await navigator.clipboard.writeText(input.value);this.textContent='Copied';}catch{this.textContent='Select and copy';}});</script>
+      {% endif %}
+      <form method="post" class="d-flex gap-2 flex-wrap" action="{% url 'customer_portal:settings' %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}">
+        {% if connection_settings.accepting %}<button name="operation" value="rotate" class="btn btn-outline-secondary">Rotate code</button><button name="operation" value="disable" class="btn btn-outline-danger">Stop new requests</button>{% else %}<button name="operation" value="enable" class="btn btn-primary">Enable customer connections</button>{% endif %}
+      </form>
+    </div>
+  </section>
+  <section class="card org-panel">
+    <div class="org-heading"><h2>Customer connection requests <span class="org-count">{{ rows.paginator.count }}</span></h2></div>
+    <form class="org-toolbar" method="get"><select class="form-select" name="status" aria-label="Status"><option value="">All statuses</option>{% for value,label in statuses %}<option value="{{ value }}" {% if value == status %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><button class="btn btn-primary">Apply filters</button></form>
+    <div class="table-responsive"><table class="table org-table align-middle mb-0">
+      <thead><tr><th>Requested name</th><th>Account</th><th>Customer record</th><th>Status</th><th>Action</th></tr></thead><tbody>
+      {% for row in rows %}<tr><td>{{ row.requested_name }}</td><td>{{ row.profile.user.username }}</td><td>{{ row.customer.name|default:"Not linked" }}</td><td><span class="badge {% if row.status == 'approved' %}text-bg-success{% elif row.status == 'pending' %}text-bg-warning{% else %}text-bg-secondary{% endif %}">{{ row.get_status_display }}</span></td><td><a class="btn btn-sm btn-outline-primary" href="{% url 'customer_portal:detail' row.pk %}">Review</a></td></tr>
+      {% empty %}<tr><td colspan="5" class="text-center py-4 text-body-secondary">No customer connections match the filter.</td></tr>{% endfor %}
+    </tbody></table></div>
+    <div class="p-3 d-flex gap-2 align-items-center">{% if rows.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?status={{ status }}&amp;page={{ rows.previous_page_number }}">Previous</a>{% endif %}<small>Page {{ rows.number }} of {{ rows.paginator.num_pages }}</small>{% if rows.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?status={{ status }}&amp;page={{ rows.next_page_number }}">Next</a>{% endif %}</div>
+  </section>
+</div>
+{% endblock %}

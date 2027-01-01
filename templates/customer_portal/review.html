@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Review customer connection{% endblock %}
+{% block heading %}Review customer connection{% endblock %}
+{% block content %}
+<div class="org-workspace">
+  <a href="{% url 'customer_portal:manage' %}" class="btn btn-outline-secondary mb-3"><i class="fa-solid fa-arrow-left me-1"></i>Customer connections</a>
+  <section class="card org-panel mb-3">
+    <div class="org-heading"><div><h2>{{ row.requested_name }}</h2><p>Account: {{ row.profile.user.username }} · {{ row.profile.user.email }}</p></div><span class="badge {% if row.status == 'approved' %}text-bg-success{% elif row.status == 'pending' %}text-bg-warning{% else %}text-bg-secondary{% endif %}">{{ row.get_status_display }}</span></div>
+    <div class="p-3 pt-0">
+      {% if row.customer %}<p>Linked customer: <strong>{{ row.customer.name }}</strong></p>{% endif %}
+      {% if row.status == 'pending' %}
+      <h3 class="h6">Link an existing customer</h3>
+      <p class="small text-body-secondary">Confirm the customer's identity before linking. Matching account names or email addresses alone does not prove ownership.</p>
+      <form method="get" class="d-flex gap-2 mb-3"><input name="q" class="form-control" placeholder="Search customer name, phone or email" value="{{ q }}" maxlength="100" aria-label="Find existing customer"><button class="btn btn-outline-primary">Search</button></form>
+      <form method="post" action="{% url 'customer_portal:decide' row.pk %}" class="d-grid gap-2 mb-4">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}">
+        <label>Select existing customer (up to 50 results)<select class="form-select" name="customer" required><option value="">Choose customer</option>{% for customer in customers %}<option value="{{ customer.pk }}">{{ customer.name }} · {{ customer.phone|default:"No phone" }} · #{{ customer.pk }}</option>{% endfor %}</select></label>
+        <button class="btn btn-primary" name="decision" value="link">Approve and link customer</button>
+      </form>
+      <div class="border-top pt-3"><h3 class="h6">New customer or reject request</h3>
+        <p class="small text-body-secondary">Create a new record only if this buyer is not already registered.</p>
+        <form method="post" action="{% url 'customer_portal:decide' row.pk %}" class="d-flex flex-wrap gap-2">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><button class="btn btn-outline-primary" name="decision" value="create">Approve and create customer</button><button class="btn btn-outline-danger" name="decision" value="reject">Reject request</button></form>
+      </div>
+      {% elif row.status == 'approved' or row.status == 'suspended' %}
+      <form method="post" action="{% url 'customer_portal:decide' row.pk %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}">{% if row.status == 'approved' %}<button class="btn btn-outline-danger" name="decision" value="suspend">Suspend connection</button>{% else %}<button class="btn btn-outline-primary" name="decision" value="resume">Resume connection</button>{% endif %}</form>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

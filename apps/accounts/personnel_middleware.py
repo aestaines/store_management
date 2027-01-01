@@ -33,6 +33,10 @@ class RestrictedPersonnelMiddleware:
         from .operational_access import ROUTES, resolve
 
         name = request.resolver_match.view_name
+        from apps.customers.portal_policy import enabled as portal_enabled, BUYER_ROUTES
+        if portal_enabled() and name in BUYER_ROUTES:
+            validated_business_personnel_membership(request.user)
+            return None
         from apps.stores.business_workspace_entry import enabled, ENTRY_ROUTES
         if enabled() and name == "core:notifications" and request.GET.get("actions") == "1":
             validated_personnel_membership(request.user)

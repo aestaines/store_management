@@ -28,6 +28,9 @@ def directory(request, scope, route, pk):
 
     rows = Customer.objects.filter(business_entity_id=scope.business_id)
     if route == "customers:customer_list":
+        from .portal_policy import owner_allowed
+        toolbar = ([{"url": "customer_portal:manage", "icon": "fa-users", "label": "Customer connections"}]
+                   if owner_allowed(request.user, scope) else [])
         rows = apply_search(rows, request.GET.get("q"), ["name", "phone", "email"])
         status = request.GET.get("status")
         if status in ("active", "inactive"):
@@ -36,7 +39,7 @@ def directory(request, scope, route, pk):
             request, rows.order_by("name", "pk"), title="Customers", icon="fa-address-book",
             subtitle="Shared across branches of this business", search_placeholder="Search name, phone or email",
             create_url=reverse("customers:customer_create") if can(policy.CREATE) else None,
-            create_label="Add customer", per_page=25,
+            create_label="Add customer", per_page=25, toolbar=toolbar,
             filters=[choice_filter(request, "status", "Any status", [("active", "Active"), ("inactive", "Inactive")])],
             columns=[Column("Name", "name", "link", link="customers:customer_detail"),
                      Column("Phone", "phone"), Column("Email", "email"),
@@ -56,6 +59,11 @@ def directory(request, scope, route, pk):
     ctx = dict(customer=obj, revision=scope.revision, version=version)
     if route == "customers:customer_detail":
         ctx.update(edit=can(policy.UPDATE), toggle=can(policy.STATUS), blocked=reason(obj))
+        from .portal_policy import owner_allowed
+        from .models import CustomerRelationship
+        if owner_allowed(request.user, scope):
+            ctx["portal_connection"] = CustomerRelationship.objects.filter(
+                customer=obj, business_id=scope.business_id).first()
         return render(request, "customers/workspace.html", ctx)
     if route == "customers:customer_toggle":
         if set(request.POST) - META:

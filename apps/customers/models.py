@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -73,3 +75,44 @@ class Customer(TimeStampedModel):
 
     def __str__(self):
         return self.name
+
+
+class CustomerPortalProfile(TimeStampedModel):
+    """External buyer identity; never a tenant employment or administration grant."""
+    user = models.OneToOneField("accounts.User", on_delete=models.PROTECT, related_name="customer_portal_profile")
+    portal_only = models.BooleanField(default=False, editable=False)
+
+
+class CustomerConnectionSettings(TimeStampedModel):
+    """Explicit, revocable invitation to apply to one business."""
+    business = models.OneToOneField("stores.BusinessEntity", on_delete=models.PROTECT, related_name="customer_connections")
+    code = models.UUIDField(default=uuid4, unique=True, editable=False)
+    accepting = models.BooleanField(default=False)
+
+
+class CustomerRelationship(TimeStampedModel):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending approval"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        SUSPENDED = "suspended", "Suspended"
+
+    profile = models.ForeignKey(CustomerPortalProfile, on_delete=models.PROTECT, related_name="relationships")
+    business = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT, related_name="customer_relationships")
+    customer = models.OneToOneField(Customer, on_delete=models.PROTECT, null=True, blank=True, related_name="portal_relationship")
+    requested_name = models.CharField(max_length=150)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    reviewed_by = models.ForeignKey("accounts.User", null=True, on_delete=models.PROTECT, related_name="+")
+    reviewed_at = models.DateTimeField(null=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["profile", "business"], name="customer_portal_business_unique"),
+            models.CheckConstraint(condition=(
+                models.Q(status="pending", customer__isnull=True, reviewed_by__isnull=True, reviewed_at__isnull=True) |
+                models.Q(status="rejected", customer__isnull=True, reviewed_by__isnull=False, reviewed_at__isnull=False) |
+                models.Q(status__in=["approved", "suspended"], customer__isnull=False,
+                         reviewed_by__isnull=False, reviewed_at__isnull=False)
+            ), name="customer_portal_review_state"),
+        ]

@@ -34,6 +34,8 @@ def app_context(request):
         from apps.stores.selectors import get_active_store
 
         ctx["restricted_workspace"] = cache(lambda: is_restricted_personnel(user))
+        from apps.customers.portal_policy import buyer_allowed
+        ctx["customer_portal_available"] = buyer_allowed(user)
 
         match = getattr(request, "resolver_match", None)
         current = ""

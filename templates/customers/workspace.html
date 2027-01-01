@@ -45,6 +45,7 @@
   <dt class="col-md-3">Standing discount</dt><dd class="col-md-9">{{ customer.discount_percent }}%</dd>
   <dt class="col-md-3">Loyalty points</dt><dd class="col-md-9">{{ customer.loyalty_points }}</dd>
   <dt class="col-md-3">Notes</dt><dd class="col-md-9">{{ customer.notes|default:"—" }}</dd>
+  {% if portal_connection %}<dt class="col-md-3">Customer portal</dt><dd class="col-md-9"><a href="{% url 'customer_portal:detail' portal_connection.pk %}">{{ portal_connection.get_status_display }}</a></dd>{% endif %}
 </dl>
 <div class="d-flex gap-2 flex-wrap">
   {% if edit %}<a class="btn btn-primary" href="{% url 'customers:customer_edit' customer.pk %}">Edit customer</a>{% endif %}
