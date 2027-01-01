@@ -269,6 +269,63 @@ class StoreSalesTests(TestCase):
             response = self.client.get(detail)
         self.assertContains(response, "No status changes available")
 
+    def test_invoice_effective_status_matches_pos_and_keeps_lifecycle(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.sales.invoice_allocation import readiness
+        from apps.sales.models import InvoiceSeries, SaleInvoice
+        from apps.stores.models import POSTerminal
+
+        row, detail = self.invoice_review_fixture()
+        terminal = POSTerminal.objects.create(store=self.branch, code="EX", name="Expiry desk")
+        today = timezone.localdate()
+        yesterday = today - timedelta(days=1)
+        tomorrow = today + timedelta(days=1)
+        index = reverse("sales:invoice_series_list")
+        response = self.client.get(detail)
+        activation = reverse("sales:invoice_series_action", args=[row.pk, "activate"])
+        self.assertEqual(self.client.post(activation, dict(
+            workspace_revision=response.context["revision"], version=response.context["version"])).status_code, 302)
+        row.refresh_from_db()
+        self.assertEqual(row.status, "active")
+        original_cursor = row.next_number
+        approval = row.regulatory_approval
+        with self.settings(ERP_INVOICE_BUSINESS_IDS={self.business.pk}):
+            for series_end, approval_end, series_start, approval_start, active, expected, reason in (
+                (today, today, today, today, True, "active", ""),
+                (yesterday, today, None, None, True, "expired", "series has expired"),
+                (today, yesterday, None, None, True, "expired", "approval has expired"),
+                (None, None, tomorrow, None, True, "upcoming", "not yet effective"),
+                (None, None, None, tomorrow, True, "upcoming", "not yet effective"),
+                (None, None, None, None, False, "unavailable", "not verified and active"),
+            ):
+                with self.subTest(expected=expected, reason=reason):
+                    InvoiceSeries.objects.filter(pk=row.pk).update(
+                        effective_until=series_end, effective_from=series_start)
+                    type(approval).objects.filter(pk=approval.pk).update(
+                        valid_until=approval_end, valid_from=approval_start, is_active=active)
+                    message = readiness(self.branch, terminal)
+                    if reason:
+                        self.assertIn(reason, message)
+                    else:
+                        self.assertEqual(message, "")
+                    review = self.client.get(detail)
+                    self.assertEqual(review.context["series"].effective_status, expected)
+                    self.assertContains(review, expected.capitalize())
+                    if reason:
+                        self.assertContains(review, reason)
+                        self.assertNotContains(self.client.get(index, {"status": "active"}), detail)
+                    if expected == "expired":
+                        self.assertContains(review, "Renewal required")
+                    self.assertContains(self.client.get(index, {"status": expected}), detail)
+                    row.refresh_from_db()
+                    self.assertEqual((row.status, row.next_number), ("active", original_cursor))
+            self.assertFalse(SaleInvoice.objects.exists())
+        # Recorded closure takes precedence over calendar status.
+        InvoiceSeries.objects.filter(pk=row.pk).update(status="closed", effective_until=yesterday)
+        self.assertEqual(self.client.get(detail).context["series"].effective_status, "closed")
+        self.assertNotContains(self.client.get(index, {"status": "expired"}), detail)
+
     def test_invoice_review_denies_wrong_scope_expired_approval_and_staff(self):
         from datetime import timedelta
         from django.utils import timezone

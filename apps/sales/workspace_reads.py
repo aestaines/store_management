@@ -179,10 +179,11 @@ def sales_page(request, workspace, route, wide, pk=None):
 
     if route == "sales:invoice_series_list":
         from .workspace_invoice import access_status, can_create, scoped_series, DETAIL
+        from .invoice_status import DISPLAY_CHOICES, with_effective_status
         allocation = business in settings.ERP_INVOICE_BUSINESS_IDS
         subtitle = ("POS invoice numbering is on for this business." if allocation else
                     "POS invoice numbering is off. Checkout issues receipts without using invoice numbers.")
-        rows = scoped_series(workspace).annotate(pos_document=Case(
+        rows = with_effective_status(scoped_series(workspace)).annotate(pos_document=Case(
             When(document_type="sales_invoice", then=Value("Sales invoice")),
             default=Value("Not used by POS"), output_field=CharField(),
         ))
@@ -191,16 +192,18 @@ def sales_page(request, workspace, route, wide, pk=None):
             _, subtitle = access_status(request.user, workspace)
         if q:
             rows = rows.filter(Q(prefix__icontains=q) | Q(document_type__icontains=q))
-        filters = [choice_filter(request, "status", "All statuses", InvoiceSeries.Status.choices),
+        filters = [choice_filter(request, "status", "All statuses", DISPLAY_CHOICES),
                    choice_filter(request, "scope", "All scopes", InvoiceSeries.Scope.choices)]
         rows = related_filter(request, rows, filters, "terminal", "All terminals", "terminal")
-        for key in ("status", "scope"):
-            if request.GET.get(key):
-                rows = rows.filter(**{key: request.GET[key]})
+        if request.GET.get("status"):
+            rows = rows.filter(effective_status=request.GET["status"])
+        if request.GET.get("scope"):
+            rows = rows.filter(scope=request.GET["scope"])
         return listing(rows.select_related("terminal"), "Invoice series", [
             Column("Scope", "get_scope_display"), Column("Document", "document_type"), Column("POS usage", "pos_document"),
             Column("Terminal", "terminal.name"), Column("Prefix", "prefix"), Column("Start", "number_start"), Column("End", "number_end"),
-            Column("Next", "next_number"), Column("Remaining", "numbers_left"), Column("Status", "get_status_display", "status_label"),
+            Column("Next", "next_number"), Column("Remaining", "numbers_left"), Column("Valid until", "valid_through", "date"),
+            Column("Status", "effective_status", "status"),
         ], search="Search document type or prefix",
            detail=DETAIL if manager else None,
            create_url=reverse("sales:invoice_series_create") if manager else None,

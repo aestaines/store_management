@@ -9,6 +9,7 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.core.decorators import access_required
 from apps.stores.models import Store,RegulatoryApproval
 from .models import InvoiceSeries
+from .invoice_status import DISPLAY_CHOICES, with_effective_status, blocking_reason
 from .invoice_series_forms import InvoiceSeriesForm
 from . import invoice_series_services
 
@@ -62,15 +63,15 @@ def invoice_series_terminal_options(request):
 
 @access_required("accounts.manage_invoice_series")
 def invoice_series_list(request):
-    qs=_series_queryset_for(request.user); status=request.GET.get("status","").strip(); scope=request.GET.get("scope","").strip()
-    if status in InvoiceSeries.Status.values:qs=qs.filter(status=status)
+    qs=with_effective_status(_series_queryset_for(request.user)); status=request.GET.get("status","").strip(); scope=request.GET.get("scope","").strip()
+    if status in dict(DISPLAY_CHOICES):qs=qs.filter(effective_status=status)
     if scope in InvoiceSeries.Scope.values:qs=qs.filter(scope=scope)
-    return render(request,"sales/invoice_series_list.html",{"series_rows":[(x,_metrics(x)) for x in qs],"selected_status":status,"selected_scope":scope})
+    return render(request,"sales/invoice_series_list.html",{"series_rows":[(x,_metrics(x)) for x in qs],"selected_status":status,"selected_scope":scope,"status_choices":DISPLAY_CHOICES})
 
 @access_required("accounts.manage_invoice_series")
 def invoice_series_detail(request,pk):
-    obj=get_object_or_404(_series_queryset_for(request.user),pk=pk)
-    return render(request,"sales/invoice_series_detail.html",{"series":obj,"metrics":_metrics(obj)})
+    obj=get_object_or_404(with_effective_status(_series_queryset_for(request.user)),pk=pk)
+    return render(request,"sales/invoice_series_detail.html",{"series":obj,"metrics":_metrics(obj),"blocking_reason":blocking_reason(obj) if obj.status == "active" else ""})
 
 @access_required("accounts.manage_invoice_series")
 def invoice_series_create(request):

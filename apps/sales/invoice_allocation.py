@@ -1,10 +1,10 @@
 """Allocate only inside checkout's transaction, after locking the taxpayer."""
 from django.core.exceptions import ValidationError
 from django.db.models import Q
-from django.utils import timezone
 
 from apps.stores.models import BusinessEntity, RegulatoryApproval, Store
 from .models import InvoiceSeries, SaleInvoice
+from .invoice_status import blocking_reason
 
 
 class AllocationError(Exception):
@@ -47,10 +47,9 @@ def _validated(issuer, sale, *, lock):
     approvals = RegulatoryApproval.objects.select_for_update() if lock else RegulatoryApproval.objects
     approval = approvals.get(pk=series.regulatory_approval_id)
     series.regulatory_approval = approval
-    today = timezone.localdate()
-    if ((series.effective_from and today < series.effective_from)
-            or (series.effective_until and today > series.effective_until)):
-        raise AllocationError("The invoice series is outside its effective dates.")
+    reason = blocking_reason(series)
+    if reason:
+        raise AllocationError(reason)
     if (approval.scope == "taxpayer" and (approval.store_id or approval.terminal_id)
             or approval.scope == "branch" and approval.terminal_id
             or approval.scope == "terminal" and approval.store_id != sale.store_id):

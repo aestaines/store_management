@@ -12,7 +12,7 @@ STATUS_COLORS = {
     **dict.fromkeys(("pending", "pending_approval", "partial", "partially_received", "partially_returned", "short_closed",
                      "low_stock", "due_today", "awaiting_cash_payout", "unpaid", "requested", "awaiting_approval"), "warning"),
     **dict.fromkeys(("cancelled", "canceled", "rejected", "returned", "expired", "voided", "revoked",
-                     "overdue", "out_of_stock", "discrepancy", "failed", "suspended"), "danger"),
+                     "overdue", "out_of_stock", "discrepancy", "failed", "suspended", "unavailable"), "danger"),
     **dict.fromkeys(("in_transit", "open", "upcoming", "scheduled", "submitted", "processing"), "info"),
 }
 STATUS_ICONS = {

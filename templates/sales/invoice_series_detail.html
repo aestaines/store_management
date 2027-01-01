@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block title %}Invoice Series #{{ series.pk }}{% endblock %}{% block heading %}{{ series.document_type }} · {{ series.get_scope_display }}{% endblock %}
+{% extends "base.html" %}{% load ui %}{% block title %}Invoice Series #{{ series.pk }}{% endblock %}{% block heading %}{{ series.document_type }} · {{ series.get_scope_display }}{% endblock %}
 {% block content %}
 <div class="mb-3">
   <a
@@ -15,12 +15,10 @@
         {{ series.business_entity.registered_name }}{% if series.store %} · {{ series.store.name }}{% endif %}{% if series.terminal %} · {{ series.terminal.name }}{% endif %}
       </div>
     </div>
-    <span
-      class="badge fs-6 text-bg-{% if series.status == 'active' %}success{% elif series.status == 'draft' %}secondary{% elif series.status == 'suspended' or series.status == 'exhausted' %}warning{% else %}dark{% endif %}"
-      >{{ series.get_status_display }}</span
-    >
+    {% status_badge series.effective_status|capfirst series.effective_status %}
   </div>
 </div>
+{% if blocking_reason %}<div class="alert alert-warning">{{ blocking_reason }} Recorded lifecycle: {{ series.get_status_display }}.</div>{% endif %}
 <div class="alert alert-info">
   <strong>Configuration stage only.</strong> No official invoice number is
   allocated here. POS continues to use its existing internal sale reference.

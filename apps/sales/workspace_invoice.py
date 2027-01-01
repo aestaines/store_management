@@ -5,16 +5,18 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import F, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.cache import add_never_cache_headers
+from django.utils import timezone
 
 from apps.core.operational_workspace import require_operational_workspace
 from apps.core.route_action_registry import action_for_route
 from apps.core.runtime_authorization import authorized_runtime_transaction
-from apps.core.store_sales import synchronized
+from apps.core.store_sales import synchronized, visible
 from apps.stores.business_workspace_session import current_workspace
 from apps.stores.models import BusinessEntity, POSTerminal, RegulatoryApproval, Store
 from .invoice_series_forms import InvoiceSeriesForm
 from .invoice_series_services import _activate, _save_draft, _transition
 from .models import InvoiceSeries
+from .invoice_status import blocking_reason, with_effective_status
 
 LIST = "sales:invoice_series_list"
 CREATE = "sales:invoice_series_create"
@@ -158,6 +160,9 @@ def review(request, route, pk, action=None):
             get_object_or_404(BusinessEntity.objects.select_for_update(), pk=workspace.business_id,
                               primary_owner=request.user, is_active=True)
             rows = rows.select_for_update()
+        today = timezone.localdate()
+        if not change:
+            rows = with_effective_status(rows, today=today)
         series = get_object_or_404(rows.select_related("regulatory_approval"), pk=pk)
         approval = series.regulatory_approval
         version = f"{series.updated_at.isoformat()}|{approval.updated_at.isoformat()}"
@@ -181,11 +186,15 @@ def review(request, route, pk, action=None):
                 messages.success(request, "Invoice series updated. No invoice numbers were issued.")
             return redirect(DETAIL, pk=pk)
 
+        # Evaluate dates for display without changing the persisted lifecycle.
+        reason = blocking_reason(series, today=today) if series.status == "active" else ""
         terminals = POSTerminal.objects.filter(store_id=workspace.branch_id, is_active=True)
         if series.terminal_id:
             terminals = terminals.filter(pk=series.terminal_id)
         response = render(request, "sales/workspace_invoice_review.html", {
             "series": series, "approval": approval, "actions": actions, "version": version,
+            "blocking_reason": reason, "today": today,
+            "approvals_visible": visible(request.user, workspace, "sales:approvals"),
             "revision": workspace.revision, "terminals": terminals.order_by("code"),
             "allocation_enabled": workspace.business_id in settings.ERP_INVOICE_BUSINESS_IDS,
             "branch": Store.objects.get(pk=workspace.branch_id, business_entity_id=workspace.business_id),
