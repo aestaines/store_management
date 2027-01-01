@@ -39,7 +39,7 @@ class Command(BaseCommand):
                 changes = synchronize(dry_run=not apply)
                 if options["menus"]:
                     from apps.core.menu_registry import sync_menus
-                    additions, extras = sync_menus(dry_run=not apply)
+                    additions, extras, reassignments = sync_menus(dry_run=not apply)
                 if options["pages"]:
                     if not apply:
                         call_command("sync_page_registry", prospective_modules=True, stdout=self.stdout)
@@ -54,6 +54,9 @@ class Command(BaseCommand):
         if options["menus"]:
             for code in additions:
                 self.stdout.write(f"create menu {code}")
+            for code, previous, target in reassignments:
+                self.stdout.write(f"reassign menu {code}: {previous} -> {target}")
             for code in extras:
                 self.stdout.write(f"Unmanaged menu retained: {code}")
             self.stdout.write(f"{mode} {len(additions)} menu addition(s)")
+            self.stdout.write(f"{mode} {len(reassignments)} menu reassignment(s)")

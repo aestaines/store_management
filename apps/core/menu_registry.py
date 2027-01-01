@@ -6,6 +6,19 @@ from .module_navigation import module_key
 from .navigation import NAVIGATION
 
 
+# Persisted menu identities must not depend on a runtime feature flag.
+# Held sales used to be registered against POS before its reviewed Sales page
+# was enabled. Recognize only that exact, previously supported transition.
+STABLE_MENU_MODULES = {"sales:hold_list": "aes.retail.sales"}
+LEGACY_MODULE_TRANSITIONS = {
+    ("page-sales-hold_list", "sales:hold_list", "aes.retail.pos", "aes.retail.sales"),
+}
+
+
+def registered_module_key(route):
+    return STABLE_MENU_MODULES.get(route) or module_key(route)
+
+
 def definitions():
     for order, entry in enumerate(NAVIGATION, 1):
         parent = None
@@ -24,7 +37,7 @@ def definitions():
             yield parent, MenuItem(
                 code=item.get("menu_code", "page-" + route.replace(":", "-")),
                 name=item["label"], icon=item["icon"], menu_type=MenuItem.Kind.PAGE,
-                route_name=route, module_id=module_key(route), sort_order=index if parent else order,
+                route_name=route, module_id=registered_module_key(route), sort_order=index if parent else order,
             )
 
 
@@ -41,6 +54,7 @@ def sync_menus(*, dry_run):
 
     expected = set()
     additions = []
+    reassignments = []
     for parent, item in definitions():
         code = item.code
         if code in expected:
@@ -53,10 +67,16 @@ def sync_menus(*, dry_run):
             owners.add(code)
         existing = rows.get(code)
         if existing:
-            if (existing.menu_type, existing.route_name, existing.module_id) != (
-                item.menu_type, item.route_name, item.module_id
-            ):
+            if (existing.menu_type, existing.route_name) != (item.menu_type, item.route_name):
                 raise ValueError(f"Conflicting menu identity: {code}. Review before synchronizing.")
+            if existing.module_id != item.module_id:
+                transition = (code, item.route_name, existing.module_id, item.module_id)
+                if (item.menu_type != MenuItem.Kind.PAGE or transition not in LEGACY_MODULE_TRANSITIONS):
+                    raise ValueError(f"Conflicting menu identity: {code}. Review before synchronizing.")
+                reassignments.append((code, existing.module_id, item.module_id))
+                if not dry_run:
+                    existing.module_id = item.module_id
+                    existing.save(update_fields=["module", "updated_at"])
             continue  # Preserve administrator labels, placement, visibility and ordering.
         # Preview can reference modules and groups that have yet to be inserted.
         if dry_run:
@@ -67,4 +87,4 @@ def sync_menus(*, dry_run):
             item.save()
         rows[code] = item
         additions.append(code)
-    return additions, sorted(rows.keys() - expected)
+    return additions, sorted(rows.keys() - expected), reassignments
