@@ -139,13 +139,20 @@ def search_customers(request, scope):
     query = request.GET.get("q", "").strip()
     if not 2 <= len(query) <= 80:
         return JsonResponse({"results": []})
-    rows = Customer.objects.filter(
+    rows = list(Customer.objects.filter(
         Q(name__icontains=query) | Q(phone__icontains=query),
         business_entity_id=scope.business_id, is_active=True,
-    ).only("name", "phone", "discount_percent").order_by("name", "pk")[:10]
+    ).only("name", "phone", "discount_percent").order_by("name", "pk")[:10])
+    # Never expose debt or credit hints to staff without the credit-sale grant.
+    terms = None
+    if (settings.ERP_CUSTOMER_CREDIT_POLICY_ENABLED and credit_ready(scope)
+            and permitted(request.user, scope, (OPEN, CHECKOUT, SELECT_CUSTOMER, CREDIT))):
+        from apps.customers.credit import search_terms
+        terms = search_terms(rows, request.pos_store)
     return JsonResponse({"results": [
         {"id": row.pk, "name": row.name, "phone": "••••" + row.phone[-4:] if len(row.phone) > 4 else "",
-         "discount": str(row.discount_percent)} for row in rows
+         "discount": str(row.discount_percent),
+         **({"credit_max_due": terms.get(row.pk)} if terms is not None else {})} for row in rows
     ]})
 
 

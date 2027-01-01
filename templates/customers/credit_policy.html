@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Credit account · {{ customer.name }}{% endblock %}
+{% block heading %}Customer credit account{% endblock %}
+{% block content %}
+<div class="org-workspace">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+    <a class="btn btn-outline-secondary" href="{% url 'customers:customer_detail' customer.pk %}"><i class="fa-solid fa-arrow-left me-1"></i>Customer profile</a>
+    <a class="btn btn-outline-primary" href="{% url 'obligations:receivables' %}?q={{ customer.name|urlencode }}">Accounts receivable</a>
+  </div>
+  <div class="card org-panel mb-3">
+    <div class="org-heading"><div><h2>{{ customer.name }}</h2><p>Credit exposure across all branches of this business</p></div>
+      <span class="badge text-bg-{{ status_color }}">{{ status }}</span>
+    </div>
+    {% if error %}<div class="alert alert-warning mx-3">{{ error }}</div>{% endif %}
+    {% if totals %}
+    <div class="row g-3 p-3 pt-0">
+      <div class="col-sm-4"><div class="card card-body"><small class="text-body-secondary">Outstanding receivables</small><strong class="fs-4">{{ currency }}{{ totals.outstanding|floatformat:"2g" }}</strong></div></div>
+      <div class="col-sm-4"><div class="card card-body"><small class="text-body-secondary">Overdue balance</small><strong class="fs-4 {% if totals.overdue > 0 %}text-danger{% endif %}">{{ currency }}{{ totals.overdue|floatformat:"2g" }}</strong></div></div>
+      <div class="col-sm-4"><div class="card card-body"><small class="text-body-secondary">Available credit</small><strong class="fs-4 {% if available > 0 %}text-success{% else %}text-body-secondary{% endif %}">{{ currency }}{{ available|floatformat:"2g" }}</strong></div></div>
+    </div>{% endif %}
+  </div>
+  <section class="card org-panel">
+    <div class="org-heading"><div><h2>Credit policy</h2><p>Owner approval is required. Existing invoices and repayments remain unchanged.</p></div></div>
+    <form method="post" class="p-3 pt-0">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
+      {{ form.non_field_errors }}
+      <div class="row g-3">
+        {% for field in form %}
+          <div class="col-md-6">
+            {% if field.field.widget.input_type == 'checkbox' %}<div class="form-check">{{ field }} <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
+            {% else %}<label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.name == 'credit_limit' %} ({{ currency }}){% endif %}</label>{{ field }}{% endif %}
+            {{ field.errors }}
+          </div>
+        {% endfor %}
+      </div>
+      <div class="mt-4 d-flex gap-2"><button class="btn btn-primary">Save credit policy</button><a class="btn btn-outline-secondary" href="{% url 'customers:customer_detail' customer.pk %}">Cancel</a></div>
+    </form>
+  </section>
+</div>
+{% endblock %}

@@ -312,6 +312,7 @@ def pos(request):
         config["canCheckout"] = request.pos_checkout
         config["canCredit"] = request.pos_can_credit
         config["creditToday"] = timezone.localdate().isoformat()
+        config["creditPolicyRequired"] = settings.ERP_CUSTOMER_CREDIT_POLICY_ENABLED
         config["canCancelKiosk"] = request.pos_checkout and request.pos_can_discard
         config["canViewHolds"] = request.pos_view_holds
     if hasattr(request, "operational_access"):

@@ -1160,6 +1160,11 @@ class StorePosTests(TestCase):
         due = (timezone.localdate() + timedelta(days=7)).isoformat()
         data = dict(self.data, customer_id=customer.pk, payments=[], credit_due_on=due)
         self.assertEqual(self.post("checkout", data).status_code, 403)
+        search_url = reverse("customers:api_search") + "?q=Credit"
+        with override_settings(ERP_CUSTOMER_CREDIT_POLICY_ENABLED=True):
+            rows = self.client.get(search_url, **self.headers).json()["results"]
+            self.assertEqual([row["id"] for row in rows], [customer.pk])
+            self.assertNotIn("credit_max_due", rows[0])
         self.allow("credit_sale")
         self.assertTrue(self.client.get(self.pos).context["config"]["canCredit"])
         with override_settings(ERP_POS_CREDIT_ENABLED=False):
@@ -1176,8 +1181,32 @@ class StorePosTests(TestCase):
         self.assertEqual(self.post("checkout", normal).status_code, 400)
         self.assertFalse(Sale.objects.exists())
         self.assertFalse(Receivable.objects.exists())
+        # Opt-in customer credit policy is checked at actual checkout, not client totals.
+        from apps.customers.models import CustomerCreditPolicy
+        with override_settings(ERP_CUSTOMER_CREDIT_POLICY_ENABLED=True):
+            rows = self.client.get(search_url, **self.headers).json()["results"]
+            self.assertIsNone(rows[0]["credit_max_due"])
+            rejected = self.post("checkout", data)
+            self.assertEqual(rejected.status_code, 400)
+            self.assertIn("Customer credit is not enabled", rejected.json()["error"])
+            policy = CustomerCreditPolicy.objects.create(customer=customer, credit_enabled=True,
+                credit_limit=Decimal("0.01"), payment_terms_days=15, currency_symbol=self.branch.currency_symbol,
+                updated_by=self.owner)
+            self.assertEqual(self.post("checkout", data).status_code, 400)
+            policy.credit_limit, policy.payment_terms_days = Decimal("100000"), 1
+            policy.save()
+            self.assertEqual(self.post("checkout", data).status_code, 400)
+            policy.payment_terms_days = 15
+            policy.save()
+            rows = self.client.get(search_url, **self.headers).json()["results"]
+            self.assertEqual(rows[0]["credit_max_due"], (timezone.localdate() + timedelta(days=15)).isoformat())
+            self.assertEqual(set(rows[0]), {"id", "name", "phone", "discount", "credit_max_due"})
+            # The same key is safe after rejected attempts; no stock or debt posted.
+            self.assertFalse(Sale.objects.exists())
+            self.assertFalse(Receivable.objects.exists())
         for duplicate in (False, True):
-            response = self.post("checkout", data)
+            with override_settings(ERP_CUSTOMER_CREDIT_POLICY_ENABLED=True):
+                response = self.post("checkout", data)
             self.assertEqual(response.status_code, 200, response.content[:300])
             self.assertEqual(response.json()["duplicate"], duplicate)
             self.assertEqual(response.json()["credit_due_on"], due)

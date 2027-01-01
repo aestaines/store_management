@@ -728,6 +728,11 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
     if credit_due_on is not None:
         if totals["total"] <= 0:
             raise SaleError("A credit sale must have a positive total.")
+        from apps.customers.credit import check_sale, CreditError
+        try:
+            check_sale(customer, store, totals["total"], credit_due_on)
+        except CreditError as exc:
+            raise SaleError(str(exc)) from exc
         rows, tendered, change = [], Decimal("0.00"), Decimal("0.00")
     else:
         rows, tendered, change = settle_payments(totals["total"], payments)

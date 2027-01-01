@@ -56,3 +56,36 @@ account menu. A customer-only account lands directly in the customer portal.
 This milestone does not permit shopping yet; do not use it as a public
 customer registration system. The next phase establishes customer credit
 classification and policy, followed by published discovery and sales orders.
+
+## Phase 2 — owner-managed customer credit
+
+Enable `ERP_CUSTOMER_CREDIT_POLICY_ENABLED=true` in the local development
+environment after migrating. Keep the reviewed Customers, Treasury, Financial
+Obligations and POS credit pilot enabled. This flag is independent of portal
+connection approval. Existing credit sales and verified external receivables
+are preserved. New POS credit sales require an enabled customer policy, a
+positive credit limit, same currency, a due date within the maximum agreed
+days, and sufficient available credit. By default overdue debt blocks new
+credit purchases. Changing a limit or turning off new credit does not alter
+any original debt or prevent collections.
+
+In Customers > Demo Ana > Credit account, the current primary owner can choose
+Individual, Reseller, Business or Distributor, approve a credit limit, payment
+terms and overdue policy. Exposure is business-wide (including inactive
+branches), calculated from the existing receivables minus valid document-level
+collections. No balance is persisted on the customer. The credit policy
+assumes one currency per customer across the business; mixed currency records
+need review and are blocked, not converted.
+
+Clerk Clark still requires the existing POS credit sale capability. POS search
+shows only approved payment-term hints, never private balances, to authorized
+credit personnel. A customer can still purchase for cash with no approved
+credit policy. The checkout server checks the current limit and overdue status
+after locking the customer, including old receivables from other branches.
+The initial pilot is still full-credit only; credit down payments and exception
+approval workflows are later milestones.
+
+If the new feature flag is off, the previous opt-in POS credit pilot continues
+to operate without policy enforcement. Do not disable the flag to bypass a
+configured business's credit controls. External debt registration remains
+available as verified historical debt recording, not as a new credit checkout.

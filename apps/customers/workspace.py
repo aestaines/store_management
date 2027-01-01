@@ -59,6 +59,8 @@ def directory(request, scope, route, pk):
     ctx = dict(customer=obj, revision=scope.revision, version=version)
     if route == "customers:customer_detail":
         ctx.update(edit=can(policy.UPDATE), toggle=can(policy.STATUS), blocked=reason(obj))
+        from .credit import owner_allowed as credit_owner_allowed
+        ctx["manage_credit"] = credit_owner_allowed(request.user, scope)
         from .portal_policy import owner_allowed
         from .models import CustomerRelationship
         if owner_allowed(request.user, scope):

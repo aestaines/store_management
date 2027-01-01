@@ -116,3 +116,38 @@ class CustomerRelationship(TimeStampedModel):
                          reviewed_by__isnull=False, reviewed_at__isnull=False)
             ), name="customer_portal_review_state"),
         ]
+
+
+class CustomerCreditPolicy(TimeStampedModel):
+    """Business-owned credit configuration for an existing customer record."""
+    class Classification(models.TextChoices):
+        INDIVIDUAL = "individual", "Individual"
+        RESELLER = "reseller", "Reseller"
+        BUSINESS = "business", "Business"
+        DISTRIBUTOR = "distributor", "Distributor"
+
+    customer = models.OneToOneField(Customer, on_delete=models.PROTECT, related_name="credit_policy")
+    classification = models.CharField(max_length=12, choices=Classification.choices, default=Classification.INDIVIDUAL)
+    credit_enabled = models.BooleanField(default=False)
+    credit_limit = models.DecimalField(max_digits=14, decimal_places=2, default=0, validators=[MinValueValidator(0)])
+    payment_terms_days = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(365)])
+    block_overdue = models.BooleanField(default=True)
+    currency_symbol = models.CharField(max_length=5, editable=False)
+    updated_by = models.ForeignKey("accounts.User", on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(credit_limit__gte=0, payment_terms_days__lte=365),
+                                   name="customer_credit_valid_amount_terms"),
+            models.CheckConstraint(condition=models.Q(credit_enabled=False) |
+                                   models.Q(credit_limit__gt=0, payment_terms_days__gte=1),
+                                   name="customer_credit_enabled_requirements"),
+            models.CheckConstraint(condition=models.Q(classification__in=["individual", "reseller", "business", "distributor"]),
+                                   name="customer_credit_classification_valid"),
+        ]
+
+    def clean(self):
+        super().clean()
+        from django.core.exceptions import ValidationError
+        if self.credit_enabled and (not self.credit_limit or self.credit_limit <= 0 or not self.payment_terms_days):
+            raise ValidationError("Enabled credit requires a positive limit and payment terms from 1 to 365 days.")

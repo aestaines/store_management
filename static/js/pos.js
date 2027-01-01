@@ -1779,13 +1779,19 @@
   }
 
   function creditMode() { return !!(cfg.canCredit && $('creditMode')?.checked); }
+  function resetCreditTerms() {
+    if (!$('creditMode')) return;
+    $('creditMode').checked = false;
+    $('creditDue').max = cfg.creditPolicyRequired ? customer?.credit_max_due || cfg.creditToday : '';
+    $('creditDue').value = cfg.creditPolicyRequired ? customer?.credit_max_due || cfg.creditToday : cfg.creditToday;
+  }
 
   function paymentFigures(c) {
     if (creditMode()) {
       const due = $('creditDue').value;
       return {cash: 0, other: 0, cashDue: 0, change: 0, due: c.total,
               valid: c.total > 0 && !!customer && !kioskReference && !holdId &&
-                !!due && due >= cfg.creditToday && !pays.some(p => parseFloat(p.amount) > 0)};
+                !!due && due >= cfg.creditToday && (!cfg.creditPolicyRequired || (!!customer?.credit_max_due && due <= customer.credit_max_due)) && !pays.some(p => parseFloat(p.amount) > 0)};
     }
     let cash = 0, other = 0;
     pays.forEach(p => { const a = parseFloat(p.amount) || 0; if (p.method === 'cash') cash += a; else other += a; });
@@ -2099,8 +2105,13 @@
     });
     $('chargeBtn').disabled = !$('invoiceAlert').hidden || shiftBlocked() || cfg.canCheckout === false || needsPricing() || !hasItems || busy || !f.valid || pays.some(p => p.proof_uploading);
     if ($('creditMode')) {
+      const policyBlocked = cfg.creditPolicyRequired && !customer?.credit_max_due;
       $('creditMode').disabled = !hasItems || busy || (!creditMode() && (
-        !customer || !!holdId || !!kioskReference || pays.some(p => parseFloat(p.amount) > 0 || p.proof_uploading)));
+        !customer || policyBlocked || !!holdId || !!kioskReference || pays.some(p => parseFloat(p.amount) > 0 || p.proof_uploading)));
+      if ($('creditPolicyHint')) {
+        $('creditPolicyHint').hidden = !cfg.creditPolicyRequired || !customer;
+        $('creditPolicyHint').textContent = policyBlocked ? 'Customer credit is not enabled. Ask the owner to review the credit account.' : 'Approved payment terms: due by ' + (customer?.credit_max_due || '') + '. Balance and overdue checks run at checkout.';
+      }
       if (!busy) $('chargeBtn').textContent = creditMode() ? 'Record credit sale' : (printer.auto_print === false ? 'Charge' : 'Charge & print receipt');
       if (creditMode()) $('holdBtn').disabled = true;
     }
@@ -2261,7 +2272,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
         const b = document.createElement('button'); b.type = 'button'; b.className = 'list-group-item list-group-item-action';
         b.innerHTML = esc(c.name) + ' <small class="text-muted">' + esc(c.phone) + '</small>';
         b.onclick = function () {
-          customer = c; box.innerHTML = ''; e.target.value = '';
+          customer = c; resetCreditTerms(); box.innerHTML = ''; e.target.value = '';
           if (!cfg.workspaceRevision && cfg.canDiscount && parseFloat(c.discount) > 0) { $('discType').value = 'percent'; $('discValue').value = c.discount; }
           showCustomer(); render();
         };
@@ -2272,6 +2283,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
 
   $('custClear').addEventListener('click', function () {
         customer = null;
+        resetCreditTerms();
         showCustomer();
         render();
     });
@@ -2416,7 +2428,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     kioskReference = '';
     $('dining').value = '';
     cart = []; customer = null;
-    if ($('creditMode')) { $('creditMode').checked = false; $('creditDue').value = cfg.creditToday; }
+    resetCreditTerms();
     pays.forEach(resetPaymentProof);
     pays = [{
       method: 'cash',
