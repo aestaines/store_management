@@ -26,8 +26,10 @@
   {% if storefront.pk %}
   <section class="card org-panel">
     <div class="org-heading"><div><h2>Published products <span class="org-count">{{ count }}</span></h2><p>Select the exact variants to publish or remove. Prices are read from your existing catalog; trade prices require an approved trade customer.</p></div></div>
-    <form method="get" class="org-toolbar"><input class="form-control" name="q" value="{{ q }}" maxlength="100" placeholder="Search product, variant or SKU" aria-label="Search catalog"><select class="form-select" name="status" aria-label="Publication status"><option value="">All items</option><option value="published" {% if status == 'published' %}selected{% endif %}>Published</option><option value="unpublished" {% if status == 'unpublished' %}selected{% endif %}>Unpublished</option></select><button class="btn btn-primary">Filter</button></form>
-    <form method="post" action="{% url 'customer_portal:storefront_publish' %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
+    <form method="get" class="org-toolbar"><input type="hidden" name="per_page" value="{{ per_page }}"><input class="form-control" name="q" value="{{ q }}" maxlength="100" placeholder="Search product, variant or SKU" aria-label="Search catalog"><select class="form-select" name="status" aria-label="Publication status"><option value="">All items</option><option value="published" {% if status == 'published' %}selected{% endif %}>Published</option><option value="unpublished" {% if status == 'unpublished' %}selected{% endif %}>Unpublished</option></select><button class="btn btn-primary">Filter</button></form>
+    <form method="post" id="catalog-publication-form" action="{% url 'customer_portal:storefront_publish' %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
+      <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="status" value="{{ status }}">
+      <input type="hidden" name="per_page" value="{{ per_page }}"><input type="hidden" name="page" value="{{ page.number }}">
       <div class="p-3 pt-0 d-flex flex-wrap gap-2 align-items-center">
         <label for="price-mode" class="small fw-semibold">Publish prices as</label><select name="price_mode" id="price-mode" class="form-select w-auto">{% for value,label in modes %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
         <button class="btn btn-primary" name="operation" value="publish">Publish selected</button><button class="btn btn-outline-danger" name="operation" value="unpublish">Unpublish selected</button>
@@ -37,10 +39,22 @@
         {% empty %}<tr><td colspan="7" class="text-center text-body-secondary py-4">No products match your filter.</td></tr>{% endfor %}</tbody>
       </table></div>
     </form>
-    <div class="p-3 d-flex align-items-center gap-2">
-      {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?q={{ q|urlencode }}&amp;status={{ status|urlencode }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
-      <small>Page {{ page.number }} of {{ page.paginator.num_pages }}</small>
-      {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?q={{ q|urlencode }}&amp;status={{ status|urlencode }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
+    <div class="p-3 d-flex flex-wrap align-items-center justify-content-between gap-3">
+      <form method="get" class="d-flex align-items-center gap-2">
+        <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="status" value="{{ status }}">
+        <label for="catalog-per-page" class="small">Show</label>
+        <select id="catalog-per-page" name="per_page" class="form-select form-select-sm w-auto" aria-label="Entries per page" onchange="this.form.submit()">
+          {% for size in page_sizes %}<option value="{{ size }}" {% if size == per_page %}selected{% endif %}>{{ size }}</option>{% endfor %}
+        </select>
+        <span class="small">entries per page</span>
+        <noscript><button class="btn btn-sm btn-outline-secondary">Apply</button></noscript>
+      </form>
+      <small class="text-body-secondary">Showing {{ page.start_index }}–{{ page.end_index }} of {{ page.paginator.count }} records</small>
+      <div class="d-flex align-items-center gap-2">
+        {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?q={{ q|urlencode }}&amp;status={{ status|urlencode }}&amp;per_page={{ per_page }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+        <small>Page {{ page.number }} of {{ page.paginator.num_pages }}</small>
+        {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?q={{ q|urlencode }}&amp;status={{ status|urlencode }}&amp;per_page={{ per_page }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
+      </div>
     </div>
   </section>
   {% endif %}
@@ -50,5 +64,11 @@
 const selectPage = document.getElementById('select-page');
 if (selectPage) selectPage.addEventListener('change', () => {
   document.querySelectorAll('.catalog-choice').forEach(item => item.checked = selectPage.checked);
+});
+const publicationForm = document.getElementById('catalog-publication-form');
+if (publicationForm) publicationForm.addEventListener('formdata', event => {
+  const selected = event.formData.getAll('items');
+  event.formData.delete('items');
+  event.formData.set('selected_items', selected.join(','));
 });
 </script>{% endblock %}

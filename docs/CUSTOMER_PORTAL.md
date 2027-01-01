@@ -103,8 +103,10 @@ Enabling discovery requests additionally requires the existing connection-reques
 switch to be on. Turning that switch off stops both invitation and discovery
 requests, without revoking approved relationships.
 
-Select up to 25 sellable variants at a time (search by name or SKU, filter status)
+Select up to 1,000 sellable variants at a time (search by name or SKU, filter status)
+using the page size selector (25, 50, 100, 500 or 1,000; default 25)
 and choose price visibility: quote only, retail, approved trade only, or both.
+Select all applies to the current page. Publication retains active filters and page size.
 The published price is a live reference from the existing variant selling price
 and wholesale price. Trade price is visible only to an approved, active linked
 customer classified as Reseller, Business or Distributor; credit approval is

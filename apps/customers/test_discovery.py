@@ -187,3 +187,63 @@ class CustomerDiscoveryTests(TestCase):
         Product.objects.filter(pk=self.variant.product_id).update(business_entity=self.other)
         self.client.force_login(self.buyer)
         self.assertNotContains(self.client.get(self.url("catalog", shop.pk)), self.variant.product.name)
+
+
+    def test_catalog_page_sizes_and_bulk_publication(self):
+        shop = self.shop()
+        self.owner_login()
+        ProductVariant._base_manager.bulk_create([
+            ProductVariant(product=self.variant.product, business_key=self.business.pk,
+                           name=f"Large {index:04}", sku=f"PAGE-{index:04}",
+                           selling_price=Decimal("50.00"), wholesale_price=Decimal("40.00"))
+            for index in range(1001)
+        ], batch_size=200)
+        url = self.url("storefront")
+        for size in ("25", "50", "100", "500", "1000", "9999", "invalid", ""):
+            with self.subTest(size=size):
+                response = self.client.get(url, {"q": "PAGE-", "status": "unpublished", "per_page": size})
+                expected = int(size) if size in {"25", "50", "100", "500", "1000"} else 25
+                page = response.context["page"]
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(page.paginator.per_page, expected)
+                self.assertEqual(len(page.object_list), expected)
+                self.assertEqual(page.paginator.count, 1001)
+                self.assertContains(response, f"per_page={expected}&amp;page=2")
+                self.assertContains(response, "status=unpublished")
+        response = self.client.get(url, {"q": "PAGE-", "per_page": "1000", "page": "2"})
+        self.assertEqual(len(response.context["page"].object_list), 1)
+        self.assertContains(response, "Showing 1001–1001 of 1001 records")
+        self.assertContains(response, 'value="1000" selected')
+        response = self.client.get(url, {"q": "PAGE-", "per_page": "1000"})
+        selected = [item.pk for item in response.context["page"]]
+        navigation = {"q": "PAGE-", "status": "unpublished", "per_page": "1000", "page": "1"}
+        payload = {**self.current_form(), **navigation, "selected_items": ",".join(map(str, selected)),
+                   "operation": "publish", "price_mode": "both"}
+        response = self.client.post(self.url("storefront_publish"), payload)
+        self.assertRedirects(response, url + "?q=PAGE-&status=unpublished&per_page=1000&page=1")
+        self.assertEqual(shop.listings.filter(variant_id__in=selected, published=True, price_mode="both").count(), 1000)
+        self.assertEqual(shop.listings.count(), 1001)
+        self.assertEqual(response.status_code, 302)
+
+        for operation, mode in (("publish", "quote"), ("unpublish", "quote")):
+            response = self.client.post(self.url("storefront_publish"), {
+                **payload, **self.current_form(), "operation": operation, "price_mode": mode})
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(shop.listings.filter(variant_id__in=selected, published=operation == "publish",
+                                                  price_mode=mode).count(), 1000)
+        self.assertTrue(shop.listings.filter(variant=self.variant, published=True, price_mode="both").exists())
+        self.assertEqual(shop.listings.count(), 1001)
+
+    def test_compact_selection_rejects_invalid_or_foreign_items(self):
+        shop = self.shop()
+        self.owner_login()
+        token = self.current_form()
+        base = {**token, "operation": "publish", "price_mode": "both"}
+        for selection in ("", "1,,2", "0", "01", "a", f"{self.variant.pk},{self.variant.pk}",
+                          f"{self.unlisted.pk},{self.foreign.pk}", ",".join(map(str, range(1, 1002)))):
+            with self.subTest(selection=selection[:80]):
+                response = self.client.post(self.url("storefront_publish"), {**base, "selected_items": selection})
+                self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.client.post(self.url("storefront_publish"), {
+            **base, "items": [self.unlisted.pk], "selected_items": str(self.unlisted.pk)}).status_code, 403)
+        self.assertEqual(shop.listings.count(), 1)

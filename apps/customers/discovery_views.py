@@ -1,4 +1,6 @@
 """Authenticated discovery and primary-owner publication controls."""
+from urllib.parse import urlencode
+
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -7,6 +9,8 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
@@ -25,6 +29,22 @@ from . import discovery_policy as policy, portal_policy, portal_services
 from .models import CustomerCatalogListing, CustomerStorefront, CustomerRelationship
 
 FIELDS = ("display_name", "description", "branch", "published", "accept_requests")
+PAGE_SIZES = (25, 50, 100, 500, 1000)
+MAX_SELECTION = max(PAGE_SIZES)
+NAVIGATION_FIELDS = {"q", "status", "per_page", "page"}
+
+
+def catalog_navigation(params):
+    size = params.get("per_page", "")
+    status = params.get("status", "")
+    page = params.get("page", "")
+    return {
+        "q": params.get("q", "").strip()[:100],
+        "status": status if status in {"published", "unpublished"} else "",
+        "per_page": int(size) if size in {str(n) for n in PAGE_SIZES} else PAGE_SIZES[0],
+        "page": page if page.isascii() and page.isdecimal() and len(page) <= 9 else "1",
+    }
+
 
 
 class StorefrontForm(forms.ModelForm):
@@ -167,31 +187,32 @@ def connect(request, pk):
 def manage(request):
     scope = scope_for(request)
     row = owner_row(scope)
+    navigation = catalog_navigation(request.GET)
+    query, status = navigation["q"], navigation["status"]
     if row.pk:
         rows = business_variants(ProductVariant.objects.all(), scope.business_id).select_related(
             "product__base_unit", "product__selling_unit").annotate(
             listed=Exists(CustomerCatalogListing.objects.filter(storefront=row, variant_id=OuterRef("pk"), published=True)),
             eligible=Exists(policy.variants(scope.business_id).filter(pk=OuterRef("pk"))))
-        query = request.GET.get("q", "").strip()[:100]
-        status = request.GET.get("status", "")
         if query:
             rows = rows.filter(Q(product__name__icontains=query) | Q(name__icontains=query) | Q(sku__icontains=query))
         if status in {"published", "unpublished"}:
             rows = rows.filter(listed=status == "published")
-        page = Paginator(rows.order_by("product__name", "name", "pk"), 25).get_page(request.GET.get("page"))
+        page = Paginator(rows.order_by("product__name", "name", "pk"), navigation["per_page"]).get_page(navigation["page"])
         modes = dict(CustomerCatalogListing.objects.filter(storefront=row, variant_id__in=[item.pk for item in page],
                        published=True).values_list("variant_id", "price_mode"))
         for item in page:
             item.current_prices = dict(CustomerCatalogListing.PriceMode.choices).get(modes.get(item.pk), "")
         count = policy.listings(row).count()
     else:
-        query, status, page, count = "", "", None, 0
+        page, count = None, 0
     initial_name = row.display_name or str(BusinessEntity.objects.get(pk=scope.business_id))[:150]
     return render(request, "customer_portal/storefront_manage.html", {
         "storefront": row, "form": StorefrontForm(instance=row, business_id=scope.business_id,
             initial={"display_name": initial_name}),
         "revision": scope.revision, "version": version(scope, row), "page": page,
         "q": query, "status": status, "count": count, "modes": CustomerCatalogListing.PriceMode.choices,
+        "per_page": navigation["per_page"], "page_sizes": PAGE_SIZES,
         "visible": bool(row.pk and policy.eligible(row)), "requests_open": bool(row.pk and policy.requests_open(row)),
     })
 
@@ -223,15 +244,25 @@ def settings_update(request):
 @require_POST
 def publish(request):
     scope = scope_for(request)
-    fields(request, {"workspace_revision", "version", "items", "operation", "price_mode"}, repeated={"items"})
-    selected = request.POST.getlist("items")
+    fields(request, {"workspace_revision", "version", "items", "selected_items", "operation", "price_mode",
+                     *NAVIGATION_FIELDS}, repeated={"items"})
+    # Compact selections keep a 1,000-row page within Django's form-field limit.
+    if "selected_items" in request.POST:
+        compact = request.POST["selected_items"]
+        if "items" in request.POST or len(compact) > MAX_SELECTION * 19:
+            raise PermissionDenied("Invalid catalog selection.")
+        selected = compact.split(",")
+    else:
+        selected = request.POST.getlist("items")
     operation = request.POST.get("operation")
     mode = request.POST.get("price_mode")
     if (operation not in {"publish", "unpublish"} or mode not in CustomerCatalogListing.PriceMode.values
-            or not 1 <= len(selected) <= 25 or len(set(selected)) != len(selected)
-            or any(not item.isascii() or not item.isdecimal() or len(item) > 18 or not int(item) for item in selected)):
-        raise PermissionDenied("Select 1–25 valid catalog items.")
+            or not 1 <= len(selected) <= MAX_SELECTION
+            or any(not item.isascii() or not item.isdecimal() or len(item) > 18 or not int(item) or item.startswith("0") for item in selected)):
+        raise PermissionDenied(f"Select 1–{MAX_SELECTION:,} valid catalog items.")
     selected = [int(item) for item in selected]
+    if len(set(selected)) != len(selected):
+        raise PermissionDenied("Duplicate catalog selections.")
     with owner_context(request, scope) as business:
         checked_owner(request, scope, business)
         row = owner_row(scope, lock=True)
@@ -244,15 +275,29 @@ def publish(request):
         allowed = set(candidates.filter(pk__in=selected).values_list("pk", flat=True))
         if allowed != set(selected):
             raise PermissionDenied("One or more selected products are unavailable in this business.")
-        for item in selected:
-            if operation == "publish":
-                CustomerCatalogListing.objects.update_or_create(storefront=row, variant_id=item,
-                    defaults={"published": True, "price_mode": mode})
-            else:
-                CustomerCatalogListing.objects.filter(storefront=row, variant_id=item).update(published=False)
+        if operation == "publish":
+            # The storefront lock serializes publication; split new and existing
+            # listings so every supported database retains the same semantics.
+            existing = {listing.variant_id: listing for listing in
+                        CustomerCatalogListing.objects.filter(storefront=row, variant_id__in=selected)}
+            now = timezone.now()
+            for listing in existing.values():
+                listing.published = True
+                listing.price_mode = mode
+                listing.updated_at = now
+            CustomerCatalogListing.objects.bulk_update(
+                existing.values(), ["published", "price_mode", "updated_at"], batch_size=200)
+            CustomerCatalogListing.objects.bulk_create(
+                [CustomerCatalogListing(storefront=row, variant_id=item, published=True, price_mode=mode)
+                 for item in selected if item not in existing], batch_size=200)
+        else:
+            CustomerCatalogListing.objects.filter(storefront=row, variant_id__in=selected).update(
+                published=False, updated_at=timezone.now())
         row.save(update_fields=["updated_at"])
         audit.record(audit.Action.CONFIG, "customers", request=request, user=request.user, instance=row,
                      new={"variants": selected, "operation": operation, "price_mode": mode},
                      message="Buyer catalog publication updated")
         messages.success(request, f"{len(selected)} catalog item(s) updated.")
+    if NAVIGATION_FIELDS.intersection(request.POST):
+        return redirect(reverse("customer_portal:storefront") + "?" + urlencode(catalog_navigation(request.POST)))
     return redirect("customer_portal:storefront")
