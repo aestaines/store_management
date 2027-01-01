@@ -83,7 +83,7 @@ def barcodes(business, count):
 
 
 @transaction.atomic
-def issue(warehouse, variant, user, data):
+def issue(warehouse, variant, user, data, *, run=None):
     from apps.catalog.models import Product
     Product.objects.select_for_update().get(pk=variant.product_id)
     variant = catalogue(warehouse).select_for_update().get(pk=variant.pk)
@@ -116,7 +116,7 @@ def issue(warehouse, variant, user, data):
     if mode == "order" and minutes > 525600:
         raise ValueError("Set the order timeout to at most one year.")
     deadline = timezone.now() + timedelta(minutes=minutes) if mode == "order" else None
-    fields = dict(warehouse=warehouse, variant=variant, operator=user, mode=mode, run=uuid4(),
+    fields = dict(warehouse=warehouse, variant=variant, operator=user, mode=mode, run=run or uuid4(),
                   current_price=variant.pack_pricing == "current", deadline=deadline, packaging_cost=Decimal(cost),
                   batch=row.batch, expiry=expiry, name=variant.display_name, rate=variant.selling_price,
                   gross_g=grams, tare_g=int(tare))
@@ -234,6 +234,9 @@ def station(request, workspace):
     overdue = overdue_filter()
     outstanding = history.filter(disposition="", sale_item=None)
     tab = request.GET.get("mode", "order")
+    if tab == "repack":
+        from .repacking import page
+        return page(request, workspace, store, warehouse, products)
     if tab not in ("order", "shelf", "monitor"):
         raise PermissionDenied
     ctx = dict(workspace_revision=workspace.revision, location=warehouse, branch=store, mode=tab,

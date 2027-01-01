@@ -108,13 +108,20 @@
   };
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   document.addEventListener('click', e => { if (e.target !== search && !results.contains(e.target)) close(); });
-  warehouse.onchange = () => {
+  warehouse.onchange = async () => {
     close();
-    if (body.rows.length && !window.confirm('Clear all rows and change warehouse?')) {
+    const selected = warehouse.value;
+    warehouse.disabled = true;
+    const accepted = !body.rows.length || await window.aesConfirm({
+      title: 'Change warehouse', message: 'Clear all rows and change warehouse?', label: 'Clear rows', danger: true
+    });
+    warehouse.disabled = false;
+    if (!accepted) {
       warehouse.value = location;
       return;
     }
-    location = warehouse.value;
+    warehouse.value = selected;
+    location = selected;
     body.replaceChildren();
     search.value = message.textContent = '';
     sync();

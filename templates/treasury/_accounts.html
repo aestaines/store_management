@@ -1,0 +1,2 @@
+<option value="">Choose funding account</option>
+{% for account in active %}<option value="{{ account.pk }}">{{ account.name }} · {{ account.get_kind_display }}</option>{% endfor %}

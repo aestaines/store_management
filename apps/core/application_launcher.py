@@ -44,6 +44,9 @@ def business_launcher(user, ctx):
     snapshot = subscription_snapshot(business.pk)
     catalog = snapshot[3]
     routes = {"core:communications"}
+    from . import store_treasury
+    if store_treasury.enabled():
+        routes.add("treasury:index")
     if browse:
         routes.update({"organization:index", "accounts:business_user_list", "stores:settings"})
     branch = ctx.get("strict_workspace_branch")

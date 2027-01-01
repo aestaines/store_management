@@ -70,12 +70,17 @@ def expense(request, branch, live, pk=None):
     from apps.expenses.forms import EXPENSE_FIELDS, ExpenseForm
     from apps.expenses.models import Expense
 
+    from apps.core.store_treasury import controls_expenses
+    if pk is None and controls_expenses(branch):
+        raise PermissionDenied("Submit an expense request through treasury.")
     required = "edit_own_expense" if pk is not None else "create_expense"
     if required not in live:
         raise PermissionDenied
     obj = (get_object_or_404(Expense.objects.select_for_update(), pk=pk, store=branch,
                              category__business_entity_id=branch.business_entity_id, created_by=request.user)
            if pk is not None else Expense(store=branch, created_by=request.user))
+    if pk is not None and hasattr(obj, "funding_request"):
+        raise PermissionDenied("A posted treasury expense is immutable.")
     before = snapshot(obj, EXPENSE_FIELDS) if pk is not None else {}
     form = ExpenseForm(request.POST if request.method == "POST" else None, user=request.user, instance=obj, branch=branch)
     # Branch and author are server-selected. Attachments stay in the existing review workflow.

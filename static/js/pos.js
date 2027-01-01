@@ -314,6 +314,29 @@
     });
   }
 
+  function chooseExpense(id) {
+    const panel = $('shiftContent');
+    const rows = shift.expenses || [];
+    const row = rows.find(item => item.id === id);
+    const back = '<button class="btn btn-outline-secondary" type="button" data-op="back">Cancel</button>';
+    if (!row) {
+      panel.innerHTML = '<h5>Approved drawer expenses</h5><div class="d-grid gap-2 mb-3">' +
+        (rows.map(item => '<button class="btn btn-outline-primary text-start" data-expense="' + item.id +
+          '"><strong>#' + item.id + ' · ' + esc(item.payee) + '</strong><span class="float-end">' +
+          esc(shiftMoney(item.amount)) + '</span><br><small>' + esc(item.description) + '</small></button>').join('') ||
+          '<p>No approved drawer expense requests at this branch.</p>') + '</div>' + back;
+      return;
+    }
+    panel.innerHTML = '<h5>Confirm expense payment</h5><p>' + esc(row.payee) + ' · ' + esc(row.description) +
+      '</p><div class="rounded bg-body-tertiary p-3 mb-3"><strong class="fs-3">' + esc(shiftMoney(row.amount)) +
+      '</strong></div><p>Hand over cash only after the expense and cash out are recorded. Do not enter another cash out.</p>' +
+      '<div class="d-grid gap-2"><button class="btn btn-primary" id="payExpense">Record expense payment</button>' + back + '</div>';
+    const key = uuid();
+    $('payExpense').onclick = () => sendShift('cash_out', true, {
+      ...shiftSnapshot(), key, expense_request: row.id, amount: row.amount, ack: true
+    });
+  }
+
   function drawShift(action, notice) {
     const panel = $('shiftContent');
     const s = shift;
@@ -427,6 +450,7 @@
             'Collection ready. Review the handover when you finish the current sale.');
         } else if (action === 'pickup_cancel') shiftSuccess('Collection cancelled. Cash remains in the drawer.');
         else if (action === 'pickup_release') shiftSuccess('Cash handover recorded. Selling resumed.');
+        else if (action === 'cash_out' && fields.expense_request) shiftSuccess('Expense payment recorded · ' + shiftMoney(fields.amount));
         else if (action === 'cash_in' || action === 'cash_out') shiftSuccess(shiftActions[action] + ' recorded · ' + shiftMoney(fields.amount));
         else if (action === 'shift_open' || action === 'cancel_close') drawer.close();
         else if (action === 'status' && !display && $('pickupReview') && drawer.open) {
@@ -504,14 +528,15 @@
     menu.style.top = (rect.bottom + 5) + 'px';
     menu.style.left = Math.max(6, Math.min(rect.left, innerWidth - 244)) + 'px';
     const actions = ['cash_in', 'cash_out', 'cash_refund', 'shift_read'].filter(op => shift.rights.includes(op));
-    const labels = {...shiftActions, history:'Shift details', pickup:'Review collection'};
+    if (shift.expenses?.length) actions.push("cash_expense");
+    const labels = {...shiftActions, cash_expense:"Pay approved expense", history:'Shift details', pickup:'Review collection'};
     if (shift.pickup) actions.unshift('pickup');
     else if (shift.rights.includes('handover_cash')) {
       actions.push('pickup_options');
       labels.pickup_options = 'Request collection';
     }
     actions.push('history');
-    const icons = {cash_in:'arrow-down', cash_out:'arrow-up', cash_refund:'rotate-left', shift_read:'receipt',
+    const icons = {cash_expense:'file-invoice-dollar', cash_in:'arrow-down', cash_out:'arrow-up', cash_refund:'rotate-left', shift_read:'receipt',
                    history:'clock-rotate-left', pickup:'cash-register', pickup_options:'hand-holding-dollar'};
     menu.innerHTML = actions.map(op => '<button type="button" class="dropdown-item rounded-2 py-2 px-3" data-action="' +
       op + '"><i class="fa-solid fa-' + icons[op] + ' me-2"></i>' + labels[op] + '</button>').join('');
@@ -526,7 +551,10 @@
     if (op === 'pickup') return pickupPanel();
     if (op === 'history') return sendShift('status', true);
     if (op === 'shift_read') return sendShift(op, true, shiftSnapshot());
-    if (op === 'cash_refund') {
+    if (op === 'cash_expense') {
+      await sendShift('status', true);
+      if (drawer.open && shift?.mine && !$('shiftError').textContent) chooseExpense();
+    } else if (op === 'cash_refund') {
       await sendShift('status', true);
       if (drawer.open && shift?.mine && !$('shiftError').textContent) chooseRefund();
     } else drawShift(op);
@@ -549,6 +577,7 @@
     }
     if (op === 'back' && stage.hidden && shift?.mine) return drawer.close();
     if (op === 'cash_refund') return chooseRefund();
+    if (event.target.closest('[data-expense]')) return chooseExpense(Number(event.target.closest('[data-expense]').dataset.expense));
     if (event.target.closest('[data-refund]')) return chooseRefund(Number(event.target.closest('[data-refund]').dataset.refund));
     if (op === 'shift_close') return confirmClose();
     if (op === 'continue') return stage.hidden ? drawer.close() : drawShift();
@@ -2906,7 +2935,11 @@ $('scanBtn').addEventListener('click', lookupBarcode);
           discard.setAttribute('aria-label', discard.title);
           discard.innerHTML = '<i class="fa-solid fa-trash"></i>';
           discard.onclick = async () => {
-            if (!window.confirm('Discard ' + (row.label || '#' + row.id) + ' and release its reserved stock?')) return;
+            if (!await window.aesConfirm({
+              title: 'Discard held sale',
+              message: 'Discard ' + (row.label || '#' + row.id) + ' and release its reserved stock?',
+              label: 'Discard sale', danger: true, trigger: discard
+            })) return;
             discard.disabled = true;
             try {
               const result = await fetch(row.discard, {method:'POST', headers:{Accept:'application/json','X-CSRFToken':cfg.csrf},

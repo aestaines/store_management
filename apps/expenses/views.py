@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from apps.core.crud import apply_search, delete_with_audit, render_list, save_form_with_audit
-from apps.core import store_expenses
+from apps.core import store_expenses, store_treasury
 from .scope import available_categories, expenses
 from django.core.exceptions import PermissionDenied
 from apps.core.tables import Column, choice_filter
@@ -24,7 +24,7 @@ def _allows(request, route):
 
 @store_expenses.access
 def expense_list(request):
-    qs = expenses(request).select_related("category", "store", "created_by")
+    qs = expenses(request).select_related("category", "store", "created_by", "funding_request__fund_entry__source", "funding_request__drawer_event__shift__terminal")
     branch = getattr(request, "expense_branch", None)
     qs = apply_search(qs, request.GET.get("q"), ["payee", "description", "category__name"])
     category = request.GET.get("category")
@@ -42,20 +42,26 @@ def expense_list(request):
     total = qs.aggregate(t=Sum("amount"))["t"] or 0
     store = branch or get_active_store(request.user)
     symbol = store.currency_symbol if store else "\u20b1"
+    controlled = store_treasury.controls_expenses(branch)
+    from apps.stores.business_workspace_session import current_workspace
+    scope = current_workspace(request.user, request.session) if controlled else None
+    new_request = controlled and store_treasury.allowed(request.user, scope, "expenses", "request")
     return render_list(
         request, qs, title="Expenses", icon="fa-wallet", search_placeholder="Search payee, description or category",
         date_filters=True, date_from=request.GET.get("from", ""), date_to=request.GET.get("to", ""),
         summary=[("Total in this view", f"{symbol}{total:,.2f}")],
-        create_url=reverse("expenses:expense_create") if _allows(request, "expense_create") else None, create_label="Add expense",
+        create_url=(reverse("treasury:expense_list") if new_request else None) if controlled else (
+            reverse("expenses:expense_create") if _allows(request, "expense_create") else None),
+        create_label="Request expense" if controlled else "Add expense",
         toolbar=[{"url": "expenses:category_list", "icon": "fa-tags", "label": "Categories"}] if _allows(request, "category_list") else [],
         filters=[choice_filter(request, "category", "All categories", available_categories(branch).values_list("pk", "name"))],
         columns=[Column("Date", "expense_date", "date"), Column("Category", "category.name", "badge"),
                  Column("Payee", "payee"), Column("Description", "description"), Column("Store", "store.name"),
-                 Column("Amount", "amount", "money", "end")],
+                 Column("Funding source", "funding_source"), Column("Amount", "amount", "money", "end")],
         actions=[item for item in [{"label": "Receipt", "url": "expenses:expense_receipt", "icon": "fa-paperclip", "when": "receipt",
                   "class": "btn-outline-secondary"},
-                 {"label": "Edit", "url": "expenses:expense_edit", "icon": "fa-pen"},
-                 {"label": "Delete", "url": "expenses:expense_delete", "icon": "fa-trash", "post": True,
+                 {"label": "Edit", "url": "expenses:expense_edit", "icon": "fa-pen", "when": "can_edit"},
+                 {"label": "Delete", "url": "expenses:expense_delete", "icon": "fa-trash", "post": True, "when": "can_edit",
                   "workspace_revision": getattr(request, "expense_revision", None),
                   "class": "btn-outline-danger", "confirm": "Delete this expense record?"}] if _allows(request, item["url"].split(":")[1])],
         empty_text="No expenses recorded.",
@@ -63,6 +69,8 @@ def expense_list(request):
 
 
 def _save_expense(request, expense):
+    if expense and hasattr(expense, "funding_request"):
+        raise PermissionDenied("A posted treasury expense is immutable.")
     from apps.audit_logs import services as audit
 
     old = audit.snapshot(expense, EXPENSE_FIELDS) if expense else {}
@@ -82,6 +90,10 @@ def _save_expense(request, expense):
 
 @store_expenses.access
 def expense_create(request):
+    if store_treasury.controls_expenses(getattr(request, "expense_branch", None)):
+        if request.method != "GET":
+            raise PermissionDenied("Submit an expense request through treasury.")
+        return redirect("treasury:expense_list")
     return _save_expense(request, None)
 
 
@@ -94,6 +106,8 @@ def expense_edit(request, pk):
 @require_POST
 def expense_delete(request, pk):
     expense = get_object_or_404(expenses(request), pk=pk)
+    if hasattr(expense, "funding_request"):
+        raise PermissionDenied("A posted treasury expense is immutable.")
     delete_with_audit(request, expense, module="expenses", label="Expense", fields=EXPENSE_FIELDS)
     return redirect("expenses:expense_list")
 

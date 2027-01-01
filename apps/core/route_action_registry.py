@@ -1,4 +1,4 @@
-﻿"""Trusted route-to-action mappings.
+"""Trusted route-to-action mappings.
 
 Metadata only. Registration does not grant permissions
 or replace existing runtime authorization.
@@ -6,7 +6,7 @@ or replace existing runtime authorization.
 
 from types import MappingProxyType
 
-from .action_registry import CATALOG, INVENTORY, SALES, PURCHASES, SUPPLIERS, CUSTOMERS, EXPENSES, PROMOTIONS, action_for
+from .action_registry import CATALOG, INVENTORY, SALES, PURCHASES, SUPPLIERS, CUSTOMERS, EXPENSES, PROMOTIONS, TREASURY, action_for
 
 
 def build_route_index(entries):
@@ -190,8 +190,24 @@ PROMOTION_ROUTES = (
     ("promotions:report_pdf", READ, PROMOTIONS, "performance", "export"),
 )
 
+
+TREASURY_ROUTES = (
+    ("treasury:index", READ, TREASURY, "funds", "view"),
+    ("treasury:account_create", POST, TREASURY, "funds", "create"),
+    ("treasury:account_deactivate", POST, TREASURY, "funds", "create"),
+    ("treasury:fund", POST, TREASURY, "funds", "fund"),
+    ("treasury:transfer", POST, TREASURY, "funds", "transfer"),
+    ("treasury:reconcile", POST, TREASURY, "funds", "reconcile"),
+    ("treasury:import_collection", POST, TREASURY, "funds", "import"),
+    ("treasury:import_deposit", POST, TREASURY, "funds", "import"),
+    ("treasury:expense_list", READ, TREASURY, "expenses", "view"),
+    ("treasury:expense_request", POST, TREASURY, "expenses", "request"),
+    ("treasury:expense_review", POST, TREASURY, "expenses", "approve"),
+    ("treasury:expense_pay", POST, TREASURY, "expenses", "pay"),
+)
+
 ROUTE_ACTIONS = build_route_index(
-    INVENTORY_ROUTES + CATALOG_ROUTES + SALES_ROUTES + PURCHASING_ROUTES + CUSTOMER_ROUTES + EXPENSE_ROUTES + PROMOTION_ROUTES
+    INVENTORY_ROUTES + CATALOG_ROUTES + SALES_ROUTES + PURCHASING_ROUTES + CUSTOMER_ROUTES + EXPENSE_ROUTES + PROMOTION_ROUTES + TREASURY_ROUTES
 )
 
 

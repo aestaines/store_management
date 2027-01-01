@@ -25,7 +25,7 @@ def available(business):
     approved = CollectionReview.objects.filter(collection_id=OuterRef("pk"), approved=True)
     allocated = DepositAllocation.objects.filter(collection_id=OuterRef("pk"), active=True)
     return collections.business_rows(business).filter(
-        ~Exists(allocated), acknowledged_at__isnull=False, received__isnull=False
+        ~Exists(allocated), acknowledged_at__isnull=False, received__isnull=False, treasury_entry__isnull=True
     ).annotate(depositable=Case(
         When(received=F("expected"), then=F("received")),
         default=Subquery(approved.order_by("-pk").values("recount")[:1]),

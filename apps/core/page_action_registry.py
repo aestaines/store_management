@@ -1,4 +1,4 @@
-﻿"""Explicit page-to-action bindings.
+"""Explicit page-to-action bindings.
 
 Metadata only. Bindings do not grant access, activate pages,
 or replace object-level and workflow authorization.
@@ -12,13 +12,15 @@ from .action_registry import (
     INVENTORY,
     SALES,
     POS,
-    PURCHASES, SUPPLIERS, CUSTOMERS, EXPENSES, PROMOTIONS, REPORTS, REVIEWED_REPORTS,
+    PURCHASES, SUPPLIERS, CUSTOMERS, EXPENSES, PROMOTIONS, REPORTS, REVIEWED_REPORTS, TREASURY,
 )
 
 from .page_registry import BY_KEY as PAGES
 
 
 PAGE_ACTION_BINDINGS = (
+    ("treasury.funds", TREASURY, "funds", ("view", "create", "fund", "transfer", "reconcile", "import")),
+    ("treasury.expenses", TREASURY, "expenses", ("view", "request", "approve", "pay", "pay_drawer")),
     *(("reports." + slug, REPORTS, slug.replace("-", "_"), ("view", "export"))
       for slug, _ in REVIEWED_REPORTS),
     ("business.promotions", PROMOTIONS, "offers", ("view", "create", "update", "status", "delete")),

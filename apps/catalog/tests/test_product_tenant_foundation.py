@@ -5,6 +5,7 @@ from django.db.models.deletion import ProtectedError
 from django.test import TestCase, TransactionTestCase
 
 from apps.core.factories import make_product
+from .migration_targets import historical_targets
 from apps.stores.models import BusinessEntity
 
 
@@ -42,12 +43,12 @@ class ProductOwnershipMigrationTests(TransactionTestCase):
         original = executor.loader.graph.leaf_nodes()
         before = ("catalog", "0002_product_is_bnpc_5_eligible_and_more")
         after = ("catalog", "0003_product_business_entity")
-        # Retain the other apps at their current migrations.
-        previous = [before if node[0] == "catalog" else node for node in original]
-        target = [after if node[0] == "catalog" else node for node in original]
+        # Roll back dependent migrations as well as the catalog.
+        previous = historical_targets(executor.loader.graph, [before])
+        target = historical_targets(executor.loader.graph, [after])
         try:
             executor.migrate(previous)
-            historical = executor.loader.project_state(previous).apps
+            historical = executor.loader.project_state([node for node in previous if node[1]]).apps
             Entity = historical.get_model("stores", "BusinessEntity")
             Entity.objects.create(code="BUSINESS1", registered_name="Business One")
             Entity.objects.create(code="BUSINESS2", registered_name="Business Two")
@@ -70,7 +71,7 @@ class ProductOwnershipMigrationTests(TransactionTestCase):
             }
             upgrade = MigrationExecutor(connection)
             upgrade.migrate(target)
-            current = upgrade.loader.project_state(target).apps
+            current = upgrade.loader.project_state([node for node in target if node[1]]).apps
             for label, expected in prior_rows.items():
                 with self.subTest(model=label):
                     if label == "catalog.Product":

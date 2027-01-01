@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Repacking{% endblock %}
+{% block heading %}Repacking{% endblock %}
+{% block content %}
+<a href="?mode=shelf" class="btn btn-outline-secondary mb-3"><i class="fa-solid fa-arrow-left"></i> Weighing Station</a>
+{% if error %}<div role="alert" class="alert alert-danger">{{ error }}</div>{% endif %}
+<div class="card card-body mb-3">
+  <form method="get" class="row g-2 align-items-end">
+    <input type="hidden" name="mode" value="repack">
+    <label class="col-md-8">Product<select class="form-select" name="item" required>
+      <option value="">Select a weight product</option>
+      {% for v in products %}<option value="{{ v.pk }}" {% if item.pk == v.pk %}selected{% endif %}>{{ v.sku }} — {{ v.display_name }}</option>{% endfor %}
+    </select></label><div class="col-md-4"><button class="btn btn-primary">Select product</button></div>
+  </form>
+</div>
+{% if item %}
+<form method="post" id="repack" class="card card-body">
+  {% csrf_token %}
+  <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
+  <input type="hidden" name="key" value="{{ key }}">
+  <input type="hidden" name="rate" value="{{ item.selling_price|floatformat:'2u' }}">
+  <h2 class="h5">{{ item.display_name }} · {{ location.name }}</h2>
+  <div class="row g-3 mb-3">
+    <label class="col-md-6">Source shelf barcode (optional)<input class="form-control" name="source" maxlength="13" placeholder="Scan an unsold shelf package"></label>
+    <label class="col-md-6">Source lot (required for loose stock)<select class="form-select" name="level">
+      <option value="">Use source shelf package lot</option>
+      {% for lot in lots %}<option value="{{ lot.pk }}">{{ lot.batch|default:"No batch" }} · {{ lot.loose }} loose</option>{% endfor %}
+    </select></label>
+    <label class="col-md-6">Earlier expiry (optional)<input class="form-control" type="date" name="expiry"></label>
+    <label class="col-md-6">Reason<input class="form-control" name="reason" required maxlength="255" placeholder="Prepare shelf stock"></label>
+  </div>
+  <h2 class="h5">Output packages</h2>
+  <p class="text-body-secondary small">Enter the gross weight and tare for one package in each row. Maximum 200 packages. Unused source weight remains loose stock.</p>
+  <div class="table-responsive"><table class="table align-middle">
+    <thead><tr><th>Gross kg</th><th>Tare g</th><th>Count</th><th>Packaging cost per pack</th><th class="text-end">Total kg</th></tr></thead>
+    <tbody>{% for n in rows %}<tr data-output>
+      <td><input aria-label="Output {{ n }} gross kg" class="form-control" name="gross_{{ n }}" type="number" min="0.001" step="0.001"></td>
+      <td><input aria-label="Output {{ n }} tare grams" class="form-control" name="tare_{{ n }}" type="number" min="0" step="1"></td>
+      <td><input aria-label="Output {{ n }} count" class="form-control" name="count_{{ n }}" type="number" min="1" max="200" step="1"></td>
+      <td><input aria-label="Output {{ n }} packaging cost" class="form-control" name="cost_{{ n }}" type="number" min="0" step="0.01"></td>
+      <td class="text-end"><output>0.000</output></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <strong>Total: <output id="total">0.000 kg · 0 packages</output></strong>
+    <button class="btn btn-primary">Create and print packages</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}
+{% block extra_js %}
+<script>
+document.querySelector('#repack')?.addEventListener('input', () => {
+  let weight=0, count=0;
+  for (const row of document.querySelectorAll('[data-output]')) {
+    const [gross,tare,n] = [...row.querySelectorAll('input')].map(x=>Number(x.value)||0);
+    const sum=(gross-tare/1000)*n;
+    row.querySelector('output').value=sum.toFixed(3);
+    weight+=sum; count+=n;
+  }
+  document.querySelector('#total').value=weight.toFixed(3)+' kg · '+count+' packages';
+});
+</script>
+{% endblock %}

@@ -32,6 +32,7 @@
 <nav class="nav nav-pills gap-2 mb-3" aria-label="Weighing modes">
   <a class="nav-link {% if mode == 'order' %}active{% endif %}" href="?mode=order">Weigh to order</a>
   <a class="nav-link {% if mode == 'shelf' %}active{% endif %}" href="?mode=shelf">Prepacking</a>
+  <a class="nav-link" href="?mode=repack">Repacking</a>
   <a class="nav-link {% if mode == 'monitor' %}active{% endif %}" href="?mode=monitor">Package monitoring</a>
 </nav>
 {% if overdue %}<div role="alert" class="alert alert-warning"><a class="alert-link" href="?mode=monitor&amp;status=expired">{{ overdue }} overdue or expired</a> · Inspect these packages before releasing stock.</div>{% endif %}
@@ -170,7 +171,7 @@
 <td>{{ pack.kg }} kg<br><small>{{ pack.tare_g }} g tare</small></td>
 <td>{{ branch.currency_symbol }}{{ pack.amount }}{% if pack.current_price %}<br>Reprice at POS{% endif %}{% if pack.packaging_cost %}<br>Packaging {{ pack.packaging_cost }}{% endif %}</td>
 <td>{% if pack.sale_item_id %}<span class="badge text-bg-success">Sold</span><br>{{ pack.sale_item.sale.number }} · {{ pack.sale_item.sale.cashier.get_username }}
-{% elif pack.disposition %}<span class="badge text-bg-secondary">{% if pack.disposition == 'written_off' %}Written off{% else %}{{ pack.disposition|capfirst }}{% endif %}</span><br><small>{{ pack.closed_by.get_username }} · {{ pack.closed_at|date:"M j Y, H:i" }}<br>{{ pack.reason }}{% if pack.replacement_id %}<br>New code {{ pack.replacement.code }}{% endif %}</small>
+{% elif pack.disposition %}<span class="badge text-bg-secondary">{% if pack.disposition == 'written_off' %}Written off{% else %}{{ pack.disposition|capfirst }}{% endif %}</span><br><small>{{ pack.closed_by.get_username }} · {{ pack.closed_at|date:"M j Y, H:i" }}<br>{{ pack.reason }}{% if pack.replacement_id %}<br>New code {{ pack.replacement.code }}{% endif %}{% if pack.repack_run %}<br>Repacked into run {{ pack.repack_run.key }}{% endif %}</small>
 {% elif pack.status == 'expired' %}<span class="badge text-bg-danger">Expired · inspect</span>
 {% elif pack.mode == 'shelf' %}<span class="badge text-bg-success">On shelf</span>
 {% else %}<span class="badge text-bg-warning">Issued</span>{% endif %}</td>

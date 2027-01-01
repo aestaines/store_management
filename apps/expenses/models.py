@@ -56,5 +56,20 @@ class Expense(TimeStampedModel):
         if self.category_id and self.store_id and self.category.business_entity_id != self.store.business_entity_id:
             raise ValidationError({"category": "Choose a category from this business."})
 
+    @property
+    def can_edit(self):
+        return not hasattr(self, "funding_request")
+
+    @property
+    def funding_source(self):
+        request = getattr(self, "funding_request", None)
+        if not request:
+            return "Unlinked"
+        if request.fund_entry_id:
+            return request.fund_entry.source.name
+        if request.drawer_event_id:
+            return f"POS · {request.drawer_event.shift.terminal.code}"
+        return "Unlinked"
+
     def __str__(self):
         return f"{self.category} {self.amount} on {self.expense_date}"

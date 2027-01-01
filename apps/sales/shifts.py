@@ -4,7 +4,7 @@ import re
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import F, Sum
 from django.http import JsonResponse
 from django.utils import timezone
@@ -115,11 +115,13 @@ def dispatch(request):
     except (ValueError, RecursionError):
         return error("Invalid shift request.")
     if not isinstance(data, dict) or set(data) - {"action", "key", "amount", "note", "shift", "version",
-                                                 "ack", "reference", "received", "mode", "portion", "recipient", "refund", "pickup"}:
+                                                 "ack", "reference", "received", "mode", "portion", "recipient", "refund", "pickup", "expense_request"}:
         return error("Invalid shift fields.")
     op = data.get("action")
     if not isinstance(op, str):
         return error("Select a shift action.")
+    if "expense_request" in data and op != "cash_out":
+        return error("Expense payment requires Cash out.")
     store = request.pos_store
     actor = request.user
     owner = store.business_entity.primary_owner_id == actor.pk
@@ -238,8 +240,13 @@ def dispatch(request):
                     return error("Insufficient drawer cash. Use another funded drawer at this branch.")
                 note = payout.returned.number
             elif op in ("cash_in", "cash_out"):
-                if not mine or not note or not amount:
+                linked_expense = "expense_request" in data
+                if not mine or not amount or (not note and not linked_expense):
                     return error("Record a positive amount and reason on your own shift.")
+                if linked_expense and (type(data["expense_request"]) is not int
+                        or not 0 < data["expense_request"] < 2**63 or data.get("ack") is not True
+                        or request.headers.get("X-POS-Shift") != str(shift.pk)):
+                    return error("Confirm the approved expense before paying.")
                 if op == "cash_out" and amount > Decimal(reading(shift)["Expected cash"]):
                     return error("Withdrawal exceeds available cash.")
             elif op == "shift_open":
@@ -311,7 +318,17 @@ def dispatch(request):
                     collections.assign(request, shift, recipient, collected)
             else:
                 raise PermissionDenied
-            event = ShiftEvent.objects.create(shift=shift, actor=actor, operation=op, key=key, amount=amount, note=note)
+            if op == "cash_out" and "expense_request" in data:
+                from apps.core import store_treasury
+                from apps.treasury import services as treasury
+                try:
+                    with store_treasury.authorization(actor, scope, "expenses", "pay_drawer"):
+                        event = treasury.pay_drawer(scope, actor, pk=data["expense_request"],
+                                                    shift=shift, key=key, amount=amount)
+                except (treasury.TreasuryError, ValidationError) as exc:
+                    return error(str(exc))
+            else:
+                event = ShiftEvent.objects.create(shift=shift, actor=actor, operation=op, key=key, amount=amount, note=note)
             if op == "cash_refund":
                 payout.event = event
                 payout.save(update_fields=["event"])
@@ -344,6 +361,16 @@ def dispatch(request):
         refunds = [{"id": row.pk, "number": row.returned.number, "sale": row.returned.sale.number,
                     "amount": str(row.returned.refund_amount)}
                    for row in payable(scope).select_related("returned__sale").order_by("pk")]
+    expense_payments = []
+    from apps.core import store_treasury
+    if mine and enabled and not closing and "cash_out" in rights and store_treasury.allowed(
+            actor, scope, "expenses", "pay_drawer"):
+        from apps.treasury.models import ExpenseRequest
+        expense_payments = [{"id": row.pk, "payee": row.payee, "description": row.description,
+                             "amount": str(row.amount)} for row in ExpenseRequest.objects.filter(
+            store_id=scope.branch_id, store__business_entity_id=scope.business_id,
+            category__business_entity_id=scope.business_id, status=ExpenseRequest.Status.APPROVED,
+            drawer_allowed=True).order_by("pk")[:100]]
     recipients = []
     if closing and shift and "shift_close" in rights and (owner or "cash_out" in rights):
         recipients = [{"id": str(user.pk), "name": user.username, "personal": user.pk == actor.pk}
@@ -353,7 +380,7 @@ def dispatch(request):
         pickup = {"id": job.pk, "collector": job.collector.username, "amount": str(job.amount),
                   "waiting": job.waiting_for_collector, "paused": bool(job.accepted_at), "personal": job.collector_id == actor.pk}
     return JsonResponse({"pickup": pickup, "recipients": recipients, "read_at": timezone.localtime().strftime("%Y-%m-%d %H:%M:%S"),
-                         "branch": store.name, "refunds": refunds, "closing": closing, "closed": closing_receipt,
+                         "branch": store.name, "refunds": refunds, "expenses": expense_payments, "closing": closing, "closed": closing_receipt,
                          "pending_holds": pending_holds(shift).count() if shift and (mine or owner) else 0,
                          "sales_count": shift.sale_set.count() if mine or (owner and shift) else 0,
                          "handover": transfer if enabled and not shift and "shift_open" in rights else None,

@@ -967,3 +967,15 @@ class WeighedPackage(TimeStampedModel):
     def amount(self):
         from apps.catalog.scales import total
         return total(self.rate, self.gross_g - self.tare_g)
+
+
+class PackageRepack(TimeStampedModel):
+    """An immutable, idempotent run of multiple shelf package sizes."""
+    key = models.UUIDField(primary_key=True, editable=False)
+    warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT)
+    variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT)
+    source_package = models.OneToOneField(WeighedPackage, null=True, blank=True,
+                                         related_name="repack_run", on_delete=models.PROTECT)
+    operator = models.ForeignKey(USER, on_delete=models.PROTECT)
+    digest = models.CharField(max_length=64)
+    reason = models.CharField(max_length=255)

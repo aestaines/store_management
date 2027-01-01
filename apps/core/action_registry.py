@@ -274,7 +274,26 @@ REPORT_ACTIONS = tuple(
     for slug, label in REVIEWED_REPORTS for action in ("view", "export")
 )
 
-ACTION_CONTRACTS = REPORT_ACTIONS + PROMOTION_ACTIONS + EXPENSE_ACTIONS + CUSTOMER_ACTIONS + INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
+TREASURY = "aes.platform.treasury"
+TREASURY_ACTIONS = tuple(
+    ActionContract(TREASURY, resource, action, label)
+    for resource, action, label in (
+        ("funds", "view", "View branch funding accounts and ledger"),
+        ("funds", "create", "Create and deactivate funding accounts"),
+        ("funds", "fund", "Record verified external funding"),
+        ("funds", "transfer", "Transfer between branch funding accounts"),
+        ("funds", "reconcile", "Compare actual balances against the ledger"),
+        ("funds", "import", "Import verified POS collections or deposits"),
+        ("expenses", "view", "View expense requests"),
+        ("expenses", "request", "Submit expense requests"),
+        ("expenses", "approve", "Independently approve or reject expense requests"),
+        ("expenses", "pay", "Record approved expense payments from treasury"),
+        ("expenses", "pay_drawer", "Pay approved expenses from own active POS drawer"),
+    )
+)
+
+
+ACTION_CONTRACTS = TREASURY_ACTIONS + REPORT_ACTIONS + PROMOTION_ACTIONS + EXPENSE_ACTIONS + CUSTOMER_ACTIONS + INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
 
 BY_KEY = build_action_index(ACTION_CONTRACTS)
 

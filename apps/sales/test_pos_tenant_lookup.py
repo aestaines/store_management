@@ -33,5 +33,5 @@ class PosTenantLookupTests(SimpleTestCase):
         ) as search, patch.object(views, "variant_json", return_value={"id": 1}) as serialize:
             response = views.api_search.__wrapped__(request)
         self.assertEqual(response.status_code, 200)
-        search.assert_called_once_with("TEST", field="all", limit=10, business_entity=self.business)
+        search.assert_called_once_with("TEST", field="all", limit=10, business_entity=self.business, pos_menu=True)
         serialize.assert_called_once_with(self.own, self.store, self.warehouse)

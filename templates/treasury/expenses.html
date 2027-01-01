@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Expense requests{% endblock %}
+{% block heading %}Expense requests{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3"><span>{{ branch.name }}</span>{% if can_funds %}<a href="{% url 'treasury:index' %}" class="btn btn-outline-primary">Funds & Treasury</a>{% endif %}</div>
+{% if rights.request %}<section class="card card-body mb-3"><h2 class="h5">Submit expense request</h2>
+<form method="post" action="{% url 'treasury:expense_request' %}" class="row g-3">{% include "treasury/_revision.html" %}<input type="hidden" name="key" value="{{ request_key }}">
+<label class="col-md-4">Category<select name="category" class="form-select" required><option value="">Choose category</option>{% for c in categories %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}</select></label><label class="col-md-4">Payee<input name="payee" class="form-control" required maxlength="150"></label><label class="col-md-4">Amount<input name="amount" class="form-control" type="number" required min="0.01" step="0.01"></label><label class="col-12">Description<input name="description" class="form-control" maxlength="255" required></label><div class="col-12"><button class="btn btn-primary">Submit request</button></div></form>
+</section>{% endif %}
+<section class="card card-body"><h2 class="h5">Request history</h2>
+{% for row in rows %}
+<div class="border rounded p-3 mb-2">
+<div class="d-flex flex-wrap justify-content-between gap-2"><div><strong>#{{ row.pk }} · {{ row.category }}</strong><p class="mb-1">{{ row.payee }} · {{ row.description }}</p><small class="text-body-secondary">Requested by {{ row.requested_by }} · {{ row.created_at|date:"M j, Y" }}</small></div><div class="text-end"><strong class="fs-5">{{ branch.currency_symbol }}{{ row.amount }}</strong><br><span class="badge text-bg-{% if row.status == 'paid' %}success{% elif row.status == 'rejected' %}danger{% else %}secondary{% endif %}">{{ row.get_status_display }}</span></div></div>
+{% if row.reviewed_by %}<p class="small mb-1">Reviewed by {{ row.reviewed_by }} · {{ row.review_note }}{% if row.drawer_allowed %} · POS drawer permitted{% endif %}</p>{% endif %}
+{% if row.paid_by %}<p class="small mb-0">Paid by {{ row.paid_by }} · {% if row.fund_entry %}{{ row.fund_entry.source }} (ledger #{{ row.fund_entry.pk }}){% else %}POS {{ row.drawer_event.shift.terminal }} · cash out #{{ row.drawer_event.pk }}{% endif %} · Expense #{{ row.expense_id }}</p>{% endif %}
+{% if rights.approve and row.status == 'pending' and row.requested_by_id != request.user.pk %}
+<details class="mt-2"><summary>Review request</summary><form method="post" action="{% url 'treasury:expense_review' %}" class="d-grid gap-2 mt-2">{% include "treasury/_revision.html" %}<input type="hidden" name="request_id" value="{{ row.pk }}"><label>Decision<select name="decision" class="form-select"><option value="approve">Approve</option><option value="reject">Reject</option></select></label><label><input type="checkbox" name="drawer_allowed"> Print/record payment from an authorized POS drawer permitted</label><label>Remarks (required if rejecting)<input name="note" class="form-control" maxlength="255"></label><button class="btn btn-primary">Save decision</button></form></details>{% endif %}
+{% if rights.pay and row.status == 'approved' %}
+<details class="mt-2"><summary>Pay from treasury</summary><form method="post" enctype="multipart/form-data" action="{% url 'treasury:expense_pay' %}" class="d-grid gap-2 mt-2">{% include "treasury/_revision.html" %}<input type="hidden" name="request_id" value="{{ row.pk }}"><input type="hidden" name="key" value="{{ row.payment_key }}"><label>Fund account<select name="account" class="form-select" required><option value="">Select account</option>{% for a in accounts %}<option value="{{ a.pk }}">{{ a.name }}</option>{% endfor %}</select></label><label>Payment reference<input name="reference" class="form-control" required maxlength="160"></label><label>Receipt (optional)<input type="file" name="receipt" class="form-control" accept=".pdf,.png,.jpg,.jpeg"></label><button class="btn btn-success">Record paid expense</button></form></details>{% endif %}
+</div>
+{% empty %}<p>No expense requests available.</p>{% endfor %}
+<div class="d-flex gap-3">{% if rows.has_previous %}<a href="?page={{ rows.previous_page_number }}">Previous</a>{% endif %}{% if rows.has_next %}<a href="?page={{ rows.next_page_number }}">Next</a>{% endif %}</div></section>
+{% endblock %}

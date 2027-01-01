@@ -1,5 +1,6 @@
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
+from .migration_targets import historical_targets
 from django.test import TestCase, TransactionTestCase
 
 from apps.catalog.models import Product, ProductBarcode, ProductVariant
@@ -77,10 +78,10 @@ class BusinessIdentifierMigrationTests(TransactionTestCase):
         executor = MigrationExecutor(connection)
         original = executor.loader.graph.leaf_nodes()
         before = {"catalog": "0003_product_business_entity", "suppliers": "0002_supplier_business_entity"}
-        previous = [(app, before.get(app, name)) for app, name in original]
+        previous = historical_targets(executor.loader.graph, list(before.items()))
         try:
             executor.migrate(previous)
-            apps = executor.loader.project_state(previous).apps
+            apps = executor.loader.project_state([node for node in previous if node[1]]).apps
             owner = apps.get_model("stores", "BusinessEntity").objects.create(code="ABC", registered_name="ABC")
             category = apps.get_model("catalog", "Category").objects.create(code="FOOD", name="Food")
             unit = apps.get_model("catalog", "UnitOfMeasurement").objects.create(abbreviation="pc", name="Piece")

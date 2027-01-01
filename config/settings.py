@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     "apps.purchases",
     "apps.sales",
     "apps.expenses",
+    "apps.treasury",
     "apps.reports",
     "apps.dashboard",
     'django.contrib.humanize'
@@ -228,6 +229,7 @@ ERP_CATALOG_CONFIG_ENABLED = env_bool("ERP_CATALOG_CONFIG_ENABLED", False)
 ERP_STORE_REPORTS_ENABLED = env_bool("ERP_STORE_REPORTS_ENABLED", False)
 ERP_STORE_PROMOTIONS_ENABLED = env_bool("ERP_STORE_PROMOTIONS_ENABLED", False)
 ERP_STORE_EXPENSES_ENABLED = env_bool("ERP_STORE_EXPENSES_ENABLED", False)
+ERP_TREASURY_ENABLED = env_bool("ERP_TREASURY_ENABLED", False)
 ERP_STORE_CUSTOMERS_ENABLED = env_bool("ERP_STORE_CUSTOMERS_ENABLED", False)
 ERP_STORE_PURCHASING_ENABLED = env_bool("ERP_STORE_PURCHASING_ENABLED", False)
 ERP_STORE_POS_ENABLED = env_bool("ERP_STORE_POS_ENABLED", False)

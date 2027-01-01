@@ -204,6 +204,14 @@ PAGES = (
         "promotions:report_excel",
         "promotions:report_pdf",
     )),
+    Page("treasury.funds", "aes.platform.treasury", "Funds & Treasury", (
+        "treasury:index", "treasury:account_create", "treasury:account_deactivate",
+        "treasury:fund", "treasury:transfer", "treasury:reconcile",
+        "treasury:import_collection", "treasury:import_deposit",
+    )),
+    Page("treasury.expenses", "aes.platform.treasury", "Expense requests", (
+        "treasury:expense_list", "treasury:expense_request", "treasury:expense_review", "treasury:expense_pay",
+    )),
     Page("business.expenses", "aes.retail.expenses", "Expenses", (
         "expenses:expense_list",
         "expenses:expense_create",
