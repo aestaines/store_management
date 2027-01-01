@@ -1,6 +1,11 @@
 from decimal import Decimal
+from io import BytesIO
+from tempfile import TemporaryDirectory
+
+from PIL import Image
 
 from django.contrib.auth import get_user_model
+from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings, skipUnlessDBFeature
 from django.urls import reverse
 from django.utils import timezone
@@ -247,3 +252,108 @@ class CustomerDiscoveryTests(TestCase):
         self.assertEqual(self.client.post(self.url("storefront_publish"), {
             **base, "items": [self.unlisted.pk], "selected_items": str(self.unlisted.pk)}).status_code, 403)
         self.assertEqual(shop.listings.count(), 1)
+
+
+    def test_buyer_grouped_catalog_and_incremental_batches(self):
+        shop = self.shop()
+        category = Category.objects.create(business_entity=self.business, name="Snacks", code="SNK")
+        private_category = Category.objects.create(business_entity=self.business, name="Internal only", code="INT")
+        Product.objects.filter(pk=self.unlisted.product_id).update(category=private_category)
+        snack = self.product(self.business, "Crackers")
+        Product.objects.filter(pk=snack.product_id).update(category=category)
+        ProductVariant._base_manager.bulk_create([
+            ProductVariant(product=self.variant.product, business_key=self.business.pk,
+                           name=f"Bulk {index:02}", sku=f"SCROLL-{index:02}",
+                           selling_price=Decimal("50.00"), wholesale_price=Decimal("40.00"))
+            for index in range(26)
+        ])
+        variants = ProductVariant.objects.filter(product=self.variant.product).exclude(pk=self.variant.pk)
+        CustomerCatalogListing.objects.bulk_create([
+            CustomerCatalogListing(storefront=shop, variant=variant, published=True, price_mode="both")
+            for variant in variants
+        ] + [CustomerCatalogListing(storefront=shop, variant=snack, published=True, price_mode="retail")])
+        self.client.force_login(self.buyer)
+        url = self.url("catalog", shop.pk)
+        response = self.client.get(url)
+        self.assertContains(response, 'id="catalog-load-more"')
+        self.assertNotContains(response, ">Previous<")
+        self.assertEqual(response.context["all_count"], 28)
+        self.assertEqual(len(response.context["products"]), 24)
+        self.assertEqual([(item["name"], item["count"]) for item in response.context["categories"]],
+                         [("Retail", 27), ("Snacks", 1)])
+        self.assertNotContains(response, private_category.name)
+        self.assertNotContains(response, snack.product.name)
+        self.assertNotContains(response, "40.00")
+        self.assertNotContains(response, "SCROLL-")
+        next_url = response.context["next_url"]
+        fragment = self.client.get(next_url + "&fragment=1")
+        self.assertEqual(fragment.status_code, 200)
+        self.assertIn("no-store", fragment["Cache-Control"])
+        data = fragment.json()
+        self.assertEqual(data["total"], 28)
+        self.assertIsNone(data["next_url"])
+        self.assertEqual(data["html"].count('data-listing='), 4)
+        self.assertIn(snack.product.name, data["html"])
+        self.assertIn('data-category=', data["html"])
+        for private in ("40.00", "SCROLL-", self.unlisted.product.name, private_category.name, self.foreign.product.name):
+            self.assertNotIn(private, data["html"])
+
+        filtered = self.client.get(url, {"category": category.pk})
+        self.assertEqual(filtered.context["page"].paginator.count, 1)
+        self.assertContains(filtered, snack.product.name)
+        self.assertNotContains(filtered, self.variant.product.name)
+        self.assertEqual(self.client.get(url, {"q": "Snacks"}).context["page"].paginator.count, 1)
+        response = self.client.get(url, {"q": "Bulk", "category": self.variant.product.category_id})
+        self.assertEqual(response.context["page"].paginator.count, 26)
+        self.assertIn(f"category={self.variant.product.category_id}", response.context["next_url"])
+        self.assertIn("q=Bulk", response.context["next_url"])
+        self.assertEqual(self.client.get(url, {"fragment": 1, "page": 99}).json()["html"], "")
+        self.assertEqual(self.client.get(url, {"category": private_category.pk}).context["page"].paginator.count, 0)
+        self.assertEqual(self.client.get(url, {"category": "invalid"}).status_code, 404)
+        shop.published = False
+        shop.save(update_fields=["published"])
+        self.assertEqual(self.client.get(url, {"fragment": 1, "page": 2}).status_code, 404)
+
+    def test_catalog_thumbnail_scope_and_product_fallback(self):
+        shop = self.shop()
+        listing = shop.listings.get(variant=self.variant)
+        hidden_item = CustomerCatalogListing.objects.create(storefront=shop, variant=self.unlisted, published=False)
+        foreign_item = CustomerCatalogListing.objects.create(storefront=self.hidden, variant=self.foreign, published=True)
+        url = self.url("catalog_image", shop.pk, listing.pk)
+        with TemporaryDirectory() as directory, override_settings(MEDIA_ROOT=directory):
+            def photo(color):
+                buffer = BytesIO()
+                Image.new("RGB", (900, 600), color).save(buffer, format="PNG")
+                return ContentFile(buffer.getvalue())
+
+            self.variant.product.image.save("parent-private-name.png", photo("red"))
+            self.variant.image.save("variant-private-name.png", photo("blue"))
+            self.client.force_login(self.buyer)
+            response = self.client.get(self.url("catalog", shop.pk))
+            self.assertContains(response, url)
+            self.assertNotContains(response, "variant-private-name")
+            self.assertNotContains(response, "parent-private-name")
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Content-Type"], "image/webp")
+            self.assertIn("no-store", response["Cache-Control"])
+            with Image.open(BytesIO(response.content)) as image:
+                self.assertLessEqual(max(image.size), 640)
+                self.assertGreater(image.getpixel((0, 0))[2], 200)
+            self.variant.image.delete(save=True)
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            with Image.open(BytesIO(response.content)) as image:
+                self.assertGreater(image.getpixel((0, 0))[0], 200)
+            self.assertEqual(self.client.get(self.url("catalog_image", shop.pk, hidden_item.pk)).status_code, 404)
+            self.assertEqual(self.client.get(self.url("catalog_image", shop.pk, foreign_item.pk)).status_code, 404)
+            with override_settings(ERP_CUSTOMER_DISCOVERY_ENABLED=False):
+                self.assertEqual(self.client.get(url).status_code, 403)
+            ProductVariant.objects.filter(pk=self.variant.pk).update(is_active=False)
+            self.assertEqual(self.client.get(url).status_code, 404)
+            ProductVariant.objects.filter(pk=self.variant.pk).update(is_active=True)
+            listing.published = False
+            listing.save(update_fields=["published"])
+            self.assertEqual(self.client.get(url).status_code, 404)
+            self.client.logout()
+            self.assertEqual(self.client.get(url).status_code, 302)

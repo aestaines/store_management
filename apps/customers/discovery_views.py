@@ -1,14 +1,19 @@
 """Authenticated discovery and primary-owner publication controls."""
+from io import BytesIO
 from urllib.parse import urlencode
+
+from PIL import Image, ImageOps
 
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.core.paginator import Paginator
-from django.db.models import Exists, OuterRef, Q
+from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
+from django.db.models import Count, Exists, OuterRef, Q
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -138,6 +143,19 @@ def discover(request):
     })
 
 
+CATALOG_BATCH = 24
+MAX_PHOTO_BYTES = 10 * 1024 * 1024
+
+
+def catalog_url(row, query, category_id="", page=1):
+    params = {"q": query}
+    if category_id:
+        params["category"] = category_id
+    if page != 1:
+        params["page"] = page
+    return reverse("customer_portal:catalog", args=[row.pk]) + "?" + urlencode(params)
+
+
 @login_required
 @never_cache
 @require_GET
@@ -145,20 +163,91 @@ def catalog(request, pk):
     buyer(request)
     row = seller(request, pk)
     query = request.GET.get("q", "").strip()[:100]
-    rows = policy.listings(row)
+    raw_category = request.GET.get("category", "")
+    category_id = (int(raw_category) if raw_category.isascii() and raw_category.isdecimal()
+                   and len(raw_category) <= 19 else None)
+    if raw_category and not valid_scope_id(category_id):
+        raise Http404
+    published = policy.listings(row)
+    rows = published
     if query:
-        rows = rows.filter(Q(variant__product__name__icontains=query) | Q(variant__name__icontains=query))
-    page = Paginator(rows.order_by("variant__product__name", "variant__name", "pk"), 24).get_page(request.GET.get("page"))
-    relationship = CustomerRelationship.objects.filter(profile__user=request.user, business_id=row.business_id).first()
+        rows = rows.filter(Q(variant__product__name__icontains=query) | Q(variant__name__icontains=query)
+                           | Q(variant__product__category__name__icontains=query))
+    if category_id:
+        rows = rows.filter(variant__product__category_id=category_id)
+    pager = Paginator(rows.order_by("variant__product__category__name", "variant__product__category_id",
+                                   "variant__product__name", "variant__name", "pk"), CATALOG_BATCH)
+    fragment = request.GET.get("fragment") == "1"
+    raw_page = request.GET.get("page", "1")
+    if fragment:
+        try:
+            page = pager.page(raw_page)
+        except (EmptyPage, PageNotAnInteger, ValueError):
+            return JsonResponse({"html": "", "next_url": None, "total": pager.count})
+    else:
+        page = pager.get_page(raw_page)
     trade = policy.approved_trade(request.user, row)
+    products = [policy.project(item, trade) for item in page]
+    next_url = catalog_url(row, query, category_id, page.next_page_number()) if page.has_next() else None
+    content = {"products": products, "currency": row.branch.currency_symbol}
+    if fragment:
+        return JsonResponse({
+            "html": render_to_string("customer_portal/_catalog_groups.html", content, request=request),
+            "next_url": next_url, "total": pager.count,
+        })
+    categories = [
+        {"id": item["variant__product__category_id"], "name": item["variant__product__category__name"],
+         "count": item["count"],
+         "url": catalog_url(row, query, item["variant__product__category_id"])}
+        for item in published.values("variant__product__category_id", "variant__product__category__name")
+            .annotate(count=Count("pk")).order_by("variant__product__category__name", "variant__product__category_id")
+    ]
+    relationship = CustomerRelationship.objects.filter(profile__user=request.user, business_id=row.business_id).first()
     return render(request, "customer_portal/catalog.html", {
-        "storefront": row, "products": [policy.project(item, trade) for item in page],
-        "page": page, "q": query, "currency": row.branch.currency_symbol,
+        **content, "storefront": row, "page": page, "q": query, "category_id": category_id,
+        "categories": categories, "all_count": sum(item["count"] for item in categories),
+        "all_url": catalog_url(row, query), "next_url": next_url,
         "relationship": relationship, "can_connect": (not relationship and row.business.primary_owner_id != request.user.pk
                                                          and policy.requests_open(row)),
         "portal_only": portal_policy.portal_only(request.user), "discovery": True,
         "default_name": request.user.display_name,
     })
+
+
+@login_required
+@never_cache
+@require_GET
+def catalog_image(request, pk, listing_id):
+    """Return a bounded, metadata-free thumbnail only for a currently visible listing."""
+    buyer(request)
+    row = seller(request, pk)
+    if not valid_scope_id(listing_id):
+        raise Http404
+    listing = get_object_or_404(policy.listings(row), pk=listing_id)
+    for photo in (listing.variant.image, listing.variant.product.image):
+        if not photo:
+            continue
+        try:
+            with photo.storage.open(photo.name, "rb") as source:
+                data = source.read(MAX_PHOTO_BYTES + 1)
+            if len(data) > MAX_PHOTO_BYTES:
+                continue
+            with Image.open(BytesIO(data)) as image:
+                if image.format not in {"JPEG", "PNG", "WEBP"} or image.width * image.height > 25_000_000:
+                    continue
+                image.thumbnail((640, 640))
+                image = ImageOps.exif_transpose(image).convert("RGBA")
+                # Re-create the raster without original EXIF, filenames or other metadata.
+                clean = Image.new("RGBA", image.size)
+                clean.paste(image)
+                buffer = BytesIO()
+                clean.save(buffer, format="WEBP", quality=83)
+            response = HttpResponse(buffer.getvalue(), content_type="image/webp")
+            response["X-Content-Type-Options"] = "nosniff"
+            return response
+        except (OSError, ValueError, Image.DecompressionBombError):
+            continue
+    raise Http404
 
 
 @login_required

@@ -1,0 +1,25 @@
+{% regroup products by category_id as groups %}
+{% for group in groups %}
+<section class="catalog-group" data-category="{{ group.grouper }}" aria-label="{{ group.list.0.category }}">
+  <h3 class="catalog-group-title">{{ group.list.0.category }}</h3>
+  <div class="catalog-grid">
+    {% for item in group.list %}
+    <article class="catalog-product" data-listing="{{ item.id }}">
+      <div class="catalog-photo{% if item.image_url %} has-photo{% endif %}">
+        <div class="catalog-placeholder" aria-hidden="true"><i class="fa-solid fa-box-open"></i><span>No photo</span></div>
+        {% if item.image_url %}<img src="{{ item.image_url }}" alt="{{ item.name }}" loading="lazy" decoding="async" width="640" height="480">{% endif %}
+      </div>
+      <div class="catalog-product-body">
+        <h4>{{ item.name }}</h4>
+        <p class="catalog-unit">Per {{ item.unit }}</p>
+        <div class="catalog-prices">
+          {% if item.retail != None %}<div class="catalog-price"><span>Retail</span><strong>{{ currency }}{{ item.retail|floatformat:"2g" }}</strong></div>{% endif %}
+          {% if item.trade != None %}<div class="catalog-price catalog-trade"><span>Trade price</span><strong>{{ currency }}{{ item.trade|floatformat:"2g" }}</strong></div>{% endif %}
+          {% if item.retail == None and item.trade == None %}<span class="catalog-quote"><i class="fa-regular fa-message" aria-hidden="true"></i> Price on request</span>{% endif %}
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}

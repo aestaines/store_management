@@ -6,7 +6,8 @@ from django.db import connection
 from .models import CustomerPortalProfile
 
 BUYER_ROUTES = frozenset({"customer_portal:home", "customer_portal:apply",
-                          "customer_portal:discover", "customer_portal:catalog", "customer_portal:connect"})
+                          "customer_portal:discover", "customer_portal:catalog", "customer_portal:catalog_image",
+                          "customer_portal:connect"})
 ACCOUNT_ROUTES = frozenset({
     "accounts:login", "accounts:logout", "accounts:otp_verify",
     "accounts:profile", "accounts:password_change", "accounts:password_reset",

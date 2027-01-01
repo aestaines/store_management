@@ -25,7 +25,7 @@
   </section>
   {% if storefront.pk %}
   <section class="card org-panel">
-    <div class="org-heading"><div><h2>Published products <span class="org-count">{{ count }}</span></h2><p>Select the exact variants to publish or remove. Prices are read from your existing catalog; trade prices require an approved trade customer.</p></div></div>
+    <div class="org-heading"><div><h2>Published products <span class="org-count">{{ count }}</span></h2><p>Select the exact variants to publish or remove. Published product photos and selected reference prices are visible to buyers; trade prices require an approved trade customer.</p></div></div>
     <form method="get" class="org-toolbar"><input type="hidden" name="per_page" value="{{ per_page }}"><input class="form-control" name="q" value="{{ q }}" maxlength="100" placeholder="Search product, variant or SKU" aria-label="Search catalog"><select class="form-select" name="status" aria-label="Publication status"><option value="">All items</option><option value="published" {% if status == 'published' %}selected{% endif %}>Published</option><option value="unpublished" {% if status == 'unpublished' %}selected{% endif %}>Unpublished</option></select><button class="btn btn-primary">Filter</button></form>
     <form method="post" id="catalog-publication-form" action="{% url 'customer_portal:storefront_publish' %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
       <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="status" value="{{ status }}">

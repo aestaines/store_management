@@ -8,6 +8,7 @@ urlpatterns = [
     path("apply/", views.apply, name="apply"),
     path("discover/", discovery.discover, name="discover"),
     path("business/<int:pk>/", discovery.catalog, name="catalog"),
+    path("business/<int:pk>/image/<int:listing_id>/", discovery.catalog_image, name="catalog_image"),
     path("business/<int:pk>/connect/", discovery.connect, name="connect"),
     path("manage/", views.manage, name="manage"),
     path("manage/storefront/", discovery.manage, name="storefront"),

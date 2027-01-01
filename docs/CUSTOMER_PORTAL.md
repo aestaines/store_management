@@ -119,8 +119,18 @@ existing relationship and invoice history remains unchanged.
 The buyer opens Discover businesses and may search published names and descriptions,
 browse explicitly published variants and request a connection without learning
 the private invitation code. All connections still require owner approval.
-Only published display names, descriptions, product/variant names, selling units
-and explicitly chosen reference prices are displayed. Internal costs, SKU/barcodes,
-stock quantities, tax identity, unreleased products and contact records are not
-exposed. Product images are not published in this pilot. No order, reservation,
-payment or delivery is created; those are separate upcoming phases.
+The buyer catalog uses grouped categories, name/variant/category search, and
+24-item incremental batches loaded as the buyer scrolls. A Load more products
+link provides a manual fallback. Categories and counts are derived only from
+currently visible published listings.
+
+Only published display names, descriptions, product/variant names, category names,
+selling units, product photos and explicitly chosen reference prices are displayed.
+Publishing a variant also makes its existing variant photo (or parent product
+photo) visible to buyers. The portal serves bounded, freshly authorized WebP
+thumbnails, without original file paths or image metadata; missing or unsupported
+photos display a placeholder. Unpublished/inactive/out-of-scope listings cannot
+be requested via the thumbnail or incremental-listing routes. Internal costs,
+SKU/barcodes, stock quantities, tax identity, unreleased products and contact
+records are not exposed. No order, reservation, payment or delivery is created;
+those are separate upcoming phases.

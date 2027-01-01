@@ -1,6 +1,7 @@
 """Separate buyer-facing projections, never return raw ERP catalog data."""
 from django.conf import settings
 from django.db.models import F, Q
+from django.urls import reverse
 
 from apps.catalog.business_scope import business_variants
 from apps.catalog.models import ProductVariant
@@ -68,7 +69,7 @@ def variants(business_id):
 def listings(row):
     return CustomerCatalogListing.objects.filter(
         storefront=row, published=True, variant__in=variants(row.business_id),
-    ).select_related("variant__product__base_unit", "variant__product__selling_unit")
+    ).select_related("variant__product__base_unit", "variant__product__selling_unit", "variant__product__category")
 
 
 def approved_trade(actor, row):
@@ -84,7 +85,12 @@ def project(listing, trade):
     variant = listing.variant
     mode = listing.price_mode
     return {
+        "id": listing.pk,
         "name": variant.display_name,
+        "category_id": variant.product.category_id,
+        "category": variant.product.category.name,
+        "image_url": reverse("customer_portal:catalog_image", args=[listing.storefront_id, listing.pk])
+            if variant.image or variant.product.image else "",
         "unit": variant.product.unit_for_sale.abbreviation,
         "retail": variant.selling_price if mode in {"retail", "both"} else None,
         "trade": variant.wholesale_price if trade and mode in {"trade", "both"} and variant.wholesale_price > 0 else None,

@@ -1,46 +1,71 @@
 {% extends "customer_portal/base.html" %}
+{% load static humanize %}
 {% block title %}{{ storefront.display_name }} catalog{% endblock %}
+{% block main_class %}catalog-shell container-xxl py-3 py-md-4{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/customer-catalog.css' %}?v=1">{% endblock %}
 {% block content %}
-<a class="btn btn-outline-secondary btn-sm mb-3" href="{% url 'customer_portal:discover' %}"><i class="fa-solid fa-arrow-left me-1"></i>Discover businesses</a>
-<div class="card card-body mb-4">
-  <div class="row g-3 align-items-center">
-    <div class="col-lg-7">
-      <h1 class="h2 mb-2">{{ storefront.display_name }}</h1>
-      {% if storefront.description %}<p class="text-body-secondary text-break mb-1">{{ storefront.description }}</p>{% endif %}
-      <p class="small text-body-secondary mb-0">Prices are indicative per listed selling unit. Stock, final pricing and fulfillment are not confirmed until the seller reviews an order. Ordering is not yet enabled.</p>
+<a class="catalog-back" href="{% url 'customer_portal:discover' %}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Discover businesses</a>
+<section class="catalog-hero">
+  <div class="catalog-hero-intro">
+    <div class="catalog-shop-icon"><i class="fa-solid fa-store" aria-hidden="true"></i></div>
+    <div>
+      <h1>{{ storefront.display_name }}</h1>
+      {% if storefront.description %}<p class="catalog-description">{{ storefront.description }}</p>{% endif %}
+      <p class="catalog-hero-meta"><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i> {{ all_count|intcomma }} published product{{ all_count|pluralize }} <span aria-hidden="true">·</span> {{ categories|length }} categor{{ categories|length|pluralize:"y,ies" }}</p>
     </div>
-    <div class="col-lg-5">
-      {% if relationship %}<div class="border rounded p-3"><small class="text-body-secondary">Your connection</small><div class="fw-semibold">{{ relationship.get_status_display }}</div><a class="small" href="{% url 'customer_portal:home' %}">My businesses</a></div>
-      {% elif can_connect %}
-      <form class="border rounded p-3" method="post" action="{% url 'customer_portal:connect' storefront.pk %}">{% csrf_token %}
-        <label class="form-label">Your name or business name<input class="form-control mt-1" name="name" value="{{ default_name }}" maxlength="150" required></label>
-        <button class="btn btn-primary w-100">Request connection</button>
-        <small class="text-body-secondary d-block mt-2">Business owner approval required.</small>
+  </div>
+  <div class="catalog-connection">
+    {% if relationship %}
+      <div class="catalog-connection-label">Your connection</div>
+      <div class="catalog-connection-status">{{ relationship.get_status_display }}</div>
+      <a class="btn btn-outline-light btn-sm mt-2" href="{% url 'customer_portal:home' %}">My businesses <i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i></a>
+    {% elif can_connect %}
+      <form method="post" action="{% url 'customer_portal:connect' storefront.pk %}">{% csrf_token %}
+        <label class="form-label" for="connection-name">Connect with this business</label>
+        <input id="connection-name" class="form-control mb-2" name="name" value="{{ default_name }}" placeholder="Your name or business name" maxlength="150" required>
+        <button class="btn btn-light w-100">Request connection</button>
+        <small class="d-block mt-2">Business owner approval required.</small>
       </form>
-      {% else %}<div class="small text-body-secondary">New connections are not currently available.</div>{% endif %}
+    {% else %}
+      <p class="mb-0">New connections are not currently available.</p>
+    {% endif %}
+  </div>
+</section>
+<p class="catalog-notice"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> <span>Browse reference prices per selling unit. Stock, final pricing and fulfillment are subject to seller confirmation. Online ordering is not yet enabled.</span></p>
+
+<div class="catalog-layout">
+  <aside class="catalog-categories">
+    <h2><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Categories</h2>
+    <nav class="catalog-category-list" aria-label="Product categories">
+      <a href="{{ all_url }}" {% if not category_id %}aria-current="page"{% endif %}><span>All products</span><small>{{ all_count|intcomma }}</small></a>
+      {% for category in categories %}
+      <a href="{{ category.url }}" {% if category_id == category.id %}aria-current="page"{% endif %}><span>{{ category.name }}</span><small>{{ category.count|intcomma }}</small></a>
+      {% endfor %}
+    </nav>
+  </aside>
+  <section class="catalog-browse" aria-label="Products">
+    <div class="catalog-toolbar">
+      <form method="get" action="{% url 'customer_portal:catalog' storefront.pk %}" class="catalog-search" role="search">
+        {% if category_id %}<input type="hidden" name="category" value="{{ category_id }}">{% endif %}
+        <div class="catalog-search-field"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" class="form-control" name="q" value="{{ q }}" maxlength="100" placeholder="Search products, variants or categories" aria-label="Search products, variants or categories"></div>
+        <button class="btn btn-primary">Search</button>
+      </form>
+      <div class="catalog-results">
+        <h2>{% if q %}Search results{% else %}Products{% endif %}</h2>
+        <span id="catalog-count" class="text-body-secondary">{{ page.paginator.count|intcomma }} item{{ page.paginator.count|pluralize }}</span>
+        {% if q or category_id %}<a class="catalog-reset" href="{% url 'customer_portal:catalog' storefront.pk %}">Clear filters</a>{% endif %}
+      </div>
     </div>
-  </div>
-</div>
-<div class="d-flex flex-wrap gap-3 align-items-center justify-content-between mb-3">
-  <h2 class="h5 mb-0">Products <span class="badge text-bg-secondary">{{ page.paginator.count }}</span></h2>
-  <form method="get" class="d-flex gap-2" role="search"><input name="q" value="{{ q }}" maxlength="100" class="form-control" placeholder="Search products" aria-label="Search products"><button class="btn btn-primary">Search</button></form>
-</div>
-<div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 row-cols-xl-4 g-3">
-{% for item in products %}
-<div class="col"><article class="card h-100"><div class="card-body d-flex flex-column">
-  <div class="rounded bg-body-tertiary p-3 mb-3 text-center text-body-secondary"><i class="fa-solid fa-box fs-3" aria-hidden="true"></i></div>
-  <h3 class="h6 text-break">{{ item.name }}</h3><small class="text-body-secondary mb-3">Per {{ item.unit }}</small>
-  <div class="mt-auto">
-    {% if item.retail != None %}<div><small class="text-body-secondary">Retail</small><div class="fw-semibold fs-5">{{ currency }}{{ item.retail|floatformat:"2g" }}</div></div>{% endif %}
-    {% if item.trade != None %}<div><small class="text-success">Trade price</small><div class="fw-semibold fs-5 text-success">{{ currency }}{{ item.trade|floatformat:"2g" }}</div></div>{% endif %}
-    {% if item.retail == None and item.trade == None %}<span class="text-body-secondary">Price on request</span>{% endif %}
-  </div>
-</div></article></div>
-{% empty %}<div class="col-12 w-100"><div class="card card-body text-center text-body-secondary py-5">No published products match your search.</div></div>{% endfor %}
-</div>
-<div class="d-flex justify-content-center align-items-center gap-3 mt-4">
-  {% if page.has_previous %}<a class="btn btn-outline-secondary btn-sm" href="?q={{ q|urlencode }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
-  <small>Page {{ page.number }} of {{ page.paginator.num_pages }}</small>
-  {% if page.has_next %}<a class="btn btn-outline-secondary btn-sm" href="?q={{ q|urlencode }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
+    <div id="catalog-groups">
+      {% include "customer_portal/_catalog_groups.html" %}
+      {% if not products %}<div class="catalog-empty"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><h3>No matching products</h3><p>Try a different search or category.</p><a class="btn btn-outline-primary" href="{% url 'customer_portal:catalog' storefront.pk %}">Browse all products</a></div>{% endif %}
+    </div>
+    <div class="catalog-loading">
+      <div id="catalog-load-status" role="status" aria-live="polite">{% if products %}Showing {{ products|length|intcomma }} of {{ page.paginator.count|intcomma }} products{% endif %}</div>
+      {% if next_url %}<a id="catalog-load-more" class="btn btn-outline-primary" href="{{ next_url }}">Load more products <i class="fa-solid fa-arrow-down ms-1" aria-hidden="true"></i></a>{% endif %}
+      {% if products and not next_url %}<p class="catalog-end mb-0">You've reached the end of the catalog.</p>{% endif %}
+    </div>
+  </section>
 </div>
 {% endblock %}
+{% block extra_js %}<script src="{% static 'js/customer-catalog.js' %}?v=1" defer></script>{% endblock %}
