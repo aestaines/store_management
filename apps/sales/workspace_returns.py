@@ -8,7 +8,7 @@ from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.cache import add_never_cache_headers
@@ -172,6 +172,8 @@ def submit(request, receipts, scope, pk):
     if request.method == "POST":
         receipts = receipts.select_for_update()
     sale = get_object_or_404(receipts, pk=pk)
+    if hasattr(sale, "credit_receivable"):
+        return HttpResponse("Credit-sale returns require the receivable adjustment workflow.", status=409)
     items = sale.items.filter(variant__product__business_entity_id=scope.business_id)
     if items.count() != sale.items.count():
         raise Http404

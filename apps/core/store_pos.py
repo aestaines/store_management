@@ -13,7 +13,7 @@ from django.utils.cache import add_never_cache_headers
 
 from apps.stores.business_workspace_session import current_workspace
 from apps.accounts.tenant_access import tenant_stores
-from .action_registry import HELD_ACTIONS, POS, POS_ACTIONS, SALES, action_for
+from .action_registry import HELD_ACTIONS, POS, POS_ACTIONS, SALES, OBLIGATIONS, action_for
 from .combined_authorization import resolve_combined_actions
 from .models import PageRoute
 from .operational_workspace import require_operational_workspace
@@ -22,6 +22,7 @@ from .runtime_authorization import authorized_runtime_transaction
 
 PAGE = "pos.checkout"
 OPEN, CHECKOUT, SELECT_CUSTOMER, DISCOUNT, WHOLESALE = POS_ACTIONS[:5]
+CREDIT = action_for(POS, "terminal", "credit_sale")
 CUSTOMERS = "customers:api_search"
 CART = {"sales:api_checkout", "sales:api_preview", "sales:api_hold"}
 HOLD_ROUTES = {"sales:hold_resume": "resume", "sales:hold_discard": "discard"}
@@ -55,6 +56,25 @@ def permitted(actor, workspace, contracts):
 def visible(actor, workspace):
     return bool(ready() and workspace and workspace.branch_id
                 and synchronized() and permitted(actor, workspace, (OPEN,)))
+
+
+def credit_ready(scope):
+    from . import store_obligations
+    from .entitlements import module_status
+    return bool(settings.ERP_POS_CREDIT_ENABLED and store_obligations.enabled()
+                and store_obligations.synchronized("obligations.receivables")
+                and module_status(business_id=scope.business_id, branch_id=scope.branch_id,
+                                  key=OBLIGATIONS).ready
+                and module_status(business_id=scope.business_id, branch_id=scope.branch_id,
+                                  key="aes.retail.customers").ready)
+
+
+def credit_requested(request):
+    try:
+        data = json.loads(request.body)
+    except (ValueError, UnicodeError):
+        return False
+    return isinstance(data, dict) and "credit_due_on" in data
 
 
 def held_permissions(actor, scope):
@@ -156,8 +176,17 @@ def guard(route, legacy):
                 or request.headers.get("X-POS-Lease") != request.session.get("pos_terminal_token")):
             raise PermissionDenied("Acquire the terminal before charging a sale.")
         contracts = (OPEN, CHECKOUT) if route in PAY or route == "sales:receipt" else (OPEN,)
+        credit = route == "sales:api_checkout" and credit_requested(request)
+        if credit:
+            if not settings.ERP_POS_CREDIT_ENABLED:
+                raise PermissionDenied("POS customer credit is unavailable.")
+            contracts = (OPEN, CHECKOUT, SELECT_CUSTOMER, CREDIT)
         with authorized_runtime_transaction(actor=request.user, business_id=scope.business_id,
-                                            branch_id=scope.branch_id, page_key=PAGE, contracts=contracts):
+                                            branch_id=scope.branch_id, page_key=PAGE, contracts=contracts,
+                                            additional_modules=(OBLIGATIONS,) if credit else ()):
+            if credit and not credit_ready(scope):
+                raise PermissionDenied("Receivables are unavailable in this branch.")
+            request.pos_credit_authorized = credit
             # Use only the validated session branch, including non-primary assignments.
             store = tenant_stores(request.user, workspace_business=scope.business_id).filter(
                 pk=scope.branch_id, business_entity_id=scope.business_id,
@@ -177,6 +206,8 @@ def guard(route, legacy):
             request.pos_store = store
             request.pos_revision = scope.revision
             request.pos_checkout = route == "sales:pos" and permitted(request.user, scope, (OPEN, CHECKOUT))
+            request.pos_can_credit = bool(request.pos_checkout and credit_ready(scope)
+                                          and permitted(request.user, scope, (OPEN, CHECKOUT, SELECT_CUSTOMER, CREDIT)))
             request.operational_access = {"use_pos"}
             if route in HOLD_ROUTES and request.session.get("pos_terminal_id"):
                 from apps.sales.pickups import paused

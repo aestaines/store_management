@@ -63,6 +63,9 @@ def invoice_pdf(context):
     for payment in context["payments"]:
         amount = payment.tendered if payment.tendered is not None else payment.amount
         story.append(line(f"{payment.get_method_display()}   {amount:,.2f}"))
+    if context["credit"]:
+        credit = context["credit"]
+        story.append(line(f"On account (unpaid at checkout): {credit.amount:,.2f} | Due {credit.due_on:%Y-%m-%d}"))
     if sale.change_given:
         story.append(line(f"Change   {sale.change_given:,.2f}"))
 

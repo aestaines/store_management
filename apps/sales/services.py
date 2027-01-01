@@ -1,5 +1,6 @@
 """Checkout, held sales and returns. All money is Decimal and all totals are computed on the server."""
 import uuid
+from datetime import date
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 
 from apps.sales.bnpc import apply_bnpc_discount
@@ -563,26 +564,45 @@ def validate_checkout_payment_proofs(
 
     return linked_proofs
 # ------------------------------------------------------------------ checkout
-def _existing_sale(key, user, store):
+def _existing_sale(key, user, store, credit_due_on=None, customer=None):
     existing = Sale.objects.filter(idempotency_key=key).first()
     if existing and (existing.store_id != store.pk or existing.cashier_id != user.pk):
         raise SaleError("This checkout key cannot be reused.")
+    if existing:
+        credit = getattr(existing, "credit_receivable", None)
+        if (credit is not None) != (credit_due_on is not None) or (
+                credit and (credit.due_on != credit_due_on or
+                            credit.customer_id != getattr(customer, "pk", None))):
+            raise SaleError("This checkout key was used for a different payment arrangement.")
     return existing
 
 
 def checkout(*, user, store, warehouse, lines, payments, idempotency_key, customer=None, price_type="retail",
              discount_type="", discount_value=0, hold_id=None, can_discount=True, request=None,
-             terminal=None, terminal_session_key=None, terminal_token=None):
+             terminal=None, terminal_session_key=None, terminal_token=None, credit_due_on=None):
     """Create a sale. Returns (sale, created). Sending the same key twice never charges twice."""
-    existing = _existing_sale(idempotency_key, user, store)
+    if credit_due_on is not None:
+        if not settings.ERP_POS_CREDIT_ENABLED or not getattr(request, "pos_credit_authorized", False):
+            raise SaleError("Customer credit is unavailable.")
+        try:
+            if not isinstance(credit_due_on, str) or len(credit_due_on) != 10:
+                raise ValueError
+            credit_due_on = date.fromisoformat(credit_due_on)
+        except (TypeError, ValueError):
+            raise SaleError("Choose an agreed payment due date.") from None
+        if not customer or not customer.is_active or payments or hold_id or not terminal:
+            raise SaleError("Credit requires a registered customer, a new cart, and no payment.")
+    existing = _existing_sale(idempotency_key, user, store, credit_due_on, customer)
     if existing:
         return existing, False
+    if credit_due_on is not None and credit_due_on < timezone.localdate():
+        raise SaleError("The agreed payment due date cannot be in the past.")
     try:
         with transaction.atomic():
             issuer = None
             if store.business_entity_id in settings.ERP_INVOICE_BUSINESS_IDS:
                 issuer = invoice_allocation.lock_issuer(store, terminal)
-                existing = _existing_sale(idempotency_key, user, store)
+                existing = _existing_sale(idempotency_key, user, store, credit_due_on, customer)
                 if existing:
                     return existing, False
             sale, created = _create_sale(
@@ -590,14 +610,14 @@ def checkout(*, user, store, warehouse, lines, payments, idempotency_key, custom
                 idempotency_key=idempotency_key, customer=customer, price_type=price_type,
                 discount_type=discount_type, discount_value=discount_value, hold_id=hold_id,
                 can_discount=can_discount, request=request, terminal=terminal,
-                terminal_session_key=terminal_session_key, terminal_token=terminal_token,
+                terminal_session_key=terminal_session_key, terminal_token=terminal_token, credit_due_on=credit_due_on,
             )
             if issuer and created:
                 invoice_allocation.allocate(issuer, sale)
     except invoice_allocation.AllocationError as exc:
         raise SaleError(str(exc)) from exc
     except IntegrityError:
-        existing = _existing_sale(idempotency_key, user, store)
+        existing = _existing_sale(idempotency_key, user, store, credit_due_on, customer)
         if existing:
             return existing, False
         raise
@@ -625,7 +645,7 @@ def _lock_fulfillment(lines):
 
 def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, customer, price_type, discount_type,
                  discount_value, hold_id, can_discount, request, terminal=None,
-                 terminal_session_key=None, terminal_token=None):
+                 terminal_session_key=None, terminal_token=None, credit_due_on=None):
     if terminal is not None:
         # Revalidate and lock the terminal lease inside the checkout transaction.
         # This closes the gap between the API-level lease check and sale creation.
@@ -655,13 +675,15 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
     _lock_fulfillment(lines)
     # A concurrent retry may have waited here while the original checkout
     # consumed the last unit, completed a kiosk order or released a held cart.
-    existing = _existing_sale(idempotency_key, user, store)
+    existing = _existing_sale(idempotency_key, user, store, credit_due_on, customer)
     if existing:
         return existing, False
     from .kiosk import checkout_order
     dining, kiosk_order = checkout_order(
         getattr(request, "dining_request", {}), lines, warehouse, price_type, hold_id,
         terminal=terminal, lease_token=terminal_token)
+    if credit_due_on is not None and kiosk_order:
+        raise SaleError("Kiosk orders cannot use customer credit.")
     if warehouse.store_id != store.pk or not warehouse.is_active:
         raise SaleError("This sales location is not available.")
     
@@ -703,7 +725,12 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
     variants, _ = recipes.plan_stock(prepared, warehouse, store, exclude_hold=hold.pk if hold else None)
 
     # Only validate payments after stock availability is confirmed.
-    rows, tendered, change = settle_payments(totals["total"], payments)
+    if credit_due_on is not None:
+        if totals["total"] <= 0:
+            raise SaleError("A credit sale must have a positive total.")
+        rows, tendered, change = [], Decimal("0.00"), Decimal("0.00")
+    else:
+        rows, tendered, change = settle_payments(totals["total"], payments)
     payment_proofs = validate_checkout_payment_proofs(
         store=store,
         user=user,
@@ -840,18 +867,26 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
                 proof.save(update_fields=["payment"])
 
     per_point = Decimal(store.loyalty_amount_per_point or 0)
-    if customer is not None and per_point > 0:
+    if customer is not None and per_point > 0 and credit_due_on is None:
         points = int((sale.total / per_point).to_integral_value(rounding=ROUND_FLOOR))
         if points > 0:
             Customer.objects.filter(pk=customer.pk).update(loyalty_points=F("loyalty_points") + points)
             sale.loyalty_points_earned = points
     sale.save()
+    if credit_due_on is not None:
+        from apps.obligations.models import Receivable
+        if Receivable.objects.filter(customer=customer, reference__iexact=sale.number).exists():
+            raise SaleError("A receivable already uses this sale reference.")
+        Receivable.objects.create(sale=sale, store=store, customer=customer, reference=sale.number,
+                                  issued_on=timezone.localdate(), due_on=credit_due_on, amount=sale.total,
+                                  note="POS credit sale", actor=user)
 
     if hold:
         StockReservation.objects.filter(reference_type="hold", reference_id=str(hold.pk)).delete()
         hold.delete()
     audit.record(Action.SALE, "sales", request=request, user=user, instance=sale,
-                 new={"total": sale.total, "items": len(prepared), "payments": [r["method"] for r in rows]},
+                 new={"total": sale.total, "items": len(prepared), "payments": [r["method"] for r in rows],
+                      "credit_due_on": str(credit_due_on) if credit_due_on else None},
                  message=f"Sale {sale.number} completed ({sale.total:,.2f})")
     if kiosk_order:
         kiosk_order.sale = sale
@@ -928,6 +963,8 @@ def process_return(*, sale, user, items, reason, refund_method, request=None):
         raise SaleError("Enter the reason for the return.")
     with transaction.atomic():
         sale = Sale.objects.select_for_update().select_related("store", "warehouse", "warehouse__store", "customer").get(pk=sale.pk)
+        if hasattr(sale, "credit_receivable"):
+            raise SaleError("Credit-sale returns require the receivable adjustment workflow. No refund was recorded.")
         sale_items = {i.pk: i for i in sale.items.select_for_update().select_related("variant", "variant__product")}
         ret = SaleReturn.objects.create(sale=sale, reason=reason[:255], refund_method=refund_method, created_by=user)
         ret.number = f"RET-{sale.store.code}-{ret.pk:07d}"

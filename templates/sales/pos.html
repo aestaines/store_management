@@ -195,10 +195,19 @@
             {% endif %}
           </div>
           <hr class="my-2">
+          {% if config.canCredit %}
+          <div class="border rounded p-2 mb-2">
+            <label class="form-check"><input type="checkbox" id="creditMode" class="form-check-input"> <span class="form-check-label">Sell on customer credit</span></label>
+            <div id="creditTerms" hidden class="mt-2">
+              <label class="form-label">Agreed due date<input id="creditDue" class="form-control form-control-sm" type="date" min="{{ config.creditToday }}" value="{{ config.creditToday }}"></label>
+              <p class="small text-body-secondary mb-0">Select a registered customer. No payment is collected at checkout; the full sale is recorded in Accounts Receivable. Returns are not supported in this pilot.</p>
+            </div>
+          </div>
+          {% endif %}
           <div id="payments"></div>
           <button type="button" class="btn btn-sm btn-outline-secondary mb-2" id="addPay"><i class="fa-solid fa-plus me-1"></i>Split payment</button>
           <div class="pos-balance"><div class="d-flex justify-content-between small"><span>Change</span><strong id="sumChange" class="text-success">0.00</strong></div>
-          <div class="d-flex justify-content-between small"><span>Still to pay</span><strong id="sumDue">0.00</strong></div></div>
+          <div class="d-flex justify-content-between small"><span id="dueLabel">Still to pay</span><strong id="sumDue">0.00</strong></div></div>
           <div id="posError" class="alert alert-danger py-2 mt-2 d-none"></div>
           <div class="pos-checkout-actions">
             <div class="pos-action-grid">
@@ -422,5 +431,5 @@
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=2"></script>
 <script src="{% static 'js/print-agent.js' %}?v=2"></script>
-<script src="{% static 'js/pos.js' %}?v=65"></script>
+<script src="{% static 'js/pos.js' %}?v=66"></script>
 {% endblock %}

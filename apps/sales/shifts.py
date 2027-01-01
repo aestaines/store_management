@@ -44,7 +44,14 @@ def reading(shift):
                                       sale__terminal=shift.terminal, sale__cashier=shift.cashier)
     totals = dict(payments.order_by().values("method").annotate(value=Sum("amount")).values_list("method", "value"))
     movements = dict(shift.events.values("operation").annotate(value=Sum("amount")).values_list("operation", "value"))
-    return cash_summary(shift.opening, totals, movements)
+    result = cash_summary(shift.opening, totals, movements)
+    from apps.obligations.models import Receivable
+    credit = Receivable.objects.filter(sale__shift=shift, sale__store=shift.store,
+                                      sale__terminal=shift.terminal, sale__cashier=shift.cashier,
+                                      store=shift.store).aggregate(total=Sum("amount"))["total"]
+    if credit:
+        result["Credit sales (unpaid at checkout)"] = str(credit)
+    return result
 
 
 def cash_summary(opening, totals, movements):

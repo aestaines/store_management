@@ -78,6 +78,7 @@
     <tr><td><strong>Total Sales (including applicable VAT)</strong></td><td class="r"><strong>{{ tax_summary.total_sales|floatformat:2 }}</strong></td></tr>
     <tr><td><strong>TOTAL AMOUNT DUE</strong></td><td class="r"><strong>{{ store.currency_symbol }}{{ sale.total|floatformat:2 }}</strong></td></tr>
     {% for p in payments %}<tr><td>{{ p.get_method_display }}{% if p.reference and not receipt_copy %} ({{ p.reference }}){% endif %}</td><td class="r">{{ p.tendered|default:p.amount|floatformat:2 }}</td></tr>{% endfor %}
+    {% if credit %}<tr><td>On account — unpaid at checkout</td><td class="r">{{ credit.amount|floatformat:2 }}</td></tr><tr><td>Agreed due date</td><td class="r">{{ credit.due_on|date:"M j, Y" }}</td></tr>{% endif %}
     {% if sale.change_given %}<tr><td>Change</td><td class="r">{{ sale.change_given|floatformat:2 }}</td></tr>{% endif %}
   </table>
   {% if tax_summary.unclassified_items or tax_summary.reconciliation_difference %}

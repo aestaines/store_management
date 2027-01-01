@@ -39,6 +39,7 @@
   </div>
   <div class="row g-4 border-top">
     <section class="col-lg-6"><h3 class="h6">Payments applied to sales</h3><dl>
+      {% if data.credit_sales %}<dt>Credit sales (unpaid at checkout)</dt><dd>{{ data.credit_sales|floatformat:"2g" }}</dd>{% endif %}
       {% for method,amount in data.payments.items %}<dt>{{ method }}</dt><dd>{{ amount|floatformat:"2g" }}</dd>{% empty %}<dt>No sales payments</dt><dd>0.00</dd>{% endfor %}
       <dt>Cash refunds paid</dt><dd>{{ data.refunds|floatformat:"2g" }}</dd>
       <dt>Cash sales less payouts</dt><dd>{{ data.net_cash|floatformat:"2g" }}</dd>

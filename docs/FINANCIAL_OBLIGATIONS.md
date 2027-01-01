@@ -46,6 +46,29 @@ applies; delegated administrators retain the existing review policy.
   branch treasury account. The transaction records one linked treasury credit.
 - Aging buckets are current, 1–30, 31–60, 61–90, and 91+ days overdue; the
   outstanding summary is branch-wide, and the list can be filtered by status.
-- POS credit checkout, invoice-level AP installment schedules, advances, credit
+- Invoice-level AP installment schedules, advances, credit
   notes/write-offs, corrections/reversals and general ledger posting are later
   milestones. Do not use negative amounts or external funding as workarounds.
+
+## POS customer credit pilot (opt in)
+
+Use only in local development until acceptance testing. Set
+`ERP_POS_CREDIT_ENABLED=true` with the existing POS and obligations flags enabled,
+then migrate, synchronize operational capabilities and run `prepare_store_pos --apply`.
+Ensure Financial obligations and Customers are entitled and the Receivables page
+is prepared. The primary owner or authorized personnel with POS page access,
+checkout, select_customer and credit_sale actions can record credit.
+
+Select a registered customer, add a new cart, enable Sell on customer credit
+and confirm the agreed due date. The full server-computed total is linked to a
+single receivable in the same transaction that issues the sale and consumes stock.
+No Payment row, drawer-open ticket or treasury funds are created at checkout.
+The receipt identifies the original credit amount and date; the terminal readings
+reconcile gross sales as actual payments plus credit at checkout. Subsequent
+verified partial/full collections use Accounts receivable and credit the selected
+funding account without adding revenue or cash to the original POS shift.
+
+Initial restrictions: full credit only (no downpayment/split credit), no held
+or kiosk carts, no loyalty points on credit sales, no POS returns/refunds on
+linked credit sales until a coordinated adjustment and credit-note workflow is
+available. Do not register a duplicate external invoice for a linked sale.

@@ -1125,6 +1125,91 @@ class StorePosTests(TestCase):
         self.assertEqual(self.post("checkout", dict(self.data, key=str(uuid4()))).status_code, 403)
         self.assertEqual(Sale.objects.count(), 1)
 
+    @override_settings(ERP_POS_CREDIT_ENABLED=True, ERP_OBLIGATIONS_ENABLED=True, ERP_TREASURY_ENABLED=True)
+    def test_credit_checkout_authorized_atomic_and_idempotent(self):
+        from datetime import timedelta
+        from decimal import Decimal
+        from django.utils import timezone
+        from apps.customers.models import Customer
+        from apps.inventory.models import StockLevel
+        from apps.obligations.models import Receivable
+        from apps.sales.models import CashierShift, Payment, ShiftPolicy
+        from apps.treasury.models import FundAccount, FundEntry
+        from apps.obligations.services import collect
+        from apps.stores.business_workspace_session import current_workspace
+        from apps.sales.readings import snapshot
+        from apps.sales.shifts import reading
+        from apps.sales.services import SaleError, process_return
+        from .action_registry import OBLIGATIONS, CUSTOMERS
+        for module in (OBLIGATIONS, CUSTOMERS):
+            self.plan.modules.add(*required_modules(module, deployment_catalog()))
+        page_key = "obligations.receivables"
+        page, _ = RegisteredPage.objects.update_or_create(key=page_key, defaults={
+            "module_id": OBLIGATIONS, "label": "Receivables", "is_active": True})
+        for route in BY_KEY[page_key].routes:
+            PageRoute.objects.update_or_create(route_name=route, slug="", defaults={"page": page})
+        customer = Customer.objects.create(business_entity=self.business, name="Credit customer")
+        foreign = Customer.objects.create(business_entity=self.other, name="Foreign customer")
+        self.allow("checkout")
+        self.allow("select_customer")
+        self.assertFalse(self.open_pos().context["config"]["canCredit"])
+        self.acquire()
+        ShiftPolicy.objects.create(business=self.business, enabled=True)
+        shift = CashierShift.objects.create(terminal=self.terminal, store=self.branch, cashier=self.staff, opening=100)
+        self.headers["HTTP_X_POS_SHIFT"] = str(shift.pk)
+        due = (timezone.localdate() + timedelta(days=7)).isoformat()
+        data = dict(self.data, customer_id=customer.pk, payments=[], credit_due_on=due)
+        self.assertEqual(self.post("checkout", data).status_code, 403)
+        self.allow("credit_sale")
+        self.assertTrue(self.client.get(self.pos).context["config"]["canCredit"])
+        with override_settings(ERP_POS_CREDIT_ENABLED=False):
+            self.assertEqual(self.post("checkout", data).status_code, 403)
+        self.plan.modules.remove(OBLIGATIONS)
+        self.assertEqual(self.post("checkout", data).status_code, 403)
+        self.plan.modules.add(OBLIGATIONS)
+        for invalid in (dict(data, customer_id=None), dict(data, customer_id=foreign.pk),
+                        dict(data, payments=self.data["payments"]), dict(data, credit_due_on="bad"),
+                        dict(data, credit_due_on="2020-01-01")):
+            self.assertEqual(self.post("checkout", invalid).status_code, 400)
+        normal = dict(data)
+        normal.pop("credit_due_on")
+        self.assertEqual(self.post("checkout", normal).status_code, 400)
+        self.assertFalse(Sale.objects.exists())
+        self.assertFalse(Receivable.objects.exists())
+        for duplicate in (False, True):
+            response = self.post("checkout", data)
+            self.assertEqual(response.status_code, 200, response.content[:300])
+            self.assertEqual(response.json()["duplicate"], duplicate)
+            self.assertEqual(response.json()["credit_due_on"], due)
+            self.assertEqual(Decimal(response.json()["cash_received"]), 0)
+            self.assertIsNone(response.json()["drawer_ticket"])
+        sale = Sale.objects.get()
+        debt = Receivable.objects.get()
+        self.assertEqual((debt.sale, debt.store, debt.customer, debt.amount), (sale, self.branch, customer, sale.total))
+        self.assertEqual(debt.due_on.isoformat(), due)
+        self.assertFalse(Payment.objects.exists())
+        self.assertFalse(FundEntry.objects.exists())
+        self.assertEqual(sale.shift, shift)
+        self.assertEqual(StockLevel.objects.get(warehouse=self.warehouse, variant=self.variant).quantity, 2)
+        self.assertEqual(self.post("checkout", normal).status_code, 400)
+        self.assertContains(self.client.get(response.json()["receipt_url"]), "On account")
+        with self.assertRaisesMessage(SaleError, "Credit-sale returns"):
+            process_return(sale=sale, user=self.staff, items=[], reason="Return", refund_method="cash")
+        account = FundAccount.objects.create(store=self.branch, kind="bank", name="Collections bank")
+        scope = current_workspace(self.staff, self.client.session)
+        collect(scope, self.staff, receivable=debt.pk, account=account.pk, key=uuid4(), amount=debt.amount,
+                reference="Collection 001")
+        self.assertEqual(account.balance, debt.amount)
+        self.assertFalse(Payment.objects.exists())
+        shift.active, shift.closed_at, shift.retained, shift.counted = None, timezone.now(), 0, 100
+        shift.save()
+        self.assertEqual(Decimal(reading(shift)["Expected cash"]), 100)
+        self.assertEqual(Decimal(reading(shift)["Credit sales (unpaid at checkout)"]), sale.total)
+        report = snapshot(self.business, self.terminal, [shift])
+        self.assertEqual(report["discrepancies"], 0)
+        self.assertEqual(Decimal(report["credit_sales"]), sale.total)
+        self.assertEqual(Decimal(report["cash"]), 0)
+
     def test_switch_and_stale_tab_are_denied(self):
         self.allow("checkout")
         self.open_pos()
@@ -1146,7 +1231,7 @@ class StorePosTests(TestCase):
     def test_preparation_does_not_grant(self):
         output = StringIO()
         call_command("prepare_store_pos", stdout=output)
-        self.assertIn("1 pages, 15 actions, 0 changes. No grants assigned.", output.getvalue())
+        self.assertIn("1 pages, 16 actions, 0 changes. No grants assigned.", output.getvalue())
         self.assertEqual(self.client.get(self.pos).status_code, 403)
 
     def sales_access(self, resource_code, *codes):

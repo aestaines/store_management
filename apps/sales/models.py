@@ -134,7 +134,11 @@ class Sale(TimeStampedModel):
 
     @property
     def can_return(self):
-        return self.status != self.Status.RETURNED
+        return self.status != self.Status.RETURNED and not hasattr(self, 'credit_receivable')
+
+    @property
+    def payment_arrangement(self):
+        return 'Credit at checkout' if hasattr(self, 'credit_receivable') else 'Standard sale'
 
 
 

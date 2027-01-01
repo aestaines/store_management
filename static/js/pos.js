@@ -1778,7 +1778,15 @@
     renderPayments(c);
   }
 
+  function creditMode() { return !!(cfg.canCredit && $('creditMode')?.checked); }
+
   function paymentFigures(c) {
+    if (creditMode()) {
+      const due = $('creditDue').value;
+      return {cash: 0, other: 0, cashDue: 0, change: 0, due: c.total,
+              valid: c.total > 0 && !!customer && !kioskReference && !holdId &&
+                !!due && due >= cfg.creditToday && !pays.some(p => parseFloat(p.amount) > 0)};
+    }
     let cash = 0, other = 0;
     pays.forEach(p => { const a = parseFloat(p.amount) || 0; if (p.method === 'cash') cash += a; else other += a; });
     const cashDue = r2(c.total - other);
@@ -2076,7 +2084,11 @@
   
     $('sumChange').textContent = money(f.change);
     $('sumDue').textContent = money(f.due);
-    $('sumDue').className = f.due > 0 ? 'text-danger' : 'text-success';
+    $('sumDue').className = f.due > 0 ? (creditMode() ? 'text-warning' : 'text-danger') : 'text-success';
+    $('dueLabel').textContent = creditMode() ? 'On account' : 'Still to pay';
+    wrap.classList.toggle('d-none', creditMode());
+    $('addPay').classList.toggle('d-none', creditMode());
+    if ($('creditTerms')) $('creditTerms').hidden = !creditMode();
 
     const hasItems = cart.length > 0;
     const checkoutPanel = $('posCheckoutPanel');
@@ -2086,6 +2098,12 @@
       control.disabled = !hasItems || !!kioskLocked || (control.id === 'discType' || control.id === 'discValue') && !cfg.canDiscount;
     });
     $('chargeBtn').disabled = !$('invoiceAlert').hidden || shiftBlocked() || cfg.canCheckout === false || needsPricing() || !hasItems || busy || !f.valid || pays.some(p => p.proof_uploading);
+    if ($('creditMode')) {
+      $('creditMode').disabled = !hasItems || busy || (!creditMode() && (
+        !customer || !!holdId || !!kioskReference || pays.some(p => parseFloat(p.amount) > 0 || p.proof_uploading)));
+      if (!busy) $('chargeBtn').textContent = creditMode() ? 'Record credit sale' : (printer.auto_print === false ? 'Charge' : 'Charge & print receipt');
+      if (creditMode()) $('holdBtn').disabled = true;
+    }
   }
 
 
@@ -2398,6 +2416,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     kioskReference = '';
     $('dining').value = '';
     cart = []; customer = null;
+    if ($('creditMode')) { $('creditMode').checked = false; $('creditDue').value = cfg.creditToday; }
     pays.forEach(resetPaymentProof);
     pays = [{
       method: 'cash',
@@ -2567,8 +2586,8 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     $('drawerArt').toggleAttribute('hidden', !drawer);
     $('cashRow').hidden = $('changeRow').hidden = !cash;
     $('cashReceived').textContent = money(cash);
-    $('saleHeading').textContent = drawer ? 'Cash drawer open' : 'Payment complete';
-    $('drawerReminder').textContent = !cash ? 'You can start the next sale when ready.'
+    $('saleHeading').textContent = sale.credit_due_on ? 'Credit sale recorded' : (drawer ? 'Cash drawer open' : 'Payment complete');
+    $('drawerReminder').textContent = sale.credit_due_on ? 'Payment due ' + sale.credit_due_on + '. Collect through Accounts Receivable.' : !cash ? 'You can start the next sale when ready.'
       : Number(sale.change) > 0 ? 'Put the cash away and give the customer their change.'
       : 'Exact cash received. Put the payment away before starting the next sale.';
     complete.showModal();
@@ -2579,6 +2598,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
   $('chargeBtn').addEventListener('click', async function () {
     if (busy || !activeTerminal || !cart.length || !$('invoiceAlert').hidden || shiftBlocked() || cfg.canCheckout === false || needsPricing()) return;
     if (scanning) return showError('Wait for the barcode lookup to finish.');
+    if (!paymentFigures(compute()).valid) return showError('Check customer, terms and payment amounts.');
     $('posWorkspace').inert = true;
     let saved;
     const pricedCart = previewRequestId;
@@ -2586,7 +2606,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     $('chargeBtn').innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Processing...';
     try {
 
-      const activePayments = pays.filter(
+      const activePayments = creditMode() ? [] : pays.filter(
         p => parseFloat(p.amount) > 0
       );
       
@@ -2612,6 +2632,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
         throw Error('Cart changed. Review the new total before charging.');
       }
       const checkout = payload();
+      if (creditMode()) { checkout.credit_due_on = $('creditDue').value; checkout.payments = []; }
       const session = window.printAgent?.drawerSession?.();
       if (session) checkout.drawer_session = session;
       const r = await post(cfg.urls.checkout, checkout);
@@ -2631,7 +2652,7 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     else render();
   });
   $('holdBtn').addEventListener('click', async function () {
-    if (busy || cfg.canHold === false) return;
+    if (busy || cfg.canHold === false || creditMode()) return;
     if (kioskReference) return showError('Kiosk orders are already saved. Park the order to retrieve it later.');
     if (!cart.length) return showError('The cart is empty.');
     busy = true;
@@ -2671,6 +2692,8 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     if (!$("touchMenu").hidden) loadMenu(1);
     $('scan').focus();
   });
+  $('creditMode')?.addEventListener('change', () => render());
+  $('creditDue')?.addEventListener('input', () => render());
   $('addPay').addEventListener('click', function () {
     pays.push({
       method: 'gcash',

@@ -180,6 +180,7 @@ POS_ACTIONS = (
     ActionContract(POS, "terminal", "collect_cash", "Collect retained cash and request mid-shift collections"),
     ActionContract(POS, "terminal", "branch_history", "View all shifts and drawer events in the selected branch"),
     ActionContract(POS, "terminal", "handover_cash", "Hand cash to a collector during a shift"),
+    ActionContract(POS, "terminal", "credit_sale", "Record a sale on agreed customer credit"),
 )
 
 SUPPLIERS = "aes.retail.suppliers"

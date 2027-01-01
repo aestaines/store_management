@@ -30,7 +30,7 @@ def sales_page(request, workspace, route, wide, pk=None):
                            searchable=bool(search), per_page=25, **options)
 
     if route in {"sales:sale_list", "sales:sale_detail"}:
-        sales = sales.annotate(issued_number=Case(
+        sales = sales.select_related("credit_receivable").annotate(issued_number=Case(
             When(invoice__business_entity_id=business, invoice__series__business_entity_id=business,
                  then=F("invoice__number")), output_field=CharField(),
         ))
@@ -41,6 +41,8 @@ def sales_page(request, workspace, route, wide, pk=None):
             items = sale.items.filter(variant__product__business_entity_id=business).defer("unit_cost")
             invoice = f"Invoice {sale.issued_number}" if sale.issued_number else "No invoice issued"
             subtitle = f"{sale.get_status_display()} · Total {sale.total:,.2f} · {invoice}"
+            if hasattr(sale, "credit_receivable"):
+                subtitle += " · Credit at checkout (see Accounts Receivable)"
             receipt = receipt_link(request, workspace, sale)
             if not receipt:
                 subtitle += " · Receipt access is unavailable for this transaction."
@@ -74,7 +76,8 @@ def sales_page(request, workspace, route, wide, pk=None):
         return listing(sales.select_related("cashier", "terminal"), "Sales transactions", [
             Column("Receipt", "number"), Column("Invoice", "issued_number"), when, Column("Cashier", "cashier.username"),
             Column("Terminal", "terminal.name"), Column("Price type", "get_price_type_display"),
-            Column("Total", "total", "money"), Column("Status", "get_status_display", "status_label"),
+            Column("Total", "total", "money"), Column("Arrangement", "payment_arrangement"),
+            Column("Status", "get_status_display", "status_label"),
         ], detail="sales:sale_detail", filters=filters, search="Receipt, invoice, customer, SKU or product", **dates)
 
     if route == "sales:hold_list":

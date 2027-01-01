@@ -24,6 +24,7 @@ def authorized_runtime_transaction(
     branch_id,
     page_key,
     contracts,
+    additional_modules=(),
 ):
     """Authorize protected actions while holding coordination locks."""
 
@@ -56,7 +57,8 @@ def authorized_runtime_transaction(
 
     validated = []
     seen = set()
-    modules = {page.module}
+    # Trusted server-only optional dependency locks; these do not confer grants.
+    modules = {page.module, *additional_modules}
 
     for supplied in contracts:
         if not isinstance(supplied, ActionContract):

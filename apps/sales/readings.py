@@ -36,19 +36,25 @@ def snapshot(business, terminal, shifts, pickups=()):
                                 warehouse__store_id=terminal.store_id, cashier_id=F("shift__cashier_id"))
     # Stream one left join so unpaid sales remain visible and split payments
     # contribute only once to gross sales. Compare applied amounts, never tender.
-    lines = sales.order_by("pk").values_list("pk", "shift_id", "total", "payments__method", "payments__amount")
+    lines = sales.order_by("pk").values_list("pk", "shift_id", "total", "payments__method", "payments__amount",
+                                                "credit_receivable__amount")
     paid = defaultdict(Decimal)
     sales_by_shift = defaultdict(Decimal)
     count = discrepancies = 0
+    credit_sales = ZERO
     for _, entries in groupby(lines.iterator(), key=itemgetter(0)):
         applied = ZERO
-        for _, shift_id, sale_total, method, amount in entries:
+        for _, shift_id, sale_total, method, amount, credit_amount in entries:
             if amount is not None:
                 paid[method] += amount
                 applied += amount
         count += 1
         sales_by_shift[shift_id] += sale_total
-        if applied != sale_total:
+        if credit_amount is not None:
+            credit_sales += credit_amount
+            if applied != ZERO or credit_amount != sale_total:
+                discrepancies += 1
+        elif applied != sale_total:
             discrepancies += 1
     flows = defaultdict(Decimal)
     changes = ShiftEvent.objects.filter(shift_id__in=ids, operation__in=("cash_in", "cash_out", "cash_refund"))
@@ -95,7 +101,7 @@ def snapshot(business, terminal, shifts, pickups=()):
         "start": local(start), "end": local(end), "pickups": extra,
         "pickup_total": str(sum((job.amount for job in pickups), ZERO)), "count": count, "discrepancies": discrepancies, "rows": rows,
         "payments": {str(Payment.Method(k).label): str(v) for k, v in sorted(paid.items())},
-        "sales": str(total), "cash": str(paid["cash"]), "refunds": str(flows["cash_refund"]),
+        "sales": str(total), "credit_sales": str(credit_sales), "cash": str(paid["cash"]), "refunds": str(flows["cash_refund"]),
         "net_cash": str(paid["cash"] - flows["cash_refund"]),
         "cash_in": str(flows["cash_in"]), "cash_out": str(flows["cash_out"]),
         "collected": str(collected), "short": str(short), "over": str(over), "variance": str(over - short),

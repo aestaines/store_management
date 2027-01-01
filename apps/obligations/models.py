@@ -20,7 +20,9 @@ class SupplierSettlement(TimeStampedModel):
 
 
 class Receivable(TimeStampedModel):
-    """Verified outstanding debt from an external source; never creates a POS sale."""
+    """Outstanding debt from verified external documents or a linked credit sale."""
+    sale = models.OneToOneField("sales.Sale", null=True, blank=True, on_delete=models.PROTECT,
+                                related_name="credit_receivable")
     store = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
     customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT)
     reference = models.CharField(max_length=100)

@@ -22,6 +22,7 @@
     <div class="d-flex justify-content-between text-muted small"><span>Tax {% if sale.store.prices_include_tax %}(included){% endif %}</span><span>{% money sale.tax_total %}</span></div>
     <div class="d-flex justify-content-between fw-bold fs-5 border-top pt-2 mt-2"><span>Total</span><span>{% money sale.total %}</span></div><hr>
     {% for p in payments %}<div class="d-flex justify-content-between"><span>{{ p.get_method_display }}{% if p.reference %} <small class="text-muted">{{ p.reference }}</small>{% endif %}</span><span>{% money p.amount %}</span></div>{% endfor %}
+    {% if sale.credit_receivable %}<div class="alert alert-info small">Credit at checkout · due {{ sale.credit_receivable.due_on|date:"M j, Y" }}. See Accounts Receivable for collections. Returns require the receivable adjustment workflow.</div>{% endif %}
     {% if sale.change_given %}<div class="d-flex justify-content-between text-muted small"><span>Cash tendered / change</span><span>{{ sale.amount_tendered|floatformat:2 }} / {{ sale.change_given|floatformat:2 }}</span></div>{% endif %}
     {% if sale.loyalty_points_earned %}<div class="small text-muted mt-2"><i class="fa-solid fa-star me-1"></i>{{ sale.loyalty_points_earned }} loyalty point(s) earned</div>{% endif %}
   </div></div></div>

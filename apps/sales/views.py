@@ -310,6 +310,8 @@ def pos(request):
         config["canCustomer"] = "select_customer" in request.pos_options
         config["canWholesale"] = show_wholesale(request)
         config["canCheckout"] = request.pos_checkout
+        config["canCredit"] = request.pos_can_credit
+        config["creditToday"] = timezone.localdate().isoformat()
         config["canCancelKiosk"] = request.pos_checkout and request.pos_can_discard
         config["canViewHolds"] = request.pos_view_holds
     if hasattr(request, "operational_access"):
@@ -668,6 +670,9 @@ def api_checkout(request):
         if warehouse is None:
             raise SaleError("No sales location is set up.")
         customer = pos_customer(request, store, data.get("customer_id"))
+        if "credit_due_on" in data and (not getattr(request, "pos_credit_authorized", False)
+                                        or not isinstance(data["credit_due_on"], str)):
+            raise SaleError("Customer credit is unavailable or the due date is invalid.")
         request.dining_request = data
         sale, created = services.checkout(
             user=request.user, store=store, warehouse=warehouse, lines=staff_cart(request, data, warehouse), payments=data.get("payments") or [],
@@ -675,7 +680,7 @@ def api_checkout(request):
             discount_type=data.get("discount_type", ""), discount_value=data.get("discount_value") or 0,
             hold_id=data.get("hold_id"), can_discount=can_discount(request), request=request,
             terminal=terminal, terminal_session_key=request.session.session_key,
-            terminal_token=request.session.get("pos_terminal_token"))
+            terminal_token=request.session.get("pos_terminal_token"), credit_due_on=data.get("credit_due_on"))
     except (SaleError, StockError, InvalidOperation) as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     if created and hasattr(request, "pos_revision"):
@@ -689,7 +694,9 @@ def api_checkout(request):
             and printer.get("drawer_pin") and printer["receipt_format"].startswith("roll")):
         from apps.stores.drawer import issue_ticket
         drawer_ticket = issue_ticket(printer, sale.idempotency_key.hex, data.get("drawer_session"))
+    credit = getattr(sale, "credit_receivable", None)
     return JsonResponse({"ok": True, "number": sale.number, "duplicate": not created,
+                         "credit_due_on": credit.due_on.isoformat() if credit else None,
                          "pickup_number": sale.kitchen_ticket.number if hasattr(sale, "kitchen_ticket") else None,
                          "invoice_number": getattr(getattr(sale, "invoice", None), "number", None),
                          "cash_received": str(cash_received), "printer": printer, "drawer_ticket": drawer_ticket,
@@ -1124,7 +1131,7 @@ def payment_proof_reject(request, pk):
 # ================================================================== transactions
 @access_required(VIEW_SALES)
 def sale_list(request):
-    qs = visible_sales(request.user)
+    qs = visible_sales(request.user).select_related("credit_receivable")
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(Q(number__icontains=q) | Q(customer__name__icontains=q))
@@ -1152,7 +1159,8 @@ def sale_list(request):
         create_url=reverse("sales:pos") if request.user.has_perm(USE_POS) else None, create_label="Open POS",
         columns=[Column("Receipt", "number", "link", link="sales:sale_detail"), Column("Date", "created_at", "datetime"),
                  Column("Cashier", "cashier.username"), Column("Customer", "customer.name"),
-                 Column("Total", "total", "money", "end"), Column("Status", "status", "status")],
+                 Column("Total", "total", "money", "end"), Column("Arrangement", "payment_arrangement"),
+                 Column("Status", "status", "status")],
         actions=[{"label": "View", "url": "sales:sale_detail", "icon": "fa-eye"},
                  {"label": "Receipt", "url": "sales:receipt", "icon": "fa-print", "class": "btn-outline-secondary"}],
         empty_text="No sales match.",
@@ -1258,6 +1266,7 @@ def receipt_context(sale):
         "items": items,
         "total_quantity": total_quantity,
         "payments": sale.payments.all(),
+        "credit": getattr(sale, "credit_receivable", None),
         "store": store,
         "seller": seller,
         "tax_summary": tax_summary,
