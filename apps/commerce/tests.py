@@ -207,3 +207,87 @@ class CommerceTests(TestCase):
         self.buyer_login()
         self.assertEqual(self.add(listing).status_code, 404)
         self.assertFalse(Cart.objects.exists())
+
+    @override_settings(ERP_UNIFIED_PERMISSIONS_ENABLED=True)
+    def test_position_permission_editor_and_seller_menu(self):
+        import json
+        from apps.accounts.models import BusinessEntityStaffMembership, UserStoreAssignment
+        from apps.organization.models import JobPosition, PersonnelPositionAssignment
+        from apps.core import store_commerce
+
+        position = JobPosition.objects.create(business_entity=self.business, code="order-clerk", title="Order clerk")
+        staff = User.objects.create_user(username="orders-staff", email="orders@example.test", store=self.branch)
+        member = BusinessEntityStaffMembership.objects.create(
+            business_entity=self.business, user=staff, created_by=self.owner, restricted_login=True)
+        UserStoreAssignment.objects.create(user=staff, store=self.branch)
+        PersonnelPositionAssignment.objects.create(membership=member, position=position)
+
+        self.owner_login()
+        url = reverse("organization:position_pages", args=[self.business.pk, position.pk])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        row = next(row for row in response.context["payload"]["rows"] if row["key"] == store_commerce.PAGE.key)
+        self.assertEqual(row["reason"], "")
+        self.assertEqual({a["key"] for a in row["actions"] if a["available"]},
+                         {store_commerce.VIEW.key, store_commerce.REVIEW.key})
+        changes = {row["key"]: {row["key"]: "allow",
+                   store_commerce.VIEW.key: "allow", store_commerce.REVIEW.key: "allow"}}
+        self.assertEqual(self.client.post(url, {"snapshot": response.context["snapshot"],
+            "changes": json.dumps(changes), "confirm": "yes"}).status_code, 302)
+        self.assertTrue(position.page_grants.filter(page_id=row["key"], is_allowed=True).exists())
+        self.assertEqual(position.capability_grants.filter(is_active=True).count(), 2)
+        self.client.force_login(staff)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
+        home = self.client.get(reverse("stores:business_workspace_home"))
+        self.assertContains(home, reverse("commerce:queue"))
+        self.assertEqual(self.client.get(reverse("commerce:queue")).status_code, 200)
+        rev = self.client.session[KEY]["revision"]
+        self.assertEqual(self.client.post(reverse("commerce:configure"), {
+            "workspace_revision": rev, "enabled": "on", "pickup": "on"}).status_code, 403)
+
+    @override_settings(ERP_UNIFIED_PERMISSIONS_ENABLED=True)
+    def test_permission_editor_stays_locked_with_deactivated_registry(self):
+        from apps.core.models import ResourceCapability
+        from apps.organization.models import JobPosition
+        position = JobPosition.objects.create(business_entity=self.business, code="order-clerk", title="Order clerk")
+        self.owner_login()
+        ResourceCapability.objects.filter(resource__module_id=COMMERCE, action__code="view").update(is_active=False)
+        response = self.client.get(reverse("organization:position_pages", args=[self.business.pk, position.pk]))
+        row = next(row for row in response.context["payload"]["rows"] if row["key"] == "commerce.requests")
+        self.assertEqual(row["reason"], "Awaiting activation")
+        self.assertFalse(any(a["available"] for a in row["actions"]))
+        self.assertEqual(self.client.get(reverse("commerce:queue")).status_code, 403)
+
+    def test_owner_launcher_reports_missing_setup_without_granting_access(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from apps.stores.models import Warehouse
+
+        self.owner_login()
+        home_url = reverse("stores:business_workspace_home")
+        queue_url = reverse("commerce:queue")
+        page = self.client.get(home_url)
+        self.assertContains(page, queue_url)
+        self.assertIn(queue_url, {card["href"] for card in page.context["launcher"]["available"]})
+        out = StringIO()
+        call_command("check_commerce", business=self.business.code, branch=self.branch.code, stdout=out)
+        self.assertIn("Ready:", out.getvalue())
+
+        Warehouse.objects.filter(store=self.branch).update(is_default=False)
+        page = self.client.get(home_url)
+        self.assertContains(page, "Configure an active default warehouse")
+        self.assertNotIn(queue_url, {card["href"] for card in page.context["launcher"]["available"]})
+        self.assertNotContains(page, 'href="' + queue_url + '"')
+        self.assertEqual(self.client.get(queue_url).status_code, 403)
+        out = StringIO()
+        call_command("check_commerce", business=self.business.code, branch=self.branch.code, stdout=out)
+        self.assertIn("default warehouse", out.getvalue())
+        self.assertFalse(Warehouse.objects.filter(store=self.branch, is_default=True).exists())
+
+    @override_settings(ERP_COMMERCE_ENABLED=False)
+    def test_owner_launcher_reports_disabled_pilot(self):
+        self.owner_login()
+        page = self.client.get(reverse("stores:business_workspace_home"))
+        self.assertContains(page, "Enable ERP_COMMERCE_ENABLED")
+        self.assertNotContains(page, 'href="' + reverse("commerce:queue") + '"')

@@ -100,6 +100,9 @@ def reviewed_actions():
         keys.update(contract.key for contract in SALES_ACTIONS if contract not in HELD_ACTIONS)
     if store_pos.ready():
         keys.update(contract.key for contract in store_pos.POS_ACTIONS + HELD_ACTIONS)
+    from apps.core import store_commerce
+    if store_commerce.enabled() and store_commerce.synchronized():
+        keys.update(contract.key for contract in (store_commerce.VIEW, store_commerce.REVIEW))
     return keys
 
 

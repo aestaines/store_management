@@ -71,6 +71,14 @@ def business_launcher(user, ctx):
 
     cards = launcher_cards(applications=sorted(APPLICATIONS, key=lambda app: (app.order, app.key)),
                            visible=visible, reviewed=reviewed, browse=browse, status_for=status_for)
+    # A subscribed primary owner must not be left with a silently missing commerce app.
+    # No link is created here: the authorization-filtered menu remains the only source.
+    if (business.primary_owner_id == user.pk
+            and store_commerce.COMMERCE in {module.pk for module in snapshot[1]}
+            and reverse("commerce:queue") not in visible):
+        cards["commerce_setup_issue"] = (store_commerce.owner_setup_issue(business, branch, snapshot=snapshot)
+                                         or "Re-select this business and branch, then refresh the workspace.")
+        cards["locked"] = [card for card in cards["locked"] if card["workspace_key"] != "ecommerce"]
     if cards["locked"] and business.primary_owner_id == user.pk and reverse("core:my_subscription") in visible:
         cards["subscription_url"] = reverse("core:my_subscription")
     return cards

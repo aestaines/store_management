@@ -1,7 +1,7 @@
 """Presentation only; never use these labels to authorize requests."""
 from django.conf import settings
 
-from apps.core.action_registry import CATALOG, INVENTORY, POS, SALES, action_for
+from apps.core.action_registry import CATALOG, COMMERCE, INVENTORY, POS, SALES, action_for
 from apps.core.page_action_registry import page_for_action
 from apps.core.page_registry import BY_KEY
 
@@ -36,6 +36,13 @@ def describe_capability(capability):
     if contract and resource.module_id == SALES:
         from apps.core.store_sales import enabled
         status = "Available" if enabled() else "Awaiting platform activation"
+    if contract and resource.module_id == COMMERCE:
+        from apps.core import store_commerce
+        if contract == store_commerce.CONFIGURE:
+            status = "Owner only"
+        else:
+            status = ("Available" if store_commerce.enabled() and store_commerce.synchronized()
+                      else "Awaiting platform activation")
     return {
         "label": contract.label if contract else capability.action.name,
         "page_label": page.label if page else "",

@@ -205,3 +205,29 @@ request is not an accepted order, invoice, reservation, receipt or payment.
 Remaining phases: formal versioned quotation and buyer acceptance, confirmed
 sales orders and inventory reservations, payment/invoicing/receivables, delivery
 and returns. No live inventory or financial records are written by this pilot.
+
+### Troubleshooting E-commerce visibility
+
+A subscription plan alone does not activate the reviewed page and actions. After
+the activation commands above, refresh the business owner's **All Applications**
+workspace. A subscribed primary owner sees a setup card if the E-commerce link
+cannot be presented; it explains missing pilot flags, registry activation,
+subscription/dependencies, branch or warehouse setup. This card has no protected
+link and never bypasses authorization.
+
+For a read-only diagnosis of Alexis Minimart's Main Store:
+
+```powershell
+python manage.py check_commerce --business MART --branch MAIN
+```
+
+Use the actual business code and selected branch's store code if different.
+The command reports the first blocking prerequisite (or ready) without changing
+any records. Restart the local server after changing environment flags.
+
+Once the registry and pilot are ready, use **Organization Management → Position
+permissions → E-commerce & Online Ordering → Orders → Online order requests**
+to grant **View branch online order requests** and optionally **Review or reject
+online order requests** to the appropriate position. Configuration remains
+primary-owner-only; granting review never grants configuration. Employees need
+the selected branch assignment as well. The owner does not need position grants.
