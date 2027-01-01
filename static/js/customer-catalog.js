@@ -16,6 +16,35 @@
   groups.querySelectorAll('img').forEach(img => {
     if (img.complete && !img.naturalWidth) showPlaceholder(img);
   });
+  let adding = false;
+  if (window.fetch) groups.addEventListener('submit', async event => {
+    const form = event.target;
+    if (!form.matches('[data-cart-add]')) return;
+    event.preventDefault();
+    const feedback = form.querySelector('[data-cart-status]');
+    if (adding) { feedback.textContent = 'Please wait for the previous item.'; return; }
+    const button = form.querySelector('button');
+    adding = true;
+    button.disabled = true;
+    feedback.textContent = 'Adding…';
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST', body: new FormData(form), credentials: 'same-origin',
+        headers: {Accept: 'application/json'}
+      });
+      if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('Cart unavailable. Check your cart or refresh the catalog.');
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Item unavailable. Refresh the catalog.');
+      const cartCount = document.getElementById('catalog-cart-count');
+      if (cartCount) cartCount.textContent = result.count;
+      feedback.textContent = result.message;
+    } catch (error) {
+      feedback.textContent = error.message || 'Could not update cart. Check your cart before retrying.';
+    } finally {
+      adding = false;
+      button.disabled = false;
+    }
+  });
   if (!more || !status || !window.fetch) return;
 
   const known = new Set(Array.from(groups.querySelectorAll('[data-listing]'), card => card.dataset.listing));

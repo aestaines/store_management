@@ -1,0 +1,209 @@
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings, skipUnlessDBFeature
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.catalog.models import Category, Product, ProductVariant, UnitOfMeasurement
+from apps.core.action_registry import COMMERCE
+from apps.core.test_sidebar import FULL_WORKSPACE, full_workspace
+from apps.customers.models import (Customer, CustomerCatalogListing, CustomerCreditPolicy,
+                                  CustomerPortalProfile, CustomerRelationship, CustomerStorefront)
+from apps.inventory.models import StockMovement
+from apps.sales.models import Sale
+from apps.stores.business_workspace_session import KEY
+from .models import Cart, CartLine, OrderRequest, StorefrontOrdering
+
+User = get_user_model()
+
+
+@override_settings(**{**FULL_WORKSPACE, "ERP_CUSTOMER_PORTAL_ENABLED": True,
+                      "ERP_CUSTOMER_DISCOVERY_ENABLED": True, "ERP_COMMERCE_ENABLED": True,
+                      "DEBUG": True, "APP_ENV": "test"})
+@skipUnlessDBFeature("has_select_for_update")
+class CommerceTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.owner, cls.business, cls.branch, cls.plan = full_workspace()
+        cls.buyer = User.objects.create_user(username="buyer", email="buyer@example.test")
+        cls.stranger = User.objects.create_user(username="stranger", email="stranger@example.test")
+        profile = CustomerPortalProfile.objects.create(user=cls.buyer, portal_only=True)
+        CustomerPortalProfile.objects.create(user=cls.stranger, portal_only=True)
+        cls.customer = Customer.objects.create(business_entity=cls.business, name="Demo Ana")
+        cls.connection = CustomerRelationship.objects.create(profile=profile, business=cls.business,
+            customer=cls.customer, requested_name="Demo Ana", status="approved",
+            reviewed_by=cls.owner, reviewed_at=timezone.now())
+        cls.shop = CustomerStorefront.objects.create(business=cls.business, branch=cls.branch,
+            display_name="Alexis Minimart", published=True)
+        cls.settings = StorefrontOrdering.objects.create(storefront=cls.shop, branch=cls.branch, enabled=True)
+        category = Category.objects.create(business_entity=cls.business, name="Grocery", code="GROC")
+        unit = UnitOfMeasurement.objects.create(business_entity=cls.business, name="Piece", abbreviation="pc")
+        for name, mode in [("Rice", "both"), ("Wholesale sack", "quote")]:
+            product = Product.objects.create(business_entity=cls.business, name=name, category=category, base_unit=unit)
+            variant = ProductVariant.objects.create(product=product, sku=name, is_default=True,
+                cost_price=Decimal("5"), selling_price=Decimal("50"), wholesale_price=Decimal("40"))
+            row = CustomerCatalogListing.objects.create(storefront=cls.shop, variant=variant, published=True,
+                price_mode=mode)
+            if mode == "both":
+                cls.listing = row
+            else:
+                cls.quote = row
+
+    def buyer_login(self):
+        self.client.force_login(self.buyer)
+
+    def owner_login(self):
+        self.client.force_login(self.owner)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
+        return self.client.session[KEY]["revision"]
+
+    def url(self, name, *args):
+        return reverse("customer_portal:" + name, args=args)
+
+    def add(self, row=None, qty="2", **extra):
+        return self.client.post(self.url("cart_change", self.shop.pk), {
+            "listing": (row or self.listing).pk, "operation": "add", "quantity": qty, **extra},
+            HTTP_ACCEPT="application/json")
+
+    def submit(self, revision=None, kind="rfq", **extra):
+        return self.client.post(self.url("order_submit", self.shop.pk), {
+            "revision": str(revision or Cart.objects.get(buyer=self.buyer).revision),
+            "kind": kind, "method": "pickup", "contact": "Demo contact", **extra})
+
+    def test_cart_request_review_history_and_no_posting(self):
+        self.buyer_login()
+        sales, movements = Sale.objects.count(), StockMovement.objects.count()
+        self.assertContains(self.client.get(self.url("catalog", self.shop.pk)), "data-cart-add")
+        self.assertEqual(self.add().json()["count"], 1)
+        self.assertContains(self.client.get(self.url("cart", self.shop.pk)), "Rice")
+        token = Cart.objects.get().revision
+        self.assertEqual(self.submit(token).status_code, 302)
+        order = OrderRequest.objects.get()
+        self.assertEqual(order.customer, self.customer)
+        self.assertEqual(order.lines.get().quantity, Decimal("2"))
+        self.assertEqual(order.lines.get().reference_price, Decimal("50"))
+        self.assertEqual(self.submit(token).status_code, 302)
+        self.assertEqual(OrderRequest.objects.count(), 1)
+        self.assertFalse(CartLine.objects.exists())
+        self.assertContains(self.client.get(self.url("order_history")), order.number)
+        self.assertContains(self.client.get(self.url("order_detail", order.reference)), "Rice")
+        rev = self.owner_login()
+        self.assertContains(self.client.get(reverse("commerce:queue")), order.number)
+        self.assertContains(self.client.get(reverse("commerce:detail", args=[order.reference])), "Rice")
+        self.assertEqual(self.client.post(reverse("commerce:review", args=[order.reference]), {
+            "workspace_revision": rev, "operation": "review", "expected": "submitted", "note": "Checking"}).status_code, 302)
+        order.refresh_from_db()
+        self.assertEqual(order.status, "review")
+        self.buyer_login()
+        self.assertContains(self.client.get(self.url("order_detail", order.reference)), "Checking")
+        self.client.post(self.url("order_cancel", order.reference), {"expected": "review"})
+        order.refresh_from_db()
+        self.assertEqual(order.status, "cancelled")
+        self.assertEqual((Sale.objects.count(), StockMovement.objects.count()), (sales, movements))
+
+    def test_opt_in_connection_and_entitlement(self):
+        self.client.force_login(self.stranger)
+        self.assertEqual(self.add().status_code, 403)
+        self.buyer_login()
+        self.settings.enabled = False
+        self.settings.save()
+        self.assertEqual(self.add().status_code, 403)
+        self.settings.enabled = True
+        self.settings.save()
+        self.plan.modules.remove(COMMERCE)
+        self.assertEqual(self.add().status_code, 403)
+        self.assertFalse(Cart.objects.exists())
+
+    def test_quantity_revision_price_and_buyer_scope(self):
+        self.buyer_login()
+        for qty in ("0", "-1", "1.5", "1e3", "1000001"):
+            self.assertEqual(self.add(qty=qty).status_code, 400, qty)
+        self.assertEqual(self.add(price="1").status_code, 403)
+        self.assertEqual(self.add(qty="4").status_code, 200)
+        token = Cart.objects.get().revision
+        self.assertEqual(self.add(qty="2").status_code, 200)
+        self.submit(token)
+        self.assertFalse(OrderRequest.objects.exists())
+        self.assertEqual(self.add(self.quote).status_code, 200)
+        self.submit(kind="order")
+        self.assertFalse(OrderRequest.objects.exists())
+        self.submit()
+        order = OrderRequest.objects.get()
+        self.assertEqual(order.lines.count(), 2)
+        self.assertIsNone(order.lines.get(variant=self.quote.variant).reference_price)
+        self.client.force_login(self.stranger)
+        self.assertEqual(self.client.get(self.url("order_detail", order.reference)).status_code, 404)
+        self.assertEqual(self.client.post(self.url("order_cancel", order.reference), {"expected": "submitted"}).status_code, 404)
+        self.assertNotContains(self.client.get(self.url("order_history")), order.number)
+
+    def test_trade_reference_and_owner_configuration(self):
+        rev = self.owner_login()
+        endpoint = reverse("commerce:configure")
+        self.assertEqual(self.client.post(endpoint, {"workspace_revision": "stale", "enabled": "on"}).status_code, 403)
+        self.assertEqual(self.client.post(endpoint, {"workspace_revision": rev, "enabled": "on", "pickup": "on"}).status_code, 302)
+        CustomerCreditPolicy.objects.create(customer=self.customer, classification="reseller",
+                                          currency_symbol=self.branch.currency_symbol, updated_by=self.owner)
+        self.buyer_login()
+        self.assertEqual(self.add().status_code, 200)
+        self.submit()
+        self.assertEqual(OrderRequest.objects.get().lines.get().reference_price, Decimal("40"))
+
+    def test_unpublished_item_and_stale_cart_edit(self):
+        self.buyer_login()
+        self.assertEqual(self.add().status_code, 200)
+        basket = Cart.objects.get()
+        old = basket.revision
+        self.assertEqual(self.add().status_code, 200)
+        self.assertEqual(self.client.post(self.url("cart_change", self.shop.pk), {
+            "listing": self.listing.pk, "operation": "set", "quantity": "1", "revision": str(old)},
+            HTTP_ACCEPT="application/json").status_code, 400)
+        self.listing.published = False
+        self.listing.save()
+        self.assertEqual(self.add().status_code, 404)
+        self.submit()
+        self.assertFalse(OrderRequest.objects.exists())
+        self.assertContains(self.client.get(self.url("cart", self.shop.pk)), "Unavailable item")
+        basket.refresh_from_db()
+        self.assertEqual(self.client.post(self.url("cart_change", self.shop.pk), {
+            "listing": self.listing.pk, "operation": "remove", "revision": str(basket.revision)},
+            HTTP_ACCEPT="application/json").status_code, 200)
+        self.assertFalse(CartLine.objects.exists())
+
+    def test_seller_scope_and_approval_revocation(self):
+        from apps.stores.models import Store, Warehouse
+        self.buyer_login()
+        self.add()
+        self.submit()
+        order = OrderRequest.objects.get()
+        self.connection.status = "suspended"
+        self.connection.save()
+        self.assertEqual(self.add().status_code, 403)
+        self.assertContains(self.client.get(self.url("order_history")), order.number)
+        branch = Store.objects.create(business_entity=self.business, code="OTHER", name="Other branch")
+        Warehouse.objects.create(store=branch, code="FLOOR", name="Other sales floor", is_default=True)
+        self.owner_login()
+        self.client.post(reverse("stores:workspace_switch"), {"branch": branch.pk})
+        response = self.client.get(reverse("commerce:queue"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["page"].paginator.count, 0)
+        self.assertEqual(self.client.get(reverse("commerce:detail", args=[order.reference])).status_code, 404)
+        self.client.force_login(self.buyer)
+        self.assertEqual(self.client.get(reverse("commerce:queue")).status_code, 403)
+
+    def test_foreign_listing_never_enters_cart(self):
+        from apps.accounts.business_access import create_business_entity
+        from apps.stores.models import Store
+        owner = User.objects.create_user(username="other-owner", email="other@example.test")
+        other = create_business_entity(owner=owner, code="FOREIGN", registered_name="Other seller")
+        branch = Store.objects.create(business_entity=other, code="FOREIGN", name="Other branch")
+        shop = CustomerStorefront.objects.create(business=other, branch=branch, display_name="Other seller", published=True)
+        category = Category.objects.create(business_entity=other, name="Other category", code="OTH")
+        unit = UnitOfMeasurement.objects.create(business_entity=other, name="Piece", abbreviation="pc")
+        product = Product.objects.create(business_entity=other, category=category, base_unit=unit, name="Other product")
+        variant = ProductVariant.objects.create(product=product, sku="other", is_default=True, selling_price=Decimal("20"))
+        listing = CustomerCatalogListing.objects.create(storefront=shop, variant=variant, published=True, price_mode="retail")
+        self.buyer_login()
+        self.assertEqual(self.add(listing).status_code, 404)
+        self.assertFalse(Cart.objects.exists())

@@ -189,9 +189,12 @@ def catalog(request, pk):
     else:
         page = pager.get_page(raw_page)
     trade = policy.approved_trade(request.user, row)
-    products = [policy.project(item, trade) for item in page]
+    from apps.commerce import policy as commerce_policy, services as commerce_services
+    ordering, connection = commerce_policy.ordering(request.user, row)
+    can_order = bool(ordering and connection)
+    products = [dict(policy.project(item, trade), quantity_step="0.001" if item.variant.product.unit_for_sale.allow_decimal else "1") for item in page]
     next_url = catalog_url(row, query, category_id, page.next_page_number()) if page.has_next() else None
-    content = {"products": products, "currency": row.branch.currency_symbol}
+    content = {"products": products, "currency": row.branch.currency_symbol, "storefront": row, "can_order": can_order}
     if fragment:
         return JsonResponse({
             "html": render_to_string("customer_portal/_catalog_groups.html", content, request=request),
@@ -213,6 +216,7 @@ def catalog(request, pk):
                                                          and policy.requests_open(row)),
         "portal_only": portal_policy.portal_only(request.user), "discovery": True,
         "default_name": request.user.display_name,
+        "ordering_available": bool(ordering), "cart_count": commerce_services.cart_count(request.user, row) if can_order else 0,
     })
 
 
@@ -318,11 +322,15 @@ def settings_update(request):
         checked_owner(request, scope, business)
         row = owner_row(scope, lock=True)
         verify(request, scope, row)
+        previous_branch = row.branch_id
         form = StorefrontForm(request.POST, instance=row, business_id=business.pk)
         if not form.is_valid():
             messages.error(request, "Review the storefront name, description and active catalog branch.")
         else:
             saved = form.save()
+            if saved.branch_id != previous_branch:
+                from apps.commerce.models import StorefrontOrdering
+                StorefrontOrdering.objects.filter(storefront=saved, enabled=True).update(enabled=False, updated_at=timezone.now())
             audit.record(audit.Action.CONFIG, "customers", request=request, user=request.user, instance=saved,
                          new={"published": saved.published, "accept_requests": saved.accept_requests,
                               "branch": saved.branch_id}, message="Buyer storefront settings updated")

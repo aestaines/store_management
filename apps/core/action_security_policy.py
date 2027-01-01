@@ -6,7 +6,7 @@ Unknown and unreviewed actions are denied by default.
 
 from enum import Enum
 
-from .action_registry import BY_KEY, CONFIG_ACTIONS, EXPENSE_ACTIONS, TREASURY_ACTIONS, OBLIGATION_ACTIONS, PROMOTION_ACTIONS, REPORT_ACTIONS, INVENTORY, CATALOG, SALES, POS, PURCHASES, SUPPLIERS, CUSTOMERS
+from .action_registry import COMMERCE, BY_KEY, CONFIG_ACTIONS, EXPENSE_ACTIONS, TREASURY_ACTIONS, OBLIGATION_ACTIONS, PROMOTION_ACTIONS, REPORT_ACTIONS, INVENTORY, CATALOG, SALES, POS, PURCHASES, SUPPLIERS, CUSTOMERS
 
 
 class ActionSecurity(str, Enum):
@@ -43,6 +43,8 @@ _OPERATIONAL = frozenset({
 
 
 _SENSITIVE = frozenset({
+    f"{COMMERCE}.requests.view",
+    f"{COMMERCE}.requests.review",
     *(f"{SALES}.regulatory.{name}" for name in ("view", "prepare", "verify", "reject", "draft_series")),
     *(contract.key for contract in REPORT_ACTIONS),
     *(contract.key for contract in PROMOTION_ACTIONS),
@@ -146,6 +148,7 @@ _SENSITIVE = frozenset({
 
 
 _OWNER_CONTROLLED = frozenset({
+    f"{COMMERCE}.requests.configure",
     f"{SALES}.invoice_series.view",
     f"{CATALOG}.cleanup.view",
     f"{CATALOG}.cleanup.execute",

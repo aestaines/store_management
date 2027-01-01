@@ -70,6 +70,10 @@ NAVIGATION = [
         {"label": "Purchase returns", "icon": "fa-truck-arrow-right", "url": "purchases:return_list",
          "perms": [P + "manage_purchases"], "match": ["purchases:return"]},
     ]},
+    {"section": "E-commerce", "menu_code": "group-commerce", "items": [
+        {"label": "Online order requests", "icon": "fa-bag-shopping", "url": "commerce:queue",
+         "perms": [], "match": ["commerce:"]},
+    ]},
     {"section": "Business", "menu_code": "group-business", "items": [
         {"label": "Mail and chat", "icon": "fa-envelope", "url": "core:communications",
          "perms": [], "match": ["core:communications", "core:messages"]},
@@ -156,13 +160,15 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
 
     from . import store_inventory, store_sales, store_pos, store_purchasing
 
-    from . import store_customers, store_expenses, store_promotions, store_treasury, store_obligations
+    from . import store_customers, store_expenses, store_promotions, store_treasury, store_obligations, store_commerce
 
     from . import catalog_config
 
     from . import store_reports
 
     def visible(item):
+        if item["url"] in store_commerce.TOOLS:
+            return store_commerce.visible(user, operational_workspace)
         if item["url"] in store_obligations.TOOLS:
             return store_obligations.visible(user, operational_workspace, item["url"])
         if item["url"] in store_treasury.TOOLS:

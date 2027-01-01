@@ -46,9 +46,9 @@ class ApplicationRegistryTests(TestCase):
         self.assertEqual(self.modules, original)
 
 
-    def test_ecommerce_is_registered_but_not_yet_deployable(self):
+    def test_ecommerce_has_independent_module(self):
         result = validate_applications(APPLICATIONS, self.modules)
         commerce = result["ecommerce"]
-        self.assertEqual(commerce.status, "planned")
-        self.assertEqual(commerce.modules, ())
-        self.assertFalse(any(key.startswith("aes.commerce.") for key in self.modules))
+        self.assertEqual(commerce.status, "development")
+        self.assertEqual(commerce.modules, ("aes.commerce.orders",))
+        self.assertIn("aes.commerce.orders", self.modules)

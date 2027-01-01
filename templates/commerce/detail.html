@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ order.number }}{% endblock %}
+{% block heading %}Online order request{% endblock %}
+{% block content %}
+<div class="org-workspace">
+<a class="btn btn-outline-secondary mb-3" href="{% url 'commerce:queue' %}">← Order requests</a>
+{% include "commerce/_request_details.html" %}
+{% if can_review %}{% if order.status == 'submitted' or order.status == 'review' %}
+<div class="card card-body mt-3"><h2 class="h5">Review request</h2><p class="text-body-secondary">Begin review or reject with a reason visible to the customer. Neither action confirms a sale.</p>
+<form method="post" action="{% url 'commerce:review' order.reference %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ workspace_revision }}"><input type="hidden" name="expected" value="{{ order.status }}"><label class="form-label" for="review-note">Response / reason</label><textarea class="form-control mb-3" id="review-note" rows="3" maxlength="500" name="note"></textarea>{% if order.status == 'submitted' %}<button class="btn btn-primary" name="operation" value="review">Start review</button>{% endif %} <button class="btn btn-outline-danger" name="operation" value="reject">Reject request</button></form>
+</div>
+{% endif %}{% endif %}
+</div>
+{% endblock %}

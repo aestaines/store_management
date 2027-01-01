@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     "apps.inventory",
     "apps.suppliers",
     "apps.customers",
+    "apps.commerce",
     "apps.purchases",
     "apps.sales",
     "apps.expenses",
@@ -237,6 +238,7 @@ ERP_POS_CREDIT_ENABLED = env_bool("ERP_POS_CREDIT_ENABLED", False)
 ERP_STORE_CUSTOMERS_ENABLED = env_bool("ERP_STORE_CUSTOMERS_ENABLED", False)
 ERP_CUSTOMER_PORTAL_ENABLED = env_bool("ERP_CUSTOMER_PORTAL_ENABLED", False)
 ERP_CUSTOMER_DISCOVERY_ENABLED = env_bool("ERP_CUSTOMER_DISCOVERY_ENABLED", False)
+ERP_COMMERCE_ENABLED = env_bool("ERP_COMMERCE_ENABLED", False)
 ERP_CUSTOMER_CREDIT_POLICY_ENABLED = env_bool("ERP_CUSTOMER_CREDIT_POLICY_ENABLED", False)
 ERP_STORE_PURCHASING_ENABLED = env_bool("ERP_STORE_PURCHASING_ENABLED", False)
 ERP_STORE_POS_ENABLED = env_bool("ERP_STORE_POS_ENABLED", False)

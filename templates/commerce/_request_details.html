@@ -1,0 +1,17 @@
+<div class="card rounded-3 mb-3"><div class="card-body">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2"><h2 class="h4 mb-0">{{ order.number }}</h2>{% include "commerce/_status.html" %}</div>
+  <div class="text-body-secondary mt-2">{{ order.get_kind_display }} · {{ order.created_at|date:"M d, Y H:i" }}</div>
+  <hr><dl class="row mb-0">
+    <dt class="col-sm-4">Seller</dt><dd class="col-sm-8">{{ order.storefront_name }} · {{ order.branch_name }}</dd>
+    <dt class="col-sm-4">Customer</dt><dd class="col-sm-8">{{ order.customer_name }}</dd>
+    <dt class="col-sm-4">Fulfillment</dt><dd class="col-sm-8">{{ order.get_method_display }}</dd>
+    <dt class="col-sm-4">Requested date</dt><dd class="col-sm-8">{{ order.requested_date|default:"Not specified" }}</dd>
+    <dt class="col-sm-4">Contact</dt><dd class="col-sm-8">{{ order.contact }}</dd>
+    {% if order.address %}<dt class="col-sm-4">Delivery address</dt><dd class="col-sm-8">{{ order.address }}</dd>{% endif %}
+    {% if order.note %}<dt class="col-sm-4">Customer note</dt><dd class="col-sm-8">{{ order.note|linebreaksbr }}</dd>{% endif %}
+    {% if order.review_note %}<dt class="col-sm-4">Seller response</dt><dd class="col-sm-8">{{ order.review_note|linebreaksbr }}</dd>{% endif %}
+  </dl>
+</div></div>
+<div class="card rounded-3"><div class="card-body"><h2 class="h5">Requested products</h2><div class="table-responsive"><table class="table align-middle"><thead><tr><th>Product</th><th>Quantity</th><th>Unit price reference</th><th>Reference subtotal</th></tr></thead><tbody>
+{% for line in order.lines.all %}<tr><td>{{ line.name }}</td><td>{{ line.quantity|floatformat:"-3" }} {{ line.unit }}</td><td>{% if line.reference_price != None %}{{ order.currency }}{{ line.reference_price|floatformat:"2g" }}<small class="d-block text-body-secondary">{{ line.get_price_kind_display }}</small>{% else %}Price on request{% endif %}</td><td>{% if line.subtotal != None %}{{ order.currency }}{{ line.subtotal|floatformat:"2g" }}{% else %}—{% endif %}</td></tr>{% endfor %}
+</tbody></table></div><p class="small text-body-secondary mb-0">These are submitted quantities and reference prices, not an invoice, confirmed quotation or reserved stock.</p></div></div>

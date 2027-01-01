@@ -26,7 +26,7 @@
         <input id="connection-name" class="form-control mt-1" name="name" maxlength="150" required value="{{ default_name }}"></label>
       <button class="btn btn-primary">Request connection</button>
     </form>
-    <small class="buyer-connect-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> The business owner reviews and approves your connection. Ordering is not yet enabled.</small>
+    <small class="buyer-connect-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> The business owner reviews and approves your connection. {% if commerce_portal_available %}Ordering is available from participating sellers after approval.{% else %}Ordering is not yet enabled.{% endif %}</small>
   </aside>
 </div>
 {% endblock %}

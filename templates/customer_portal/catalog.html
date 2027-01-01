@@ -31,7 +31,7 @@
     {% endif %}
   </div>
 </section>
-<p class="catalog-notice"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> <span>Browse reference prices per selling unit. Stock, final pricing and fulfillment are subject to seller confirmation. Online ordering is not yet enabled.</span></p>
+<p class="catalog-notice"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> <span>Browse reference prices per selling unit. Stock, final pricing and fulfillment are subject to seller confirmation. {% if can_order %}Select quantities and send an order or quotation request.{% elif ordering_available %}An approved customer connection is required to order.{% else %}Online ordering is not enabled for this storefront.{% endif %}</span></p>
 
 <div class="catalog-layout">
   <aside class="catalog-categories">
@@ -52,6 +52,7 @@
       </form>
       <div class="catalog-results">
         <h2>{% if q %}Search results{% else %}Products{% endif %}</h2>
+        {% if can_order %}<a href="{% url 'customer_portal:cart' storefront.pk %}" class="btn btn-primary"><i class="fa-solid fa-cart-shopping me-1" aria-hidden="true"></i> Cart (<span id="catalog-cart-count">{{ cart_count }}</span>)</a>{% endif %}
         <span id="catalog-count" class="text-body-secondary">{{ page.paginator.count|intcomma }} item{{ page.paginator.count|pluralize }}</span>
         {% if q or category_id %}<a class="catalog-reset" href="{% url 'customer_portal:catalog' storefront.pk %}">Clear filters</a>{% endif %}
       </div>
@@ -68,4 +69,4 @@
   </section>
 </div>
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/customer-catalog.js' %}?v=1" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/customer-catalog.js' %}?v=2" defer></script>{% endblock %}

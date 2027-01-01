@@ -117,4 +117,10 @@ PLUGINS = (
             ("readings", "readings.view"), ("close_register", "readings.close"),
         ), setup=BUSINESS),
     ), "AESBizNiz Technologies", 1),
+    Plugin("aes.commerce", "0.1.0", (
+        Module("orders", "E-commerce & Online Ordering", "commerce:queue",
+               (("view", None), ("manage", None)),
+               requires=("aes.retail.catalog", "aes.retail.customers", "aes.retail.inventory", "aes.retail.sales"),
+               setup=WAREHOUSE + ("default_warehouse",)),
+    ), "AESBizNiz Technologies", 1),
 )

@@ -28,7 +28,7 @@ def launcher_cards(*, applications, visible, reviewed, browse, status_for):
             elif (browse and status.reason == "setup" and getattr(status, "missing", ()) == ("branch",)
                   and key in {"aes.retail.inventory", "aes.retail.catalog"}):
                 cards["store_needs_branch"] = True
-            elif browse and status.reason == "outside_plan" and key in {"aes.retail.inventory", "aes.retail.catalog"}:
+            elif browse and status.reason == "outside_plan" and key in {"aes.retail.inventory", "aes.retail.catalog", "aes.commerce.orders"}:
                 cards["locked"].append(card)
     cards["business_links"] = [card for card in cards["available"] if card["workspace_key"] != "inventory"]
     return cards
@@ -44,7 +44,9 @@ def business_launcher(user, ctx):
     snapshot = subscription_snapshot(business.pk)
     catalog = snapshot[3]
     routes = {"core:communications"}
-    from . import store_treasury, store_obligations
+    from . import store_treasury, store_obligations, store_commerce
+    if store_commerce.enabled():
+        routes.add("commerce:queue")
     if store_obligations.enabled():
         routes.add("obligations:payables")
     if store_treasury.enabled():

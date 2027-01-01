@@ -204,6 +204,9 @@ PAGES = (
         "promotions:report_excel",
         "promotions:report_pdf",
     )),
+    Page("commerce.requests", "aes.commerce.orders", "Online order requests", (
+        "commerce:queue", "commerce:detail", "commerce:review", "commerce:configure",
+    )),
     Page("obligations.payables", "aes.platform.obligations", "Accounts payable", (
         "obligations:payables", "obligations:set_due", "obligations:settle",
     )),

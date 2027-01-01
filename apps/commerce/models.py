@@ -1,0 +1,146 @@
+"""Order requests, not sales, reservations, invoices or payments."""
+import uuid
+from decimal import Decimal
+
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+
+
+class StorefrontOrdering(models.Model):
+    storefront = models.OneToOneField("customers.CustomerStorefront", on_delete=models.CASCADE, related_name="ordering")
+    branch = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
+    enabled = models.BooleanField(default=False)
+    pickup = models.BooleanField(default=True)
+    delivery = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=Q(enabled=False) | Q(pickup=True) | Q(delivery=True),
+                                   name="commerce_enabled_has_method"),
+        ]
+
+
+class Cart(models.Model):
+    buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    storefront = models.ForeignKey("customers.CustomerStorefront", on_delete=models.CASCADE)
+    branch = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
+    revision = models.UUIDField(default=uuid.uuid4, editable=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=["buyer", "storefront", "branch"],
+                                               name="commerce_cart_scope_unique")]
+
+
+class CartLine(models.Model):
+    cart = models.ForeignKey(Cart, on_delete=models.CASCADE, related_name="lines")
+    listing = models.ForeignKey("customers.CustomerCatalogListing", on_delete=models.CASCADE)
+    quantity = models.DecimalField(max_digits=12, decimal_places=3)
+    selling_unit_id = models.PositiveBigIntegerField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=["cart", "listing"], name="commerce_cart_listing_unique"),
+            models.CheckConstraint(condition=Q(quantity__gt=0, quantity__lte=Decimal("1000000")),
+                                   name="commerce_cart_quantity_valid"),
+        ]
+
+
+class OrderRequest(models.Model):
+    class Kind(models.TextChoices):
+        ORDER = "order", "Regular order request"
+        RFQ = "rfq", "Request for quotation"
+
+    class Status(models.TextChoices):
+        SUBMITTED = "submitted", "Submitted"
+        REVIEW = "review", "Under review"
+        REJECTED = "rejected", "Rejected"
+        CANCELLED = "cancelled", "Cancelled"
+
+    class Method(models.TextChoices):
+        PICKUP = "pickup", "Pickup"
+        DELIVERY = "delivery", "Delivery"
+
+    reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    submission_key = models.UUIDField(unique=True, editable=False)
+    buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    storefront = models.ForeignKey("customers.CustomerStorefront", on_delete=models.PROTECT)
+    business = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
+    branch = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
+    relationship = models.ForeignKey("customers.CustomerRelationship", on_delete=models.PROTECT)
+    customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT)
+    storefront_name = models.CharField(max_length=150)
+    branch_name = models.CharField(max_length=150)
+    customer_name = models.CharField(max_length=150)
+    currency = models.CharField(max_length=12)
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.SUBMITTED)
+    method = models.CharField(max_length=8, choices=Method.choices)
+    requested_date = models.DateField(null=True, blank=True)
+    contact = models.CharField(max_length=100)
+    address = models.CharField(max_length=300, blank=True)
+    note = models.CharField(max_length=500, blank=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ["-created_at", "-pk"]
+        indexes = [
+            models.Index(fields=["business", "branch", "status", "created_at"], name="commerce_seller_queue"),
+            models.Index(fields=["buyer", "created_at"], name="commerce_buyer_history"),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=Q(kind__in=["order", "rfq"]), name="commerce_request_kind"),
+            models.CheckConstraint(condition=Q(status__in=["submitted", "review", "rejected", "cancelled"]),
+                                   name="commerce_request_status"),
+            models.CheckConstraint(condition=(Q(method="pickup", address="") |
+                                              (Q(method="delivery") & ~Q(address=""))),
+                                   name="commerce_request_delivery_address"),
+        ]
+
+    @property
+    def number(self):
+        return "REQ-" + self.reference.hex[:12].upper()
+
+    def __str__(self):
+        return self.number
+
+
+class OrderLine(models.Model):
+    class PriceKind(models.TextChoices):
+        RETAIL = "retail", "Retail reference"
+        TRADE = "trade", "Trade reference"
+        QUOTE = "quote", "Price on request"
+
+    order = models.ForeignKey(OrderRequest, on_delete=models.PROTECT, related_name="lines")
+    variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT)
+    name = models.CharField(max_length=310)
+    unit = models.CharField(max_length=10)
+    quantity = models.DecimalField(max_digits=12, decimal_places=3)
+    reference_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    price_kind = models.CharField(max_length=8, choices=PriceKind.choices)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ["pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["order", "variant"], name="commerce_order_variant_unique"),
+            models.CheckConstraint(condition=Q(quantity__gt=0, quantity__lte=Decimal("1000000")),
+                                   name="commerce_order_quantity_valid"),
+            models.CheckConstraint(condition=(Q(price_kind="quote", reference_price__isnull=True) |
+                                  Q(price_kind__in=["retail", "trade"], reference_price__gte=0,
+                                    reference_price__isnull=False)), name="commerce_order_reference_price"),
+        ]
+
+    @property
+    def subtotal(self):
+        return None if self.reference_price is None else (self.quantity * self.reference_price).quantize(Decimal("0.01"))

@@ -23,6 +23,7 @@
 <nav class="buyer-nav" aria-label="Customer portal"><div class="container buyer-nav-inner">
   <a href="{% url 'customer_portal:home' %}" {% if request.resolver_match.url_name == 'home' %}aria-current="page"{% endif %}><i class="fa-solid fa-store" aria-hidden="true"></i> My businesses</a>
   {% if discovery %}<a href="{% url 'customer_portal:discover' %}" {% if request.resolver_match.url_name == 'discover' or request.resolver_match.url_name == 'catalog' %}aria-current="page"{% endif %}><i class="fa-solid fa-compass" aria-hidden="true"></i> Discover businesses</a>{% endif %}
+  {% if commerce_portal_available %}<a href="{% url 'customer_portal:order_history' %}"><i class="fa-solid fa-bag-shopping" aria-hidden="true"></i> My orders</a>{% endif %}
 </div></nav>
 <main class="{% block main_class %}container py-4 py-md-5{% endblock %}">{% block content %}{% endblock %}</main>
 <footer class="container text-body-secondary small py-4">{% include "partials/_copyright.html" %}</footer>

@@ -8,17 +8,17 @@ buyer accounts, reviewed customer connections, business discovery and explicitly
 published product catalogs. None of those features is an order, reservation,
 quote, sale or payment.
 
-E-commerce is a distinct **planned** application (`ecommerce`) in the trusted
+E-commerce is a distinct **development-pilot** application (`ecommerce`) in the trusted
 application directory under Retail Management. Keep the existing website slug
 rather than duplicate the offering. Do not advertise checkout as released or
 make a subscription charge for an unimplemented module.
 
-Proposed runtime plugin/module identifiers (subject to implementation review):
+Runtime module identifier (order-request pilot; later stages require review):
 `aes.commerce.orders` (online ordering, RFQs, quotations and fulfillment queues).
-The new Django app should be `apps.commerce`. Reuse existing catalog, customers,
+The Django app is `apps.commerce`. Reuse existing catalog, customers,
 inventory, sales, treasury and receivables through their reviewed services.
 Don't fork products, customer master records, available stock, invoicing or
-financial ledgers. The future module will require at least Catalog, Customers,
+financial ledgers. The module requires Catalog, Customers,
 Inventory and Sales, and a selected active storefront branch with an active
 default selling warehouse. Treasury and financial obligations are required when
 using their payment/receivable capabilities. Additional integrations stay
@@ -145,11 +145,11 @@ Actual prices and availability come from Alexis Minimart, not the example.
 
 ## Implementation and acceptance gates
 
-1. Buyer presentation (current): full clickable business cards, published product
+1. Buyer presentation (completed): full clickable business cards, published product
    photo as cover where available, category browsing, incremental catalog,
-   persistent light/dark/system theme. E-commerce planned application visible
-   in the application catalog. Existing customer portal remains browse-only.
-2. Commerce order-request/RFQ pilot: independent app and module entitlement,
+   persistent light/dark/system theme. E-commerce has a separate application entry.
+   Browsing remains independent of ordering.
+2. Commerce order-request/RFQ pilot (implemented for local testing): independent app and module entitlement,
    per-seller cart, quantity validation, idempotent submission, buyer history,
    seller review queue, audit/notifications. No stock or financial posting.
    Tests must cover cross-seller/branch IDs, invalid or inactive variants,
@@ -167,3 +167,41 @@ Actual prices and availability come from Alexis Minimart, not the example.
 
 Avoid moving the project to a second platform or duplicating the database.
 Develop and local-test on `develop`, then merge to `master` after acceptance.
+
+## Order-request pilot implementation
+
+The independent module is `aes.commerce.orders` (E-commerce & Online Ordering).
+It requires Catalog, Customers, Inventory and Sales, an active storefront branch
+and default warehouse. Buyers use the existing customer portal and must have an
+approved connection to an active seller customer record. Browsing remains
+available independently of ordering. Only the primary business owner can
+enable the storefront's order requests; staff need explicit review capability
+and the correct branch. Platform administrators cannot access seller orders.
+
+Local development (existing MySQL/MariaDB business workspace and customer portal
+pilot required):
+
+1. Set `ERP_COMMERCE_ENABLED=true` in the local .env (default is off).
+2. Run `python manage.py migrate`.
+3. Run `python manage.py sync_module_registry --menus --apply`.
+4. Run `python manage.py sync_page_registry --apply`.
+5. Run `python manage.py sync_operational_capabilities --apply`.
+6. Run `python manage.py prepare_commerce --apply` in local development only.
+7. In platform subscription management create/review a new plan version that
+   includes E-commerce and the required dependencies. Use the reviewed
+   subscription change flow for the business; do not mutate a live plan silently.
+8. As owner of Alexis Minimart, select the published storefront's catalog branch.
+   Open E-commerce → Online order requests, enable ordering and choose permitted
+   fulfillment methods. Moving a storefront to another branch pauses ordering.
+
+Demo Ana (approved customer connection) can browse products, add quantities,
+update or remove lines in a separate cart per seller/branch, select order request
+or RFQ, pickup/delivery, date and contact details, and submit. The immutable
+request snapshot contains the selling units, quantities, customer, branch and
+permitted reference prices. The seller can start review or reject with a reason;
+the buyer can see history and cancel while submission/review is pending. A
+request is not an accepted order, invoice, reservation, receipt or payment.
+
+Remaining phases: formal versioned quotation and buyer acceptance, confirmed
+sales orders and inventory reservations, payment/invoicing/receivables, delivery
+and returns. No live inventory or financial records are written by this pilot.

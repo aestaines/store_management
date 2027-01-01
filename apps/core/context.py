@@ -36,6 +36,7 @@ def app_context(request):
         ctx["restricted_workspace"] = cache(lambda: is_restricted_personnel(user))
         from apps.customers.portal_policy import buyer_allowed
         ctx["customer_portal_available"] = buyer_allowed(user)
+        ctx["commerce_portal_available"] = settings.ERP_COMMERCE_ENABLED and ctx["customer_portal_available"]
 
         match = getattr(request, "resolver_match", None)
         current = ""
@@ -138,12 +139,14 @@ def app_context(request):
                         if store_pos.ready():
                             allowed.add(reverse("sales:pos"))
                         from . import store_sales, store_purchasing
-                        from . import store_customers, store_expenses, store_treasury, store_obligations
+                        from . import store_customers, store_expenses, store_treasury, store_obligations, store_commerce
                         from . import store_promotions, store_reports
                         if store_reports.enabled():
                             allowed.add(reverse("reports:index"))
                         if store_promotions.enabled():
                             allowed.update(reverse(name) for name in store_promotions.TOOLS)
+                        if store_commerce.enabled():
+                            allowed.update(reverse(name) for name in store_commerce.TOOLS)
                         if store_obligations.enabled():
                             allowed.update(reverse(name) for name in store_obligations.TOOLS)
                         if store_treasury.enabled():

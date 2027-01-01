@@ -1,6 +1,7 @@
 from django.urls import path
 from . import portal_views as views
 from . import discovery_views as discovery
+from apps.commerce import buyer_views as commerce
 
 app_name = "customer_portal"
 urlpatterns = [
@@ -10,6 +11,12 @@ urlpatterns = [
     path("business/<int:pk>/", discovery.catalog, name="catalog"),
     path("business/<int:pk>/image/<int:listing_id>/", discovery.catalog_image, name="catalog_image"),
     path("business/<int:pk>/connect/", discovery.connect, name="connect"),
+    path("business/<int:pk>/cart/", commerce.cart, name="cart"),
+    path("business/<int:pk>/cart/change/", commerce.cart_change, name="cart_change"),
+    path("business/<int:pk>/cart/submit/", commerce.order_submit, name="order_submit"),
+    path("orders/", commerce.order_history, name="order_history"),
+    path("orders/<uuid:reference>/", commerce.order_detail, name="order_detail"),
+    path("orders/<uuid:reference>/cancel/", commerce.order_cancel, name="order_cancel"),
     path("manage/", views.manage, name="manage"),
     path("manage/storefront/", discovery.manage, name="storefront"),
     path("manage/storefront/settings/", discovery.settings_update, name="storefront_settings"),

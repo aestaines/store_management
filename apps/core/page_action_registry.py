@@ -12,13 +12,14 @@ from .action_registry import (
     INVENTORY,
     SALES,
     POS,
-    PURCHASES, SUPPLIERS, CUSTOMERS, EXPENSES, PROMOTIONS, REPORTS, REVIEWED_REPORTS, TREASURY, OBLIGATIONS,
+    COMMERCE, PURCHASES, SUPPLIERS, CUSTOMERS, EXPENSES, PROMOTIONS, REPORTS, REVIEWED_REPORTS, TREASURY, OBLIGATIONS,
 )
 
 from .page_registry import BY_KEY as PAGES
 
 
 PAGE_ACTION_BINDINGS = (
+    ("commerce.requests", COMMERCE, "requests", ("view", "review", "configure")),
     ("obligations.payables", OBLIGATIONS, "payables", ("view", "set_due", "settle")),
     ("obligations.receivables", OBLIGATIONS, "receivables", ("view", "register", "collect")),
     ("treasury.funds", TREASURY, "funds", ("view", "create", "fund", "transfer", "reconcile", "import")),
