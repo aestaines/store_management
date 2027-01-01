@@ -151,3 +151,38 @@ class CustomerCreditPolicy(TimeStampedModel):
         from django.core.exceptions import ValidationError
         if self.credit_enabled and (not self.credit_limit or self.credit_limit <= 0 or not self.payment_terms_days):
             raise ValidationError("Enabled credit requires a positive limit and payment terms from 1 to 365 days.")
+
+
+class CustomerStorefront(TimeStampedModel):
+    """Explicit buyer-facing business listing; never publish tenant records by default."""
+    business = models.OneToOneField("stores.BusinessEntity", on_delete=models.PROTECT,
+                                    related_name="customer_storefront")
+    branch = models.ForeignKey("stores.Store", on_delete=models.PROTECT, related_name="+")
+    display_name = models.CharField(max_length=150)
+    description = models.CharField(max_length=500, blank=True)
+    published = models.BooleanField(default=False)
+    accept_requests = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["display_name", "pk"]
+
+
+class CustomerCatalogListing(TimeStampedModel):
+    """Owner-reviewed publication of an individual sellable variant."""
+    class PriceMode(models.TextChoices):
+        QUOTE = "quote", "Price on request"
+        RETAIL = "retail", "Retail price"
+        TRADE = "trade", "Approved trade price"
+        BOTH = "both", "Retail and approved trade prices"
+
+    storefront = models.ForeignKey(CustomerStorefront, on_delete=models.CASCADE, related_name="listings")
+    variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.CASCADE, related_name="+")
+    published = models.BooleanField(default=False)
+    price_mode = models.CharField(max_length=8, choices=PriceMode.choices, default=PriceMode.QUOTE)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["storefront", "variant"], name="customer_catalog_variant_unique"),
+            models.CheckConstraint(condition=models.Q(price_mode__in=["quote", "retail", "trade", "both"]),
+                                   name="customer_catalog_price_mode_valid"),
+        ]

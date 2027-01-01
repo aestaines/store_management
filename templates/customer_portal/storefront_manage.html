@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Storefront &amp; catalog{% endblock %}
+{% block heading %}Storefront &amp; catalog{% endblock %}
+{% block content %}
+<div class="org-workspace">
+  <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+    <a href="{% url 'customer_portal:manage' %}" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-left me-1"></i>Customer connections</a>
+    {% if visible %}<a href="{% url 'customer_portal:catalog' storefront.pk %}" class="btn btn-outline-primary">View buyer catalog</a>{% endif %}
+  </div>
+  <section class="card org-panel mb-3">
+    <div class="org-heading"><div><h2>Business storefront</h2><p>Only the name and description below are shared in discovery. Publish only products you intend buyers to see.</p></div>
+      {% if visible %}<span class="badge text-bg-success">Visible to buyers</span>{% elif storefront.published %}<span class="badge text-bg-warning">Unavailable</span>{% else %}<span class="badge text-bg-secondary">Unpublished</span>{% endif %}
+    </div>
+    <form method="post" action="{% url 'customer_portal:storefront_settings' %}" class="p-3 pt-0">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
+      <div class="row g-3">
+        {% for field in form %}<div class="col-md-{% if field.name == 'description' %}12{% else %}6{% endif %}">
+          {% if field.field.widget.input_type == 'checkbox' %}<div class="form-check">{{ field }}<label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
+          {% else %}<label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% endif %}
+        </div>{% endfor %}
+      </div>
+      <p class="small text-body-secondary mt-3 mb-2">The catalog branch determines the displayed currency. Discovery requests also require customer connections to be enabled. Disabling discovery does not revoke existing approved relationships.</p>
+      <button class="btn btn-primary">Save storefront</button>
+      {% if storefront.pk and storefront.accept_requests and not requests_open %}<a class="btn btn-outline-secondary" href="{% url 'customer_portal:manage' %}">Enable customer connections</a>{% endif %}
+    </form>
+  </section>
+  {% if storefront.pk %}
+  <section class="card org-panel">
+    <div class="org-heading"><div><h2>Published products <span class="org-count">{{ count }}</span></h2><p>Select the exact variants to publish or remove. Prices are read from your existing catalog; trade prices require an approved trade customer.</p></div></div>
+    <form method="get" class="org-toolbar"><input class="form-control" name="q" value="{{ q }}" maxlength="100" placeholder="Search product, variant or SKU" aria-label="Search catalog"><select class="form-select" name="status" aria-label="Publication status"><option value="">All items</option><option value="published" {% if status == 'published' %}selected{% endif %}>Published</option><option value="unpublished" {% if status == 'unpublished' %}selected{% endif %}>Unpublished</option></select><button class="btn btn-primary">Filter</button></form>
+    <form method="post" action="{% url 'customer_portal:storefront_publish' %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
+      <div class="p-3 pt-0 d-flex flex-wrap gap-2 align-items-center">
+        <label for="price-mode" class="small fw-semibold">Publish prices as</label><select name="price_mode" id="price-mode" class="form-select w-auto">{% for value,label in modes %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+        <button class="btn btn-primary" name="operation" value="publish">Publish selected</button><button class="btn btn-outline-danger" name="operation" value="unpublish">Unpublish selected</button>
+      </div>
+      <div class="table-responsive"><table class="table org-table mb-0 align-middle"><thead><tr><th><input type="checkbox" class="form-check-input" id="select-page" aria-label="Select items on this page"></th><th>Product / variant</th><th>SKU</th><th>Selling unit</th><th>Retail</th><th>Wholesale</th><th>Status</th></tr></thead>
+        <tbody>{% for item in page %}<tr><td><input type="checkbox" class="form-check-input catalog-choice" name="items" value="{{ item.pk }}" aria-label="Select {{ item.display_name }}"></td><td>{{ item.display_name }}</td><td>{{ item.sku }}</td><td>{{ item.product.unit_for_sale.abbreviation }}</td><td>{{ item.selling_price|floatformat:"2g" }}</td><td>{{ item.wholesale_price|floatformat:"2g" }}</td><td>{% if not item.eligible %}<span class="badge text-bg-warning">Unavailable</span>{% elif item.listed %}<span class="badge text-bg-success">Published</span>{% else %}<span class="badge text-bg-secondary">Unpublished</span>{% endif %}{% if item.listed %}<small class="d-block text-body-secondary">{{ item.current_prices }}</small>{% endif %}</td></tr>
+        {% empty %}<tr><td colspan="7" class="text-center text-body-secondary py-4">No products match your filter.</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </form>
+    <div class="p-3 d-flex align-items-center gap-2">
+      {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?q={{ q|urlencode }}&amp;status={{ status|urlencode }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+      <small>Page {{ page.number }} of {{ page.paginator.num_pages }}</small>
+      {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?q={{ q|urlencode }}&amp;status={{ status|urlencode }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
+{% block extra_js %}<script>
+const selectPage = document.getElementById('select-page');
+if (selectPage) selectPage.addEventListener('change', () => {
+  document.querySelectorAll('.catalog-choice').forEach(item => item.checked = selectPage.checked);
+});
+</script>{% endblock %}

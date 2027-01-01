@@ -89,3 +89,36 @@ If the new feature flag is off, the previous opt-in POS credit pilot continues
 to operate without policy enforcement. Do not disable the flag to bypass a
 configured business's credit controls. External debt registration remains
 available as verified historical debt recording, not as a new credit checkout.
+
+## Phase 3 — authenticated discovery and published catalogs
+
+After migrating, enable `ERP_CUSTOMER_DISCOVERY_ENABLED=true` in the development
+environment. The local-only customer portal, reviewed Customers and Catalog
+modules, active subscription and active catalog branch remain prerequisites.
+No business or item is published automatically. As primary owner, open
+Customers > Customer connections > Storefront & catalog. Save an explicitly
+reviewed storefront name, description and catalog branch; publish it whenever
+ready. The catalog branch supplies currency; it does not reserve or promise stock.
+Enabling discovery requests additionally requires the existing connection-request
+switch to be on. Turning that switch off stops both invitation and discovery
+requests, without revoking approved relationships.
+
+Select up to 25 sellable variants at a time (search by name or SKU, filter status)
+and choose price visibility: quote only, retail, approved trade only, or both.
+The published price is a live reference from the existing variant selling price
+and wholesale price. Trade price is visible only to an approved, active linked
+customer classified as Reseller, Business or Distributor; credit approval is
+separate. A zero wholesale price does not advertise a trade price. A hidden,
+unpublished, inactive or out-of-scope product never appears. To prevent an
+archived product reappearing after reactivation, unpublish it explicitly.
+Unpublishing a storefront immediately hides its discovery listing and catalog;
+existing relationship and invoice history remains unchanged.
+
+The buyer opens Discover businesses and may search published names and descriptions,
+browse explicitly published variants and request a connection without learning
+the private invitation code. All connections still require owner approval.
+Only published display names, descriptions, product/variant names, selling units
+and explicitly chosen reference prices are displayed. Internal costs, SKU/barcodes,
+stock quantities, tax identity, unreleased products and contact records are not
+exposed. Product images are not published in this pilot. No order, reservation,
+payment or delivery is created; those are separate upcoming phases.

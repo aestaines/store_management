@@ -62,6 +62,13 @@ def apply(actor, *, code, name):
     if (not CustomerConnectionSettings.objects.select_for_update().filter(business=business, code=code, accepting=True).exists()
             or not policy.available(business) or business.primary_owner_id == actor.pk):
         raise ValidationError("This business invitation is unavailable.")
+    return request_connection(actor, business, name)
+
+
+def request_connection(actor, business, name):
+    """Called only after validating the invitation or published storefront under the tenant lock."""
+    if not name.strip() or len(name.strip()) > 150:
+        raise ValidationError("Enter your customer name.")
     profile, _ = CustomerPortalProfile.objects.get_or_create(user=actor)
     row, created = CustomerRelationship.objects.get_or_create(
         profile=profile, business=business, defaults={"requested_name": name.strip()})

@@ -1,33 +1,19 @@
-{% load static %}<!doctype html>
-<html lang="en" data-palette="{{ user.appearance.palette|default:'signature' }}" data-display-mode="{{ user.appearance.mode|default:'light' }}" data-bs-theme="{% if user.appearance.mode == 'dark' %}dark{% else %}light{% endif %}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Customer portal · AESBizNiz</title><script src="{% static 'js/appearance.js' %}?v=3"></script>{% include "partials/_assets_css.html" %}</head>
-<body class="bg-body-tertiary">
-{% include "partials/_toasts.html" %}
-<header class="border-bottom bg-body">
-<div class="container py-3 d-flex flex-wrap gap-3 align-items-center justify-content-between">
-  <strong class="fs-5"><i class="fa-solid fa-store text-primary me-2" aria-hidden="true"></i>AESBizNiz <small class="fw-normal text-body-secondary">Customer portal</small></strong>
-  <div class="d-flex gap-2 flex-wrap align-items-center">
-    <span>{{ user.display_name }}</span>
-    {% if not portal_only %}<a class="btn btn-outline-secondary btn-sm" href="{% url 'stores:business_workspace_home' %}">Business workspace</a>{% endif %}
-    <a class="btn btn-outline-secondary btn-sm" href="{% url 'accounts:profile' %}">My account</a>
-    <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<button class="btn btn-outline-secondary btn-sm">Sign out</button></form>
-  </div>
-</div></header>
-<main class="container py-4 py-md-5">
+{% extends "customer_portal/base.html" %}
+{% block title %}My businesses{% endblock %}
+{% block content %}
   <h1 class="h2 mb-1">My businesses</h1>
-  <p class="text-body-secondary mb-4">Connect with businesses that invite you as a customer.</p>
+  <p class="text-body-secondary mb-4">Connect with participating businesses and keep track of their approvals.</p>
   <div class="row g-3">
     <section class="col-lg-8">
       <div class="row row-cols-1 row-cols-md-2 g-3">
-      {% for row, usable in relationships %}
+      {% for row, usable, storefront_id in relationships %}
       <div class="col"><div class="card h-100"><div class="card-body">
         <div class="d-flex justify-content-between gap-2 align-items-start"><i class="fa-solid fa-store fs-4 text-primary" aria-hidden="true"></i>
         {% if usable %}<span class="badge text-bg-success">Approved</span>{% elif row.status == 'approved' %}<span class="badge text-bg-secondary">Unavailable</span>{% elif row.status == 'pending' %}<span class="badge text-bg-warning">Pending approval</span>{% else %}<span class="badge text-bg-secondary">{{ row.get_status_display }}</span>{% endif %}</div>
         <h2 class="h5 mt-3 mb-1">{{ row.business.business_name|default:row.business.registered_name }}</h2>
-        <p class="small text-body-secondary mb-0">{{ row.requested_name }}</p>
+        <p class="small text-body-secondary mb-2">{{ row.requested_name }}</p>{% if storefront_id %}<a href="{% url 'customer_portal:catalog' storefront_id %}" class="btn btn-sm btn-outline-primary">Browse catalog</a>{% endif %}
       </div></div></div>
-      {% empty %}<div class="col-12 w-100"><div class="card card-body py-5 text-center text-body-secondary">No business connections yet. Ask a business owner for their connection code.</div></div>{% endfor %}
+      {% empty %}<div class="col-12 w-100"><div class="card card-body py-5 text-center text-body-secondary">No business connections yet. {% if discovery %}<a href="{% url 'customer_portal:discover' %}">Discover participating businesses</a> or enter an invitation code.{% else %}Ask a business owner for their connection code.{% endif %}</div></div>{% endfor %}
       </div>
     </section>
     <section class="col-lg-4">
@@ -42,7 +28,4 @@
       </div>
     </section>
   </div>
-</main>
-<footer class="container text-body-secondary small py-4">{% include "partials/_copyright.html" %}</footer>
-{% include "partials/_assets_js.html" %}
-</body></html>
+{% endblock %}

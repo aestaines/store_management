@@ -52,8 +52,15 @@ def home(request):
     _buyer(request)
     rows = CustomerRelationship.objects.filter(profile__user=request.user).select_related("business")
     active = set(services.approved_customers(request.user).values_list("pk", flat=True))
+    from . import discovery_policy
+    discovery = discovery_policy.enabled()
+    storefronts = {}
+    if discovery:
+        storefronts = {row.business_id: row.pk for row in discovery_policy.visible_storefronts(
+            discovery_policy.storefront_rows().filter(business_id__in=[row.business_id for row in rows]))}
     return render(request, "customer_portal/home.html", {
-        "relationships": [(row, row.pk in active) for row in rows],
+        "relationships": [(row, row.pk in active, storefronts.get(row.business_id)) for row in rows],
+        "discovery": discovery,
         "portal_only": policy.portal_only(request.user),
         "default_name": request.user.display_name,
     })
@@ -88,7 +95,9 @@ def manage(request):
     status = request.GET.get("status", "")
     if status in CustomerRelationship.Status.values:
         rows = rows.filter(status=status)
+    from . import discovery_policy
     return render(request, "customer_portal/manage.html", {
+        "can_manage_storefront": discovery_policy.owner_allowed(request.user, scope),
         "connection_settings": settings,
         "rows": Paginator(rows, 25).get_page(request.GET.get("page")),
         "status": status, "statuses": CustomerRelationship.Status.choices,

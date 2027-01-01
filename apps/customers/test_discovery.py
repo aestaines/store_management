@@ -1,0 +1,189 @@
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings, skipUnlessDBFeature
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.accounts.business_access import create_business_entity
+from apps.accounts.models import BusinessEntityMembership, UserStoreAssignment
+from apps.catalog.models import Category, Product, ProductVariant, UnitOfMeasurement
+from apps.core.models import BusinessSubscription
+from apps.core.test_sidebar import FULL_WORKSPACE, full_workspace
+from apps.stores.business_workspace_session import KEY
+from apps.stores.models import Store
+from .models import (Customer, CustomerCatalogListing, CustomerConnectionSettings, CustomerCreditPolicy,
+                     CustomerPortalProfile, CustomerRelationship, CustomerStorefront)
+
+User = get_user_model()
+
+
+@override_settings(**{**FULL_WORKSPACE, "ERP_CUSTOMER_PORTAL_ENABLED": True,
+                      "ERP_CUSTOMER_DISCOVERY_ENABLED": True, "DEBUG": True, "APP_ENV": "test"})
+@skipUnlessDBFeature("has_select_for_update")
+class CustomerDiscoveryTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.owner, cls.business, cls.branch, cls.plan = full_workspace()
+        cls.business.tin = "INTERNAL-TAX-NUMBER"
+        cls.business.save(update_fields=["tin"])
+        cls.other_owner = User.objects.create_user(username="other-seller", email="other@example.test")
+        cls.other = create_business_entity(owner=cls.other_owner, code="OTHER", registered_name="Secret other business")
+        cls.other_branch = Store.objects.create(business_entity=cls.other, code="OTHER", name="Other branch")
+        BusinessSubscription.objects.create(business=cls.other, plan=cls.plan, starts_at=timezone.now(), is_active=True)
+        cls.buyer = User.objects.create_user(username="buyer", email="buyer@example.test")
+        cls.profile = CustomerPortalProfile.objects.create(user=cls.buyer, portal_only=True)
+        cls.customer = Customer.objects.create(business_entity=cls.business, name="Existing trade customer")
+        cls.invitation = CustomerConnectionSettings.objects.create(business=cls.business, accepting=True)
+        cls.variant = cls.product(cls.business, "Visible detergent")
+        cls.unlisted = cls.product(cls.business, "Unlisted private item")
+        cls.foreign = cls.product(cls.other, "Foreign confidential item")
+        cls.hidden = CustomerStorefront.objects.create(
+            business=cls.other, branch=cls.other_branch, display_name="Unpublished wholesale shop")
+
+    @classmethod
+    def product(cls, business, name):
+        category, _ = Category.objects.get_or_create(business_entity=business, name="Retail", defaults={"code": "RET"})
+        unit, _ = UnitOfMeasurement.objects.get_or_create(business_entity=business, name="Piece", defaults={"abbreviation": "pc"})
+        item = Product.objects.create(business_entity=business, name=name, category=category, base_unit=unit,
+                                      description="PRIVATE SUPPLIER INSTRUCTIONS")
+        return ProductVariant.objects.create(product=item, sku="SKU-" + str(item.pk), is_default=True,
+                                             cost_price=Decimal("12.34"), selling_price=Decimal("50.00"),
+                                             wholesale_price=Decimal("40.00"))
+
+    def url(self, name, *args):
+        return reverse("customer_portal:" + name, args=args)
+
+    def owner_login(self):
+        self.client.force_login(self.owner)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
+        return self.client.session[KEY]["revision"]
+
+    def current_form(self):
+        response = self.client.get(self.url("storefront"))
+        self.assertEqual(response.status_code, 200, response.content[:200])
+        return {"workspace_revision": response.context["revision"], "version": response.context["version"]}
+
+    def setup_store(self, **changes):
+        payload = {**self.current_form(), "display_name": "Alexis Minimart", "description": "Wholesale groceries",
+                   "branch": self.branch.pk, "published": "on", "accept_requests": "on", **changes}
+        return self.client.post(self.url("storefront_settings"), payload)
+
+    def publish_item(self, items=None, **changes):
+        payload = {**self.current_form(), "items": items or [self.variant.pk],
+                   "operation": "publish", "price_mode": "both", **changes}
+        return self.client.post(self.url("storefront_publish"), payload)
+
+    def shop(self, *, mode="both"):
+        row = CustomerStorefront.objects.create(business=self.business, branch=self.branch,
+                                                display_name="Alexis Minimart", published=True, accept_requests=True)
+        CustomerCatalogListing.objects.create(storefront=row, variant=self.variant, published=True, price_mode=mode)
+        return row
+
+    def review_connection(self, row, decision, customer=None):
+        rev = self.owner_login()
+        data = {"workspace_revision": rev, "decision": decision}
+        if customer:
+            data["customer"] = customer.pk
+        return self.client.post(self.url("decide", row.pk), data)
+
+    def test_owner_publish_search_and_buyer_projection(self):
+        self.owner_login()
+        self.assertContains(self.client.get(self.url("manage")), self.url("storefront"))
+        self.assertFalse(CustomerStorefront.objects.filter(business=self.business).exists())
+        self.assertRedirects(self.setup_store(), self.url("storefront"))
+        shop = CustomerStorefront.objects.get(business=self.business)
+        page = self.client.get(self.url("storefront"), {"q": "Visible"})
+        self.assertContains(page, self.variant.product.name)
+        self.assertNotContains(page, self.unlisted.product.name)
+        self.assertNotContains(page, self.foreign.product.name)
+        self.assertRedirects(self.publish_item(), self.url("storefront"))
+        self.client.force_login(self.buyer)
+        self.assertContains(self.client.get(self.url("home")), "Discover businesses")
+        discovery = self.client.get(self.url("discover"), {"q": "Alexis"})
+        self.assertContains(discovery, shop.display_name)
+        self.assertNotContains(discovery, self.hidden.display_name)
+        self.assertNotContains(discovery, self.business.tin)
+        self.assertEqual(self.client.get(self.url("catalog", self.hidden.pk)).status_code, 404)
+        catalog = self.client.get(self.url("catalog", shop.pk))
+        self.assertContains(catalog, self.variant.product.name)
+        self.assertContains(catalog, "50.00")
+        for private in ("40.00", "12.34", "PRIVATE SUPPLIER INSTRUCTIONS", self.variant.sku,
+                        self.unlisted.product.name, self.foreign.product.name, str(self.invitation.code)):
+            self.assertNotContains(catalog, private)
+        self.assertNotContains(self.client.get(self.url("catalog", shop.pk), {"q": "missing"}), self.variant.product.name)
+        self.assertEqual(self.client.get(self.url("storefront")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("catalog:product_list")).status_code, 403)
+
+    def test_connection_requires_approval_and_trade_classification(self):
+        shop = self.shop()
+        self.client.force_login(self.buyer)
+        url = self.url("connect", shop.pk)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertEqual(self.client.post(url, {"name": "Ana", "status": "approved"}).status_code, 403)
+        for _ in range(2):
+            self.assertRedirects(self.client.post(url, {"name": "Ana's Store"}), self.url("catalog", shop.pk))
+        row = CustomerRelationship.objects.get()
+        self.assertEqual((row.status, row.customer_id), ("pending", None))
+        self.assertNotContains(self.client.get(self.url("catalog", shop.pk)), "40.00")
+        self.review_connection(row, "link", self.customer)
+        self.client.force_login(self.buyer)
+        self.assertNotContains(self.client.get(self.url("catalog", shop.pk)), "40.00")
+        CustomerCreditPolicy.objects.create(customer=self.customer, classification="reseller",
+                                           currency_symbol=self.branch.currency_symbol, updated_by=self.owner)
+        self.assertContains(self.client.get(self.url("catalog", shop.pk)), "40.00")
+        self.assertFalse(BusinessEntityMembership.objects.filter(user=self.buyer).exists())
+        self.assertFalse(UserStoreAssignment.objects.filter(user=self.buyer).exists())
+        self.review_connection(row, "suspend")
+        self.client.force_login(self.buyer)
+        self.assertNotContains(self.client.get(self.url("catalog", shop.pk)), "40.00")
+
+    def test_scope_stale_and_inactive_publication(self):
+        self.owner_login()
+        self.assertRedirects(self.setup_store(branch=self.other_branch.pk), self.url("storefront"))
+        self.assertFalse(CustomerStorefront.objects.filter(business=self.business).exists())
+        self.setup_store()
+        shop = CustomerStorefront.objects.get(business=self.business)
+        self.assertEqual(self.publish_item([self.foreign.pk]).status_code, 403)
+        self.assertEqual(self.publish_item(version="stale").status_code, 403)
+        self.assertFalse(CustomerCatalogListing.objects.exists())
+        self.publish_item()
+        self.client.force_login(self.buyer)
+        self.assertContains(self.client.get(self.url("catalog", shop.pk)), self.variant.product.name)
+        ProductVariant.objects.filter(pk=self.variant.pk).update(is_active=False)
+        self.assertNotContains(self.client.get(self.url("catalog", shop.pk)), self.variant.product.name)
+        self.owner_login()
+        self.assertEqual(self.publish_item().status_code, 403)
+        self.assertRedirects(self.publish_item(operation="unpublish"), self.url("storefront"))
+        ProductVariant.objects.filter(pk=self.variant.pk).update(is_active=True)
+        self.client.force_login(self.buyer)
+        self.assertNotContains(self.client.get(self.url("catalog", shop.pk)), self.variant.product.name)
+
+    def test_revocation_subscription_and_flags(self):
+        shop = self.shop(mode="quote")
+        self.client.force_login(self.buyer)
+        page = self.client.get(self.url("catalog", shop.pk))
+        self.assertContains(page, "Price on request")
+        self.assertNotContains(page, "50.00")
+        CustomerConnectionSettings.objects.filter(pk=self.invitation.pk).update(accepting=False)
+        self.assertEqual(self.client.post(self.url("connect", shop.pk), {"name": "Ana"}).status_code, 403)
+        self.assertFalse(CustomerRelationship.objects.exists())
+        self.assertContains(self.client.get(self.url("catalog", shop.pk)), self.variant.product.name)
+        with override_settings(ERP_CUSTOMER_DISCOVERY_ENABLED=False):
+            self.assertEqual(self.client.get(self.url("discover")).status_code, 403)
+            self.assertNotContains(self.client.get(self.url("home")), "Discover businesses")
+        self.plan.modules.remove("aes.retail.catalog")
+        self.assertEqual(self.client.get(self.url("catalog", shop.pk)).status_code, 404)
+        self.assertNotContains(self.client.get(self.url("discover")), shop.display_name)
+        self.plan.modules.add("aes.retail.catalog")
+        CustomerStorefront.objects.filter(pk=shop.pk).update(published=False)
+        self.assertEqual(self.client.get(self.url("catalog", shop.pk)).status_code, 404)
+        self.assertNotContains(self.client.get(self.url("discover")), shop.display_name)
+
+    def test_published_item_cannot_be_moved_to_another_business_and_leak(self):
+        shop = self.shop()
+        # A corrupt/administratively reassigned variant can't be projected by the old storefront.
+        Product.objects.filter(pk=self.variant.product_id).update(business_entity=self.other)
+        self.client.force_login(self.buyer)
+        self.assertNotContains(self.client.get(self.url("catalog", shop.pk)), self.variant.product.name)
