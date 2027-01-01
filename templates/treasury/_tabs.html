@@ -1,0 +1,10 @@
+  <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+    <span class="text-body-secondary"><i class="fa-solid fa-code-branch me-1" aria-hidden="true"></i>{{ branch.name }} · {{ branch.code }}</span>
+  </div>
+  <nav class="nav nav-tabs treasury-tabs mb-4" aria-label="Treasury navigation">
+    {% for item in tabs %}
+      <a class="nav-link{% if tab == item.key %} active{% endif %}" href="{{ item.url }}"{% if tab == item.key %} aria-current="page"{% endif %}>
+        <i class="fa-solid {{ item.icon }} me-1" aria-hidden="true"></i>{{ item.label }}
+      </a>
+    {% endfor %}
+  </nav>

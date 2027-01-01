@@ -2,50 +2,22 @@
 {% block title %}Funds & Treasury{% endblock %}
 {% block heading %}Funds & Treasury{% endblock %}
 {% block content %}
-<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3"><span class="text-body-secondary">{{ branch.name }} · Verified treasury balances</span>{% if can_expenses %}<a class="btn btn-primary" href="{% url 'treasury:expense_list' %}"><i class="fa-solid fa-file-invoice-dollar me-1"></i> Expense requests</a>{% endif %}</div>
-<div class="card card-body mb-3"><span class="text-body-secondary">Available in this branch</span><strong class="fs-2">{{ branch.currency_symbol }}{{ balance|floatformat:2 }}</strong>
-  <small>Excludes cash still in POS drawers and unimported collections. External funding is not sales revenue.</small>
+<div class="org-workspace treasury-workspace">
+{% include "treasury/_tabs.html" %}
+{% if tab == "overview" %}
+  {% include "treasury/_overview.html" %}
+{% elif tab == "accounts" %}
+  {% include "treasury/_account_management.html" %}
+{% elif tab == "funding" %}
+  {% include "treasury/_funding.html" %}
+{% elif tab == "transfers" %}
+  {% include "treasury/_transfers.html" %}
+{% elif tab == "imports" %}
+  {% include "treasury/_imports.html" %}
+{% elif tab == "reconciliation" %}
+  {% include "treasury/_reconciliation.html" %}
+{% elif tab == "ledger" %}
+  {% include "treasury/_ledger.html" %}
+{% endif %}
 </div>
-{% if owner_summary %}<details class="card card-body mb-3"><summary class="fw-semibold">All business branches</summary><div class="row row-cols-1 row-cols-md-3 g-2 mt-2">{% for name,symbol,total in owner_summary %}<div class="col"><div class="border rounded p-3">{{ name }}<div class="fw-bold fs-5">{{ symbol }}{{ total|floatformat:2 }}</div></div></div>{% endfor %}</div></details>{% endif %}
-<div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-3">
-{% for account in accounts %}<div class="col"><div class="card card-body h-100">
-<div class="d-flex justify-content-between align-items-start"><small>{{ account.get_kind_display }}</small>{% if not account.is_active %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</div>
-<strong>{{ account.name }}</strong><div class="fs-4 fw-semibold">{{ branch.currency_symbol }}{{ account.current_balance|floatformat:2 }}</div>
-{% if rights.create and account.is_active and not account.current_balance %}<form method="post" action="{% url 'treasury:account_deactivate' %}" class="mt-2">{% include "treasury/_revision.html" %}<input type="hidden" name="account" value="{{ account.pk }}"><button class="btn btn-sm btn-outline-secondary">Deactivate empty account</button></form>{% endif %}
-</div></div>{% empty %}<div class="col"><p>No funding accounts yet.</p></div>{% endfor %}
-</div>
-<div class="row g-3 mb-4">
-{% if rights.create %}<div class="col-md-6"><div class="card card-body">
-<h2 class="h5">Create account</h2><form method="post" action="{% url 'treasury:account_create' %}" class="d-grid gap-2">{% include "treasury/_revision.html" %}
-<label>Name<input class="form-control" name="name" required maxlength="100"></label>
-<label>Account type<select class="form-select" name="kind">{% for value,label in kind_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label><button class="btn btn-primary">Create</button></form>
-</div></div>{% endif %}
-{% if rights.fund %}<div class="col-md-6"><div class="card card-body">
-<h2 class="h5">Record external funds</h2><form method="post" action="{% url 'treasury:fund' %}" class="d-grid gap-2">{% include "treasury/_revision.html" %}<input type="hidden" name="key" value="{{ fund_key }}">
-<label>Destination<select class="form-select" name="account" required>{% include "treasury/_accounts.html" %}</select></label>
-<label>Source<select class="form-select" name="kind"><option value="opening">Opening balance</option><option value="capital">Owner contribution</option><option value="loan">Loan proceeds</option><option value="external">Verified external receipt (non-POS)</option></select></label>
-<label>Amount<input class="form-control" name="amount" type="number" min="0.01" step="0.01" required></label><label>Reference<input class="form-control" name="reference" maxlength="160" required></label><label>Remarks<input class="form-control" name="note" maxlength="255"></label><button class="btn btn-primary">Record funding</button></form>
-</div></div>{% endif %}
-{% if rights.transfer %}<div class="col-md-6"><div class="card card-body">
-<h2 class="h5">Transfer funds</h2><form method="post" action="{% url 'treasury:transfer' %}" class="d-grid gap-2">{% include "treasury/_revision.html" %}<input type="hidden" name="key" value="{{ transfer_key }}">
-<label>Source<select name="source" class="form-select" required>{% include "treasury/_accounts.html" %}</select></label><label>Destination<select name="destination" class="form-select" required>{% include "treasury/_accounts.html" %}</select></label><label>Amount<input class="form-control" name="amount" required type="number" min="0.01" step="0.01"></label><label>Reference<input class="form-control" name="reference" required maxlength="160"></label><label>Remarks<input class="form-control" name="note" maxlength="255"></label><button class="btn btn-primary">Transfer</button></form>
-</div></div>{% endif %}
-{% if rights.reconcile %}<div class="col-md-6"><div class="card card-body">
-<h2 class="h5">Reconcile account</h2><form method="post" action="{% url 'treasury:reconcile' %}" class="d-grid gap-2">{% include "treasury/_revision.html" %}
-<label>Account<select name="account" class="form-select" required>{% include "treasury/_accounts.html" %}</select></label><label>Counted or statement balance<input class="form-control" name="actual" required type="number" min="0" step="0.01"></label><label>Reference<input class="form-control" name="reference" required maxlength="160"></label><label>Explain any variance<input class="form-control" name="note" maxlength="255"></label><button class="btn btn-primary">Record comparison</button><small class="text-body-secondary">A reconciliation never changes the ledger by itself.</small></form>
-</div></div>{% endif %}
-{% if rights.import %}<div class="col-md-6"><div class="card card-body">
-<h2 class="h5">Import verified POS collection</h2><form method="post" action="{% url 'treasury:import_collection' %}" class="d-grid gap-2">{% include "treasury/_revision.html" %}<input type="hidden" name="key" value="{{ collection_key }}">
-<label>Collection<select class="form-select" name="origin" required><option value="">Choose collection</option>{% for c in collections %}<option value="{{ c.pk }}">#{{ c.pk }} · {{ c.recipient }} · {{ c.depositable }}</option>{% endfor %}</select></label>
-<label>Cash account<select class="form-select" name="account" required>{% include "treasury/_accounts.html" %}</select></label><button class="btn btn-primary">Credit verified cash</button></form>
-</div></div><div class="col-md-6"><div class="card card-body">
-<h2 class="h5">Import matched bank deposit</h2><form method="post" action="{% url 'treasury:import_deposit' %}" class="d-grid gap-2">{% include "treasury/_revision.html" %}<input type="hidden" name="key" value="{{ deposit_key }}">
-<label>Deposit<select class="form-select" name="origin" required><option value="">Choose matched deposit</option>{% for d in deposits %}<option value="{{ d.pk }}">#{{ d.pk }} · {{ d.account }} · {{ d.amount }}</option>{% endfor %}</select></label>
-<label>Matching bank account<select class="form-select" name="account" required>{% include "treasury/_accounts.html" %}</select></label><button class="btn btn-primary">Credit bank funds</button></form>
-</div></div>{% endif %}
-</div>
-<section class="card card-body mb-3"><h2 class="h5">Fund ledger</h2><div class="table-responsive"><table class="table align-middle"><thead><tr><th>Recorded</th><th>Type</th><th>From</th><th>To</th><th>Reference</th><th>By</th><th class="text-end">Amount</th></tr></thead><tbody>
-{% for entry in entries %}<tr><td>{{ entry.created_at|date:"M j, H:i" }}</td><td>{{ entry.get_kind_display }}</td><td>{{ entry.source|default:"External" }}</td><td>{{ entry.destination|default:"Expense" }}</td><td>{{ entry.reference }}<br><small>{{ entry.note }}</small></td><td>{{ entry.actor }}</td><td class="text-end">{{ entry.amount|floatformat:2 }}</td></tr>{% empty %}<tr><td colspan="7">No posted movements.</td></tr>{% endfor %}
-</tbody></table></div><div class="d-flex gap-3">{% if entries.has_previous %}<a href="?page={{ entries.previous_page_number }}">Previous</a>{% endif %}{% if entries.has_next %}<a href="?page={{ entries.next_page_number }}">Next</a>{% endif %}</div></section>
-<section class="card card-body"><h2 class="h5">Recent reconciliations</h2><div class="table-responsive"><table class="table"><thead><tr><th>Date</th><th>Account</th><th>Reference</th><th>Expected</th><th>Actual</th><th>Difference</th></tr></thead><tbody>{% for row in reconciliations %}<tr><td>{{ row.created_at|date:"M j, H:i" }}</td><td>{{ row.account }}</td><td>{{ row.reference }}<br>{{ row.note }}</td><td>{{ row.expected }}</td><td>{{ row.actual }}</td><td>{{ row.difference }}</td></tr>{% empty %}<tr><td colspan="6">No reconciliations recorded.</td></tr>{% endfor %}</tbody></table></div></section>
 {% endblock %}

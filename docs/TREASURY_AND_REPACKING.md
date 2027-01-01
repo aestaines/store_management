@@ -67,3 +67,22 @@ conversions and same-variant weighed packages remain supported. Historical
 expenses are not backfilled. Reversals and controlled balance corrections
 should be designed before live deployment. Validate local flows and CI on
 develop prior to a release to master.
+
+
+## Treasury workspace navigation
+Open **Funds & Treasury** for the selected branch. The Overview is read-only
+and summarizes verified funds, accounts and the five latest ledger entries.
+Use the tabs to work in one area at a time:
+
+- **Accounts:** create or deactivate empty accounts and see balances.
+- **Funding:** record verified external funding, opening balances, capital or loans.
+- **Transfers:** move funds between active accounts within the branch.
+- **Collections & deposits:** import eligible verified POS cash and reconciled bank deposits.
+- **Reconciliation:** compare actual balances to the ledger and review previous comparisons.
+- **Transactions:** filter posted movements by transaction type or search for a reference,
+  account name or remarks.
+- **Expense requests:** submit, approve and pay expense requests using existing permissions.
+
+Only authorized tabs appear; expense access remains independent of funds access.
+Successful and rejected treasury write attempts return to their operation tab.
+This navigation change needs no new database migration or registry synchronization.

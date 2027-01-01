@@ -1,0 +1,29 @@
+{% if rights.reconcile %}
+<section class="card card-body mb-4" style="max-width:48rem">
+  <h2 class="h5">Reconcile account</h2>
+  <p class="text-body-secondary">Compare the recorded balance with an actual cash count or account statement. A reconciliation never changes the ledger by itself.</p>
+  {% if active %}
+  <form method="post" action="{% url 'treasury:reconcile' %}" class="d-grid gap-3">{% include "treasury/_revision.html" %}
+    <label>Account<select name="account" class="form-select" required>{% include "treasury/_accounts.html" %}</select></label>
+    <label>Counted or statement balance ({{ branch.currency_symbol }})<input name="actual" class="form-control" required type="number" min="0" step="0.01"></label>
+    <label>Reference<input name="reference" class="form-control" required maxlength="160"></label>
+    <label>Explain any variance<input name="note" class="form-control" maxlength="255"></label>
+    <button class="btn btn-primary">Record comparison</button>
+  </form>
+  {% else %}<p class="text-body-secondary mb-0">An active account is required. <a href="{% url 'treasury:index' %}?tab=accounts">View accounts</a>.</p>{% endif %}
+</section>
+{% endif %}
+<section class="card org-panel">
+  <div class="org-heading"><div><h2>Reconciliation history</h2><p>{{ reconciliations.paginator.count }} recorded comparisons</p></div></div>
+  <div class="table-responsive">
+    <table class="table org-table align-middle mb-0">
+      <thead><tr><th>Date</th><th>Account</th><th>Reference</th><th class="text-end">Expected</th><th class="text-end">Actual</th><th class="text-end">Difference</th></tr></thead>
+      <tbody>{% for row in reconciliations %}
+      <tr><td class="text-nowrap">{{ row.created_at|date:"M j, Y H:i" }}</td><td>{{ row.account }}</td><td>{{ row.reference }}{% if row.note %}<div class="small text-body-secondary">{{ row.note }}</div>{% endif %}<small class="text-body-secondary">{{ row.actor }}</small></td>
+        <td class="text-end text-nowrap">{{ branch.currency_symbol }}{{ row.expected|floatformat:"2g" }}</td><td class="text-end text-nowrap">{{ branch.currency_symbol }}{{ row.actual|floatformat:"2g" }}</td>
+        <td class="text-end text-nowrap {% if row.difference %}text-warning{% else %}text-success{% endif %}">{{ branch.currency_symbol }}{{ row.difference|floatformat:"2g" }}</td></tr>
+      {% empty %}<tr><td colspan="6" class="text-center text-body-secondary py-4">No reconciliations recorded.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% include "treasury/_pager.html" with page=reconciliations tab="reconciliation" %}
+</section>

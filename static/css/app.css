@@ -717,6 +717,8 @@ footer.org-toolbar { padding-top:1rem; }
 .org-workspace .nav-tabs { gap:.25rem; flex-wrap:nowrap; overflow-x:auto; white-space:nowrap; }
 .org-workspace .nav-tabs .nav-link { color:var(--bs-secondary-color); }
 .org-workspace .nav-tabs .nav-link.active { color:var(--ink-accent); }
+/* Treasury tabs wrap rather than hiding the selected tab on narrow screens. */
+.org-workspace .treasury-tabs { flex-wrap:wrap; overflow:visible; }
 .org-workspace .org-table.table-hover tbody tr:hover { --bs-table-hover-bg:var(--tint); }
 @media(max-width:575px) {
   .org-workspace footer.org-toolbar { display:grid; grid-template-columns:1fr; }

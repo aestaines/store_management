@@ -1,0 +1,15 @@
+<section class="card org-panel">
+  <div class="org-heading"><div><h2>Fund ledger</h2><p>{{ entries.paginator.count }} posted movements{% if q or kind %} matching filters{% endif %}</p></div></div>
+  <form method="get" action="{% url 'treasury:index' %}" class="org-toolbar">
+    <input type="hidden" name="tab" value="ledger">
+    <div class="org-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" name="q" class="form-control" value="{{ q }}" placeholder="Search reference, account or remarks" aria-label="Search transactions"></div>
+    <select name="kind" class="form-select" aria-label="Transaction type">
+      <option value="">All transaction types</option>
+      {% for value,label in entry_kinds %}<option value="{{ value }}"{% if kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-primary">Apply filters</button>
+    <a class="btn btn-outline-secondary" href="{% url 'treasury:index' %}?tab=ledger">Clear filters</a>
+  </form>
+  {% include "treasury/_entry_table.html" with movements=entries %}
+  {% include "treasury/_pager.html" with page=entries tab="ledger" %}
+</section>

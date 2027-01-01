@@ -1,0 +1,15 @@
+<section class="card card-body" style="max-width:48rem">
+  <h2 class="h5">Transfer funds</h2>
+  <p class="text-body-secondary">Move verified funds between two active accounts in this branch. A transfer does not create revenue or an expense.</p>
+  {% if active|length >= 2 %}
+  <form method="post" action="{% url 'treasury:transfer' %}" class="d-grid gap-3">{% include "treasury/_revision.html" %}<input type="hidden" name="key" value="{{ transfer_key }}">
+    <label>Source account<select name="source" class="form-select" required>{% include "treasury/_accounts.html" %}</select></label>
+    <label>Destination account<select name="destination" class="form-select" required>{% include "treasury/_accounts.html" %}</select></label>
+    <label>Amount ({{ branch.currency_symbol }})<input class="form-control" name="amount" required type="number" min="0.01" step="0.01"></label>
+    <label>Reference<input class="form-control" name="reference" required maxlength="160"></label>
+    <label>Remarks<input class="form-control" name="note" maxlength="255"></label>
+    <button class="btn btn-primary">Transfer funds</button>
+  </form>
+  {% else %}<div class="alert alert-info mb-0">Two active accounts are required to transfer funds. <a href="{% url 'treasury:index' %}?tab=accounts">View funding accounts</a>.</div>{% endif %}
+  <div class="mt-3"><a href="{% url 'treasury:index' %}?tab=ledger&amp;kind=transfer">View transfer history</a></div>
+</section>

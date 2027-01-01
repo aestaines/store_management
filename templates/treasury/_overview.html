@@ -1,0 +1,45 @@
+<div class="row g-3 mb-4">
+  <div class="col-md-8">
+    <div class="card card-body h-100">
+      <span class="text-body-secondary">Available in this branch</span>
+      <strong class="fs-2">{{ branch.currency_symbol }}{{ balance|floatformat:"2g" }}</strong>
+      <small class="text-body-secondary">Verified treasury funds only. Excludes cash still in POS drawers and unimported collections.</small>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card card-body h-100">
+      <span class="text-body-secondary">Active funding accounts</span>
+      <strong class="fs-2">{{ active|length }}</strong>
+      <a href="{% url 'treasury:index' %}?tab=accounts">View accounts</a>
+    </div>
+  </div>
+</div>
+<section class="card org-panel mb-4">
+  <div class="org-heading"><h2>Account balances</h2><a class="btn btn-outline-primary" href="{% url 'treasury:index' %}?tab=accounts">Manage accounts</a></div>
+  <div class="table-responsive">
+    <table class="table org-table align-middle mb-0">
+      <thead><tr><th>Account</th><th>Type</th><th>Status</th><th class="text-end">Balance</th></tr></thead>
+      <tbody>
+      {% for account in accounts %}
+        <tr><td class="fw-semibold">{{ account.name }}</td><td>{{ account.get_kind_display }}</td>
+          <td>{% if account.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
+          <td class="text-end text-nowrap fw-semibold">{{ branch.currency_symbol }}{{ account.current_balance|floatformat:"2g" }}</td></tr>
+      {% empty %}<tr><td colspan="4" class="text-center py-4 text-body-secondary">No funding accounts yet. {% if rights.create %}<a href="{% url 'treasury:index' %}?tab=accounts">Create your first account</a>.{% endif %}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% if owner_summary %}
+<details class="card card-body mb-4">
+  <summary class="fw-semibold">All business branches</summary>
+  <div class="row row-cols-1 row-cols-md-3 g-2 mt-2">
+    {% for name,symbol,total in owner_summary %}
+    <div class="col"><div class="border rounded p-3">{{ name }}<div class="fw-bold fs-5">{{ symbol }}{{ total|floatformat:"2g" }}</div></div></div>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
+<section class="card org-panel">
+  <div class="org-heading"><h2>Recent posted movements</h2><a class="btn btn-outline-primary" href="{% url 'treasury:index' %}?tab=ledger">View transactions</a></div>
+  {% include "treasury/_entry_table.html" with movements=recent_entries %}
+</section>

@@ -4,6 +4,8 @@ from apps.core.help_registry import chapter
 HELP_TOPICS = {
     "accounting": (
         chapter("treasury-funding", "Manage funding accounts", "Owners and authorized finance staff",
+                ("treasury:index", "How is the Funds & Treasury workspace organized?",
+                 "Start with Overview for branch balances and recent movements. Use Accounts to manage cash, bank and wallet accounts; Funding for outside receipts; Transfers to move funds; Collections & deposits to import verified POS cash; Reconciliation to compare recorded and actual balances; and Transactions to search the ledger. Authorized personnel also see Expense requests. Tabs depend on your permissions."),
                 ("treasury:index", "Where does the money for expenses come from?",
                  "Create a cash safe, petty cash, bank or wallet account for the selected branch. Record verified opening cash, owner contributions, loan proceeds or other external receipts. Import verified POS collections or matched deposits rather than entering them again as external funding."),
                 ("treasury:index", "How do I monitor and reconcile available funds?",

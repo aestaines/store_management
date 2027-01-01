@@ -1,0 +1,33 @@
+<div class="row g-3">
+  <div class="col-lg-6">
+    <section class="card card-body h-100">
+      <h2 class="h5">Import verified POS collection</h2>
+      <p class="text-body-secondary">Credit cash acknowledged and verified through the POS collection workflow.</p>
+      {% if cash_accounts and collections %}
+      <form method="post" action="{% url 'treasury:import_collection' %}" class="d-grid gap-3">{% include "treasury/_revision.html" %}<input type="hidden" name="key" value="{{ collection_key }}">
+        <label>Collection<select class="form-select" name="origin" required><option value="">Choose collection</option>{% for c in collections %}<option value="{{ c.pk }}">#{{ c.pk }} · {{ c.recipient }} · {{ c.depositable }}</option>{% endfor %}</select></label>
+        <label>Cash account<select class="form-select" name="account" required>{% include "treasury/_accounts.html" with active=cash_accounts %}</select></label>
+        <button class="btn btn-primary">Credit verified cash</button>
+      </form>
+      {% elif not cash_accounts %}<div class="alert alert-info mb-0">An active cash safe or petty cash account is required. <a href="{% url 'treasury:index' %}?tab=accounts">View accounts</a>.</div>
+      {% else %}<div class="alert alert-info mb-0">No eligible verified POS collections are available to import.</div>{% endif %}
+      <div class="mt-3"><a href="{% url 'treasury:index' %}?tab=ledger&amp;kind=collection">View imported collections</a></div>
+    </section>
+  </div>
+  <div class="col-lg-6">
+    <section class="card card-body h-100">
+      <h2 class="h5">Import matched bank deposit</h2>
+      <p class="text-body-secondary">Credit a POS bank deposit that has been matched against the bank statement.</p>
+      {% if bank_accounts and deposits %}
+      <form method="post" action="{% url 'treasury:import_deposit' %}" class="d-grid gap-3">{% include "treasury/_revision.html" %}<input type="hidden" name="key" value="{{ deposit_key }}">
+        <label>Deposit<select class="form-select" name="origin" required><option value="">Choose matched deposit</option>{% for d in deposits %}<option value="{{ d.pk }}">#{{ d.pk }} · {{ d.account }} · {{ d.amount }}</option>{% endfor %}</select></label>
+        <label>Matching bank account<select class="form-select" name="account" required>{% include "treasury/_accounts.html" with active=bank_accounts %}</select></label>
+        <small class="text-body-secondary">The account name must match the reconciled deposit account.</small>
+        <button class="btn btn-primary">Credit bank funds</button>
+      </form>
+      {% elif not bank_accounts %}<div class="alert alert-info mb-0">An active bank fund account is required. <a href="{% url 'treasury:index' %}?tab=accounts">View accounts</a>.</div>
+      {% else %}<div class="alert alert-info mb-0">No eligible matched bank deposits are available to import.</div>{% endif %}
+      <div class="mt-3"><a href="{% url 'treasury:index' %}?tab=ledger&amp;kind=deposit">View imported deposits</a></div>
+    </section>
+  </div>
+</div>

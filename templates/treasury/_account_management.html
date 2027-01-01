@@ -1,0 +1,42 @@
+<div class="row g-3">
+  <div class="{% if rights.create %}col-xl-8{% else %}col-12{% endif %}">
+    <section class="card org-panel">
+      <div class="org-heading"><div><h2>Funding accounts</h2><p>{{ accounts|length }} accounts · {{ active|length }} active</p></div>
+        <div class="text-end"><small class="text-body-secondary d-block">Total verified funds</small><strong class="fs-5">{{ branch.currency_symbol }}{{ balance|floatformat:"2g" }}</strong></div>
+      </div>
+      <div class="table-responsive">
+        <table class="table org-table align-middle mb-0">
+          <thead><tr><th>Account</th><th>Type</th><th>Status</th><th class="text-end">Balance</th>{% if rights.create %}<th class="text-end">Actions</th>{% endif %}</tr></thead>
+          <tbody>
+          {% for account in accounts %}
+            <tr><td class="fw-semibold">{{ account.name }}</td><td>{{ account.get_kind_display }}</td>
+              <td>{% if account.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
+              <td class="text-end text-nowrap fw-semibold">{{ branch.currency_symbol }}{{ account.current_balance|floatformat:"2g" }}</td>
+              {% if rights.create %}<td class="text-end">
+                {% if account.is_active and not account.current_balance %}
+                  <form method="post" action="{% url 'treasury:account_deactivate' %}">{% include "treasury/_revision.html" %}<input type="hidden" name="account" value="{{ account.pk }}">
+                    <button class="btn btn-sm btn-outline-secondary" data-confirm="Deactivate this empty account?">Deactivate</button>
+                  </form>
+                {% else %}<span class="text-body-secondary">—</span>{% endif %}
+              </td>{% endif %}
+            </tr>
+          {% empty %}<tr><td colspan="{% if rights.create %}5{% else %}4{% endif %}" class="text-center text-body-secondary py-4">No funding accounts yet.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+  {% if rights.create %}
+  <div class="col-xl-4">
+    <section class="card card-body">
+      <h2 class="h5">Create account</h2>
+      <p class="small text-body-secondary">A new account starts with no balance.</p>
+      <form method="post" action="{% url 'treasury:account_create' %}" class="d-grid gap-3">{% include "treasury/_revision.html" %}
+        <label>Account name<input class="form-control" name="name" required maxlength="100"></label>
+        <label>Account type<select class="form-select" name="kind">{% for value,label in kind_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+        <button class="btn btn-primary">Create account</button>
+      </form>
+    </section>
+  </div>
+  {% endif %}
+</div>

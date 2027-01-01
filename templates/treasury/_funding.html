@@ -1,0 +1,17 @@
+<section class="card card-body" style="max-width:48rem">
+  <h2 class="h5">Record external funds</h2>
+  <p class="text-body-secondary">Record verified opening balances, owner contributions, loans, or external receipts. These are not POS sales revenue.</p>
+  {% if active %}
+  <form method="post" action="{% url 'treasury:fund' %}" class="d-grid gap-3">{% include "treasury/_revision.html" %}<input type="hidden" name="key" value="{{ fund_key }}">
+    <label>Destination account<select class="form-select" name="account" required>{% include "treasury/_accounts.html" %}</select></label>
+    <label>Funding source<select class="form-select" name="kind"><option value="opening">Opening balance</option><option value="capital">Owner contribution</option><option value="loan">Loan proceeds</option><option value="external">Verified external receipt (non-POS)</option></select></label>
+    <label>Amount ({{ branch.currency_symbol }})<input class="form-control" name="amount" type="number" min="0.01" step="0.01" required></label>
+    <label>Reference<input class="form-control" name="reference" maxlength="160" required></label>
+    <label>Remarks<input class="form-control" name="note" maxlength="255"></label>
+    <button class="btn btn-primary">Record funding</button>
+  </form>
+  {% else %}
+  <div class="alert alert-info mb-0">An active account is required before recording funds. <a href="{% url 'treasury:index' %}?tab=accounts">View funding accounts</a>.</div>
+  {% endif %}
+  <div class="mt-3"><a href="{% url 'treasury:index' %}?tab=ledger">View transaction history</a></div>
+</section>
