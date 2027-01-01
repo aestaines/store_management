@@ -1,0 +1,12 @@
+{% extends "customer_portal/base.html" %}
+{% block title %}Appearance preferences{% endblock %}
+{% block content %}
+<section class="buyer-page-heading">
+  <div><h1>Appearance preferences</h1><p>Choose your preferred colors and display mode. Your settings follow your account.</p></div>
+  <a class="btn btn-outline-secondary" href="{% url 'customer_portal:home' %}"><i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i> My businesses</a>
+</section>
+<div class="buyer-connect-panel buyer-appearance-panel">
+  <div class="buyer-connect-icon"><i class="fa-solid fa-palette" aria-hidden="true"></i></div>
+  {% include "accounts/includes/appearance_form.html" %}
+</div>
+{% endblock %}

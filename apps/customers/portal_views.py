@@ -56,10 +56,25 @@ def home(request):
     discovery = discovery_policy.enabled()
     storefronts = {}
     if discovery:
-        storefronts = {row.business_id: row.pk for row in discovery_policy.visible_storefronts(
+        storefronts = {row.business_id: row for row in discovery_policy.visible_storefronts(
             discovery_policy.storefront_rows().filter(business_id__in=[row.business_id for row in rows]))}
+    cards = []
+    for row in rows:
+        storefront = storefronts.get(row.business_id)
+        card = (discovery_policy.storefront_card(storefront) if storefront else
+                {"name": row.business.business_name or row.business.registered_name})
+        if row.pk in active:
+            status, tone = "Approved", "approved"
+        elif row.status == CustomerRelationship.Status.APPROVED:
+            status, tone = "Unavailable", "muted"
+        elif row.status == CustomerRelationship.Status.PENDING:
+            status, tone = "Pending approval", "pending"
+        else:
+            status, tone = row.get_status_display(), "muted"
+        card.update(status=status, tone=tone, requested_name=row.requested_name)
+        cards.append(card)
     return render(request, "customer_portal/home.html", {
-        "relationships": [(row, row.pk in active, storefronts.get(row.business_id)) for row in rows],
+        "cards": cards,
         "discovery": discovery,
         "portal_only": policy.portal_only(request.user),
         "default_name": request.user.display_name,

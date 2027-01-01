@@ -22,6 +22,8 @@ APPLICATIONS = (
                 "fa-cash-register", ("aes.retail.pos", "aes.retail.sales", "aes.retail.promotions"), "development", 10),
     Application("inventory", "Inventory", "Catalog and stock management",
                 "fa-boxes-stacked", ("aes.retail.catalog", "aes.retail.inventory"), "development", 20),
+    Application("ecommerce", "E-commerce & Online Ordering", "Online storefronts, quotations and customer orders",
+                "fa-bag-shopping", order=25),
     Application("procurement", "Procurement", "Suppliers and purchasing",
                 "fa-truck", ("aes.retail.suppliers", "aes.retail.purchases"), "development", 30),
     Application("business_admin", "Business Administration", "Organization and personnel",

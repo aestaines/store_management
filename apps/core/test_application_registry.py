@@ -44,3 +44,11 @@ class ApplicationRegistryTests(TestCase):
         original = self.modules.copy()
         validate_applications(APPLICATIONS, self.modules)
         self.assertEqual(self.modules, original)
+
+
+    def test_ecommerce_is_registered_but_not_yet_deployable(self):
+        result = validate_applications(APPLICATIONS, self.modules)
+        commerce = result["ecommerce"]
+        self.assertEqual(commerce.status, "planned")
+        self.assertEqual(commerce.modules, ())
+        self.assertFalse(any(key.startswith("aes.commerce.") for key in self.modules))

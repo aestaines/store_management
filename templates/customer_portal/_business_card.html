@@ -1,0 +1,13 @@
+{% if card.url %}<a class="buyer-business-card" href="{{ card.url }}" aria-label="Browse {{ card.name }} catalog">{% else %}<article class="buyer-business-card buyer-business-unavailable">{% endif %}
+  <div class="buyer-business-cover{% if card.image_url %} buyer-business-photo{% endif %}">
+    <div class="buyer-business-mark" aria-hidden="true"><i class="fa-solid fa-store"></i></div>
+    {% if card.image_url %}<img src="{{ card.image_url }}" alt="" width="480" height="320" loading="lazy" decoding="async" data-business-photo>{% endif %}
+    {% if card.status %}<span class="buyer-connection-badge buyer-status-{{ card.tone }}">{{ card.status }}</span>{% endif %}
+  </div>
+  <div class="buyer-business-content">
+    <h2>{{ card.name }}</h2>
+    {% if card.description %}<p class="buyer-business-description">{{ card.description }}</p>{% endif %}
+    {% if card.requested_name %}<p class="buyer-business-customer"><i class="fa-regular fa-user" aria-hidden="true"></i> {{ card.requested_name }}</p>{% endif %}
+    {% if card.url %}<div class="buyer-business-action">Browse catalog <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></div>{% else %}<div class="buyer-business-disabled"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Catalog not available</div>{% endif %}
+  </div>
+{% if card.url %}</a>{% else %}</article>{% endif %}

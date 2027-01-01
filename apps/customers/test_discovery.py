@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.business_access import create_business_entity
+from apps.accounts.models import AccountAppearance
 from apps.accounts.models import BusinessEntityMembership, UserStoreAssignment
 from apps.catalog.models import Category, Product, ProductVariant, UnitOfMeasurement
 from apps.core.models import BusinessSubscription
@@ -357,3 +358,56 @@ class CustomerDiscoveryTests(TestCase):
             self.assertEqual(self.client.get(url).status_code, 404)
             self.client.logout()
             self.assertEqual(self.client.get(url).status_code, 302)
+
+
+    def test_business_cards_link_only_visible_catalogs_and_use_published_photo(self):
+        shop = self.shop()
+        listing = shop.listings.get(variant=self.variant)
+        ProductVariant._base_manager.filter(pk=self.variant.pk).update(image="variants/published.png")
+        ProductVariant._base_manager.filter(pk=self.unlisted.pk).update(image="variants/unlisted.png")
+        self.client.force_login(self.buyer)
+        url = self.url("catalog", shop.pk)
+        photo_url = self.url("catalog_image", shop.pk, listing.pk)
+        discovery = self.client.get(self.url("discover"))
+        self.assertContains(discovery, f'<a class="buyer-business-card" href="{url}"')
+        self.assertContains(discovery, photo_url)
+        self.assertNotContains(discovery, "variants/published.png")
+        self.assertNotContains(discovery, "variants/unlisted.png")
+        self.assertNotContains(discovery, self.hidden.display_name)
+        connection = self.client.post(self.url("connect", shop.pk), {"name": "Demo Ana"})
+        self.assertEqual(connection.status_code, 302)
+        home = self.client.get(self.url("home"))
+        self.assertContains(home, f'<a class="buyer-business-card" href="{url}"')
+        self.assertContains(home, "Pending approval")
+        self.assertContains(home, photo_url)
+        listing.published = False
+        listing.save(update_fields=["published"])
+        self.assertNotContains(self.client.get(self.url("home")), photo_url)
+        shop.published = False
+        shop.save(update_fields=["published"])
+        home = self.client.get(self.url("home"))
+        self.assertNotContains(home, url)
+        self.assertContains(home, '<article class="buyer-business-card buyer-business-unavailable">')
+        self.assertContains(home, "Pending approval")
+
+    def test_buyer_appearance_persists_on_business_and_catalog_pages(self):
+        shop = self.shop()
+        self.client.force_login(self.buyer)
+        appearance = reverse("accounts:appearance")
+        home = self.client.get(self.url("home"))
+        self.assertContains(home, 'id="appearanceToggle"')
+        self.assertContains(home, 'aria-label="Appearance preferences"')
+        response = self.client.get(appearance)
+        self.assertTemplateUsed(response, "customer_portal/appearance.html")
+        self.assertTemplateNotUsed(response, "base.html")
+        self.assertNotContains(response, "Business workspace")
+        self.assertEqual(self.client.post(appearance, {"action": "toggle", "mode": "dark"}).json(),
+                         {"mode": "dark", "palette": "signature"})
+        for url in (self.url("home"), self.url("discover"), self.url("catalog", shop.pk)):
+            self.assertContains(self.client.get(url), 'data-bs-theme="dark"')
+        response = self.client.post(appearance, {"palette": "emerald", "mode": "system", "action": "save"})
+        self.assertRedirects(response, appearance)
+        self.assertContains(self.client.get(self.url("catalog", shop.pk)), 'data-display-mode="system"')
+        self.assertContains(self.client.get(self.url("home")), 'data-palette="emerald"')
+        self.assertFalse(AccountAppearance.objects.filter(user=self.owner).exists())
+        self.assertEqual(self.client.get(self.url("manage")).status_code, 403)

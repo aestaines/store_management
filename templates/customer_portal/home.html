@@ -1,31 +1,32 @@
 {% extends "customer_portal/base.html" %}
 {% block title %}My businesses{% endblock %}
 {% block content %}
-  <h1 class="h2 mb-1">My businesses</h1>
-  <p class="text-body-secondary mb-4">Connect with participating businesses and keep track of their approvals.</p>
-  <div class="row g-3">
-    <section class="col-lg-8">
-      <div class="row row-cols-1 row-cols-md-2 g-3">
-      {% for row, usable, storefront_id in relationships %}
-      <div class="col"><div class="card h-100"><div class="card-body">
-        <div class="d-flex justify-content-between gap-2 align-items-start"><i class="fa-solid fa-store fs-4 text-primary" aria-hidden="true"></i>
-        {% if usable %}<span class="badge text-bg-success">Approved</span>{% elif row.status == 'approved' %}<span class="badge text-bg-secondary">Unavailable</span>{% elif row.status == 'pending' %}<span class="badge text-bg-warning">Pending approval</span>{% else %}<span class="badge text-bg-secondary">{{ row.get_status_display }}</span>{% endif %}</div>
-        <h2 class="h5 mt-3 mb-1">{{ row.business.business_name|default:row.business.registered_name }}</h2>
-        <p class="small text-body-secondary mb-2">{{ row.requested_name }}</p>{% if storefront_id %}<a href="{% url 'customer_portal:catalog' storefront_id %}" class="btn btn-sm btn-outline-primary">Browse catalog</a>{% endif %}
-      </div></div></div>
-      {% empty %}<div class="col-12 w-100"><div class="card card-body py-5 text-center text-body-secondary">No business connections yet. {% if discovery %}<a href="{% url 'customer_portal:discover' %}">Discover participating businesses</a> or enter an invitation code.{% else %}Ask a business owner for their connection code.{% endif %}</div></div>{% endfor %}
-      </div>
-    </section>
-    <section class="col-lg-4">
-      <div class="card card-body">
-        <h2 class="h5">Connect to a business</h2>
-        <form action="{% url 'customer_portal:apply' %}" method="post" class="d-grid gap-3">{% csrf_token %}
-          <label class="form-label mb-0">Business connection code<input class="form-control mt-1" name="code" maxlength="36" required autocomplete="off" placeholder="Enter invitation code"></label>
-          <label class="form-label mb-0">Your name or business name<input class="form-control mt-1" name="name" maxlength="150" required value="{{ default_name }}"></label>
-          <button class="btn btn-primary">Request connection</button>
-        </form>
-        <small class="text-body-secondary mt-3">The business owner must review your request before you are connected. Ordering is not yet enabled.</small>
-      </div>
-    </section>
-  </div>
+<section class="buyer-page-heading">
+  <div><h1>My businesses</h1><p>Browse the catalogs of businesses you are connected with and check your connection status.</p></div>
+  {% if discovery %}<a class="btn btn-primary" href="{% url 'customer_portal:discover' %}"><i class="fa-solid fa-compass me-1" aria-hidden="true"></i> Discover businesses</a>{% endif %}
+</section>
+<div class="buyer-home-layout">
+  <section class="buyer-business-list" aria-label="Connected businesses">
+    {% if cards %}
+    <div class="buyer-business-grid">
+      {% for card in cards %}{% include "customer_portal/_business_card.html" %}{% endfor %}
+    </div>
+    {% else %}
+    <div class="buyer-empty"><i class="fa-solid fa-store" aria-hidden="true"></i><h2>No business connections yet</h2><p>{% if discovery %}Discover participating businesses or use an invitation code.{% else %}Ask a business owner for their connection code.{% endif %}</p>{% if discovery %}<a class="btn btn-outline-primary" href="{% url 'customer_portal:discover' %}">Discover businesses</a>{% endif %}</div>
+    {% endif %}
+  </section>
+  <aside class="buyer-connect-panel">
+    <div class="buyer-connect-icon"><i class="fa-solid fa-link" aria-hidden="true"></i></div>
+    <h2>Connect to a business</h2>
+    <p>Use the invitation code from the business owner.</p>
+    <form action="{% url 'customer_portal:apply' %}" method="post" class="d-grid gap-3">{% csrf_token %}
+      <label class="form-label mb-0" for="connection-code">Business connection code
+        <input id="connection-code" class="form-control mt-1" name="code" maxlength="36" required autocomplete="off" placeholder="Enter invitation code"></label>
+      <label class="form-label mb-0" for="connection-name">Your name or business name
+        <input id="connection-name" class="form-control mt-1" name="name" maxlength="150" required value="{{ default_name }}"></label>
+      <button class="btn btn-primary">Request connection</button>
+    </form>
+    <small class="buyer-connect-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> The business owner reviews and approves your connection. Ordering is not yet enabled.</small>
+  </aside>
+</div>
 {% endblock %}

@@ -10,7 +10,7 @@ BUYER_ROUTES = frozenset({"customer_portal:home", "customer_portal:apply",
                           "customer_portal:connect"})
 ACCOUNT_ROUTES = frozenset({
     "accounts:login", "accounts:logout", "accounts:otp_verify",
-    "accounts:profile", "accounts:password_change", "accounts:password_reset",
+    "accounts:profile", "accounts:appearance", "accounts:password_change", "accounts:password_reset",
     "accounts:password_reset_done", "accounts:password_reset_confirm", "accounts:password_reset_complete",
     "accounts:otp_preference", "accounts:otp_disable_start", "accounts:otp_disable_verify",
     "accounts:sessions", "accounts:session_revoke", "accounts:session_revoke_others",

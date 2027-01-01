@@ -27,7 +27,11 @@ def appearance(request):
         AccountAppearance.objects.update_or_create(user=request.user, defaults={"palette": palette, "mode": mode})
         messages.success(request, "Appearance preferences saved.")
         return redirect("accounts:appearance")
-    return render(request, "accounts/appearance.html", {
+    from apps.customers import discovery_policy, portal_policy
+    buyer_only = portal_policy.portal_only(request.user)
+    template = "customer_portal/appearance.html" if buyer_only else "accounts/appearance.html"
+    return render(request, template, {
         "preference": preference or AccountAppearance(),
         "palettes": AccountAppearance.Palette.choices, "modes": AccountAppearance.Mode.choices,
+        "portal_only": buyer_only, "discovery": buyer_only and discovery_policy.enabled(),
     })

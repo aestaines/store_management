@@ -95,3 +95,15 @@ def project(listing, trade):
         "retail": variant.selling_price if mode in {"retail", "both"} else None,
         "trade": variant.wholesale_price if trade and mode in {"trade", "both"} and variant.wholesale_price > 0 else None,
     }
+
+
+def storefront_card(row):
+    """Use only a currently published catalog photo, never an internal business image."""
+    photo_id = (listings(row).exclude(variant__image="", variant__product__image="")
+                .order_by("pk").values_list("pk", flat=True).first())
+    return {
+        "name": row.display_name,
+        "description": row.description,
+        "url": reverse("customer_portal:catalog", args=[row.pk]),
+        "image_url": reverse("customer_portal:catalog_image", args=[row.pk, photo_id]) if photo_id else "",
+    }

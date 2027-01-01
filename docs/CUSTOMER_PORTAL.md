@@ -134,3 +134,17 @@ be requested via the thumbnail or incremental-listing routes. Internal costs,
 SKU/barcodes, stock quantities, tax identity, unreleased products and contact
 records are not exposed. No order, reservation, payment or delivery is created;
 those are separate upcoming phases.
+
+## Buyer presentation and future commerce
+
+My businesses and Discover businesses use full-card catalog links when a
+storefront is visible. Cards may show a representative thumbnail of a currently
+published product; an unavailable catalog remains a non-clickable status card.
+The buyer may switch light/dark mode from the header, or select Light, Dark,
+System and the existing palettes in Appearance preferences. These settings
+are persisted per account and do not change a seller's preferences.
+
+The planned independent E-commerce & Online Ordering application and the
+proposed regular-order/quotation/fulfillment flow are described in
+[ECOMMERCE_ROADMAP.md](ECOMMERCE_ROADMAP.md). No plan entitlement, order
+submission, payment or inventory posting is introduced solely by this UI change.

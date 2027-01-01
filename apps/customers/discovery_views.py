@@ -137,8 +137,10 @@ def discover(request):
     if query:
         rows = rows.filter(Q(display_name__icontains=query) | Q(description__icontains=query))
     visible = policy.visible_storefronts(rows)
+    page = Paginator(visible, 20).get_page(request.GET.get("page"))
+    cards = [policy.storefront_card(row) for row in page]
     return render(request, "customer_portal/discover.html", {
-        "page": Paginator(visible, 20).get_page(request.GET.get("page")),
+        "page": page, "cards": cards,
         "q": query, "discovery": True, "portal_only": portal_policy.portal_only(request.user),
     })
 
