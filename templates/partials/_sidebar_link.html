@@ -1,0 +1,5 @@
+<a class="nav-link {% if item.active %}active{% endif %}{% if item.cta %} nav-cta{% endif %}"
+   href="{{ item.href }}" title="{{ item.label }}" aria-label="{{ item.label }}"
+   data-sidebar-link data-menu-label="{{ item.label }}"{% if item.active %} aria-current="page"{% endif %}>
+  <i class="fa-solid {{ item.icon }} fa-fw" aria-hidden="true"></i><span>{{ item.label }}</span>
+</a>

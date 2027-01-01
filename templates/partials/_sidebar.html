@@ -1,0 +1,52 @@
+{% load sidebar %}
+<aside class="sidebar" id="sidebar" data-sidebar-scope="{{ user.pk }}:{{ workspace_business.pk|default:'platform' }}">
+  <div class="sidebar-header">
+    <a class="brand" href="{% if business_workspace_enabled %}{% url 'stores:business_workspace_home' %}{% else %}{% url 'dashboard:index' %}{% endif %}">
+      <span class="brand-icon"><i class="fa-solid fa-store" aria-hidden="true"></i></span>
+      <span class="brand-text">AESBizNiz <small>ERP</small></span>
+    </a>
+    {% if nav %}
+    <div class="sidebar-search" id="sidebarSearchControls" hidden>
+      <button type="button" class="sidebar-search-expand" data-sidebar-search-expand aria-label="Search menu" title="Search menu">
+        <span class="sidebar-search-icon" aria-hidden="true"></span>
+      </button>
+      <div class="sidebar-search-field">
+        <span class="sidebar-search-icon" aria-hidden="true"></span>
+        <label class="visually-hidden" for="sidebarSearch">Search menu</label>
+        <input id="sidebarSearch" type="search" placeholder="Search menu…" autocomplete="off" spellcheck="false" aria-controls="sidebarNav">
+        <button type="button" class="sidebar-search-clear" data-sidebar-clear aria-label="Clear menu search" title="Clear search" hidden>
+          <span class="sidebar-clear-icon" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="visually-hidden" role="status" id="sidebarSearchStatus" aria-live="polite"></div>
+    </div>
+    {% endif %}
+  </div>
+  <nav class="nav flex-column pb-3" id="sidebarNav" aria-label="Main navigation">
+    {% sidebar_groups nav as menu %}
+    {% for item in menu %}
+      {% if item.type == 'group' %}
+        <details class="sidebar-group{% if item.active %} is-current{% endif %}" data-sidebar-group="{{ item.key }}"
+                 data-menu-label="{{ item.label }}"{% if item.active %} open{% endif %}>
+          <summary title="{{ item.label }}">
+            <i class="fa-solid {{ item.icon }} fa-fw sidebar-group-icon" aria-hidden="true"></i>
+            <span class="sidebar-group-label">{{ item.label }}</span>
+            <span class="sidebar-group-chevron" aria-hidden="true"></span>
+          </summary>
+          <div class="sidebar-group-links">
+            {% for link in item.links %}
+              {% include "partials/_sidebar_link.html" with item=link only %}
+            {% endfor %}
+          </div>
+        </details>
+      {% else %}
+        {% include "partials/_sidebar_link.html" with item=item only %}
+      {% endif %}
+    {% endfor %}
+    <div class="sidebar-empty" id="sidebarSearchEmpty" hidden>
+      <span class="sidebar-search-icon" aria-hidden="true"></span>
+      <p>No matching menu items</p>
+      <small>Try a different keyword.</small>
+    </div>
+  </nav>
+</aside>

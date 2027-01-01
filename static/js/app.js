@@ -7,6 +7,12 @@
   const overlay = document.getElementById('sidebarOverlay');
   const desktop = window.matchMedia('(min-width: 992px)');
 
+  function syncSidebarToggle() {
+    if (!toggle) return;
+    toggle.setAttribute('aria-expanded', String(desktop.matches
+      ? !body.classList.contains('sidebar-collapsed')
+      : body.classList.contains('sidebar-open')));
+  }
   if (toggle) {
     try {
       if (localStorage.getItem('sidebarCollapsed') === '1' && desktop.matches) {
@@ -14,6 +20,8 @@
       }
     } catch (e) {}
 
+    syncSidebarToggle();
+    desktop.addEventListener('change', syncSidebarToggle);
     toggle.addEventListener('click', function () {
       if (desktop.matches) {
         body.classList.toggle('sidebar-collapsed');
@@ -26,11 +34,13 @@
       } else {
         body.classList.toggle('sidebar-open');
       }
+      syncSidebarToggle();
     });
 
     if (overlay) {
       overlay.addEventListener('click', function () {
         body.classList.remove('sidebar-open');
+        syncSidebarToggle();
       });
     }
   }

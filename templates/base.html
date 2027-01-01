@@ -8,6 +8,7 @@
   <script src="{% static 'js/appearance.js' %}?v=3"></script>
   {% include "partials/_assets_css.html" %}
   <link rel="stylesheet" href="{% static 'css/workspace.css' %}?v=branch2">
+  <link rel="stylesheet" href="{% static 'css/sidebar.css' %}?v=1">
   <link rel="stylesheet" href="{% static 'css/confirm.css' %}">
   {% block page_styles %}{% endblock %}
   <link rel="stylesheet" href="{% static 'css/controls.css' %}?v=5">
@@ -18,27 +19,11 @@
 {% include "partials/_toasts.html" %}
 <div class="sidebar-overlay" id="sidebarOverlay"></div>
 
-<aside class="sidebar" id="sidebar">
-  <a class="brand" href="{% if business_workspace_enabled %}{% url 'stores:business_workspace_home' %}{% else %}{% url 'dashboard:index' %}{% endif %}">
-    <span class="brand-icon"><i class="fa-solid fa-store"></i></span>
-    <span class="brand-text">AESBizNiz <small>ERP</small></span>
-  </a>
-  <nav class="nav flex-column pb-3">
-    {% for item in nav %}
-      {% if item.type == 'section' %}
-        <div class="nav-section">{{ item.label }}</div>
-      {% else %}
-        <a class="nav-link {% if item.active %}active{% endif %}{% if item.cta %} nav-cta{% endif %}" href="{{ item.href }}" title="{{ item.label }}">
-          <i class="fa-solid {{ item.icon }} fa-fw"></i><span>{{ item.label }}</span>
-        </a>
-      {% endif %}
-    {% endfor %}
-  </nav>
-</aside>
+{% include "partials/_sidebar.html" %}
 
 <div class="main" id="main">
   <header class="topbar">
-    <button class="btn btn-light btn-sm" id="sidebarToggle" data-caption="Menu" type="button" aria-label="Toggle menu"><i class="fa-solid fa-bars"></i></button>
+    <button class="btn btn-light btn-sm" id="sidebarToggle" data-caption="Menu" type="button" aria-label="Toggle menu" aria-controls="sidebar" aria-expanded="true"><i class="fa-solid fa-bars"></i></button>
     {% include "partials/_workspace.html" %}
     {% block topbar_extra %}{% endblock %}
     {% include "partials/communication_shortcuts.html" with shortcuts=communication_shortcuts %}
@@ -131,6 +116,7 @@
 {% include "partials/_confirm_modal.html" %}
 <script src="{% static 'js/confirm.js' %}"></script>
 {% include "partials/_assets_js.html" %}
+<script src="{% static 'js/sidebar.js' %}?v=1"></script>
 <script src="{% static 'js/workspace.js' %}?v=branch2"></script>
 {% block extra_js %}{% endblock %}
 </body>

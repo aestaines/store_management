@@ -90,6 +90,40 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
             finally:
                 browser.close()
 
+    def test_searchable_sidebar_preserves_authorized_platform_links(self):
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=os.environ.get("BROWSER_HEADED") != "1")
+            try:
+                with self.traced_page(browser, "sidebar", 1440, 900) as page:
+                    page.goto(self.live_server_url + reverse("accounts:login"))
+                    page.get_by_label("Username").fill("browseradmin")
+                    page.get_by_label("Password", exact=True).fill("Browser-Test-Only!42")
+                    page.get_by_role("button", name="Log in").click()
+                    expect(page.get_by_role("heading", name="Dashboard")).to_be_visible()
+                    nav = page.get_by_role("navigation", name="Main navigation")
+                    sidebar = page.locator("#sidebar")
+                    search = sidebar.get_by_role("searchbox", name="Search menu")
+                    expect(search).to_be_visible()
+                    admin = nav.locator('[data-menu-label="Administration"]')
+                    admin.locator("summary").click()
+                    expect(nav.get_by_role("link", name="Settings", exact=True)).to_be_visible()
+                    search.fill("Platform Users")
+                    expect(nav.get_by_role("link", name="Platform Users", exact=True)).to_be_visible()
+                    expect(nav.get_by_role("link", name="Settings", exact=True)).to_have_count(0)
+                    search.fill("not-an-authorized-destination")
+                    expect(sidebar.get_by_text("No matching menu items")).to_be_visible()
+                    sidebar.get_by_role("button", name="Clear menu search").click()
+                    expect(search).to_have_value("")
+                    expect(admin).to_have_attribute("open", "")
+                    page.reload()
+                    expect(admin).to_have_attribute("open", "")
+                    page.get_by_role("button", name="Toggle menu").click()
+                    expect(search).not_to_be_visible()
+                    sidebar.get_by_role("button", name="Search menu", exact=True).click()
+                    expect(search).to_be_focused()
+            finally:
+                browser.close()
+
     def capture_ui(self, page, name, width):
         """Collect synthetic-data evidence and objective layout diagnostics."""
         import json
