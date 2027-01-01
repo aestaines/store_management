@@ -1,9 +1,12 @@
 {% extends "base.html" %}
+{% load ui %}
 {% block title %}Settings{% endblock %}
 {% block heading %}Settings{% endblock %}
 {% block heading_actions %}
+{% if not business_workspace_enabled %}
 {% if perms.accounts.manage_regulatory_approvals or perms.accounts.verify_regulatory_approvals %}
 <a class="btn btn-light" href="{% url 'stores:regulatory_approval_list' %}"><i class="fa-solid fa-file-circle-check me-2"></i>Regulatory Approvals</a>
+{% endif %}
 {% endif %}
 {% endblock %}
 {% block content %}
@@ -19,10 +22,29 @@
 </div></section>
 {% endif %}
 
+{% if invoice_status %}
+<section class="card mb-3">
+  <div class="card-body d-flex flex-wrap align-items-center gap-3">
+    <i class="fa-solid fa-file-invoice fa-lg text-primary" aria-hidden="true"></i>
+    <div class="me-auto">
+      <h2 class="h6 mb-1">Invoice series{% if strict_workspace_branch %} · {{ strict_workspace_branch.name }}{% endif %}</h2>
+      <div class="small text-muted">{{ invoice_status }}</div>
+    </div>
+    {% if approval_visible %}
+      <a class="btn btn-sm btn-primary" href="{% url 'sales:approvals' %}">Regulatory approvals</a>
+    {% endif %}
+    {% if invoice_visible %}
+      <a class="btn btn-sm btn-outline-primary" href="{% url 'sales:invoice_series_list' %}">Open invoice series <i class="fa-solid fa-arrow-right ms-1"></i></a>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
 <ul class="nav nav-tabs flex-nowrap overflow-auto mb-3" id="registrationSettingsTabs" role="tablist">
 <li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'business' %} active{% endif %} text-nowrap" id="tab-business" data-bs-toggle="tab" data-bs-target="#registration-business" type="button" role="tab" aria-controls="registration-business" aria-selected="{% if active_tab == 'business' %}true{% else %}false{% endif %}"><i class="fa-solid fa-building me-1"></i>Business Registration <span class="org-count ms-1">{{ listings.business.total }}</span></button></li>
 <li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'branches' %} active{% endif %} text-nowrap" id="tab-branches" data-bs-toggle="tab" data-bs-target="#registration-branches" type="button" role="tab" aria-controls="registration-branches" aria-selected="{% if active_tab == 'branches' %}true{% else %}false{% endif %}"><i class="fa-solid fa-store me-1"></i>Store / Branch <span class="org-count ms-1">{{ listings.branches.total }}</span></button></li>
 <li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'terminals' %} active{% endif %} text-nowrap" id="tab-terminals" data-bs-toggle="tab" data-bs-target="#registration-terminals" type="button" role="tab" aria-controls="registration-terminals" aria-selected="{% if active_tab == 'terminals' %}true{% else %}false{% endif %}"><i class="fa-solid fa-cash-register me-1"></i>POS Terminal <span class="org-count ms-1">{{ listings.terminals.total }}</span></button></li>
+<li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'printers' %} active{% endif %} text-nowrap" id="tab-printers" data-bs-toggle="tab" data-bs-target="#registration-printers" type="button" role="tab" aria-controls="registration-printers" aria-selected="{% if active_tab == 'printers' %}true{% else %}false{% endif %}"><i class="fa-solid fa-print me-1"></i>Printers <span class="org-count ms-1">{{ listings.printers.total }}</span></button></li>
 <li class="nav-item" role="presentation"><button class="nav-link{% if active_tab == 'warehouses' %} active{% endif %} text-nowrap" id="tab-warehouses" data-bs-toggle="tab" data-bs-target="#registration-warehouses" type="button" role="tab" aria-controls="registration-warehouses" aria-selected="{% if active_tab == 'warehouses' %}true{% else %}false{% endif %}"><i class="fa-solid fa-warehouse me-1"></i>Warehouse / Location <span class="org-count ms-1">{{ listings.warehouses.total }}</span></button></li>
 </ul>
 <div class="tab-content" id="registrationSettingsTabContent">
@@ -45,7 +67,7 @@
           {% endif %}</td>
         <td>{{ entity.business_name|default:"—" }}</td>
         <td>{{ entity.tin|default:"—" }}</td>
-        <td>{{ entity.get_tax_registration_status_display }}</td>
+        <td>{% status_badge entity.get_tax_registration_status_display %}</td>
         <td><span class="org-count">{{ entity.stores.count }}</span></td>
         {% if request.user.is_superuser %}<td>{% if entity.primary_owner %}<div class="fw-semibold">{{ entity.primary_owner.get_full_name|default:entity.primary_owner.username }}</div><div class="small text-muted">@{{ entity.primary_owner.username }}</div>{% if not entity.primary_owner.is_active %}<span class="badge text-bg-warning">Inactive account</span>{% endif %}{% if entity.is_active %}<div class="mt-1"><a class="btn btn-sm btn-outline-secondary" href="{% url 'stores:business_administrators' entity.pk %}"><i class="fa-solid fa-user-shield me-1" aria-hidden="true"></i>Administrators</a></div>{% endif %}{% else %}<span class="badge text-bg-warning">Unassigned</span>{% if entity.is_active %}<div class="mt-1"><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:business_entity_assign_owner' entity.pk %}">Assign owner</a></div>{% endif %}{% endif %}</td>{% endif %}
         <td>
@@ -125,16 +147,17 @@
     <h2>POS terminals <span class="org-count">{{ listing.page_obj.paginator.count }}</span></h2>
     <a class="btn btn-sm btn-primary {% if not listings.branches.total %}disabled{% endif %}" href="{% url 'stores:pos_terminal_create' %}?return_tab=terminals"><i class="fa-solid fa-plus me-1"></i>Add POS terminal</a>
   </div>
-  {% include "partials/_listing_filters.html" with tab=listing.tab per_page=listing.per_page q=listing.q status=listing.status hint="Search terminal, store, serial or MIN" %}
+  {% include "partials/_listing_filters.html" with tab=listing.tab per_page=listing.per_page q=listing.q status=listing.status hint="Search terminal, store, business name or code, serial or MIN" %}
   <div class="table-responsive"><table class="table org-table table-hover mb-0 align-middle">
     <thead><tr><th>Terminal</th><th>Store / branch</th><th>Business entity</th><th>Machine identification</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
     <tbody>
     {% for terminal in terminals %}
       <tr>
         <td class="fw-semibold">{{ terminal.name }} {% if terminal.is_default %}<span class="badge text-bg-primary">Default</span>{% endif %}
-          <div class="small text-muted">{{ terminal.code }}</div></td>
+          <div class="small text-muted">{{ terminal.code }}</div>
+          <div class="small text-body-secondary"><i class="fa-solid fa-print me-1"></i>{% with printer=terminal.receipt_printer %}{% if printer %}{{ printer.name }} · {{ printer.get_receipt_format_display }}{% else %}{{ terminal.printer_label|default:"Browser printer" }} · {{ terminal.get_receipt_format_display }}{% endif %}{% endwith %}</div></td>
         <td>{{ terminal.store.name }} ({{ terminal.store.code }})</td>
-        <td>{% if terminal.store.business_entity %}<span class="badge text-bg-primary">{{ terminal.store.business_entity.code }}</span><div class="small">{{ terminal.store.business_entity.registered_name }}</div>{% else %}<span class="text-muted">Not assigned</span>{% endif %}</td>
+        <td>{% if terminal.store.business_entity %}<span class="fw-semibold">{{ terminal.store.business_entity }} ({{ terminal.store.business_entity.code }})</span>{% else %}<span class="text-muted">Not assigned</span>{% endif %}</td>
         <td class="small">
           {% if terminal.machine_identification_number %}<div>MIN: {{ terminal.machine_identification_number }}</div>{% endif %}
           {% if terminal.machine_serial_number %}<div>Serial: {{ terminal.machine_serial_number }}</div>{% endif %}
@@ -151,8 +174,32 @@
   </table></div>
   {% include "partials/_pagination.html" with page_obj=listing.page_obj page_range=listing.page_range per_page=listing.per_page per_page_options=listing.per_page_options querystring=listing.querystring pagination_params=listing.pagination_params %}
   {% endwith %}
-  <div class="card-footer small text-muted">Terminal records identify the POS machine and its store. The default setting is administrative only; POS checkout is not yet bound to a terminal.</div>
+  <div class="card-footer small text-muted">Edit a terminal to configure receipt printing. Check the printer destination in each cashier browser.</div>
 </div>
+</div>
+<div class="tab-pane fade{% if active_tab == 'printers' %} show active{% endif %}" id="registration-printers" role="tabpanel" aria-labelledby="tab-printers" tabindex="0">
+{% with listing=listings.printers %}
+<div class="card org-panel mb-4">
+  <div class="org-heading">
+    <h2>Printers <span class="org-count">{{ listing.page_obj.paginator.count }}</span></h2>
+    <a class="btn btn-primary" href="{% url 'stores:printer_create' %}" title="Register printer" aria-label="Register printer"><i class="fa-solid fa-plus"></i></a>
+  </div>
+  <p class="px-3 small text-body-secondary">An active receipt assignment sets the terminal’s printer label and paper size. Choose the matching device and paper in the browser. Kitchen and kiosk profiles are for reference only.</p>
+  {% include "partials/_listing_filters.html" with tab=listing.tab per_page=listing.per_page q=listing.q status=listing.status hint="Search printer, branch, terminal or connection" %}
+  <div class="table-responsive"><table class="table org-table table-hover mb-0 align-middle">
+    <thead><tr><th>Printer</th><th>Branch</th><th>Purpose</th><th>Paper</th><th>Terminal</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody>{% for p in listing.page_obj %}
+    <tr><td class="fw-semibold">{{ p.name }}<div class="small text-body-secondary">{{ p.get_connection_display }}</div></td>
+      <td>{{ p.store.name }} ({{ p.store.code }})<div class="small text-body-secondary">{{ p.store.business_entity.registered_name }}</div></td>
+      <td>{{ p.get_purpose_display }}{% if p.drawer_pin %}<div class="small text-body-secondary">Cash drawer · Pin {{ p.drawer_pin }}</div>{% endif %}</td><td>{{ p.get_receipt_format_display }}</td>
+      <td>{% if p.terminal %}{{ p.terminal.name }} ({{ p.terminal.code }}){% else %}Unassigned{% endif %}</td>
+      <td>{% if p.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
+      <td><a class="btn btn-sm btn-outline-primary" href="{% url 'stores:printer_edit' p.pk %}" title="Edit or test printer" aria-label="Edit or test {{ p.name }}"><i class="fa-solid fa-pen"></i></a></td>
+    </tr>{% empty %}<tr><td colspan="7" class="text-center py-3">No printers found.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% include "partials/_pagination.html" with page_obj=listing.page_obj page_range=listing.page_range per_page=listing.per_page per_page_options=listing.per_page_options querystring=listing.querystring pagination_params=listing.pagination_params %}
+</div>
+{% endwith %}
 </div>
 <div class="tab-pane fade{% if active_tab == 'warehouses' %} show active{% endif %}" id="registration-warehouses" role="tabpanel" aria-labelledby="tab-warehouses" tabindex="0">
 {% with listing=listings.warehouses %}
@@ -166,7 +213,7 @@
     <tbody>
     {% for w in warehouses %}
     <tr><td class="fw-semibold">{{ w.name }} {% if w.is_default %}<span class="badge text-bg-primary">POS default</span>{% endif %}</td>
-      <td>{{ w.store.name }} ({{ w.store.code }})<div class="small text-muted">{{ w.store.business_entity.registered_name|default:"Unassigned" }}</div></td><td>{{ w.code }}</td><td>{{ w.get_kind_display }}</td>
+      <td>{{ w.store.name }} ({{ w.store.code }})<div class="small text-muted">{% if w.store.business_entity %}{{ w.store.business_entity.code }} · {{ w.store.business_entity.registered_name }}{% else %}Unassigned{% endif %}</div></td><td>{{ w.code }}</td><td>{{ w.get_kind_display }}</td>
       <td>{% if w.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
       <td class="text-end text-nowrap"><a class="btn org-icon" href="{% url 'stores:warehouse_edit' w.pk %}?return_tab=warehouses" title="Edit {{ w.name }}" aria-label="Edit {{ w.name }}"><i class="fa-solid fa-pen"></i></a>
         <form method="post" action="{% url 'stores:warehouse_toggle' w.pk %}?tab=warehouses" class="d-inline" data-confirm="{% if w.is_active %}Deactivate{% else %}Activate{% endif %} {{ w.name }}?">{% csrf_token %}

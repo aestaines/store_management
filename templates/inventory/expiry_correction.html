@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Expiry correction{% endblock %}
+{% block heading %}Expiry correction{% endblock %}
+{% block content %}
+{% if row %}
+<a href="{{ url }}">← Missing dates</a>
+<section class="card card-body col-xl-7 mt-3 p-4">
+  <h2 class="h5">{{ row.variant.display_name }}</h2>
+  <p>{{ row.variant.sku }} · {{ row.warehouse.name }} · {{ row.batch.batch_number|default:"No lot" }}</p>
+  <p><span class="badge text-bg-warning">{{ row.quantity|qty }} {{ row.variant.product.base_unit.abbreviation }} undated</span></p>
+  <p>Check the packaging. Enter only the quantity with the same lot and date, in {{ row.variant.product.base_unit.abbreviation }}. Repeat for each remaining lot. Expired units will be excluded from sales.</p>
+  <form method="post" data-confirm="Move the verified quantity into this dated lot? Total stock will stay the same.">
+    {% csrf_token %}
+    <input type="hidden" name="workspace_revision" value="{{ revision }}">
+    <input type="hidden" name="store" value="{{ branch }}">
+    <input type="hidden" name="version" value="{{ version }}">
+    {% include "partials/_form_fields.html" %}
+    <button class="btn btn-primary" type="submit"><i class="fa-solid fa-calendar-check me-1"></i>Save correction</button>
+    <a class="btn btn-outline-secondary" href="{{ url }}">Cancel</a>
+  </form>
+</section>
+{% else %}
+<a href="{% url 'inventory:expiry' %}">← Expiration tracking</a>
+<section class="card card-body mt-3">
+  <div class="d-flex align-items-center justify-content-between mb-2">
+    <h2 class="h5 mb-0">Missing dates <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
+    {% if can_review %}<a class="btn btn-outline-secondary" href="{% url 'inventory:movement_list' %}?q=Expiry%20correction"><i class="fa-solid fa-clock-rotate-left"></i> View correction history</a>{% endif %}
+  </div>
+  <p class="text-body-secondary">Only expiry-tracked items with undated stock in this branch are listed.</p>
+  <form method="get" class="d-flex gap-2 mb-3">
+    <input type="hidden" name="mode" value="expiry">
+    <input class="form-control" name="q" type="search" value="{{ q }}" aria-label="Find undated stock" placeholder="Search product, SKU, location or lot">
+    <button class="btn btn-primary">Search</button><a class="btn btn-outline-secondary" href="{{ url }}">Reset</a>
+  </form>
+  <div class="table-responsive"><table class="table table-hover align-middle">
+    <thead><tr><th>Product</th><th>Location</th><th>Source lot</th><th>Undated quantity</th><th>Action</th></tr></thead>
+    <tbody>{% for item in page_obj %}
+      <tr><td>{{ item.variant.display_name }}<div class="small text-body-secondary">{{ item.variant.sku }}</div></td>
+      <td>{{ item.warehouse.name }}</td><td>{{ item.batch.batch_number|default:"No lot" }}</td>
+      <td><span class="badge text-bg-warning">{{ item.quantity|qty }} {{ item.variant.product.base_unit.abbreviation }}</span></td>
+      <td><a class="btn btn-outline-primary" href="{{ url }}&amp;level={{ item.pk }}"><i class="fa-solid fa-calendar-plus"></i> Assign expiry date</a></td></tr>
+    {% empty %}<tr><td colspan="5" class="text-center p-4">No matching stock with missing dates.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% include "partials/_pagination.html" %}
+</section>
+{% endif %}
+{% endblock %}

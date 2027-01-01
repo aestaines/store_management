@@ -1,8 +1,9 @@
 from django import template
 
-from apps.core.tables import format_money, format_qty, render_cell as _render_cell, resolve
+from apps.core.tables import format_money, format_qty, render_cell as _render_cell, resolve, status_badge
 
 register = template.Library()
+register.simple_tag(status_badge)
 
 
 @register.simple_tag

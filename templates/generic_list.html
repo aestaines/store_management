@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load ui %}
+{% load ui static %}
 {% block title %}{{ title }}{% endblock %}
 {% block heading %}{{ title }}{% endblock %}
 {% block content %}
@@ -10,6 +10,9 @@
   <div class="org-heading">
     <h2>{{ title }} <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
   <div class="d-flex gap-2 flex-wrap">
+    {% if sales_receipt %}
+      <a href="{{ sales_receipt }}" class="btn btn-outline-primary"><i class="fa-solid fa-receipt me-2"></i>View receipt</a>
+    {% endif %}
     {% for t in toolbar %}
       {% if t.dropdown %}
         <div class="dropdown">
@@ -45,12 +48,17 @@
         </a>
       {% endif %}
     {% endfor %}
+    {% if weighing %}<a class="btn btn-outline-primary" href="{% url 'catalog:weighing' %}"><i class="fa-solid fa-weight-scale me-1"></i>Weighing Station</a>{% endif %}
+    {% if catalog_tools.import %}<a href="{% url 'catalog:product_import' %}" class="btn btn-outline-primary">Import products</a>{% endif %}
+    {% if catalog_tools.download_template %}<a href="{% url 'catalog:product_import_template' %}?format=xlsx" class="btn btn-outline-secondary">Excel template</a>{% endif %}
     {% if create_url %}<a href="{{ create_url }}" class="btn btn-primary"><i class="fa-solid fa-plus me-1"></i>{{ create_label }}</a>{% endif %}
   </div>
 </div>
 {% if subtitle %}<p class="text-muted px-4">{{ subtitle }}</p>{% endif %}
 
+  {% if sales_posting %}{% include "sales/_posting_review.html" %}{% endif %}
   <form class="org-toolbar" method="get">
+    {% if movement_variant %}<input type="hidden" name="variant" value="{{ movement_variant }}">{% endif %}
     <input type="hidden" name="per_page" value="{{ per_page }}">
   {% if searchable %}<div class="org-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
     <input aria-label="{{ search_placeholder|default:'Search' }}" name="q" value="{{ q }}" class="form-control" placeholder="{{ search_placeholder }}"></div>{% endif %}
@@ -77,13 +85,30 @@
   <input type="date" name="from" value="{{ date_from }}" class="form-control" aria-label="From">
   <input type="date" name="to" value="{{ date_to }}" class="form-control" aria-label="To">
   {% endif %}
-  {% include "partials/_filter_actions.html" %}
+  {% if product_filters %}
+    {% include "partials/_filter_actions.html" %}
+    <details class="w-100" {% if expanded or product_filters.errors %}open{% endif %}>
+      <summary class="fw-semibold py-2">More filters and sorting</summary>
+      <div class="row g-3 pb-3">
+        {% for field in product_filters %}<div class="col-12 col-md-6 col-xl-4">
+          <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {{ field }}{{ field.errors }}
+        </div>{% endfor %}
+      </div>
+      <noscript>Hold Ctrl or Command to select multiple entries.</noscript>
+    </details>
+    {% include "catalog/_dependent_subcategories.html" %}
+  {% else %}
+    {% include "partials/_filter_actions.html" %}
+  {% endif %}
 </form>
 
+{% if selectable %}{% include "catalog/_selection.html" %}{% endif %}
 <div class="table-responsive">
     <table class="table table-hover mb-0 align-middle">
       <thead>
         <tr>
+          {% if selectable %}<th><input type="checkbox" id="catalog-select-page" class="form-check-input" aria-label="Select this page"></th>{% endif %}
           {% for c in columns %}
             <th class="text-{{ c.align }}">{{ c.label }}</th>
           {% endfor %}
@@ -94,9 +119,25 @@
       <tbody>
         {% for obj in page_obj %}
           <tr>
+            {% if selectable %}<td><input class="form-check-input catalog-check" form="catalog-status" type="checkbox" aria-label="Select {{ obj.name }}" name="product_ids" value="{{ obj.pk }}"></td>{% endif %}
             {% for c in columns %}
               <td class="text-{{ c.align }}">
-                {% render_cell obj c %}
+                {% if stock_details and forloop.first %}
+                  <a href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.number }}&amp;detail={{ obj.pk }}" aria-label="Stock balances for {{ obj.sku }}">{{ obj.sku }}</a>
+                {% elif product_badges and c.attr == "name" %}
+                  <div class="d-flex align-items-center gap-2">
+                    {% include "partials/_product_thumbnail.html" with primary=obj.image alternate=obj.default_variant.image only %}
+                    <div>
+                      {% render_cell obj c %}
+                      <div class="mt-1">
+                        {% if obj.featured %}<span class="badge text-bg-primary">Featured</span>{% endif %}
+                        {% if obj.made_to_order %}<span class="badge text-bg-info">Made to order</span>{% else %}<span class="badge text-bg-secondary">Stocked</span>{% endif %}
+                      </div>
+                    </div>
+                  </div>
+                {% else %}
+                  {% render_cell obj c %}
+                {% endif %}
               </td>
             {% endfor %}
 
@@ -124,6 +165,11 @@
                             class="d-inline"
                             {% if a.confirm %}data-confirm="{{ a.confirm }}"{% endif %}>
                         {% csrf_token %}
+                        {% if a.workspace_revision %}<input type="hidden" name="workspace_revision" value="{{ a.workspace_revision }}">{% endif %}
+                        {% if a.hold_revision %}
+                          <input type="hidden" name="workspace_revision" value="{{ a.hold_revision }}">
+                          <input type="hidden" name="hold_version" value="{{ obj.updated_at.isoformat }}">
+                        {% endif %}
                         <button class="btn btn-sm {{ a.class|default:'btn-outline-secondary' }}"
                                 type="submit"
                                 aria-label="{{ a.label }}" title="{{ a.label }}">
@@ -219,6 +265,7 @@
 {% endblock %}
 
 {% block extra_js %}
+  {% if product_badges %}<script src="{% static 'js/product-thumbnails.js' %}" defer></script>{% endif %}
   {{ block.super }}
   {% if rejection_modal %}
   <script>

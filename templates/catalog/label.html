@@ -10,7 +10,7 @@
   .label svg { max-width: 100%; height: 14mm; }
   @media print { .bar { display: none; } body { background: #fff; } .sheet { padding: 0; gap: 0; } .label { border: none; page-break-inside: avoid; } }
 </style></head><body>
-<div class="bar"><form method="get" style="display:inline">Labels: <input name="copies" type="number" min="1" max="60" value="{{ copy_count }}" style="width:60px"> <button>Update</button></form>
+<div class="bar">{% if back_url %}<a href="{{ back_url }}">← Back to product</a> &nbsp; {% endif %}<form method="get" style="display:inline">Labels: <input name="copies" type="number" min="1" max="60" value="{{ copy_count }}" style="width:60px"> <button>Update</button></form>
   <button onclick="window.print()">Print</button></div>
 <div class="sheet">
 {% for i in copies %}

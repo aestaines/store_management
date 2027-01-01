@@ -184,3 +184,67 @@ class PersonnelPageOverride(TimeStampedModel):
             models.CheckConstraint(condition=models.Q(decision__in=["allow", "deny"]),
                                    name="org_page_override_valid"),
         ]
+
+
+class PersonnelCapabilityOverride(TimeStampedModel):
+    """Explicit individual action exception; absence means inherit."""
+
+    class Decision(models.TextChoices):
+        ALLOW = "allow", "Allow"
+        DENY = "deny", "Deny"
+
+    membership = models.ForeignKey(
+        "accounts.BusinessEntityStaffMembership",
+        on_delete=models.PROTECT,
+        related_name="capability_overrides",
+    )
+
+    capability = models.ForeignKey(
+        "core.ResourceCapability",
+        on_delete=models.PROTECT,
+        related_name="personnel_overrides",
+    )
+
+    decision = models.CharField(
+        max_length=5,
+        choices=Decision.choices,
+    )
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("membership_id", "capability_id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["membership", "capability"],
+                name="org_member_capability_unique",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    decision__in=["allow", "deny"],
+                ),
+                name="org_cap_override_valid",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+
+        if self.pk is not None:
+            identity = type(self).objects.filter(
+                pk=self.pk,
+            ).values_list(
+                "membership_id",
+                "capability_id",
+            ).first()
+
+            if identity is not None and identity != (
+                self.membership_id,
+                self.capability_id,
+            ):
+                raise ValidationError(
+                    "Membership and capability cannot be changed."
+                )
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)

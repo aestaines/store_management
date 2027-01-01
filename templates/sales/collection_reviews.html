@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Collection discrepancies · {{ business.code }}{% endblock %}
+{% block heading %}Collection discrepancies{% endblock %}
+{% block heading_detail %}<p class="mb-0">{{ business.business_name }} · {% if owner %}All branches{% else %}My cases in this branch{% endif %}</p>{% endblock %}
+{% block heading_actions %}
+{% if owner %}<a class="btn btn-light btn-sm" href="{% url 'sales:cash_collections' %}?status=difference">Cash collections</a>{% endif %}
+<a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_home' %}">Workspace</a>
+{% endblock %}
+{% block content %}
+<nav class="nav nav-pills gap-2 mb-3" aria-label="Investigation status">
+  <a class="nav-link {% if tab == 'investigate' %}active{% endif %}" href="?status=investigate">Needs investigation · {{ counts.investigate }}</a>
+  <a class="nav-link {% if tab == 'approve' %}active{% endif %}" href="?status=approve">Awaiting approval · {{ counts.approve }}</a>
+  <a class="nav-link {% if tab == 'resolved' %}active{% endif %}" href="?status=resolved">Resolved · {{ counts.resolved }}</a>
+</nav>
+{% for row in page %}
+<article class="card mb-3"><div class="card-body">
+  <h2 class="h6">{{ row.shift.store.name }} · {{ row.shift.terminal.code }} · Shift #{{ row.shift_id }} · Collection #{{ row.pk }}</h2>
+  <p class="text-body-secondary small">{{ row.shift.cashier.username }} handed cash to {{ row.recipient.username }} · Count recorded {{ row.acknowledged_at|date:"M j, Y H:i" }}</p>
+  <div class="row g-2 mb-3" style="font-variant-numeric:tabular-nums">
+    <div class="col-6 col-md-3">Assigned<strong class="d-block">{{ row.shift.store.currency_symbol }}{{ row.expected|floatformat:"2g" }}</strong></div>
+    <div class="col-6 col-md-3">First count<strong class="d-block">{{ row.shift.store.currency_symbol }}{{ row.received|floatformat:"2g" }}</strong></div>
+    <div class="col-6 col-md-3">Original difference<strong class="d-block text-danger">{{ row.difference|floatformat:"2g" }}</strong></div>
+    {% if row.history %}<div class="col-6 col-md-3">Latest recount<strong class="d-block">{{ row.shift.store.currency_symbol }}{{ row.history.0.recount|floatformat:"2g" }}</strong></div>{% endif %}
+  </div>
+  <p class="text-break">Recipient’s note · {{ row.note }}</p>
+  {% for entry in row.history %}
+    <section class="border-top py-2">
+      <h3 class="h6">{{ entry.outcome.label }} · {{ entry.recount|floatformat:"2g" }}</h3>
+      <small>{{ entry.investigator.username }} · {{ entry.submitted_at|date:"M j, Y H:i" }}</small>
+      <p class="text-break mb-1">{{ entry.findings }}</p>
+      {% if entry.decided_at %}
+        <strong>{% if entry.approved %}Approved{% else %}Returned{% endif %}</strong> by {{ entry.reviewer.username }} · {{ entry.decided_at|date:"M j, Y H:i" }}
+        <p class="text-break mb-1">{{ entry.reason }}</p>
+      {% endif %}
+    </section>
+  {% endfor %}
+  {% if tab == 'investigate' %}
+    <p class="small">Investigator · {% if row.recipient_id == business.primary_owner_id %}{{ row.shift.cashier.username }}{% else %}{{ row.recipient.username }}{% endif %}</p>
+  {% endif %}
+  {% if tab == 'investigate' and not owner or tab == 'approve' and owner %}
+  <form method="post" action="{% url 'sales:collection_reviews' %}" class="border-top pt-3">{% csrf_token %}
+    <input type="hidden" name="revision" value="{{ revision }}">
+    <input type="hidden" name="collection" value="{{ row.pk }}">
+    <input type="hidden" name="latest" value="{{ row.history.0.pk|default:'0' }}">
+    {% if not owner %}
+      <label class="mb-2">Recounted cash<input class="form-control" type="number" name="recount" inputmode="decimal" min="0" max="999999999999.99" step="0.01" required></label>
+    {% endif %}
+    <label class="d-block mb-2">{% if owner %}Reason for decision{% else %}What did you check and what explains the difference?{% endif %}
+      <textarea name="note" class="form-control" rows="2" maxlength="1000" required></textarea>
+    </label>
+    <label class="d-block mb-3"><input type="checkbox" class="form-check-input me-2" required name="confirm" value="yes">{% if owner %}I reviewed the evidence. Approval closes this case permanently without changing cash balances.{% else %}I verified the recount and findings.{% endif %}</label>
+    {% if owner %}
+      <button name="action" value="return" class="btn btn-outline-secondary">Return for recount</button>
+      <button name="action" value="approve" class="btn btn-primary">Approve resolution</button>
+    {% else %}
+      <button name="action" value="submit" class="btn btn-primary">Submit for approval</button>
+    {% endif %}
+  </form>
+  {% endif %}
+</div></article>
+{% empty %}<p class="card card-body">No cases in this queue.</p>{% endfor %}
+{% if page.has_other_pages %}
+<nav class="d-flex gap-3 justify-content-center" aria-label="Case pages">
+  {% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %}
+  Page {{ page.number }} of {{ page.paginator.num_pages }}
+  {% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

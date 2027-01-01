@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}New invoice series{% endblock %}
+{% block heading %}New invoice series{% endblock %}
+{% block content %}
+<section class="card card-body p-4">
+  <h2 class="h5">Set up an invoice series</h2>
+  <p>Use the range on the verified approval. A draft does not issue invoices or reserve numbers.</p>
+  {% if approvals_available %}<p><a href="{% url 'sales:approvals' %}">Manage regulatory approvals</a></p>{% endif %}
+  {% if not form.fields.regulatory_approval.queryset %}
+    <div class="alert alert-warning">No verified approval is available for this business and branch.</div>
+  {% endif %}
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="workspace_revision" value="{{ revision }}">
+    {{ form.non_field_errors }}
+    <div class="row g-3">
+    {% for field in form %}
+      <div class="{% if field.name == 'notes' %}col-12{% else %}col-md-6{% endif %}">
+        <label for="{{ field.id_for_label }}" class="form-label">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+        {{ field }}{{ field.errors }}
+        {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+      </div>
+    {% endfor %}
+    </div>
+    <button class="btn btn-primary mt-3">Save as draft</button>
+    <a href="{% url 'sales:invoice_series_list' %}" class="btn btn-outline-secondary mt-3">Cancel</a>
+  </form>
+</section>
+{% endblock %}

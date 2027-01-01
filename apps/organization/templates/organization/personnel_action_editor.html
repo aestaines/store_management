@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Access exceptions · {{ editor.user_name }}{% endblock %}
+{% block content %}
+<div class="org-workspace">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+      <h1 class="h4 mb-1">Access exceptions · {{ editor.user_name }}</h1>
+      <p class="text-body-secondary mb-0">{{ editor.business_name }} · Job position: {{ editor.position_title|default:"No valid position assignment" }}</p>
+    </div>
+    <a class="btn btn-outline-secondary" href="{% url 'organization:overview' business_id %}?tab=personnel">Back to personnel</a>
+  </div>
+  {% include "organization/_personnel_access_nav.html" with access_tab="actions" %}
+  <div class="alert alert-info">
+    <strong>Inherit</strong> follows the job position. <strong>Allow</strong> adds one action; <strong>Deny</strong> blocks it for this employee.
+    Page access, required view actions, subscription, branch assignments and other security checks still apply.
+    Only reviewed routes enforce these new grants. Unavailable saved exceptions are preserved ({{ editor.hidden_grant_count }}).
+  </div>
+  <form method="post" id="personnel-action-editor">
+    {% csrf_token %}{{ form.snapshot }}
+    {% if form.errors %}<div class="alert alert-danger" role="alert">{{ form.errors }}</div>{% endif %}
+    {% if editor.groups %}
+    <div class="card card-body mb-3">
+      <label class="form-label" for="action-search">Search modules, resources or actions</label>
+      <input class="form-control" type="search" id="action-search" placeholder="Search actions">
+      <label class="form-label mt-3" for="action-filter">Show</label>
+      <select class="form-select" id="action-filter"><option value="all">All actions</option><option value="exceptions">Individual exceptions only</option></select>
+      <p class="small text-body-secondary mt-2 mb-0" id="action-count" aria-live="polite"></p>
+    </div>
+    {% endif %}
+    {% for group in editor.groups %}
+    <section class="card card-body mb-3" data-action-group>
+      <h2 class="h5 mb-3" data-module-name>{{ group.module }}</h2>
+      {% for action in group.actions %}
+      <div class="border rounded p-3 mb-2" data-action-row>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+          <div>
+            <div class="fw-semibold">{{ action.label }}</div>
+            <div class="small text-body-secondary">{{ action.resource }}{% if action.page_label %} · Page: {{ action.page_label }}{% endif %}</div>
+            <div class="small text-body-secondary">Position default: {% if action.inherited == None %}Undetermined{% elif action.inherited %}Allowed{% else %}Not granted{% endif %}</div>
+            <div class="small text-body-secondary">{{ action.runtime_status }}</div>
+          </div>
+          <fieldset class="border-0 m-0 p-0">
+            <legend class="visually-hidden">{{ action.label }} exception</legend>
+            <div class="d-flex flex-wrap gap-3">
+              {% for radio in action.field %}
+                <div class="form-check">{{ radio.tag }} <label class="form-check-label" for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label></div>
+              {% endfor %}
+            </div>
+          </fieldset>
+        </div>
+      </div>
+      {% endfor %}
+    </section>
+    {% empty %}
+    <div class="card card-body text-body-secondary mb-3">No active subscribed action capabilities are available.</div>
+    {% endfor %}
+    {% if editor.groups %}
+    <div class="card card-body">
+      <div><button type="submit" class="btn btn-primary">Save action exceptions</button></div>
+    </div>
+    {% endif %}
+  </form>
+</div>
+<script>
+(() => {
+  const form = document.getElementById("personnel-action-editor");
+  const search = document.getElementById("action-search");
+  const filter = document.getElementById("action-filter");
+  const count = document.getElementById("action-count");
+  if (!search) return;
+  function refresh() {
+    const query = search.value.trim().toLowerCase();
+    let exceptions = 0;
+    for (const group of form.querySelectorAll("[data-action-group]")) {
+      const name = group.querySelector("[data-module-name]").textContent;
+      let visible = false;
+      for (const row of group.querySelectorAll("[data-action-row]")) {
+        const selected = row.querySelector('input[type="radio"]:checked');
+        const exception = selected && selected.value !== "inherit";
+        if (exception) exceptions++;
+        row.hidden = !(name + " " + row.textContent).toLowerCase().includes(query)
+          || (filter.value === "exceptions" && !exception);
+        visible = visible || !row.hidden;
+      }
+      group.hidden = !visible;
+    }
+    count.textContent = exceptions + " individual action exceptions (including hidden search results)";
+  }
+  search.addEventListener("input", refresh);
+  filter.addEventListener("change", refresh);
+  form.addEventListener("change", refresh);
+  refresh();
+})();
+</script>
+{% endblock %}

@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.db.models import Q
 
 from . import ean
+from .business_scope import business_variants
 from .models import Product, ProductBarcode, ProductVariant, UnitConversion
 
 
@@ -76,7 +77,8 @@ def generate_sku(category=None, *, business_entity_id=None):
     n = variants.count() + 1
     while True:
         sku = f"{prefix}-{n:05d}"
-        if not variants.filter(sku=sku).exists():
+        if not variants.filter(sku=sku).exists() and not ProductBarcode.objects.filter(
+                business_key=business_entity_id or 0, code__iexact=sku).exists():
             return sku
         n += 1
 
@@ -88,7 +90,8 @@ def generate_internal_barcode(*, business_entity_id=None):
     while True:
         base = f"200{n:09d}"
         code = base + ean.check_digit(base)
-        if not codes.filter(code=code).exists():
+        if not codes.filter(code=code).exists() and not ProductVariant.objects.filter(
+                business_key=business_entity_id or 0, sku=code).exists():
             return code
         n += 1
 
@@ -126,15 +129,17 @@ def find_variant_by_code(code, *, active_only=True, business_entity=None):
                                                "product__purchase_unit")
     if active_only:
         qs = qs.filter(is_active=True, product__is_active=True)
-    qs = qs.filter(product__business_entity=business_entity)
-    barcodes = ProductBarcode.objects.filter(code=code, variant__product__business_entity=business_entity)
+    business_id = getattr(business_entity, "pk", business_entity)
+    qs = business_variants(qs, business_id)
+    barcodes = ProductBarcode.objects.filter(code=code, business_key=business_id or 0,
+                                            variant__product__business_entity_id=business_id)
     barcode = barcodes.first()
     if barcode:
         return qs.filter(pk=barcode.variant_id).first()
     return qs.filter(sku__iexact=code).first()
 
 
-def search_variants(text, *, field="all", limit=10, active_only=True, warehouse=None, business_entity=None, products=None):
+def search_variants(text, *, field="all", limit=10, active_only=True, warehouse=None, business_entity=None, products=None, pos_menu=False):
     """Search an authorized product queryset or one business, defaulting to unassigned."""
     text = (text or "").strip()
     qs = ProductVariant.objects.select_related(
@@ -144,11 +149,14 @@ def search_variants(text, *, field="all", limit=10, active_only=True, warehouse=
     if active_only:
         qs = qs.filter(is_active=True, product__is_active=True)
     if products is None or business_entity is not None:
-        qs = qs.filter(product__business_entity=business_entity)
+        qs = business_variants(qs, getattr(business_entity, "pk", business_entity))
     if products is not None:
         qs = qs.filter(product__in=products)
     if warehouse is not None:
-        qs = qs.filter(stock_levels__warehouse=warehouse).distinct()
+        condition = Q(stock_levels__warehouse=warehouse)
+        if pos_menu:
+            condition |= Q(product__made_to_order=True)
+        qs = qs.filter(condition).distinct()
     if len(text) < 2:
         return qs.none()
 

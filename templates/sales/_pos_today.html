@@ -1,0 +1,74 @@
+<section id="pos-snapshot">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+    <h2 class="h5 mb-0">POS sales · {{ day|date:"M j, Y" }}</h2>
+    <small class="text-body-secondary">Updated {{ as_of|date:"H:i:s T" }}</small>
+  </div>
+  {% for symbol, summary in totals %}
+  <div class="card card-body mb-3">
+    <div class="row g-3">
+      <div class="col-6 col-lg-3">Net sales<strong class="d-block fs-4 text-primary">{{ symbol }}{{ summary.net|floatformat:"2g" }}</strong></div>
+      <div class="col-6 col-lg-3">Transactions<strong class="d-block fs-4">{{ summary.count }}</strong></div>
+      <div class="col-6 col-lg-3">Before returns<strong class="d-block fs-4">{{ symbol }}{{ summary.gross|floatformat:"2g" }}</strong></div>
+      <div class="col-6 col-lg-3">Returns today<strong class="d-block fs-4">{{ symbol }}{{ summary.refunds|floatformat:"2g" }}</strong></div>
+    </div>
+    <div class="border-top mt-3 pt-2 d-flex gap-3 flex-wrap small">
+      <span class="text-body-secondary">Payments before returns</span>
+      {% for method, paid in summary.methods %}<span>{{ method }} <strong>{{ symbol }}{{ paid|floatformat:"2g" }}</strong></span>{% empty %}No payments{% endfor %}
+    </div>
+  </div>
+  {% empty %}<div class="alert alert-secondary">No POS sales or returns today.</div>{% endfor %}
+  <div class="row g-3">
+    <div class="col-12 col-xl-7">
+      <div class="card card-body">
+        <nav class="d-flex gap-1 flex-wrap mb-3" aria-label="Group sales">
+          {% for key in groups %}<a class="btn btn-sm {% if group == key %}btn-primary{% else %}btn-outline-primary{% endif %}" href="{% querystring group=key page=None %}">By {{ key }}</a>{% endfor %}
+        </nav>
+        <div class="table-responsive">
+          <table class="table align-middle text-end text-nowrap">
+            <thead><tr><th class="text-start">{{ group|capfirst }}</th><th>Transactions</th><th>Before returns</th><th>Returns</th><th>Net</th></tr></thead>
+            <tbody>{% for r in performance %}
+              <tr><td class="text-start">{{ r.name }}</td><td>{{ r.count }}</td><td>{{ r.symbol }}{{ r.gross|floatformat:"2g" }}</td><td>{{ r.symbol }}{{ r.refunds|floatformat:"2g" }}</td><td class="fw-semibold">{{ r.symbol }}{{ r.net|floatformat:"2g" }}</td></tr>
+            {% empty %}<tr><td colspan="5" class="text-center">No activity</td></tr>{% endfor %}</tbody>
+          </table>
+        </div>
+        {% if performance.has_other_pages %}<nav class="d-flex gap-3 mb-2" aria-label="Sales pages">
+          {% if performance.has_previous %}<a href="{% querystring page=performance.previous_page_number %}">Previous</a>{% endif %}
+          {{ performance.number }} / {{ performance.paginator.num_pages }}
+          {% if performance.has_next %}<a href="{% querystring page=performance.next_page_number %}">Next</a>{% endif %}
+        </nav>{% endif %}
+        <small class="text-body-secondary">Returns count on the day recorded and are attributed to the original sale’s branch, terminal and cashier.</small>
+      </div>
+    </div>
+    <div class="col-12 col-xl-5">
+      <div class="card card-body">
+        <h3 class="h6">Operational alerts <span class="badge text-bg-secondary">{{ alert_count }}</span></h3>
+        <div class="small mb-2">
+          <a href="{% url 'sales:cash_collections' %}">{{ pending }} awaiting receipt</a> ·
+          <a href="{% url 'sales:collection_reviews' %}?status=investigate">{{ investigate }} to investigate</a> ·
+          <a href="{% url 'sales:collection_reviews' %}?status=approve">{{ approve }} to approve</a>
+          {% if selected %}<div class="text-body-secondary">Counts are for this branch. Collection links open business-wide queues.</div>{% endif %}
+        </div>
+        {% for a in alerts %}
+        <div class="border-top py-2 small">
+          <div class="text-body-secondary">{{ a.label }}</div>
+          {% if a.shift %}
+            <a href="{% url 'sales:drawer_activity' %}?shift={{ a.shift.pk }}">Shift #{{ a.shift.pk }}</a>
+            {% if a.shift.active %}open for {{ hours }}+ hours · {{ a.shift.opened_at|date:"M j H:i" }}
+            {% else %}closed today · {% if a.variance < 0 %}Short{% else %}Over{% endif %} {{ a.shift.store.currency_symbol }}{{ a.variance|floatformat:"2g" }}{% endif %}
+          {% elif a.job %}
+            <a href="{% url 'sales:cash_drawers' %}?branch={{ a.job.terminal.store_id }}">Collection {% if a.job.accepted_at %}in progress{% else %}requested{% endif %}</a> · {{ a.job.started_at|date:"M j H:i" }}
+          {% else %}
+            Invoice series #{{ a.series }} · <span class="badge {% if a.urgent %}text-bg-danger{% else %}text-bg-warning{% endif %}">{{ a.left }} left</span>
+            {% if a.left %}at least {{ a.level }}% used{% else %}Exhausted{% endif %}
+          {% endif %}
+        </div>
+        {% empty %}<p class="small mb-0 text-body-secondary">No shift, pickup or invoice alerts.</p>{% endfor %}
+        {% if alerts.has_other_pages %}<nav class="d-flex gap-3 mt-2" aria-label="Alert pages">
+          {% if alerts.has_previous %}<a href="{% querystring alerts=alerts.previous_page_number %}">Previous</a>{% endif %}
+          {{ alerts.number }} / {{ alerts.paginator.num_pages }}
+          {% if alerts.has_next %}<a href="{% querystring alerts=alerts.next_page_number %}">Next</a>{% endif %}
+        </nav>{% endif %}
+      </div>
+    </div>
+  </div>
+</section>

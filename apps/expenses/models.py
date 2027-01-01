@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.core.validators import MinValueValidator
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from apps.core.models import TimeStampedModel
@@ -14,12 +15,23 @@ DEFAULT_CATEGORIES = ["Rent", "Electricity", "Water", "Internet", "Salaries", "T
 
 
 class ExpenseCategory(TimeStampedModel):
-    name = models.CharField(max_length=100, unique=True)
+    business_entity = models.ForeignKey(
+        "stores.BusinessEntity", on_delete=models.PROTECT, null=True, blank=True, related_name="expense_categories",
+    )
+    name = models.CharField(max_length=100)
     is_active = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["name"]
         verbose_name_plural = "expense categories"
+        constraints = [
+            models.UniqueConstraint(fields=["business_entity", "name"], name="expense_category_business_name"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.pk and type(self).objects.filter(pk=self.pk).exclude(business_entity_id=self.business_entity_id).exists():
+            raise ValidationError("An expense category cannot change businesses.")
 
     def __str__(self):
         return self.name
@@ -38,6 +50,11 @@ class Expense(TimeStampedModel):
 
     class Meta:
         ordering = ["-expense_date", "-id"]
+
+    def clean(self):
+        super().clean()
+        if self.category_id and self.store_id and self.category.business_entity_id != self.store.business_entity_id:
+            raise ValidationError({"category": "Choose a category from this business."})
 
     def __str__(self):
         return f"{self.category} {self.amount} on {self.expense_date}"

@@ -4,12 +4,14 @@ on:
   push:
     branches:
       - master
+      - erp/secure-business-workspace
   schedule:
     - cron: "0 18 * * *" # 02:00 Asia/Manila
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches:
       - master
+      - erp/secure-business-workspace
   workflow_dispatch:
 
 permissions:
@@ -17,7 +19,7 @@ permissions:
 
 concurrency:
   group: django-tests-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   detect-changes:
@@ -109,7 +111,7 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.tier == 'full' || needs.detect-changes.outputs.tier == 'module'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
 
     services:
       mysql:
@@ -170,7 +172,8 @@ jobs:
         run: |
           set -o pipefail
           read -ra labels <<< "$TARGETS"
-          python manage.py test "${labels[@]}" --verbosity 2 2>&1 | tee django-test-results.log
+          # Serial execution preserves migration exception tracebacks.
+          python manage.py test "${labels[@]}" --parallel 1 --failfast --durations 20 --verbosity 2 2>&1 | tee django-test-results.log
 
       - name: Upload Django test log
         if: always()

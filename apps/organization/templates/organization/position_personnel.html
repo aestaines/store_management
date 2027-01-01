@@ -30,7 +30,7 @@
             <div class="org-sub d-md-none">{{ m.employee_id }}</div><div class="org-sub d-sm-none">{{ assignment.unit.name|default:"No unit" }}</div></div>
           </div></td><td class="d-none d-md-table-cell">{{ m.employee_id }}</td><td class="d-none d-sm-table-cell">{{ assignment.unit.name|default:"Not assigned" }}</td>
           <td><span class="org-pill is-{{ m.lifecycle_status }}">{{ m.lifecycle_status|capfirst }}</span></td>
-          <td><a class="btn org-icon" href="{% url 'organization:appointment' entity.pk m.pk %}" title="Manage appointment" aria-label="Manage appointment for {{ m.user.display_name }}"><i class="fa-solid fa-user-pen"></i></a></td></tr>
+          <td><a class="btn org-icon" href="{% url 'organization:appointment' entity.pk m.pk %}" title="Manage appointment" aria-label="Manage appointment for {{ m.user.display_name }}"><i class="fa-solid fa-user-pen"></i></a> {% include "organization/_personnel_access_link.html" with access_member=m %}</td></tr>
         {% endwith %}{% empty %}<tr><td colspan="5">{% include "partials/_empty.html" with text="No matching current appointments." %}</td></tr>{% endfor %}</tbody>
       </table>
     </div>

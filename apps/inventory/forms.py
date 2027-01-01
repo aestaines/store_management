@@ -34,24 +34,13 @@ class WarehouseSelect(forms.Select):
 
         return option
 
-class AdjustForm(BootstrapFormMixin, forms.Form):
+class AdjustmentLine(BootstrapFormMixin, forms.Form):
     ACTIONS = [
         ("add", "Add stock (found items / correction)"),
         ("remove", "Remove stock (correction)"),
         ("damaged", "Damaged goods"),
         ("expired", "Expired goods"),
     ]
-
-    store = forms.ModelChoiceField(
-        queryset=Store.objects.none(),
-        label="Store"
-    )
-
-    warehouse = forms.ModelChoiceField(
-        queryset=Warehouse.objects.none(),
-        label="Warehouse",
-        widget=WarehouseSelect()
-    )
 
     variant = forms.ModelChoiceField(
         queryset=ProductVariant.objects.select_related(
@@ -88,33 +77,11 @@ class AdjustForm(BootstrapFormMixin, forms.Form):
         help_text="Why is this change being made?"
     )
 
-    def __init__(self, *args, user, **kwargs):
-        super().__init__(*args, **kwargs)
-
-        self.fields["store"].queryset = tenant_stores(user)
-        self.fields["warehouse"].queryset = tenant_warehouses(user)
-        stores = self.fields["store"].queryset
-        if self.is_bound:
-            selected = str(self.data.get(self.add_prefix("store"), ""))
-            stores = stores.filter(pk=selected) if selected.isascii() and selected.isdecimal() and len(selected) <= 19 else stores.none()
-        field = self.fields["variant"]
-        field.queryset = field.queryset.filter(product__business_entity_id__in=stores.values("business_entity_id"))
-        field.widget.variant_queryset = field.queryset
-
     def clean(self):
         data = super().clean()
 
-        store = data.get("store")
-        warehouse = data.get("warehouse")
         variant = data.get("variant")
         qty = data.get("quantity")
-
-        if store and warehouse:
-            if warehouse.store_id != store.pk:
-                self.add_error(
-                    "warehouse",
-                    "The selected warehouse does not belong to the selected store."
-                )
 
         if variant and qty is not None:
             if not variant.product.base_unit.allow_decimal and qty != qty.to_integral_value():
@@ -125,7 +92,7 @@ class AdjustForm(BootstrapFormMixin, forms.Form):
 
             if (
                 data.get("action") == "add"
-                and variant.product.track_expiry
+                and variant.product.requires_expiry
                 and not data.get("expiry_date")
             ):
                 self.add_error(
@@ -152,6 +119,47 @@ class AdjustForm(BootstrapFormMixin, forms.Form):
             qty
         )
 
+
+
+class AdjustForm(AdjustmentLine):
+    field_order = ["store", "warehouse", "variant", "action", "quantity", "batch_number", "expiry_date", "note"]
+
+    store = forms.ModelChoiceField(
+        queryset=Store.objects.none(),
+        label="Store"
+    )
+
+    warehouse = forms.ModelChoiceField(
+        queryset=Warehouse.objects.none(),
+        label="Warehouse",
+        widget=WarehouseSelect()
+    )
+
+    def __init__(self, *args, user, workspace=None, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self.fields["store"].queryset = tenant_stores(user, workspace_business=getattr(workspace, "business_id", None))
+        self.fields["warehouse"].queryset = tenant_warehouses(user, workspace_business=getattr(workspace, "business_id", None))
+        stores = self.fields["store"].queryset
+        if self.is_bound:
+            selected = str(self.data.get(self.add_prefix("store"), ""))
+            stores = stores.filter(pk=selected) if selected.isascii() and selected.isdecimal() and len(selected) <= 19 else stores.none()
+        field = self.fields["variant"]
+        field.queryset = field.queryset.filter(product__business_entity_id__in=stores.values("business_entity_id"))
+        field.widget.variant_queryset = field.queryset
+
+    def clean(self):
+        data = super().clean()
+        store = data.get("store")
+        warehouse = data.get("warehouse")
+        if store and warehouse:
+            if warehouse.store_id != store.pk:
+                self.add_error(
+                    "warehouse",
+                    "The selected warehouse does not belong to the selected store."
+                )
+
+        return data
 
 
 class TransferForm(BootstrapFormMixin, forms.Form):
@@ -183,12 +191,12 @@ class TransferForm(BootstrapFormMixin, forms.Form):
         required=False
     )
 
-    def __init__(self, *args, user, **kwargs):
+    def __init__(self, *args, user, workspace=None, **kwargs):
         super().__init__(*args, **kwargs)
 
         # Authorized stores and warehouses
-        stores = tenant_stores(user)
-        warehouses = tenant_warehouses(user)
+        stores = tenant_stores(user, workspace_business=getattr(workspace, "business_id", None))
+        warehouses = tenant_warehouses(user, workspace_business=getattr(workspace, "business_id", None))
         for prefix in ("from", "to"):
             self.fields[f"{prefix}_store"].queryset = stores
             self.fields[f"{prefix}_warehouse"].queryset = warehouses
@@ -230,6 +238,10 @@ class TransferForm(BootstrapFormMixin, forms.Form):
 
 
 class CountForm(BootstrapFormMixin, forms.Form):
+    counting_mode = forms.ChoiceField(
+        choices=(("blind", "Blind count"), ("visible", "Show expected quantities")),
+        required=False, initial="blind", help_text="Blind counts hide expected balances during entry.",
+    )
 
     store = forms.ModelChoiceField(
         queryset=Store.objects.none(),
@@ -253,11 +265,14 @@ class CountForm(BootstrapFormMixin, forms.Form):
         required=False
     )
 
-    def __init__(self, *args, user, **kwargs):
+    def __init__(self, *args, user, workspace=None, **kwargs):
         super().__init__(*args, **kwargs)
 
-        self.fields["store"].queryset = tenant_stores(user)
-        self.fields["warehouse"].queryset = tenant_warehouses(user)
+        if not workspace:
+            self.fields.pop("counting_mode")
+        self.order_fields(["store", "warehouse", "category", "counting_mode", "note"])
+        self.fields["store"].queryset = tenant_stores(user, workspace_business=getattr(workspace, "business_id", None))
+        self.fields["warehouse"].queryset = tenant_warehouses(user, workspace_business=getattr(workspace, "business_id", None))
 
     def clean(self):
         cleaned_data = super().clean()

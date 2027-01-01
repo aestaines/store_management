@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Shift and drawer history · {{ business.code }}{% endblock %}
+{% block heading %}Shift and drawer history{% endblock %}
+{% block heading_detail %}<p class="mb-0">{{ business.business_name }} · {% if mode == "owner" %}Business records{% else %}{{ branches.0.name }} · {% if mode == "own" %}My shifts and actions{% else %}Branch records{% endif %}{% endif %}</p>{% endblock %}
+{% block heading_actions %}
+{% if mode == "owner" %}<a class="btn btn-light btn-sm" href="{% url 'sales:cash_drawers' %}?branch={{ selected }}">Cash Drawers</a>{% endif %}
+<a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_home' %}">All Applications</a>
+{% endblock %}
+{% block content %}
+<nav class="nav nav-pills gap-2 mb-3" aria-label="History">
+  <a class="nav-link {% if not events_tab %}active{% endif %}" href="{% querystring tab='shifts' p=None operator=None activity=None %}">Shifts</a>
+  <a class="nav-link {% if events_tab %}active{% endif %}" href="{% querystring tab='events' p=None status=None %}">Drawer events</a>
+</nav>
+{% include "sales/_drawer_activity.html" %}
+{% endblock %}

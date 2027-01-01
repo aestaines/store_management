@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load ui %}
 {% block title %}Dashboard{% endblock %}
 {% block heading %}Dashboard{% endblock %}
 {% block content %}
@@ -15,7 +16,7 @@
   <h3 class="h6 mt-4">Recent transactions</h3>
   {% for sale in recent %}
   <div class="border-top py-3 d-flex justify-content-between gap-3 flex-wrap">
-    <div>{{ sale.number|default:"Sale" }} · {{ sale.created_at|time:"g:i A" }} · {{ sale.get_status_display }}</div>
+    <div>{{ sale.number|default:"Sale" }} · {{ sale.created_at|time:"g:i A" }} {% status_badge sale.get_status_display sale.status %}</div>
     <strong>{{ branch.currency_symbol }}{{ sale.total|floatformat:"2g" }}</strong>
   </div>
   {% empty %}<p class="text-muted mb-0">Your sales at this branch will appear here.</p>{% endfor %}

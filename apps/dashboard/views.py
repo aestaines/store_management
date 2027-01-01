@@ -3,6 +3,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
 from django.db.models import F, Q, Sum
 from django.shortcuts import render
 from django.utils import timezone
@@ -11,7 +12,6 @@ from apps.accounts.tenant_access import tenant_stores
 from apps.catalog.models import Category, Product
 from apps.core.decorators import access_required, personnel_or_legacy
 from apps.core.entitlements import module_status
-from apps.core.models import BillingStatement, BusinessSubscription, RegistrationRequest
 from apps.core.scope import scoped_store_id
 from apps.core.utils import day_start, next_day_start
 from apps.customers.models import Customer
@@ -39,6 +39,11 @@ def index(request):
     user = request.user
     today = timezone.localdate()
     if hasattr(request, "operational_access"):
+        from apps.stores.business_workspace_entry import applies_to
+        # The legacy cashier permission is primary-only. Never display it under
+        # another branch's header. Reviewed dashboard requests use page_pilot.
+        if applies_to(user) and current(request) != user.store:
+            raise PermissionDenied
         own = branch_sales(user.store).filter(cashier=user,
                                   created_at__gte=day_start(today), created_at__lt=next_day_start(today))
         return render(request, "dashboard/cashier.html", {
@@ -46,20 +51,12 @@ def index(request):
             "count": own.count(), "recent": own.order_by("-created_at", "-pk")[:8],
         })
     if user.is_superuser:
-        now = timezone.now()
-        active = BusinessSubscription.objects.filter(
-            business__is_active=True, is_active=True, plan__is_active=True, starts_at__lte=now,
-        ).filter(Q(ends_at=None) | Q(ends_at__gt=now))
-        return render(request, "dashboard/index.html", {"platform_cards": [
-            ("Active businesses", BusinessEntity.objects.filter(is_active=True).count(), "stores:settings"),
-            ("Current subscriptions", active.count(), "core:subscriptions"),
-            ("New registrations", RegistrationRequest.objects.filter(status="new").count(), "core:requests"),
-            ("Payments to review", BillingStatement.objects.filter(status="review").count(), "core:subscription_billing"),
-        ]})
+        from .operations import platform
+        return render(request, "dashboard/index.html", platform())
 
     legacy = not BusinessEntity.objects.exists()
     branch = current(request)
-    operational = bool(branch and tenant_stores(user).filter(pk=branch.pk).exists())
+    operational = bool(branch and tenant_stores(user, workspace_business=branch.business_entity_id).filter(pk=branch.pk).exists())
     store_id = scoped_store_id(user) if legacy else getattr(branch, "pk", None)
 
     def enabled(module, permission):

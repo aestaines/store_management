@@ -1,4 +1,4 @@
-<div class="d-flex gap-2">
-<button type="submit" class="btn btn-primary org-icon" title="Apply filters" aria-label="Apply filters"><i class="fa-solid fa-filter"></i></button>
-<a class="btn org-icon" href="{{ request.path }}{% if tab %}?tab={{ tab }}{% endif %}" title="Clear filters" aria-label="Clear filters"><i class="fa-solid fa-rotate-left"></i></a>
+<div class="d-flex flex-wrap gap-2">
+<button type="submit" class="btn btn-primary" title="Apply filters" aria-label="Apply filters"><i class="fa-solid fa-filter me-1"></i>Apply filters</button>
+<a class="btn btn-outline-secondary" href="{{ request.path }}{% if tab %}?tab={{ tab }}{% endif %}" title="Clear filters" aria-label="Clear filters"><i class="fa-solid fa-rotate-left me-1"></i>Clear filters</a>
 </div>

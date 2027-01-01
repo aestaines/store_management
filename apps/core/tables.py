@@ -7,20 +7,30 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 STATUS_COLORS = {
-    "draft": "secondary", 
-    "pending": "warning", 
-    "verified": "success",
-    "rejected": "danger",
-    "approved": "info", 
-    "partial": "warning",
-    "received": "success", 
-    "cancelled": "danger", 
-    "completed": "success", 
-    "returned": "danger",
-    "partially_returned": "warning", 
-    "open": "primary", 
-    "applied": "success",
+    **dict.fromkeys(("active", "verified", "approved", "fully_received", "received", "completed", "paid", "paid_from_drawer",
+                     "applied", "in_stock", "available", "posted", "settled", "confirmed"), "success"),
+    **dict.fromkeys(("pending", "pending_approval", "partial", "partially_received", "partially_returned", "short_closed",
+                     "low_stock", "due_today", "awaiting_cash_payout", "unpaid", "requested", "awaiting_approval"), "warning"),
+    **dict.fromkeys(("cancelled", "canceled", "rejected", "returned", "expired", "voided", "revoked",
+                     "overdue", "out_of_stock", "discrepancy", "failed", "suspended"), "danger"),
+    **dict.fromkeys(("in_transit", "open", "upcoming", "scheduled", "submitted", "processing"), "info"),
 }
+STATUS_ICONS = {
+    "success": "circle-check", "warning": "clock", "danger": "circle-xmark",
+    "info": "circle-info", "secondary": "circle-minus",
+    "low_stock": "triangle-exclamation", "out_of_stock": "box-open",
+    "in_transit": "truck", "draft": "file-pen", "overdue": "calendar-xmark",
+}
+
+
+def status_badge(label, value=None):
+    key = str(value or label).lower().replace(" ", "_")
+    color = STATUS_COLORS.get(key, "secondary")
+    icon = STATUS_ICONS.get(key, STATUS_ICONS[color])
+    return format_html(
+        '<span class="badge text-bg-{}"><i class="fa-solid fa-{} me-1" aria-hidden="true"></i>{}</span>',
+        color, icon, label,
+    )
 
 
 @dataclass
@@ -124,10 +134,15 @@ def render_cell(obj, col):
         return value.strftime("%b %d, %Y")
     if col.kind == "datetime":
         return timezone.localtime(value).strftime("%b %d, %Y %H:%M")
+    if col.kind == "product_category":
+        if obj.requires_batches:
+            return format_html('{} <span class="badge text-bg-info">{}</span>', value,
+                               "Expiry required" if obj.requires_expiry else "Batch only")
+        return value
     if col.kind == "status":
-        key = str(value)
-        label = key.replace("_", " ").title()
-        return format_html('<span class="badge text-bg-{}">{}</span>', STATUS_COLORS.get(key, "secondary"), label)
+        return status_badge(str(value).replace("_", " ").title())
+    if col.kind == "status_label":
+        return status_badge(value) if value != "—" else value
     if col.kind == "badge":
         return format_html('<span class="badge text-bg-light border text-secondary-emphasis">{}</span>', value)
     if col.kind == "stock":

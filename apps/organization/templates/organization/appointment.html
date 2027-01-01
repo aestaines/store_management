@@ -24,7 +24,10 @@
         <div class="org-meta flex-wrap"><i class="fa-solid fa-id-badge"></i>{{ member.employee_id|default:member.user.username }} · {{ member.lifecycle_status|capfirst }}</div>
       </div>
     </div>
-    <a class="btn btn-light" href="{% url 'organization:reporting' entity.pk member.pk %}"><i class="fa-solid fa-sitemap me-2"></i>Reporting relationships</a>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+      {% include "organization/_personnel_access_link.html" with access_member=member %}
+      <a class="btn btn-light" href="{% url 'organization:reporting' entity.pk member.pk %}"><i class="fa-solid fa-sitemap me-2"></i>Reporting relationships</a>
+    </div>
   </header>
 
   <section class="card org-panel mb-4">

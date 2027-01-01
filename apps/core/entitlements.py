@@ -3,7 +3,6 @@ from dataclasses import dataclass
 
 from django.utils import timezone
 
-from apps.accounts.models import UserStoreAssignment
 from apps.stores.models import POSTerminal, Store, Warehouse
 from .models import BusinessSubscription, RegisteredModule
 from .module_manifests import PLUGINS
@@ -87,11 +86,18 @@ def module_status(*, business_id, key, branch_id=None, operator_id=None, snapsho
         missing.append("warehouse")
     elif "default_warehouse" in setup and not warehouses.filter(is_default=True).exists():
         missing.append("default_warehouse")
-    if "primary_branch" in setup and not UserStoreAssignment.objects.filter(
-        user_id=operator_id, user__is_active=True, user__store_id=branch_id,
-        store_id=branch_id, is_active=True,
-    ).exists():
-        missing.append("primary_branch")
+    if "primary_branch" in setup:
+        from .store_pos import ready
+        if ready():
+            from apps.accounts.models import User
+            from apps.stores.business_workspace import branches
+            operator = User.objects.filter(pk=operator_id, is_active=True).first()
+            if not operator or not branches(operator, business_id).filter(pk=branch_id).exists():
+                missing.append("branch_access")
+        else:
+            from apps.stores.owner_branch import primary_for_business
+            if primary_for_business(operator_id, business_id) != branch_id:
+                missing.append("primary_branch")
     if "terminal" in setup and not POSTerminal.objects.filter(store_id=branch_id, is_active=True).exists():
         missing.append("terminal")
     return ModuleStatus(True, "setup" if missing else "ready", tuple(missing))

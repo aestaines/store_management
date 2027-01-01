@@ -1209,6 +1209,9 @@ def barcode_delete(request, pk):
 @access_required(VIEW)
 def variant_label(request, pk):
     variant = get_object_or_404(_variants(request).select_related("product"), pk=pk)
+    if variant.scale_plu:
+        from .scales import label
+        return label(request, variant, reverse("catalog:product_detail", args=[variant.product_id]))
     code = variant.primary_barcode
     try:
         copies = max(1, min(60, int(request.GET.get("copies", 12))))

@@ -10,7 +10,7 @@ from .setup_scope import regulatory_entities
 
 Action = audit.Action
 AUDIT_FIELDS = (
-    "business_entity", "scope", "store", "terminal", "approval_type",
+    "prepared_by", "business_entity", "scope", "store", "terminal", "approval_type",
     "reference_number", "issued_on", "valid_from", "valid_until",
     "document_reference", "status", "is_active", "verified_at",
     "verified_by", "verification_notes",
@@ -52,7 +52,7 @@ def create_regulatory_approval(*, user, data, request=None):
     unknown = set(data) - EDITABLE_FIELDS
     if unknown:
         raise ValidationError(f"Unsupported approval fields: {', '.join(sorted(unknown))}.")
-    approval = RegulatoryApproval(**data)
+    approval = RegulatoryApproval(prepared_by=user, **data)
     _check_business(user, approval)
     approval.full_clean()
     approval.save()
@@ -86,6 +86,7 @@ def update_regulatory_approval(*, approval_id, user, changes, request=None):
     if not user.is_superuser and current.business_entity_id != approval.business_entity_id:
         raise PermissionDenied
     if identity_changed:
+        approval.prepared_by = user
         approval.status = RegulatoryApproval.Status.PENDING
         approval.is_active = False
         approval.verified_at = None
@@ -119,6 +120,10 @@ def verify_regulatory_approval(*, approval_id, user, notes="", request=None):
     BusinessEntity.objects.select_for_update().get(pk=current.business_entity_id)
     approval = RegulatoryApproval.objects.select_for_update().get(pk=approval_id)
     _check_business(user, approval)
+    return _verify_regulatory_approval(approval=approval, user=user, notes=notes, request=request)
+
+
+def _verify_regulatory_approval(*, approval, user, notes, request):
     old = audit.snapshot(approval, AUDIT_FIELDS)
     if approval.status not in {RegulatoryApproval.Status.DRAFT, RegulatoryApproval.Status.PENDING}:
         raise ValidationError("Only draft or pending approvals can be verified. Rejected or revoked records require a new approval.")
@@ -142,6 +147,12 @@ def reject_regulatory_approval(*, approval_id, user, notes, request=None):
     BusinessEntity.objects.select_for_update().get(pk=current.business_entity_id)
     approval = RegulatoryApproval.objects.select_for_update().get(pk=approval_id)
     _check_business(user, approval)
+    return _reject_regulatory_approval(approval=approval, user=user, notes=notes, request=request)
+
+
+def _reject_regulatory_approval(*, approval, user, notes, request):
+    if not notes.strip():
+        raise ValidationError("A reason is required.")
     old = audit.snapshot(approval, AUDIT_FIELDS)
     if approval.status not in {RegulatoryApproval.Status.DRAFT, RegulatoryApproval.Status.PENDING}:
         raise ValidationError("Only draft or pending approvals can be rejected. Use revocation for a verified approval.")
@@ -175,6 +186,13 @@ def revoke_regulatory_approval(*, approval_id, user, notes, request=None):
     )
     approval = RegulatoryApproval.objects.select_for_update().get(pk=approval_id)
     _check_business(user, approval)
+    return _revoke_regulatory_approval(approval=approval, user=user, notes=notes, request=request, linked_series=linked_series)
+
+
+def _revoke_regulatory_approval(*, approval, user, notes, request, linked_series):
+    from apps.sales.models import InvoiceSeries
+    if not notes.strip():
+        raise ValidationError("A reason is required.")
     old = audit.snapshot(approval, AUDIT_FIELDS)
     if approval.status != RegulatoryApproval.Status.VERIFIED:
         raise ValidationError("Only a verified approval can be revoked.")
@@ -218,6 +236,11 @@ def set_regulatory_approval_active(*, approval_id, user, active, request=None):
         )
     approval = RegulatoryApproval.objects.select_for_update().get(pk=approval_id)
     _check_business(user, approval)
+    return _set_regulatory_approval_active(approval=approval, user=user, active=active, request=request, linked_series=linked_series)
+
+
+def _set_regulatory_approval_active(*, approval, user, active, request, linked_series):
+    from apps.sales.models import InvoiceSeries
     old = audit.snapshot(approval, AUDIT_FIELDS)
     if active:
         if approval.status != RegulatoryApproval.Status.VERIFIED:

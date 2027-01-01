@@ -1,0 +1,259 @@
+{% extends "base.html" %}
+{% block title %}Weighing Station{% endblock %}
+{% block heading %}Weighing Station{% endblock %}
+{% block page_styles %}
+<style>
+.ws {display:grid;grid-template-columns:minmax(0,1fr) minmax(19rem,23rem);gap:1rem;align-items:start}
+.ws-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(9rem,100%),1fr));gap:.75rem}
+.ws-product {padding:.6rem;text-decoration:none;color:inherit;overflow-wrap:anywhere}
+.ws-product:hover,.ws-product[aria-current] {border-color:var(--bs-primary);box-shadow:0 0 0 2px var(--bs-primary)}
+.ws-photo {height:6rem;display:grid;place-items:center;background:var(--bs-tertiary-bg);border-radius:.6rem;margin-bottom:.6rem}
+.ws-photo img {width:100%;height:6rem;object-fit:cover;border-radius:inherit}
+.ws-pad {display:grid;grid-template-columns:repeat(3,1fr);gap:.45rem}
+.ws-pad button {min-height:46px;font-size:1.2rem}
+.ws-ticket {background:white;color:black;text-align:center;width:48mm;margin:1rem auto;overflow-wrap:anywhere;font:13px/1.4 Arial}
+.ws-ticket svg {display:block;width:100%;height:auto}
+@media(max-width:900px){.ws {grid-template-columns:1fr}.ws-active aside{grid-row:1}}
+{% if ticket %}
+@page {margin:0}
+@media print {
+ body > :not(#onlyLabel){display:none!important}
+ body,html {margin:0!important;padding:0!important;background:white!important}
+ .ws-ticket {margin:0 auto;break-inside:avoid}.ws-ticket + .ws-ticket {break-before:page}
+ #onlyLabel {display:block!important;margin:0 auto;padding:2mm 0}
+}
+{% endif %}
+</style>
+{% endblock %}
+{% block content %}
+{% url 'catalog:weighing' as station %}
+<div class="d-flex flex-wrap justify-content-between gap-2 mb-3"><strong>{{ branch.name }} · {{ location.name }}</strong><a href="#history">Weighing history ↓</a></div>
+{% if error %}<div role="alert" class="alert alert-danger">{{ error }}</div>{% endif %}
+<nav class="nav nav-pills gap-2 mb-3" aria-label="Weighing modes">
+  <a class="nav-link {% if mode == 'order' %}active{% endif %}" href="?mode=order">Weigh to order</a>
+  <a class="nav-link {% if mode == 'shelf' %}active{% endif %}" href="?mode=shelf">Prepacking</a>
+  <a class="nav-link {% if mode == 'monitor' %}active{% endif %}" href="?mode=monitor">Package monitoring</a>
+</nav>
+{% if overdue %}<div role="alert" class="alert alert-warning"><a class="alert-link" href="?mode=monitor&amp;status=expired">{{ overdue }} overdue or expired</a> · Inspect these packages before releasing stock.</div>{% endif %}
+{% if mode == 'monitor' %}
+<section class="card card-body mb-3">
+  <h2 class="h5">End-of-shift check · {{ location }}</h2>
+  <p>Review open orders, older labels and expired packs. Keep valid shelf packs reserved overnight.</p>
+  <div class="d-flex gap-2 flex-wrap">
+    <a class="btn btn-primary" href="?mode=monitor&amp;status=closing">Review at close · {{ closing_count }}</a>
+    <a class="btn btn-outline-secondary" href="?mode=monitor&amp;status=shelf">Available on shelf · {{ valid_shelf }}</a>
+  </div>
+  {% if discrepancies %}
+    <div class="alert alert-warning mt-3">Packed balances differ from open label reservations. Recheck the lot and its movements before adjusting stock.</div>
+    <div class="table-responsive"><table class="table">
+      <thead><tr><th>SKU</th><th>Batch</th><th>Labels</th><th>Packed stock</th></tr></thead>
+      <tbody>{% for sku,lot,labels,stock,unit in discrepancies %}
+        <tr><td>{{ sku }}</td><td>{{ lot }}</td><td>{{ labels }} {{ unit }}</td><td>{{ stock }} {{ unit }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+  {% else %}<small class="mt-2">Open reservations match packed stock. Check physical quantities separately.</small>{% endif %}
+</section>
+<div class="d-flex flex-wrap gap-3 mb-3">
+  <a href="?mode=monitor&amp;status=pending" class="btn btn-outline-primary">Orders to reconcile · {{ pending }}</a>
+  <a href="?mode=monitor&amp;status=issued" class="btn btn-outline-secondary">All outstanding</a>
+  <a href="?mode=monitor&amp;status=expired" class="btn btn-outline-danger">Overdue · {{ overdue }}</a>
+</div>
+{% endif %}
+{% if mode != 'monitor' or ticket %}
+<div class="ws {% if item or ticket %}ws-active{% endif %}">
+<section>
+  <form class="d-flex gap-2 mb-3 flex-wrap" method="get">
+    <input type="hidden" name="mode" value="{{ mode }}"><input name="q" class="form-control w-auto flex-grow-1" style="min-width:0" aria-label="Find product" placeholder="Product, SKU or PLU" value="{{ q }}">
+    <select name="category" aria-label="Category" class="form-select w-auto" style="max-width:100%">
+      <option value="">All categories</option>
+      {% for id,name in categories %}<option value="{{ id }}" {% if category == id|stringformat:'s' %}selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-primary">Search</button><a class="btn btn-outline-secondary" href="?mode={{ mode }}">Reset</a>
+  </form>
+  <div class="ws-grid">
+    {% for v in cards %}
+    <a class="card ws-product" {% if v.pk == item.pk %}aria-current="true"{% endif %} href="?mode={{ mode }}&amp;item={{ v.pk }}&amp;q={{ q|urlencode }}&amp;category={{ category|urlencode }}&amp;p={{ cards.number }}">
+      <div class="ws-photo">
+        {% if v.image %}
+          <img src="{{ v.image.url }}" alt="" loading="lazy">
+        {% elif v.product.image %}
+          <img src="{{ v.product.image.url }}" alt="" loading="lazy">
+        {% else %}
+          <i class="fa-solid fa-weight-scale fs-2 text-secondary"></i>
+        {% endif %}
+      </div>
+      <small class="text-body-secondary">{{ v.sku }}</small><strong>{{ v.display_name }}</strong>
+      <span class="mt-auto pt-2">{{ branch.currency_symbol }}{{ v.selling_price }} / kg</span>
+    </a>
+    {% empty %}<p style="grid-column:1/-1">No matching products. Check the Weight selling mode, retail price and branch inventory.</p>{% endfor %}
+  </div>
+  <div class="d-flex gap-3 mt-3">
+    {% if cards.has_previous %}<a href="?mode={{ mode }}&amp;q={{ q|urlencode }}&amp;category={{ category|urlencode }}&amp;p={{ cards.previous_page_number }}">← Previous</a>{% endif %}
+    {% if cards.has_next %}<a href="?mode={{ mode }}&amp;q={{ q|urlencode }}&amp;category={{ category|urlencode }}&amp;p={{ cards.next_page_number }}">Next products →</a>{% endif %}
+  </div>
+</section>
+<aside class="card p-3">
+{% if ticket %}
+  <h2 class="h5">Package ready</h2>
+  <div id="label">
+  {% for ticket in labels %}<div class="ws-ticket">
+    <strong>{{ branch.name }}</strong><br><b>{{ ticket.name }}</b><br>
+    {{ ticket.kg|floatformat:"3u" }} kg × {{ ticket.rate|floatformat:"2u" }} / kg<br>
+    <strong style="font-size:18px">{{ branch.currency_symbol }}{{ ticket.amount|floatformat:"2u" }}</strong><br>
+    {% if ticket.batch %}Batch {{ ticket.batch.batch_number }}<br>{% endif %}
+    {% if ticket.expiry %}Expiry {{ ticket.expiry|date:"Y-m-d" }}<br>{% endif %}
+    Packed {{ ticket.created_at|date:"M j Y" }}<br>
+    {% if ticket.deadline %}Valid until {{ ticket.deadline|date:"M j H:i" }}<br>{% endif %}
+    {% if ticket.current_price %}Estimate · current price at checkout<br>{% endif %}
+    {{ ticket.svg|safe }}
+  </div>{% endfor %}
+  </div>
+  <button class="btn btn-primary btn-lg" id="printPack">Print label{% if labels|length > 1 %}s · {{ labels|length }}{% endif %}</button>
+  <a class="btn btn-outline-secondary mt-2" href="?mode={% if ticket.mode == "shelf" %}shelf{% else %}order{% endif %}&amp;item={{ ticket.variant_id }}">Next package</a>
+  <a class="mt-2 text-center" href="?mode={{ mode }}">Choose another product</a>
+  <small class="mt-2">Use one sticker per package. Reprinting keeps the same number.</small>
+{% elif item %}
+  <h2 class="h5">{{ item.display_name }}</h2>
+  <p>{{ branch.currency_symbol }}{{ item.selling_price }} per kg</p>
+  <div class="bg-body-tertiary rounded p-2 mb-2 small">Physical {{ physical }} · In packages {{ sealed }}<br><strong>Available loose {{ bulk }} {{ item.product.base_unit.abbreviation }}</strong></div>
+  {% if lots %}
+  <form method="post" id="weigh">
+    {% csrf_token %}
+    <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
+    <input type="hidden" name="rate" value="{{ item.selling_price|floatformat:'2u' }}">
+    <label for="lot">Batch · expiry · loose before holds</label>
+    <select class="form-select mb-3" name="level" id="lot" required>
+      {% if lots|length > 1 %}<option value="">Choose a batch</option>{% endif %}
+      {% for row in lots %}<option value="{{ row.pk }}">{{ row.batch|default:"No batch" }} · {{ row.batch.expiry_date|date:"Y-m-d"|default:"—" }} · {{ row.loose }} {{ item.product.base_unit.abbreviation }}</option>{% endfor %}
+    </select>
+    <div class="row g-2">
+      <label class="col-7">Gross (kg)<input class="form-control form-control-lg" name="gross" inputmode="decimal" maxlength="9" required placeholder="2.350"></label>
+      <label class="col-5">Tare (g)<input class="form-control form-control-lg" name="tare" inputmode="numeric" maxlength="8" placeholder="0"></label>
+    </div>
+    {% if mode == "shelf" %}<label class="d-block mt-2">Number of identical packs<input class="form-control" name="count" type="number" min="1" max="200" value="1" required></label>
+    <output id="runTotal" class="small"></output>{% else %}<p class="small mt-1">Order label valid for {{ item.order_minutes|default:120 }} minutes or until product expiry.</p>{% endif %}
+    <details><summary>Expiry and packaging cost</summary>
+      <label>Earlier expiry (optional)<input class="form-control" type="date" name="expiry"></label>
+      <label>Packaging cost per pack<input class="form-control" name="cost" inputmode="decimal" placeholder="0.00"></label>
+    </details>
+    <div class="d-flex justify-content-between gap-1 p-3 my-3 bg-body-tertiary rounded fw-bold fs-5"><output id="net">0.000 kg</output><output id="price">—</output></div>
+    <div class="ws-pad">{% for key in "789456123.0⌫" %}<button type="button" class="btn btn-outline-secondary" data-digit="{{ key }}">{{ key }}</button>{% endfor %}</div>
+    <button class="btn btn-primary w-100 mt-3 btn-lg">{% if mode == "shelf" %}Create shelf labels{% else %}Create label{% endif %}</button>
+    <small class="d-block mt-2">Use zero tare if the scale already shows net weight. Creating labels reserves loose stock.</small>
+  </form>
+  {% else %}<p>No eligible stock. Check quantity, batch, quarantine and expiry.</p>{% endif %}
+  <a class="mt-2" href="?mode={{ mode }}">Choose another product</a>
+{% else %}
+  <h2 class="h5">Weigh a package</h2>
+  <p class="mb-0 text-body-secondary">Select a product, choose the lot and enter the reading from the scale.</p>
+{% endif %}
+</aside>
+</div>
+{% endif %}
+<section class="card p-3 mt-4" id="history">
+<h2 class="h5">Package history · {{ history.paginator.count }}</h2>
+<form method="get" class="d-flex flex-wrap gap-2 mb-3">
+  <input type="hidden" name="mode" value="monitor">
+  <input name="find" class="form-control w-auto flex-grow-1" value="{{ find }}" placeholder="Scan barcode, product, SKU or batch" aria-label="Package search">
+  <select class="form-select w-auto" name="status" aria-label="Status">
+    <option value="">All statuses</option>
+    {% for value,name in choices.items %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+  <button class="btn btn-primary">Find packages</button><a class="btn btn-outline-secondary" href="?mode=monitor">Reset</a>
+</form>
+<div class="table-responsive"><table class="table align-middle">
+<thead><tr><th>Packed by</th><th>Product · barcode</th><th>Batch · validity</th><th>Net · tare</th><th>Price at packing</th><th>Status</th><th>Actions</th></tr></thead>
+<tbody>{% for pack in history %}<tr>
+<td>{{ pack.operator.get_username }}<br><small>{{ pack.created_at|date:"M j Y, H:i" }}</small></td>
+<td>{{ pack.name }}<br><small>{{ pack.code }}</small><br>{% if pack.mode == 'shelf' %}Prepacked{% elif pack.mode == 'legacy' %}Legacy · unreserved{% else %}Customer order{% endif %}</td>
+<td>{{ pack.batch|default:"—" }}{% if pack.expiry %}<br>Expiry {{ pack.expiry|date:"M j Y" }}{% endif %}{% if pack.deadline %}<br>Due {{ pack.deadline|date:"M j, H:i" }}{% endif %}</td>
+<td>{{ pack.kg }} kg<br><small>{{ pack.tare_g }} g tare</small></td>
+<td>{{ branch.currency_symbol }}{{ pack.amount }}{% if pack.current_price %}<br>Reprice at POS{% endif %}{% if pack.packaging_cost %}<br>Packaging {{ pack.packaging_cost }}{% endif %}</td>
+<td>{% if pack.sale_item_id %}<span class="badge text-bg-success">Sold</span><br>{{ pack.sale_item.sale.number }} · {{ pack.sale_item.sale.cashier.get_username }}
+{% elif pack.disposition %}<span class="badge text-bg-secondary">{% if pack.disposition == 'written_off' %}Written off{% else %}{{ pack.disposition|capfirst }}{% endif %}</span><br><small>{{ pack.closed_by.get_username }} · {{ pack.closed_at|date:"M j Y, H:i" }}<br>{{ pack.reason }}{% if pack.replacement_id %}<br>New code {{ pack.replacement.code }}{% endif %}</small>
+{% elif pack.status == 'expired' %}<span class="badge text-bg-danger">Expired · inspect</span>
+{% elif pack.mode == 'shelf' %}<span class="badge text-bg-success">On shelf</span>
+{% else %}<span class="badge text-bg-warning">Issued</span>{% endif %}</td>
+<td>{% if not pack.sale_item_id and not pack.disposition %}
+{% if pack.status != "expired" %}<a class="btn btn-outline-secondary" href="?mode=monitor&amp;ticket={{ pack.code }}" title="Reprint label" aria-label="Reprint {{ pack.code }}"><i class="fa-solid fa-print"></i></a>{% endif %}
+<button type="button" class="btn btn-outline-primary" data-reconcile="{{ pack.code }}" data-mode="{{ pack.mode }}" data-locked="{% if pack.variant.prevent_repack %}1{% endif %}" title="Reconcile package" aria-label="Reconcile {{ pack.code }}"><i class="fa-solid fa-box-open"></i></button>
+{% endif %}</td>
+</tr>{% empty %}<tr><td colspan="7">No matching packages.</td></tr>{% endfor %}</tbody></table></div>
+<div class="d-flex gap-3">{% if history.has_previous %}<a href="?mode=monitor&amp;status={{ status|urlencode }}&amp;find={{ find|urlencode }}&amp;h={{ history.previous_page_number }}">Newer</a>{% endif %}{% if history.has_next %}<a href="?mode=monitor&amp;status={{ status|urlencode }}&amp;find={{ find|urlencode }}&amp;h={{ history.next_page_number }}">Older</a>{% endif %}</div>
+</section>
+<dialog id="reconcile" class="rounded-4 shadow border bg-body text-body p-4" style="width:min(26rem,95vw)">
+<form action="?mode=monitor" method="post">
+{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ workspace_revision }}"><input type="hidden" name="code">
+<h2 class="h5">Reconcile <span id="packNumber"></span></h2>
+<p>Inspect the goods and remove the old sticker. Closing the package invalidates its barcode.</p>
+<label class="d-block">Action<select name="action" class="form-select mb-2" required>
+<option value="">Choose an action</option>
+<option value="returned">Return inspected stock to counter</option>
+<option value="unpacked">Unpack into bulk stock</option>
+<option value="voided">Void incorrect label and release stock</option>
+<option value="reweighed">Reweigh and replace label</option>
+{% if can_write %}<option value="damaged">Write off damaged stock</option><option value="written_off">Write off expired stock</option>{% endif %}
+</select></label>
+<div hidden id="newWeight"><label>New gross kg<input class="form-control" name="gross" inputmode="decimal"></label><label>Tare g<input class="form-control" name="tare" inputmode="numeric"></label></div>
+<label class="d-block">Reason<input name="reason" class="form-control" required maxlength="255"></label>
+<small>Write-offs deduct physical stock and require direct inventory adjustment access.</small>
+<div class="d-flex gap-2 mt-3"><button type="button" class="btn btn-secondary" id="cancelPack">Cancel</button><button class="btn btn-primary">Confirm action</button></div>
+</form></dialog>
+{% endblock %}
+{% block extra_js %}
+<script>
+(() => {
+  const dialog = document.querySelector('#reconcile');
+  const actions = dialog.querySelector('select');
+  document.querySelector('#cancelPack').onclick = () => dialog.close();
+  actions.onchange = () => document.querySelector('#newWeight').hidden = actions.value !== 'reweighed';
+  document.querySelectorAll('[data-reconcile]').forEach(button => button.onclick = () => {
+    dialog.querySelector('form').reset();
+    dialog.querySelector('[name=code]').value = button.dataset.reconcile;
+    document.querySelector('#packNumber').textContent = button.dataset.reconcile;
+    const shelf = button.dataset.mode === 'shelf';
+    actions.querySelector('[value=returned]').disabled = shelf;
+    actions.querySelector('[value=unpacked]').disabled = !shelf;
+    actions.querySelector('[value=reweighed]').disabled = !!button.dataset.locked || button.dataset.mode === 'legacy';
+    actions.onchange();
+    dialog.showModal();
+  });
+  const print = document.querySelector('#printPack');
+  if (print) {
+    const copy = document.querySelector('#label').cloneNode(true);
+    copy.id = 'onlyLabel';
+    copy.style.display = 'none';
+    document.body.append(copy);
+    print.onclick = () => window.print();
+  }
+  const form = document.querySelector('#weigh');
+  if (!form) return;
+  const {gross, tare, rate} = form.elements;
+  let field = gross;
+  const update = () => {
+    const grams = Math.round(Number(gross.value)*1000) - Number(tare.value);
+    const valid = /^\d{1,5}(?:\.\d{1,3})?$/.test(gross.value) && /^\d{0,8}$/.test(tare.value) && grams > 0;
+    document.querySelector('#net').textContent = valid ? (grams/1000).toFixed(3)+' kg' : '— kg';
+    if (form.elements.count) document.querySelector('#runTotal').textContent = valid ?
+      (grams * Number(form.elements.count.value)/1000).toFixed(3)+' kg required' : '';
+    const cents = valid ? (BigInt(rate.value.replace('.',''))*BigInt(grams)+500n)/1000n : 0n;
+    document.querySelector('#price').textContent = valid ? '{{ branch.currency_symbol|escapejs }}'+(cents/100n)+'.'+String(cents%100n).padStart(2,'0') : '—';
+  };
+  if (form.elements.count) form.elements.count.oninput = update;
+  for (const input of [gross,tare]) {
+    input.onfocus = () => field = input;
+    input.oninput = update;
+  }
+  form.querySelectorAll('[data-digit]').forEach(button => {
+    button.onmousedown = e => e.preventDefault();
+    button.onclick = () => {
+      const key = button.dataset.digit;
+      if (key === '.' && (field === tare || field.value.includes('.'))) return;
+      if (key === '⌫') field.value = field.value.slice(0,-1);
+      else if (field.value.length < field.maxLength) field.value += key;
+      update();
+    };
+  });
+})();
+</script>
+{% endblock %}

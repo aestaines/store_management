@@ -4,7 +4,7 @@
   {% if planning or form %}
     <a href="{% url 'organization:position_personnel' entity.pk position.pk %}">{{ position.title }}</a>
     <i class="fa-solid fa-chevron-right"></i>
-    <span aria-current="page">{% if planning %}Position permissions{% elif token %}Review assignments{% else %}Assign personnel{% endif %}</span>
+    <span aria-current="page">{% if planning %}Legacy access{% elif token %}Review assignments{% else %}Assign personnel{% endif %}</span>
   {% else %}<span aria-current="page">{{ position.title }}</span>{% endif %}
 </nav>
 <header class="org-banner">
@@ -17,7 +17,7 @@
     </div>
   </div>
   {% if planning %}
-    <span class="org-meta"><i class="fa-solid fa-user-shield"></i> Position permissions</span>
+    <span class="org-meta"><i class="fa-solid fa-user-shield"></i> Legacy access</span>
   {% elif token %}
     <div><div class="org-eyebrow">Organization unit</div>{{ unit.name|default:"No unit assigned" }}</div>
   {% elif form %}

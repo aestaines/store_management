@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Website listing{% endblock %}
-{% block heading %}{% if editing %}Edit{% else %}Add{% endif %} application{% endblock %}
+{% block heading %}{% if editing %}Edit{% else %}Add{% endif %} website listing{% endblock %}
 {% block content %}
-<a href="{% url 'core:applications' %}" class="d-inline-block mb-3">← Application directory</a>
+<a href="{% url 'core:applications' %}" class="d-inline-block mb-3">← Website listings</a>
 <section class="card org-panel"><div class="org-heading"><div><h2>Website listing</h2>
 <p>Publish only reviewed descriptions. Release stage controls the request button. Plan access is managed separately.</p></div></div>
 <form method="post" class="p-4">{% csrf_token %}

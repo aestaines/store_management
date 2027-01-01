@@ -28,7 +28,6 @@ class ReportScopeTests(RoleTestCase):
             UserStoreAssignment.objects.create(user=self.accountant, store=store)
         self.item = make_product("Local", business_entity=self.a)
         self.foreign = make_product("Outside", business_entity=self.b)
-        category = ExpenseCategory.objects.create(name="Rent")
         for wh, variant, amount in ((self.floor, self.item, 10), (self.back, self.item, 20),
                                     (self.other, self.foreign, 80)):
             stock_in(variant, wh, amount)
@@ -39,6 +38,7 @@ class ReportScopeTests(RoleTestCase):
             Payment.objects.create(sale=sale, method="cash", amount=amount)
             SaleReturn.objects.create(sale=sale, reason="Returned", refund_amount=amount // 10,
                                       refund_net=amount // 10)
+            category, _ = ExpenseCategory.objects.get_or_create(business_entity=wh.store.business_entity, name="Rent")
             Expense.objects.create(store=wh.store, category=category, amount=amount // 5)
         self.client.force_login(self.accountant)
 

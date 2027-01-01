@@ -36,7 +36,18 @@ class PlannerTests(TestCase):
 
     def test_create_reuse_and_remove_without_live_grants(self):
         overview = reverse("organization:overview", args=[self.business.pk])
-        self.assertContains(self.client.get(overview, {"tab": "positions"}), self.url)
+        pages = reverse("organization:position_pages", args=[self.business.pk, self.position.pk])
+        actions = reverse("organization:position_capabilities", args=[self.business.pk, self.position.pk])
+        response = self.client.get(overview, {"tab": "positions"})
+        self.assertContains(response, f'href="{pages}"', count=1)
+        self.assertContains(response, "Position permissions")
+        self.assertNotContains(response, f'href="{self.url}"')
+
+        # Legacy planning remains reachable through the unified permission editor.
+        response = self.client.get(pages)
+        self.assertContains(response, f'href="{actions}"')
+        self.assertContains(response, f'href="{self.url}"')
+        self.assertContains(response, "Legacy access (older modules)")
         data = self.create_data()
         self.assertRedirects(self.client.post(self.url, data), self.url)
         role = self.position.recommended_roles.get()

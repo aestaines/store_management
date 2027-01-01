@@ -19,8 +19,8 @@
 <div class="row g-0">
 <aside class="col-md-3 p-3 bg-body-tertiary {% if room %}d-none d-md-block{% endif %}">
   {% if business %}
-    <strong>{{ business.registered_name }}</strong>
-    <a class="small d-block mb-3" href="{% url 'core:communications' %}">Switch business</a>
+    <strong class="d-block mb-2">{{ business }} ({{ business.code }})</strong>
+    {% if not fixed_mailbox %}<a class="small d-block mb-3" href="{% url 'core:communications' %}">Switch business</a>{% endif %}
   {% else %}<h2 class="h6">Platform announcements</h2>{% endif %}
   {% if enabled or not business %}<a class="btn btn-primary w-100 mb-3" href="{% url 'core:messages' scope 'compose' %}"><i class="fa-solid fa-pen me-2"></i>Compose</a>{% endif %}
   <nav class="nav nav-pills flex-md-column gap-1" aria-label="Mail folders">
@@ -61,7 +61,7 @@
 <a href="?page={{ page_obj.number }}">← {{ folder|title }}</a>
 <article class="border rounded mt-3 overflow-hidden text-break">
   <div class="p-3 {% if mail.style == 'notice' %}bg-primary text-white{% elif mail.style == 'letter' %}bg-primary-subtle{% else %}bg-body-tertiary{% endif %}">
-    <small>AESBizNiz · {% if mail.business_id %}{{ business.registered_name }}{% else %}Platform announcement{% endif %}</small>
+    <small>AESBizNiz · {% if mail.business_id %}{{ business }} ({{ business.code }}){% else %}Platform announcement{% endif %}</small>
     <h2 class="h4">{{ mail.subject }}</h2>
     <small>{{ mail.sender.display_name }} · {{ mail.sent_at }}</small>
     {% if not delivery %}<div class="small">To {% if business %}{% for recipient in mail.recipients.all %}{{ recipient.display_name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}{{ mail.audience }} · {{ mail.deliveries.count }} business inboxes{% endif %}</div>{% endif %}

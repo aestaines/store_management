@@ -6,6 +6,7 @@ Only registered resource/action combinations are displayed.
 from apps.core.models import ResourceCapability
 from apps.core.entitlements import module_status, subscription_snapshot
 from .models import JobPosition
+from .permission_presentation import describe_capability, module_title
 
 
 def build_capability_matrix(*, business_id, position_id):
@@ -38,8 +39,10 @@ def build_capability_matrix(*, business_id, position_id):
         row["actions"].append({
             "id": capability.pk, "code": capability.action.code,
             "name": capability.action.name, "selected": capability.pk in selected,
+            **describe_capability(capability),
         })
     return [
-        {"key": module["key"], "resources": list(module["resources"].values())}
+        {"key": module["key"], "label": module_title(module["key"]),
+         "resources": list(module["resources"].values())}
         for module in modules.values()
     ]

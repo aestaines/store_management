@@ -1,0 +1,5 @@
+{% load static %}
+<div id="drawerAlerts" data-url="{% url 'sales:drawer_alerts' %}?branch={{ selected }}" data-revision="{{ revision }}">
+  {% include "sales/_drawer_alert_rows.html" %}
+</div>
+<script defer src="{% static 'js/drawer-alerts.js' %}"></script>

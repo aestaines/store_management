@@ -7,15 +7,19 @@
   <title>{% block title %}Home{% endblock %} | {{ APP_NAME }}</title>
   <script src="{% static 'js/appearance.js' %}?v=3"></script>
   {% include "partials/_assets_css.html" %}
-  <link rel="stylesheet" href="{% static 'css/workspace.css' %}">
+  <link rel="stylesheet" href="{% static 'css/workspace.css' %}?v=branch2">
+  <link rel="stylesheet" href="{% static 'css/confirm.css' %}">
   {% block page_styles %}{% endblock %}
+  <link rel="stylesheet" href="{% static 'css/controls.css' %}?v=5">
+  <script src="{% static 'js/controls.js' %}?v=2" defer></script>
+  <script src="{% static 'js/choice-search.js' %}?v=2" defer></script>
 </head>
 <body>
 {% include "partials/_toasts.html" %}
 <div class="sidebar-overlay" id="sidebarOverlay"></div>
 
 <aside class="sidebar" id="sidebar">
-  <a class="brand" href="{% url 'dashboard:index' %}">
+  <a class="brand" href="{% if business_workspace_enabled %}{% url 'stores:business_workspace_home' %}{% else %}{% url 'dashboard:index' %}{% endif %}">
     <span class="brand-icon"><i class="fa-solid fa-store"></i></span>
     <span class="brand-text">AESBizNiz <small>ERP</small></span>
   </a>
@@ -34,29 +38,41 @@
 
 <div class="main" id="main">
   <header class="topbar">
-    <button class="btn btn-light btn-sm" id="sidebarToggle" type="button" aria-label="Toggle menu"><i class="fa-solid fa-bars"></i></button>
+    <button class="btn btn-light btn-sm" id="sidebarToggle" data-caption="Menu" type="button" aria-label="Toggle menu"><i class="fa-solid fa-bars"></i></button>
     {% include "partials/_workspace.html" %}
     {% block topbar_extra %}{% endblock %}
     {% include "partials/communication_shortcuts.html" with shortcuts=communication_shortcuts %}
-    {% if not restricted_workspace %}
-    <details class="workspace-pop">
-      <summary class="btn btn-light btn-sm position-relative" aria-label="Notifications ({{ unread_notifications }} unread)" title="Notifications">
-        <i class="fa-regular fa-bell"></i>{% if unread_notifications %}<span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">{{ unread_notifications }}</span>{% endif %}
+    {% if not restricted_workspace or strict_workspace_branch and branch_switch_revision %}
+    <details class="workspace-pop" id="notificationBell">
+      <summary class="btn btn-light btn-sm position-relative" aria-label="Notifications" title="Notifications" data-caption="Alerts">
+        <i class="fa-regular fa-bell"></i>
+        <span id="notificationCount" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" aria-live="polite"
+              {% if restricted_workspace or not unread_notifications %}hidden{% endif %}>{% if not restricted_workspace %}{{ unread_notifications }}{% endif %}</span>
       </summary>
       <div class="workspace-panel shadow">
-        <div class="p-3 border-bottom d-flex justify-content-between"><strong>Notifications</strong><a href="{% url 'core:notifications' %}">View all</a></div>
+        <div class="p-3 border-bottom d-flex justify-content-between"><strong>Notifications</strong>{% if not restricted_workspace %}<a href="{% url 'core:notifications' %}">Inbox</a>{% endif %}</div>
+        {% if strict_workspace_branch and branch_switch_revision %}
+        <section id="branchActions" data-url="{% url 'core:notifications' %}?actions=1&amp;revision={{ branch_switch_revision }}" class="border-bottom">
+          <p class="p-3 mb-0">Checking for required actions…</p>
+        </section>
+        <script defer src="{% static 'js/transaction-actions.js' %}"></script>
+        {% endif %}
+        {% if not restricted_workspace %}
         {% if user.is_superuser and pending_requests %}<a class="d-block p-3 border-bottom" href="{% url 'core:requests' %}?status=new">{{ pending_requests }} new registration request{{ pending_requests|pluralize }} →</a>{% endif %}
-        {% for note in notice_preview %}{% include "core/_notice.html" %}{% empty %}{% if not pending_requests %}<p class="p-3 mb-0 text-muted">No notifications yet.</p>{% endif %}{% endfor %}
+        {% for note in notice_preview %}{% include "core/_notice.html" %}{% empty %}{% if not pending_requests and not strict_workspace_branch %}<p class="p-3 mb-0 text-muted">No notifications yet.</p>{% endif %}{% endfor %}
+        {% endif %}
       </div>
     </details>
     {% endif %}
+    {% if not request.business_only_personnel %}
     <form id="appearanceToggle" action="{% url 'accounts:appearance' %}" method="post" data-no-loading>{% csrf_token %}
-      <button type="button" class="btn btn-light btn-sm" aria-label="Switch display mode" title="Switch display mode"><i class="fa-solid fa-moon" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-light btn-sm" data-caption="Theme" aria-label="Switch display mode" title="Switch display mode"><i class="fa-solid fa-moon" aria-hidden="true"></i></button>
       <span class="visually-hidden" role="status"></span>
     </form>
+    {% endif %}
     <div class="dropdown">
       <button class="btn btn-light d-flex align-items-center gap-2" aria-label="Account menu" data-bs-toggle="dropdown" type="button" aria-expanded="false">
-        {% load account_photos %}{% has_account_photo user as navbar_has_photo %}{% if navbar_has_photo %}<img src="{% url 'accounts:profile_photo' %}" width="32" height="32" class="rounded-circle object-fit-cover" alt="">{% else %}<i class="fa-solid fa-circle-user fa-lg text-secondary"></i>{% endif %}
+        {% load account_photos %}{% has_account_photo user as navbar_has_photo %}{% if navbar_has_photo and not request.business_only_personnel %}<img src="{% url 'accounts:profile_photo' %}" width="32" height="32" class="rounded-circle object-fit-cover" alt="">{% else %}<i class="fa-solid fa-circle-user fa-lg text-secondary"></i>{% endif %}
         <span class="text-start lh-sm d-none d-sm-block">
           <span class="d-block fw-semibold small">{{ user.display_name }}</span>
           <span class="d-block text-muted" style="font-size:.72rem">
@@ -75,6 +91,7 @@
         </span>
       </button>
       <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+        {% if not request.business_only_personnel %}
         <li><a class="dropdown-item" href="{% url 'accounts:profile' %}"><i class="fa-solid fa-user fa-fw me-2"></i>My profile</a></li>
         {% if restricted_workspace %}
         <li><a class="dropdown-item" href="{% url 'accounts:my_permissions' %}"><i class="fa-solid fa-user-shield fa-fw me-2"></i>My access</a></li>
@@ -83,6 +100,7 @@
         <li><a class="dropdown-item" href="{% url 'accounts:password_change' %}"><i class="fa-solid fa-key fa-fw me-2"></i>Change password</a></li>
         <li><a class="dropdown-item" href="{% url 'accounts:sessions' %}"><i class="fa-solid fa-laptop fa-fw me-2"></i>My sessions</a></li>
         <li><hr class="dropdown-divider"></li>
+        {% endif %}
         <li><form method="post" action="{% url 'accounts:logout' %}" data-no-loading>{% csrf_token %}
           <button class="dropdown-item text-danger"><i class="fa-solid fa-right-from-bracket fa-fw me-2"></i>Log out</button></form></li>
       </ul>
@@ -109,8 +127,9 @@
 </div>
 
 {% include "partials/_confirm_modal.html" %}
+<script src="{% static 'js/confirm.js' %}"></script>
 {% include "partials/_assets_js.html" %}
-<script src="{% static 'js/workspace.js' %}"></script>
+<script src="{% static 'js/workspace.js' %}?v=branch2"></script>
 {% block extra_js %}{% endblock %}
 </body>
 </html>

@@ -35,9 +35,17 @@ class PositionCapabilityTests(TestCase):
 
     @patch("apps.organization.capability_assignments.subscription_snapshot")
     @patch("apps.organization.capability_assignments.module_status", return_value=ModuleStatus(True, "ready"))
-    def test_owner_and_admin_replace_and_revoke(self, status, snapshot):
+    def test_owner_replaces_and_admin_is_denied(self, status, snapshot):
         self.replace(self.owner, [self.cap.pk, self.edit.pk])
-        self.replace(self.admin, [self.cap.pk])
+        with self.assertRaises(PermissionDenied):
+            self.replace(self.admin, [self.cap.pk])
+        self.assertEqual(
+            set(self.position.capability_grants.filter(
+                is_active=True
+            ).values_list("capability_id", flat=True)),
+            {self.cap.pk, self.edit.pk},
+        )
+        self.replace(self.owner, [self.cap.pk])
         self.assertEqual(list(self.position.capability_grants.filter(is_active=True).values_list("capability_id", flat=True)), [self.cap.pk])
         self.replace(self.owner, [])
         self.assertFalse(self.position.capability_grants.filter(is_active=True).exists())

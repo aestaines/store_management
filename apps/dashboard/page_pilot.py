@@ -1,4 +1,4 @@
-"""Unwired tenant dashboard pilot; production index remains unchanged."""
+"""Reviewed branch dashboard with a minimal fallback outside Store Management."""
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import render
 from django.views.decorators.cache import never_cache
@@ -19,6 +19,16 @@ def index(request):
     branch = current(request)
     if branch is None:
         raise PermissionDenied
+    from apps.stores.business_workspace_entry import applies_to
+    if getattr(request, "user", None) and applies_to(request.user):
+        from apps.stores.business_workspace_session import current_workspace
+        from .operations import branch_overview
+        scope = current_workspace(request.user, request.session)
+        if scope and scope.branch_id:
+            return render(request, "dashboard/page_pilot.html", {
+                "branch_name": branch.name, "branch_code": branch.code,
+                **branch_overview(request, scope, branch),
+            })
     return render(request, "dashboard/page_pilot.html", {
         "branch_name": branch.name,
         "branch_code": branch.code,

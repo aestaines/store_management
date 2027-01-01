@@ -1,0 +1,63 @@
+{% load static %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Order here · {{ store.name|default:"AESBizNiz" }}</title>
+<link rel="stylesheet" href="{% static 'css/kiosk.css' %}?v=5">
+{% if pair or paused %}<meta http-equiv="refresh" content="8">{% endif %}</head>
+<body>
+{% if paused %}
+<main class="center"><div><h1>Ordering paused</h1><p>Please order at the counter.</p></div></main>
+{% elif pair %}
+<main class="center"><div><small>AESBizNiz · SELF ORDER</small><h1>Connect this kiosk</h1>
+<p>On the cashier POS, open Kiosk → Pair a kiosk → Pair device and enter this code.</p><strong class="code">{{ pair }}</strong>
+<p>Kiosk {{ device_id }} · Keep this screen open. The code changes after five minutes.</p></div></main>
+{% else %}
+<header><div><strong id="branch">{{ store.name }}</strong><br><small>Kiosk {{ device_id }} <span id="deviceName"></span></small></div><button id="reset">Start over</button></header>
+<main id="shop" data-key="{{ key }}" data-currency="{{ store.currency_symbol }}">
+<div id="rail">
+  <div id="picker">
+    <div class="pair"><h2>Categories</h2><button id="closeCategories">Close</button></div>
+    <input id="categorySearch" type="search" placeholder="Find a category" aria-label="Search categories" autocomplete="off">
+    <nav id="categories" aria-label="Categories"></nav>
+    <p id="noCategories" hidden>No matching categories.</p>
+  </div>
+</div>
+<section id="browse">
+  <small>SELF ORDER · PAY AT THE COUNTER</small>
+  <h1>What would you like?</h1>
+  <div id="filters">
+    <button id="openCategories" aria-haspopup="dialog">Categories ▾</button>
+    <input type="search" id="itemSearch" aria-label="Search menu" placeholder="Search menu" autocomplete="off">
+  </div>
+  <div class="pair"><h2 id="categoryName">All items</h2><span id="itemCount"></span></div>
+  <div id="tiles"></div>
+  <button class="primary" id="cartJump">Review order</button>
+</section>
+<aside>
+  <div class="pair"><h2 id="cartTitle" tabindex="-1">Your order</h2><button id="edit" hidden>← Edit order</button></div>
+  <div id="modes"><button data-mode="here">Dine-in</button><button data-mode="away">Takeout</button></div>
+  <div id="lines"></div>
+  <div id="summary">
+    <div id="total" class="pair"></div>
+    <p id="paymentNote">Final prices and availability are confirmed at the counter.</p>
+    <p id="stockNotice" role="status"></p>
+    {% csrf_token %}
+    <button id="review" class="primary">Review order</button>
+    <button id="send" class="primary" hidden>Proceed to payment</button>
+    <p id="error" role="alert"></p>
+  </div>
+</aside>
+</main>
+<dialog id="categoryDialog" aria-label="Choose a category"></dialog>
+<dialog id="options"><form id="choices"><h2></h2><div></div><footer><button type="button" id="cancel">Cancel</button><button class="primary">Add to order</button></footer></form></dialog>
+<main class="center" hidden id="success"><div><small>ORDER SENT · PAYMENT DUE</small><h1>Show this number to the cashier</h1>
+<strong class="code" id="reference"></strong><div id="orderQr"></div><p>Pay at the counter to start preparation. Your order number is valid for two hours.</p>
+<p id="reservation" role="status"></p>
+<p id="printStatus" role="status"></p>
+<p id="resetCountdown" role="timer"></p>
+<button hidden id="printSlip">Print order slip</button>
+<button class="primary" id="next">Next customer</button></div></main>
+<section id="paper" aria-hidden="true"></section>
+<p id="testStatus" role="status" hidden></p>
+{{ preferences|json_script:"device-settings" }}
+{{ menu|json_script:"menu-data" }}<script src="{% static 'js/kiosk.js' %}?v=8"></script>
+{% endif %}</body></html>

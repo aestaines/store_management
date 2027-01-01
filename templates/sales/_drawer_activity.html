@@ -1,0 +1,60 @@
+<section id="activity" class="card mb-3">
+  <form class="card-body border-bottom row g-2 mx-0 align-items-end" method="get" action="#activity">
+    {% if embedded %}<input type="hidden" name="page" value="{{ page.number }}">
+    {% else %}<input type="hidden" name="tab" value="{% if events_tab %}events{% else %}shifts{% endif %}">{% endif %}
+    {% if mode == "owner" and not embedded %}
+    <label class="col-md-4 col-xl-3 small">Branch<select class="form-select" name="branch" onchange="this.form.elements.terminal.value=''">
+      <option value="">All branches</option>
+      {% for branch in branches %}<option value="{{ branch.pk }}" {% if branch.pk|stringformat:"s" == selected %}selected{% endif %}>{{ branch.name }} · {{ branch.code }}</option>{% endfor %}
+    </select></label>
+    {% else %}<input type="hidden" name="branch" value="{{ selected }}">{% endif %}
+    {% for field in filters %}
+      <label class="small {% if field.name == 'terminal' %}col-12 col-md-6 col-xl-4{% else %}col-6 col-md-3 col-xl-2{% endif %}">{{ field.label }}{{ field }}{{ field.errors }}</label>
+    {% endfor %}
+    <div class="col-auto"><button class="btn btn-primary">Apply filters</button>
+      <a class="btn btn-outline-secondary" href="?{% if embedded %}branch={{ selected }}&amp;page={{ page.number }}{% elif events_tab %}tab=events{% endif %}#activity">Reset</a></div>
+    {% if filters.non_field_errors %}<div class="text-danger" role="alert">{{ filters.non_field_errors }}</div>{% endif %}
+  </form>
+  {% if not filters.errors %}
+  <div class="d-flex flex-wrap justify-content-between px-3 py-2 small text-body-secondary">
+    <span>{{ records.start_index }}–{{ records.end_index }} of {{ records.paginator.count }} · Newest first</span>
+    {% if embedded %}<a href="{% url 'sales:drawer_activity' %}{% querystring tab='events' page=None event_page=None %}">Open full history</a>{% endif %}
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+    {% if events_tab %}
+      <thead><tr><th>Time</th><th>Branch / Terminal</th><th>Shift</th><th>Operator</th><th>Activity</th><th class="text-end">Amount</th><th>Remarks</th></tr></thead>
+      <tbody>{% for event in records %}<tr>
+        <td class="text-nowrap">{{ event.created_at|date:"M j, Y H:i:s" }}</td>
+        <td>{{ event.shift.store.name }} · {{ event.shift.terminal.code }}</td>
+        <td><a href="{% url 'sales:drawer_activity' %}?shift={{ event.shift_id }}">#{{ event.shift_id }}</a><div class="small text-body-secondary">{{ event.shift.cashier.username }}</div></td>
+        <td>{{ event.actor.username }}</td><td>{{ event.display }}</td>
+        <td class="text-end text-nowrap">{{ event.shift.store.currency_symbol }}{{ event.amount|floatformat:"2g" }}</td><td class="text-break">{{ event.note|default:"—" }}</td>
+      </tr>{% empty %}<tr><td colspan="7" class="text-center py-4 text-body-secondary">No drawer events match these filters.</td></tr>{% endfor %}</tbody>
+    {% else %}
+      <thead><tr><th>Shift</th><th>Branch / Terminal</th><th>Cashier</th><th>Opened</th><th>Closed</th><th class="text-end">Opening cash</th><th class="text-end">Variance</th><th>Details</th></tr></thead>
+      <tbody>{% for shift in records %}<tr>
+        <td>#{{ shift.pk }}</td><td>{{ shift.store.name }} · {{ shift.terminal.code }}</td><td>{{ shift.cashier.username }}</td>
+        <td class="text-nowrap">{{ shift.opened_at|date:"M j, Y H:i" }}</td>
+        <td>{% if shift.active %}<span class="badge text-bg-success">Open</span>{% else %}{{ shift.closed_at|date:"M j, Y H:i" }}<div class="small text-body-secondary">{{ shift.closed_by.username }}</div>{% endif %}</td>
+        <td class="text-end text-nowrap">{{ shift.store.currency_symbol }}{{ shift.opening|floatformat:"2g" }}</td>
+        <td class="text-end text-nowrap {% if shift.variance %}text-warning-emphasis fw-semibold{% endif %}">{% if shift.variance != None %}{{ shift.store.currency_symbol }}{{ shift.variance|floatformat:"2g" }}{% else %}—{% endif %}</td>
+        <td><a href="?tab=events&amp;shift={{ shift.pk }}">Events</a>
+          {% if shift.summary %}<details><summary>Summary</summary>
+            <div style="min-width:15rem">{% for label, value in shift.summary.items %}<div class="d-flex justify-content-between gap-3 small border-top py-1"><span>{{ label }}</span><strong>{{ value|floatformat:"2g" }}</strong></div>{% endfor %}
+            {% if shift.recipient %}Collection recipient · {{ shift.recipient }}{% endif %}</div>
+          </details>{% endif %}
+        </td>
+      </tr>{% empty %}<tr><td colspan="8" class="text-center py-4 text-body-secondary">No shifts match these filters.</td></tr>{% endfor %}</tbody>
+    {% endif %}
+    </table>
+  </div>
+  {% if records.has_other_pages %}
+  <nav class="card-footer d-flex align-items-center flex-wrap justify-content-center gap-3" aria-label="History pages">
+    {% if records.has_previous %}<a href="{% if embedded %}{% querystring event_page=records.previous_page_number %}{% else %}{% querystring p=records.previous_page_number %}{% endif %}#activity">Previous</a>{% endif %}
+    <span>Page {{ records.number }} of {{ records.paginator.num_pages }}</span>
+    {% if records.has_next %}<a href="{% if embedded %}{% querystring event_page=records.next_page_number %}{% else %}{% querystring p=records.next_page_number %}{% endif %}#activity">Next</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% endif %}
+</section>

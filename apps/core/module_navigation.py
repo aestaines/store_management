@@ -11,6 +11,10 @@ RETAIL = {key.split(".")[-1]: key for key in ENTRY.values() if key.startswith("a
 
 def module_key(route):
     namespace, _, view = route.partition(":")
+    if route == "sales:hold_list":
+        from .store_sales import enabled
+        if enabled():
+            return "aes.retail.sales"
     if namespace == "sales" and (
         view == "pos" or view.startswith(("hold_", "api_terminal_"))
         or view in {"api_lookup", "api_search", "api_preview", "api_payment_proof_upload", "api_checkout", "api_hold"}

@@ -1,0 +1,25 @@
+<input type="hidden" name="menu_editor" value="1">
+<details class="mt-3" id="menuEditor" {% if product.menu_groups %}open{% endif %}>
+  <summary class="fw-semibold">POS choices &amp; add-ons</summary>
+  <p class="small text-body-secondary my-2">For made-to-order items, repeat the group name for each choice. Enter the extra charge above the base price. Use 0 for included choices.</p>
+  <div id="choiceRows">
+    {% for group in product.menu_groups %}{% for choice in group.choices %}
+      {% include "catalog/_menu_choice.html" %}
+    {% endfor %}{% endfor %}
+  </div>
+  <template id="choiceTemplate">{% include "catalog/_menu_choice.html" only %}</template>
+  <button type="button" class="btn btn-outline-primary btn-sm" id="addChoice" title="Add choice" aria-label="Add choice"><i class="fa-solid fa-plus"></i></button>
+</details>
+<script>
+(() => {
+  const rows = document.getElementById('choiceRows');
+  document.getElementById('addChoice').onclick = () => {
+    rows.append(document.getElementById('choiceTemplate').content.cloneNode(true));
+    rows.lastElementChild.querySelector('input').focus();
+  };
+  rows.onclick = event => {
+    if (event.target.closest('[data-remove-choice]')) event.target.closest('[data-choice]').remove();
+  };
+  rows.addEventListener('invalid', () => { document.getElementById('menuEditor').open = true; }, true);
+})();
+</script>

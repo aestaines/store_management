@@ -1,0 +1,6 @@
+{% if due < 0 %}<span class="badge text-bg-info">Credit balance</span>
+{% elif due > 0 and paid > 0 %}<span class="badge text-bg-warning">Partially paid</span>
+{% elif due > 0 %}<span class="badge text-bg-danger">Unpaid</span>
+{% elif paid > 0 %}<span class="badge text-bg-success">Paid in full</span>
+{% elif credits > 0 %}<span class="badge text-bg-info">Settled by credit</span>
+{% else %}<span class="badge text-bg-secondary">No payment due</span>{% endif %}

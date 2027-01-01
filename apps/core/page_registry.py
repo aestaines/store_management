@@ -28,6 +28,8 @@ _REPORTS = (
     ("purchase-history", "Purchase history"),
     ("supplier-purchases", "Purchases by supplier"),
     ("supplier-balances", "Outstanding supplier balances"),
+    ("expense-summary", "Expense summary"),
+    ("expenses-by-category", "Expenses by category"),
     ("profit-and-loss", "Profit and loss"),
 )
 
@@ -74,6 +76,9 @@ PAGES = (
         "stores:pos_terminal_create",
         "stores:pos_terminal_edit",
     )),
+    Page("settings.printers", "aes.platform.settings", "Printers", (
+        "stores:printer_create", "stores:printer_edit",
+    )),
     Page("settings.regulatory", "aes.platform.settings", "Regulatory approvals", (
         "stores:api_regulatory_approval_terminal_options",
         "stores:regulatory_approval_list",
@@ -103,6 +108,9 @@ PAGES = (
         "sales:api_checkout",
         "sales:api_hold",
     )),
+    Page("sales.kitchen", "aes.retail.sales", "Kitchen queue", (
+        "sales:kitchen", "sales:kitchen_prepare", "sales:kitchen_claim",
+    )),
     Page("sales.held", "aes.retail.sales", "Held sales", (
         "sales:hold_list",
         "sales:hold_resume",
@@ -111,6 +119,9 @@ PAGES = (
     Page("sales.transactions", "aes.retail.sales", "Transactions", (
         "sales:sale_list",
         "sales:sale_detail",
+        "sales:receipt_copy",
+        "sales:receipt_reprint",
+        "sales:invoice_pdf",
     )),
     Page("sales.returns", "aes.retail.sales", "Sales returns", (
         "sales:return_list",
@@ -124,6 +135,9 @@ PAGES = (
         "sales:payment_proof_approve",
         "sales:payment_proof_reject",
         "sales:payment_proof_detail",
+    )),
+    Page("sales.regulatory", "aes.retail.sales", "Regulatory approvals", (
+        "sales:approvals", "sales:approval_new", "sales:approval_edit", "sales:approval_action", "sales:approval_series",
     )),
     Page("settings.invoice_series", "aes.retail.sales", "Invoice series", (
         "sales:api_invoice_series_terminal_options",
@@ -220,6 +234,7 @@ PAGES = (
         "catalog:variant_toggle",
         "catalog:barcode_create",
         "catalog:barcode_delete",
+        "catalog:weighing",
         "catalog:variant_label",
     )),
     Page("settings.catalog.categories", "aes.retail.catalog", "Categories", (
@@ -237,18 +252,23 @@ PAGES = (
         "catalog:subcategory_delete",
     )),
     Page("settings.catalog.brands", "aes.retail.catalog", "Brands", (
+        "catalog:brand_toggle",
         "catalog:brand_list",
         "catalog:brand_create",
         "catalog:brand_edit",
         "catalog:brand_delete",
     )),
     Page("settings.catalog.units", "aes.retail.catalog", "Units", (
+        "catalog:unit_toggle",
         "catalog:unit_list",
         "catalog:unit_create",
         "catalog:unit_edit",
         "catalog:unit_delete",
     )),
     Page("settings.catalog.conversions", "aes.retail.catalog", "Unit conversions", (
+        "catalog:conversion_remove",
+        "catalog:conversion_edit",
+        "catalog:conversion_list",
         "catalog:conversion_create",
     )),
     Page("catalog.product_cleanup", "aes.retail.catalog", "Product cleanup", (

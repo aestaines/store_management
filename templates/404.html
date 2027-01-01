@@ -1,81 +1,50 @@
-
-{% extends request.user.is_authenticated|yesno:"base.html,base_auth.html" %}
-
-{% block title %}Page Not Found{% endblock %}
-{% block workspace_header %}{% endblock %}
-{% block auth_icon %}fa-compass{% endblock %}
-{% block auth_title %}Page Not Found{% endblock %}
-{% block auth_subtitle %}We couldn't find the page you're looking for.{% endblock %}
-
-{% block content %}
-<div class="container-fluid py-4">
-  <div class="row justify-content-center">
-    <div class="col-12 col-lg-9 col-xl-8">
-
-      <div class="card border-0 shadow-sm overflow-hidden">
-        <div class="card-body text-center px-4 px-md-5 py-5">
-
-          <div class="mb-3">
-            <span class="d-inline-flex align-items-center justify-content-center rounded-circle bg-primary bg-opacity-10 text-primary"
-                  style="width: 100px; height: 100px;">
-              <i class="fa-solid fa-compass fa-3x"></i>
-            </span>
-          </div>
-
-          <div class="display-1 fw-bold text-primary lh-1 mb-3">
-            404
-          </div>
-
-          <h2 class="fw-bold mb-2">
-            Oops! Page not found.
-          </h2>
-
-          <p class="text-muted mx-auto mb-4" style="max-width: 480px;">
-            The page you're trying to access may have been moved,
-            deleted, or the address may be incorrect.
-            Don't worry, let's get you back on track.
-          </p>
-
-          <div class="d-flex justify-content-center gap-2 flex-wrap">
-
-            {% if request.user.is_authenticated %}
-              <a href="{% url 'dashboard:index' %}"
-                 class="btn btn-primary px-4">
-                <i class="fa-solid fa-house me-2"></i>
-                Go to Dashboard
-              </a>
-            {% else %}
-              <a href="{% url 'home' %}"
-                 class="btn btn-primary px-4">
-                <i class="fa-solid fa-house me-2"></i>
-                Back to Home
-              </a>
-            {% endif %}
-
-            <button type="button"
-                    class="btn btn-outline-secondary px-4"
-                    onclick="if (window.history.length > 1) { window.history.back(); } else { window.location.href = '{% url 'home' %}'; }">
-              <i class="fa-solid fa-arrow-left me-2"></i>
-              Go Back
-            </button>
-
-          </div>
-
-          <hr class="my-4">
-
-          <div class="text-muted small">
-            <i class="fa-solid fa-circle-info me-1"></i>
-            Error Code: 404 &middot; Requested page is unavailable
-          </div>
-
-        </div>
-      </div>
-
-      <div class="text-center text-muted small mt-3">
-        {{ APP_NAME }}
-      </div>
-
-    </div>
-  </div>
-</div>
-{% endblock %}
+<!doctype html>
+<html lang="en" data-mode="{{ appearance.mode|default:'system' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page not found · {{ app_name }}</title>
+  <style>
+    :root { color-scheme: light dark; font: 100%/1.55 system-ui, sans-serif; }
+    [data-mode="light"] { color-scheme: light; }
+    [data-mode="dark"] { color-scheme: dark; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+           background: light-dark(#f4f3fa, #161718); color: light-dark(#211c36, #faf9ff); }
+    main { margin: 1rem; padding: clamp(1.25rem, 5vw, 3rem); max-width: 26rem;
+           background: light-dark(white, #242526); border-radius: 1.25rem;
+           box-shadow: 0 12px 48px #15102a18; border: 1px solid #9389ad44; }
+    header, nav { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+    header { font-weight: 700; }
+    svg { padding: .5rem; border-radius: .7rem; background: #6d28d9; color: white; }
+    strong { display: block; margin-top: 2rem; color: light-dark(#6d28d9, #c4afff); }
+    h1 { font-size: clamp(1.55rem, 6vw, 2rem); margin: .25rem 0; line-height: 1.2; }
+    p { margin: .75rem 0 1.75rem; color: light-dark(#535066, #ccc9d4); }
+    a { color: inherit; padding: .65rem 1rem; font-weight: 600; border-radius: .6rem; }
+    a:first-child { background: #6d28d9; color: white; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    a:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M3 10v11h18V10M2 8l2-5h16l2 5a2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0ZM9 21v-7h6v7"/>
+      </svg>
+      {{ app_name }}
+    </header>
+    <strong>Error 404</strong>
+    <h1>Page not found</h1>
+    <p>Check the address or use a link below. The page may have moved or may be unavailable in this workspace.</p>
+    <nav aria-label="Return to the application">
+      {% if signed_in %}
+        {% if product_page %}<a href="{% url 'catalog:product_list' %}">Back to products</a>{% endif %}
+        <a href="{% url 'dashboard:index' %}">Dashboard</a>
+      {% else %}
+        <a href="{% url 'home' %}">Home</a>
+        <a href="{% url 'accounts:login' %}">Sign in</a>
+      {% endif %}
+    </nav>
+  </main>
+</body>
+</html>

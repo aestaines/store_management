@@ -13,7 +13,7 @@
 <div class="row g-3 mb-3">
   <div class="col-lg-8"><div class="card"><div class="table-responsive"><table class="table mb-0 align-middle">
     <thead><tr><th>Item</th><th class="text-end">Price</th><th class="text-end">Qty</th><th class="text-end">Discount</th><th class="text-end">Total</th><th class="text-end">Returned</th></tr></thead>
-    {% for i in items %}<tr><td>{{ i.product_name }}<div class="small text-muted">{{ i.sku }}</div></td><td class="text-end">{{ i.unit_price|floatformat:2 }}</td>
+    {% for i in items %}<tr><td>{{ i.product_name }}{% if i.customization %}<div class="small" style="overflow-wrap:anywhere">{{ i.customization }}</div>{% endif %}<div class="small text-muted">{{ i.sku }}</div></td><td class="text-end">{{ i.unit_price|floatformat:2 }}</td>
       <td class="text-end">{{ i.quantity|qty }} {{ i.unit }}</td><td class="text-end">{{ i.discount_amount|floatformat:2 }}</td><td class="text-end">{{ i.line_total|floatformat:2 }}</td>
       <td class="text-end">{% if i.returned_quantity %}<span class="text-danger">{{ i.returned_quantity|qty }}</span>{% else %}-{% endif %}</td></tr>{% endfor %}</table></div></div></div>
   <div class="col-lg-4"><div class="card"><div class="card-body">

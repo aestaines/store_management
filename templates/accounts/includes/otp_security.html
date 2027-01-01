@@ -1,0 +1,144 @@
+{% load static %}
+{% if otp_security %}
+<section class="card mb-3" aria-labelledby="otp-security-heading" data-otp-security>
+  <div class="card-header">
+    <h2 class="h6 mb-0" id="otp-security-heading">
+      <i class="fa-solid fa-shield-halved me-2" aria-hidden="true"></i>Login security
+    </h2>
+  </div>
+
+  <div class="card-body">
+
+    {% if otp_security.bypass %}
+      <div class="alert alert-warning small" role="status">
+        Development OTP bypass is active. Do not expose this environment publicly.
+      </div>
+    {% endif %}
+
+    <div class="d-flex align-items-center justify-content-between gap-3">
+      <div class="flex-grow-1">
+        <label for="otp-preference-switch" class="fw-semibold">
+          OTP Required in Login
+        </label>
+        <div class="small text-muted" id="otp-preference-description">
+          Protect your account with email verification.
+        </div>
+      </div>
+
+      <div class="form-check form-switch m-0 flex-shrink-0">
+        <input
+          class="form-check-input"
+          type="checkbox"
+          role="switch"
+          id="otp-preference-switch"
+          aria-describedby="otp-preference-description otp-policy-description"
+          data-otp-switch
+          data-saved="{% if otp_security.enabled %}true{% else %}false{% endif %}"
+          {% if otp_security.can_change %}data-editable="true"{% endif %}
+          {% if otp_security.enabled %}checked{% endif %}
+          disabled>
+      </div>
+    </div>
+
+    <div class="mt-3 d-flex align-items-center gap-2">
+      <span class="small text-muted">Saved preference:</span>
+
+      {% if otp_security.mandatory %}
+        <span class="badge text-bg-secondary">
+          <i class="fa-solid fa-lock me-1" aria-hidden="true"></i>Required
+        </span>
+      {% elif otp_security.enabled %}
+        <span class="badge text-bg-secondary">On</span>
+      {% else %}
+        <span class="badge text-bg-secondary">Off</span>
+      {% endif %}
+    </div>
+
+    <p class="small text-muted mt-2 mb-0" id="otp-policy-description">
+      {% if otp_security.mandatory %}
+        Your account privileges require email verification at sign-in.
+        This setting cannot be disabled.
+      {% else %}
+        Your personal preference applies across all business workspaces.
+      {% endif %}
+    </p>
+
+    {% if not otp_security.enforcement_ready %}
+      <p class="small text-muted mt-2 mb-0">
+        OTP sign-in is not active yet. Security preference changes will be available after verification is enabled.
+      </p>
+
+    {% elif not otp_security.mandatory and not otp_security.can_change %}
+      <div class="alert alert-secondary small mt-3 mb-0" role="status">
+        <i class="fa-solid fa-lock me-1" aria-hidden="true"></i>
+        {% if otp_security.enabled %}
+          Sign in with email verification before requesting to disable OTP.
+        {% else %}
+          Sign in again before changing your login security preference.
+        {% endif %}
+      </div>
+    {% endif %}
+
+    {% if otp_security.can_change %}
+      <div class="border-top mt-3 pt-3" data-otp-confirmation>
+
+        {% if otp_security.enabled %}
+          <h3 class="h6 mb-3">Disable email verification</h3>
+          <form method="post" action="{% url 'accounts:otp_disable_start' %}">
+            {% csrf_token %}
+        {% else %}
+          <h3 class="h6 mb-3">Enable email verification</h3>
+          <form method="post" action="{% url 'accounts:otp_preference' %}">
+            {% csrf_token %}
+            <input type="hidden" name="enabled" value="true">
+        {% endif %}
+
+          <label for="otp-current-password" class="form-label">
+            Confirm current password
+          </label>
+
+          <input
+            type="password"
+            class="form-control"
+            id="otp-current-password"
+            name="current_password"
+            autocomplete="current-password"
+            required>
+
+          <p class="form-text">
+            {% if otp_security.enabled %}
+              Disabling OTP requires a verified email session and a fresh email code.
+              Successful confirmation signs you out of your active sessions.
+            {% else %}
+              Enabling OTP signs you out of your active sessions.
+              Your next sign-in requires email verification unless development bypass is active.
+            {% endif %}
+          </p>
+
+          <div class="d-flex flex-wrap justify-content-end gap-2 mt-3">
+            <button
+              type="button"
+              class="btn btn-outline-secondary btn-sm d-none"
+              data-otp-cancel>
+              Cancel
+            </button>
+
+            {% if otp_security.enabled %}
+              <button type="submit" class="btn btn-outline-danger btn-sm">
+                Disable OTP
+              </button>
+            {% else %}
+              <button type="submit" class="btn btn-brand btn-sm">
+                Enable OTP
+              </button>
+            {% endif %}
+          </div>
+        </form>
+      </div>
+    {% endif %}
+
+  </div>
+</section>
+
+<script src="{% static 'js/otp_security.js' %}" defer></script>
+{% endif %}

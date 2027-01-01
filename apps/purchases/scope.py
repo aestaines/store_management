@@ -2,6 +2,7 @@
 from django.core.exceptions import PermissionDenied
 from django.db.models import F, Q
 
+from apps.catalog.business_scope import business_variants
 from apps.catalog.models import ProductVariant
 from apps.core.scope import scope_store
 from apps.stores.models import BusinessEntity, Warehouse
@@ -26,7 +27,7 @@ class PurchaseScope:
         if branch is not None:
             # Staff actions may explicitly select an assigned non-primary branch.
             from apps.accounts.tenant_access import tenant_stores
-            if not tenant_stores(user).filter(pk=branch.pk, business_entity_id=self.business_id).exists():
+            if not tenant_stores(user, workspace_business=self.business_id).filter(pk=branch.pk, business_entity_id=self.business_id).exists():
                 raise PermissionDenied
             warehouses = warehouses.filter(store=branch)
         elif self.business_id is not None:
@@ -39,7 +40,7 @@ class PurchaseScope:
                 warehouses = warehouses.filter(store=store)
         self.warehouses = warehouses if branch is not None else scope_store(warehouses, user, "store")
         self.suppliers = Supplier.objects.filter(business_entity_id=self.business_id)
-        self.variants = ProductVariant.objects.filter(product__business_entity_id=self.business_id)
+        self.variants = business_variants(ProductVariant.objects.filter(product__made_to_order=False), self.business_id)
 
     def orders(self):
         invalid = PurchaseOrderItem.objects.exclude(

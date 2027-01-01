@@ -1,6 +1,7 @@
 import uuid
 from decimal import Decimal
 
+from django.test import override_settings, tag
 from django.urls import reverse
 
 from apps.audit_logs.models import AuditLog
@@ -9,6 +10,9 @@ from apps.core.testing import RoleTestCase
 from apps.sales.models import Payment, PaymentProof
 
 
+# These role-based expectations apply only to the legacy routes.
+@tag("legacy_sales")
+@override_settings(ERP_STORE_SALES_READ_ENABLED=False)
 class PaymentProofReviewTests(RoleTestCase):
     def setUp(self):
         self.store1, _ = make_store(code="ONE")

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Purchase order · {{ po.number }}{% endblock %}
+{% block heading %}Purchase order · {{ po.number }}{% endblock %}
+{% block content %}
+<a href="{% url 'purchases:order_list' %}">← Purchase orders</a>
+<section class="card card-body my-3"><div class="d-flex justify-content-between align-items-start">
+<div><h5>{{ po.supplier.name }}</h5><p>{{ branch.name }} · {{ po.warehouse.name }}</p></div>{% status_badge po.get_status_display po.status %}</div>
+<p>Ordered {{ po.order_date }} · Expected {{ po.expected_date|default:"—" }} {% if overdue %}<span class="badge text-bg-danger">Overdue</span>{% endif %}</p>
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Product</th><th>Ordered</th><th>Received</th><th>Remaining</th><th>Unit cost</th><th class="text-end">Amount</th></tr></thead>
+<tbody>{% for i in items %}<tr><td>{{ i.variant.display_name }}<br><small>{{ i.variant.sku }}</small></td><td>{{ i.quantity|qty }} {{ i.unit.abbreviation }}</td><td>{{ i.received_quantity|qty }}</td><td>{% if po.status == "cancelled" %}—{% else %}{{ i.remaining_quantity|qty }} {{ i.unit.abbreviation }}{% endif %}</td><td>{{ i.unit_cost }}</td><td class="text-end">{% money i.line_total %}</td></tr>{% endfor %}</tbody></table></div>
+<div class="text-end">Subtotal {% money po.subtotal %} · Discount {% money po.discount_amount %} · Tax {% money po.tax_amount %}<h4 class="mt-2">Total {% money po.total %}</h4></div>
+<p>{{ po.notes }}</p><div class="d-flex gap-2 flex-wrap">
+{% if print_order %}<a class="btn btn-outline-secondary" href="{% url 'purchases:order_print' po.pk %}">Print order</a>{% endif %}
+{% if payments %}<a class="btn btn-outline-primary" href="{% url 'purchases:payment_create' %}?order={{ po.pk }}">Balance and payments</a>{% endif %}
+{% if return_goods %}<a class="btn btn-outline-secondary" href="{% url 'purchases:return_create' %}?order={{ po.pk }}">Return goods</a>{% endif %}
+{% if revise %}<details><summary class="btn btn-outline-warning">Revise order</summary>
+<form method="post" class="mt-2" action="{% url 'purchases:order_draft' po.pk %}">{% csrf_token %}
+<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
+<p>This clears approval. Submit the revised draft for a new approval.</p>
+<button class="btn btn-warning">Return to draft</button></form></details>{% endif %}
+{% if edit %}<a class="btn btn-outline-primary" href="{% url 'purchases:order_edit' po.pk %}">Edit draft</a>{% endif %}
+{% if receive %}<a class="btn btn-primary" href="{% url 'purchases:order_receive' po.pk %}">Receive goods</a>{% endif %}
+{% if submit %}<form method="post" action="{% url 'purchases:order_submit' po.pk %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}"><button class="btn btn-primary">Submit for approval</button></form>{% endif %}
+{% if approve %}<form method="post" action="{% url 'purchases:order_approve' po.pk %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}"><button class="btn btn-success">Approve order</button></form>{% endif %}
+{% if cancel %}<form method="post" action="{% url 'purchases:order_cancel' po.pk %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}"><button class="btn btn-outline-danger">Cancel order</button></form>{% endif %}
+</div></section>
+{% endblock %}

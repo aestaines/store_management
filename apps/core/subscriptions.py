@@ -8,7 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Count, Max, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -75,7 +75,10 @@ def index(request):
     active = Q(businesssubscription__is_active=True, businesssubscription__plan__is_active=True)
     filters = {
         "Unenrolled": Q(businesssubscription__isnull=True),
-        "Paused": Q(businesssubscription__is_active=False) | Q(businesssubscription__plan__is_active=False),
+        "Paused": Q(businesssubscription__closure="") & (
+            Q(businesssubscription__is_active=False) | Q(businesssubscription__plan__is_active=False)),
+        "Terminated": Q(businesssubscription__closure="terminated"),
+        "Cancelled": Q(businesssubscription__closure="cancelled"),
         "Scheduled": active & Q(businesssubscription__starts_at__gt=now),
         "Expired": active & Q(businesssubscription__ends_at__lte=now),
         "Active": active & Q(businesssubscription__starts_at__lte=now) & (
@@ -96,6 +99,8 @@ def _protected(ids):
     used = set(SubscriptionPlan.objects.filter(pk__in=ids, is_public=True).values_list("pk", flat=True))
     used.update(BusinessSubscription.objects.filter(plan_id__in=ids).values_list("plan_id", flat=True))
     used.update(BillingStatement.objects.filter(plan_id__in=ids).values_list("plan_id", flat=True))
+    from .models import PlanChangeRequest
+    used.update(PlanChangeRequest.objects.filter(target_id__in=ids).values_list("target_id", flat=True))
     # Revision switches retain the previous plan ID in the immutable change log.
     history = AuditLog.objects.filter(
         module="core", record_type=BusinessSubscription._meta.label, old_values__plan__in=list(ids),
@@ -115,7 +120,8 @@ def _plan_snapshot(plan):
 @require_GET
 def plans(request):
     q = request.GET.get("q", "").strip()[:50]
-    rows = SubscriptionPlan.objects.prefetch_related("modules").order_by("code", "-version")
+    rows = SubscriptionPlan.objects.prefetch_related("modules").annotate(
+        subscribers=Count("businesssubscription")).order_by("code", "-version")
     if q:
         rows = rows.filter(Q(code__icontains=q) | Q(display_name__icontains=q))
     pagination = listing_pagination(request, rows)
@@ -124,6 +130,43 @@ def plans(request):
         **pagination, "protected": protected, "initialized": RegisteredModule.objects.exists(),
         "title": "Plans", "q": q,
     })
+
+
+@platform_only
+@require_GET
+def plan_detail(request, pk):
+    plan = get_object_or_404(SubscriptionPlan, pk=pk)
+    rows = BusinessSubscription.objects.filter(plan=plan).select_related("business").order_by(
+        "business__business_name", "business__code")
+    return render(request, "core/subscriptions/plan_detail.html", {
+        **listing_pagination(request, rows), "plan": plan, "now": timezone.now(),
+        "protected": pk in _protected([pk]), "assigned": rows.exists(),
+    })
+
+
+@platform_only
+@require_POST
+@transaction.atomic
+def availability(request, pk):
+    plan = get_object_or_404(SubscriptionPlan.objects.select_for_update(), pk=pk)
+    operation = request.POST.get("operation")
+    if operation not in ("archive", "restore"):
+        raise PermissionDenied
+    active = operation == "restore"
+    if plan.is_active == active:
+        messages.info(request, "This revision is already in the requested state.")
+    elif plan.planchangerequest_set.filter(status="scheduled").exists():
+        messages.error(request, "This revision is reserved for a scheduled plan change.")
+    elif plan.is_public or BusinessSubscription.objects.filter(plan=plan).exists():
+        messages.error(request, "Hide this revision and move all assigned businesses before changing availability.")
+    else:
+        plan.is_active = active
+        plan.save(update_fields=["is_active"])
+        message = "Restored private revision." if active else "Archived plan revision."
+        record(Action.CONFIG, "core", request=request, instance=plan,
+               old={"active": not active}, new={"active": active}, message=message)
+        messages.success(request, message)
+    return redirect("core:subscription_plan_detail", pk)
 
 
 def _catalog():
@@ -160,7 +203,10 @@ class PlanForm(forms.Form):
 @platform_only
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
-def publish(request, pk=None):
+def publish(request, pk=None, source_id=None, mode=None):
+    if request.method == "POST":
+        # Serialize plan publication with module availability changes.
+        list(RegisteredModule.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
     current = None
     before = {}
     if pk is not None:
@@ -169,13 +215,32 @@ def publish(request, pk=None):
             messages.warning(request, "Hide a listed plan before editing. For used plans, publish a new revision.")
             return redirect("core:subscription_plans")
         before = _plan_snapshot(current)
-    if request.method == "POST":
-        # Serialize plan publication with module availability changes.
-        list(RegisteredModule.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
     catalog = _catalog()
-    form = PlanForm(request.POST if request.method == "POST" else None, initial=before)
+    source = None
+    initial = before
+    title = "Edit plan" if current else "New plan"
+    if source_id is not None:
+        source = get_object_or_404(SubscriptionPlan.objects.select_for_update(), pk=source_id)
+        baseline = _plan_snapshot(source)
+        baseline.update(marketing_label=source.marketing_label, display_order=source.display_order,
+                        is_featured=source.is_featured)
+        if set(baseline["modules"]) - set(catalog):
+            messages.error(request, "Some source modules are unavailable. Check the registry before copying.")
+            return redirect("core:subscription_plan_detail", source.pk)
+        latest = SubscriptionPlan.objects.filter(code=source.code).aggregate(n=Max("version"))["n"]
+        if mode == "revision":
+            title = "Create revision"
+            initial = dict(baseline, version=latest + 1)
+        else:
+            title = "Duplicate plan"
+            initial = dict(baseline, code="", version=1)
+    form = PlanForm(request.POST if request.method == "POST" else None, initial=initial)
+    if mode == "revision":
+        form.fields["code"].disabled = True
+    if mode == "duplicate":
+        form.fields["version"].disabled = True
     form.fields["modules"].choices = sorted(((k, v["label"]) for k, v in catalog.items()), key=lambda x: x[1])
-    context = {"form": form, "editing": current, "title": "Edit plan" if current else "New plan"}
+    context = {"form": form, "editing": current, "source": source, "mode": mode, "title": title}
     if form.is_valid():
         data = form.cleaned_data
         chosen = set(data["modules"])
@@ -186,12 +251,25 @@ def publish(request, pk=None):
                     "display_name": data["display_name"], "description": data["description"]}
         if current:
             proposal["before"] = before
-        if SubscriptionPlan.objects.filter(**spec).exclude(pk=pk).exists():
+        if source:
+            proposal["source"] = baseline
+            original = set(baseline["modules"])
+            context.update(gained=_labels(keys - original, catalog), lost=_labels(original - keys, catalog))
+        if mode == "revision" and spec["version"] != latest + 1:
+            form.add_error("version", f"Use the next available revision, v{latest + 1}.")
+        elif mode == "duplicate" and SubscriptionPlan.objects.filter(code=spec["code"]).exists():
+            form.add_error("code", "Choose a new plan code. Use Create revision for an existing code.")
+        elif SubscriptionPlan.objects.filter(**spec).exclude(pk=pk).exists():
             form.add_error("version", "That revision already exists. Publish a new revision to change modules.")
         else:
             token = _review(request, form, proposal)
             if token is None:
                 plan = current or SubscriptionPlan()
+                if source:
+                    plan.marketing_label = source.marketing_label
+                    plan.display_order = source.display_order
+                    plan.is_featured = source.is_featured
+                    plan.is_public = False
                 plan.code, plan.version = spec["code"], spec["version"]
                 plan.price, plan.cycle = data["price"], data["cycle"]
                 plan.display_name, plan.description = data["display_name"], data["description"]
@@ -205,6 +283,8 @@ def publish(request, pk=None):
                 else:
                     plan.modules.set(sorted(keys))
                     message = "Updated unused plan revision." if current else "Published subscription plan revision."
+                    if source:
+                        message = f"Published private {mode} from {source.code} v{source.version} (#{source.pk})."
                     record(Action.CONFIG, "core", request=request, instance=plan, old=before,
                            new=_plan_snapshot(plan), message=message)
                     messages.success(request, message)
@@ -217,6 +297,12 @@ def publish(request, pk=None):
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
 def delete_plan(request, pk):
+    if request.method == "POST":
+        list(
+            RegisteredModule.objects.select_for_update()
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
     plan = get_object_or_404(SubscriptionPlan.objects.select_for_update(), pk=pk)
     if _protected([pk]):
         messages.warning(request, "Listed or previously used revisions cannot be deleted.")
@@ -249,7 +335,7 @@ class TermsForm(forms.Form):
 def _snapshot(sub):
     if not sub:
         return {}
-    return {"plan": sub.plan_id, "active": sub.is_active, "start": sub.starts_at.isoformat(),
+    return {**({"closure": sub.closure} if sub.closure else {}), "plan": sub.plan_id, "active": sub.is_active, "start": sub.starts_at.isoformat(),
             "end": sub.ends_at.isoformat() if sub.ends_at else None,
             "suspended": sorted(sub.suspended_modules.values_list("pk", flat=True))}
 
@@ -266,6 +352,12 @@ def manage(request, pk):
         businesses = businesses.select_for_update()
         subscriptions = subscriptions.select_for_update()
     business = get_object_or_404(businesses, pk=pk)
+    if posting:
+        list(
+            RegisteredModule.objects.select_for_update()
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
     sub = subscriptions.filter(business=business).first()
     before = _snapshot(sub)
     selection = request.POST if posting else request.GET
@@ -288,6 +380,10 @@ def manage(request, pk):
     initial = {"state": "paused" if sub and not sub.is_active else "active",
                "ends_at": sub.ends_at if sub else None, "suspended": before.get("suspended", [])}
     form = TermsForm(request.POST if posting else None, initial=initial)
+    if sub and sub.closure:
+        form.fields["state"].choices = [("reactivate", "Reactivate with a new term")]
+        form.initial.update(state="reactivate", ends_at=None)
+        form.fields["ends_at"].required = True
     form.fields["suspended"].choices = sorted(
         ((k, catalog[k]["label"]) for k in keys if k != "aes.platform.help"), key=lambda x: x[1])
     previous = {m.pk: m.definition.get("label", m.pk) for m in sub.plan.modules.all()} if sub else {}
@@ -297,9 +393,17 @@ def manage(request, pk):
         data = form.cleaned_data
         now = timezone.now()
         end = data["ends_at"]
-        if outstanding and (sub.plan_id != plan.pk or sub.ends_at != end):
+        reopening = bool(sub and sub.closure)
+        if reopening and outstanding:
+            form.add_error(None, "Resolve the outstanding statement before reactivation.")
+        elif reopening and not (set(before["suspended"]) & keys) <= set(data["suspended"]):
+            form.add_error(None, "Keep all existing module suspensions during reactivation. Review them separately.")
+        elif (sub and sub.planchangerequest_set.filter(status="scheduled").exists()
+                and (sub.plan_id != plan.pk or sub.ends_at != end)):
+            form.add_error(None, "Resolve the scheduled change before replacing the plan or end date.")
+        elif outstanding and (sub.plan_id != plan.pk or sub.ends_at != end):
             form.add_error(None, "Resolve the outstanding statement before changing its plan or end date.")
-        elif end and end <= max(now, sub.starts_at if sub else now):
+        elif end and end <= max(now, sub.starts_at if sub and not reopening else now):
             form.add_error("ends_at", "Choose a future end after the subscription starts, or leave it blank.")
         else:
             suspended = set(data["suspended"])
@@ -314,7 +418,10 @@ def manage(request, pk):
                 sub = sub or BusinessSubscription(business=business, starts_at=now)
                 sub.plan = plan
                 sub.ends_at = end
-                sub.is_active = data["state"] == "active"
+                if reopening:
+                    sub.starts_at = now
+                    sub.closure = ""
+                sub.is_active = data["state"] in {"active", "reactivate"}
                 sub.save()
                 # A downgrade must not silently clear a suspension if the module returns later.
                 retained = set(before.get("suspended", [])) - keys
@@ -361,3 +468,55 @@ def presentation(request, pk):
         messages.success(request, "Plan presentation updated. Subscription terms are unchanged.")
         return redirect("core:subscription_plans")
     return render(request, "core/subscriptions/presentation.html", {"form": form, "plan": plan})
+
+
+class TerminationForm(forms.Form):
+    reason = forms.CharField(max_length=250, label="Reason visible to the business owner",
+                             widget=forms.Textarea(attrs={"class": "form-control", "rows": 3}))
+    acknowledge = forms.BooleanField(label="I understand that subscribed module access will stop immediately.")
+
+
+@platform_only
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def terminate(request, pk):
+    from .notices import notify_business
+    from .plan_changes import locked_subscription, log
+
+    sub = locked_subscription(pk)
+    if sub.closure:
+        messages.warning(request, "This subscription is already closed.")
+        return redirect("core:subscription_manage", pk)
+    if sub.billingstatement_set.filter(status__in=["open", "review"]).exists():
+        messages.error(request, "Resolve the outstanding statement before termination.")
+        return redirect("core:subscription_manage", pk)
+    changes = list(sub.planchangerequest_set.select_for_update().filter(
+        status__in=["pending", "scheduled"]).order_by("pk"))
+    form = TerminationForm(request.POST if request.method == "POST" else None)
+    token = None
+    if form.is_valid():
+        before = _snapshot(sub)
+        reason = form.cleaned_data["reason"]
+        proposal = {"business": pk, "code": sub.business.code, "owner": sub.business.primary_owner_id,
+                    "subscription": sub.pk, "before": before, "reason": reason,
+                    "requests": [[c.pk, c.status, c.target_id] for c in changes]}
+        token = _review(request, form, proposal)
+        if token is None:
+            for change in changes:
+                change.status = "superseded"
+                change.reason = "Closed by subscription termination."
+                change.save(update_fields=["status", "reason", "updated_at"])
+                log(request, change)
+            sub.is_active = False
+            sub.closure = "terminated"
+            sub.save(update_fields=["is_active", "closure"])
+            record(Action.CONFIG, "core", request=request, instance=sub, old=before,
+                   new={**_snapshot(sub), "business_id": pk, "closed_requests": [c.pk for c in changes]},
+                   message=reason)
+            notify_business(sub.business, "subscription", "Subscription terminated",
+                            f"{sub.business.code} · Access ended immediately. {reason}")
+            messages.success(request, "Subscription terminated for " + sub.business.code + ".")
+            return redirect("core:subscription_manage", pk)
+    return render(request, "core/subscriptions/terminate.html", {
+        "form": form, "token": token, "business": sub.business, "sub": sub, "changes": changes,
+    })

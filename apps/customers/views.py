@@ -99,6 +99,10 @@ def customer_detail(request, pk):
 
 @access_any("accounts.use_pos", MANAGE)
 def api_search(request):
+    from apps.core import store_customers
+    if store_customers.enabled():
+        # The reviewed POS guard handles its own search. Block legacy fallback.
+        raise PermissionDenied
     q = request.GET.get("q", "").strip()
     if len(q) < 2:
         return JsonResponse({"results": []})

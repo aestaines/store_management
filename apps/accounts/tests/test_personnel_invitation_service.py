@@ -4,7 +4,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from apps.accounts.business_access import create_business_entity
@@ -194,3 +194,158 @@ class PersonnelInvitationServiceTests(TestCase):
             self.issue()
         self.assertFalse(PersonnelInvitation.objects.exists())
         self.assertEqual(len(mail.outbox), 1)
+
+    @override_settings(
+        APP_ENV="test",
+        OTP_LOGIN_INTEGRATION_ENABLED=True,
+        OTP_TEST_BYPASS=False,
+    )
+    def test_email_activation_then_centralized_password_login(self):
+        from django.urls import reverse
+
+        self.ready()
+
+        with patch(
+            "apps.accounts.personnel_invitations.secrets.token_urlsafe",
+            return_value="otp-activation-test-code",
+        ):
+            self.issue()
+
+        password = "Strong-example!42"
+
+        response = self.client.post(
+            reverse("accounts:accept_personnel"),
+            {
+                "code": "otp-activation-test-code",
+                "password": password,
+                "confirmation": password,
+            },
+            REMOTE_ADDR="192.0.2.31",
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:login"),
+            fetch_redirect_response=False,
+        )
+
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        self.member.user.refresh_from_db()
+        self.assertTrue(self.member.user.is_active)
+        self.assertFalse(self.member.user.otp_enabled)
+
+        response = self.client.post(
+            reverse("accounts:login"),
+            {
+                "username": self.member.user.username,
+                "password": password,
+            },
+            REMOTE_ADDR="192.0.2.31",
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.assertEqual(
+            self.client.session.get("_auth_user_id"),
+            str(self.member.user.pk),
+        )
+
+        self.assertEqual(
+            self.client.get(reverse("accounts:profile")).status_code,
+            200,
+        )
+
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+)
+class PersonnelInvitationOTPIntegrationTests(TransactionTestCase):
+    """Exercise real OTP orchestration with independent transactions."""
+
+    setUp = PersonnelInvitationServiceTests.setUp
+    ready = PersonnelInvitationServiceTests.ready
+    issue = PersonnelInvitationServiceTests.issue
+
+    @override_settings(
+        APP_ENV="test",
+        OTP_LOGIN_INTEGRATION_ENABLED=True,
+        OTP_TEST_BYPASS=False,
+    )
+    def test_email_activated_user_with_otp_enabled_requires_verification(self):
+        import re
+        from django.urls import reverse
+
+        self.ready()
+
+        with patch(
+            "apps.accounts.personnel_invitations.secrets.token_urlsafe",
+            return_value="otp-opted-in-activation-code",
+        ):
+            self.issue()
+
+        password = "Strong-example!42"
+
+        response = self.client.post(
+            reverse("accounts:accept_personnel"),
+            {
+                "code": "otp-opted-in-activation-code",
+                "password": password,
+                "confirmation": password,
+            },
+            REMOTE_ADDR="192.0.2.32",
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:login"),
+            fetch_redirect_response=False,
+        )
+
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        user = self.member.user
+        user.refresh_from_db()
+        user.otp_enabled = True
+        user.save(update_fields=["otp_enabled"])
+
+        previous_mail_count = len(mail.outbox)
+
+        response = self.client.post(
+            reverse("accounts:login"),
+            {
+                "username": user.username,
+                "password": password,
+            },
+            REMOTE_ADDR="192.0.2.32",
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("accounts:otp_verify"),
+            fetch_redirect_response=False,
+        )
+
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertEqual(len(mail.outbox), previous_mail_count + 1)
+
+        code = re.search(
+            r"\b[0-9]{6}\b",
+            mail.outbox[-1].body,
+        ).group()
+
+        response = self.client.post(
+            reverse("accounts:otp_verify"),
+            {"action": "verify", "code": code},
+            REMOTE_ADDR="192.0.2.32",
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            self.client.session.get("_auth_user_id"),
+            str(user.pk),
+        )
+
+        self.assertEqual(
+            self.client.get(reverse("accounts:profile")).status_code,
+            200,
+        )

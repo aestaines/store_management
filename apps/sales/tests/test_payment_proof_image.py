@@ -4,6 +4,7 @@ import uuid
 from decimal import Decimal
 
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings, tag
 from django.urls import reverse
 
 from apps.core.factories import make_store
@@ -22,6 +23,9 @@ PNG_CONTENT = (
 )
 
 
+# These role-based expectations apply only to the legacy routes.
+@tag("legacy_sales")
+@override_settings(ERP_STORE_SALES_READ_ENABLED=False)
 class PaymentProofImageTests(RoleTestCase):
 
     def setUp(self):

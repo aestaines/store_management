@@ -31,7 +31,24 @@ def _clean(value, for_excel):
     return _safe_text(value)
 
 
-def export_response(fmt, filename, headers, rows, sheet_title="Report"):
+def _format_report(ws):
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+    ws.row_dimensions[1].height = 22
+    fill = PatternFill("solid", fgColor="493785")
+    font = Font(color="FFFFFF", bold=True)
+    for cell in ws[1]:
+        cell.fill = fill
+        cell.font = font
+    for index, column in enumerate(ws.iter_cols(max_row=min(100, ws.max_row)), 1):
+        width = max(len(str(cell.value or "")) for cell in column)
+        ws.column_dimensions[get_column_letter(index)].width = min(48, max(14, width + 5))
+
+
+def export_response(fmt, filename, headers, rows, sheet_title="Report", *, format_report=False):
     """Return a CSV or Excel download. `fmt` is 'csv' or 'xlsx'."""
     if fmt == "xlsx":
         from openpyxl import Workbook
@@ -44,6 +61,8 @@ def export_response(fmt, filename, headers, rows, sheet_title="Report"):
             ws.append([_clean(v, True) for v in row])
         for idx, header in enumerate(headers, start=1):
             ws.column_dimensions[ws.cell(row=1, column=idx).column_letter].width = max(12, min(40, len(str(header)) + 4))
+        if format_report:
+            _format_report(ws)
         response = HttpResponse(content_type=XLSX_TYPE)
         response["Content-Disposition"] = f'attachment; filename="{filename}.xlsx"'
         wb.save(response)

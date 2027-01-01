@@ -29,8 +29,22 @@ class StockLevel(TimeStampedModel):
                                              help_text="Batch id, or 0 when the stock has no batch (keeps uniqueness working on MySQL).")
     quantity = models.DecimalField(max_digits=14, decimal_places=3, default=0)
 
+    packed = models.DecimalField(max_digits=14, decimal_places=3, default=0, editable=False)
+    quarantined = models.DecimalField(max_digits=14, decimal_places=3, default=0, editable=False)
+    quarantine_version = models.PositiveBigIntegerField(default=0, editable=False)
+
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["warehouse", "variant", "lot_key"], name="uniq_stock_level")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(packed=0) | models.Q(
+                packed__gt=0, quantity__gte=models.F("packed") + models.F("quarantined")),
+                name="valid_packed_balance"),
+            models.UniqueConstraint(fields=["warehouse", "variant", "lot_key"], name="uniq_stock_level"),
+            models.CheckConstraint(
+                condition=models.Q(quarantined=0) | models.Q(
+                    quarantined__gt=0, quarantined__lte=models.F("quantity"), batch__isnull=False),
+                name="valid_quarantined_balance",
+            ),
+        ]
         indexes = [models.Index(fields=["variant", "warehouse"])]
 
     def save(self, *args, **kwargs):
@@ -80,7 +94,19 @@ class StockMovement(models.Model):
 
 
 class StockReservation(models.Model):
-    """Stock set aside for a held (suspended) sale."""
+    """Permanent sale holds and expiring unpaid kiosk ingredient holds."""
+
+    KIOSK_MINUTES = 15
+
+    @classmethod
+    def expired_kiosks(cls):
+        from datetime import timedelta
+        from django.utils import timezone
+        return models.Q(reference_type="kiosk", created_at__lte=timezone.now() - timedelta(minutes=cls.KIOSK_MINUTES))
+
+    @classmethod
+    def active(cls):
+        return cls.objects.exclude(cls.expired_kiosks())
 
     warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.CASCADE, related_name="reservations")
     variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.CASCADE, related_name="reservations")
@@ -94,6 +120,7 @@ class StockReservation(models.Model):
 
 
 class StockTransfer(TimeStampedModel):
+    request_key = models.UUIDField(null=True, unique=True, editable=False)
     number = models.CharField(max_length=20, unique=True, null=True, blank=True)
     from_warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT, related_name="transfers_out")
     to_warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT, related_name="transfers_in")
@@ -108,16 +135,31 @@ class StockTransfer(TimeStampedModel):
         return self.number or f"Transfer {self.pk}"
 
 
+class TransferEvent(models.Model):
+    transfer = models.ForeignKey(StockTransfer, on_delete=models.PROTECT, related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    action = models.CharField(max_length=16)
+    note = models.CharField(max_length=255, blank=True)
+    lines = models.JSONField(default=list)
+
+
 class StockTransferItem(models.Model):
     transfer = models.ForeignKey(StockTransfer, on_delete=models.CASCADE, related_name="items")
     variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT, related_name="+")
     batch = models.ForeignKey(Batch, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    received = models.DecimalField(max_digits=14, decimal_places=3, default=0)
+
+    @property
+    def remaining(self):
+        return self.quantity - self.received
 
 
 class StockCount(TimeStampedModel):
     class Status(models.TextChoices):
         OPEN = "open", "Open"
+        PENDING = "pending", "Pending approval"
         APPLIED = "applied", "Applied"
         CANCELLED = "cancelled", "Cancelled"
 
@@ -127,6 +169,14 @@ class StockCount(TimeStampedModel):
     note = models.CharField(max_length=255, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
     applied_at = models.DateTimeField(null=True, blank=True)
+    blind = models.BooleanField(default=False)
+    requires_review = models.BooleanField(default=False)
+    version = models.PositiveIntegerField(default=0)
+    counters = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="+", blank=True)
+    submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    submitted_at = models.DateTimeField(null=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    review_note = models.CharField(max_length=500, blank=True)
 
     class Meta:
         ordering = ["-created_at", "-id"]
@@ -148,3 +198,46 @@ class StockCountItem(models.Model):
     @property
     def difference(self):
         return None if self.counted_quantity is None else self.counted_quantity - self.expected_quantity
+
+
+class WasteReason(models.Model):
+    branch = models.ForeignKey("stores.Store", on_delete=models.CASCADE)
+    label = models.CharField(max_length=60)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["branch", "label"], name="unique_waste_reason")]
+
+
+class StockAdjustment(TimeStampedModel):
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PENDING = "pending", "Pending approval"
+        APPROVED = "approved", "Approved and posted"
+        REJECTED = "rejected", "Rejected"
+        CANCELLED = "cancelled", "Cancelled"
+        DIRECT = "direct", "Posted directly"
+
+    key = models.CharField(max_length=32, unique=True)
+    branch = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
+    warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT)
+    creator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    status = models.CharField(max_length=12, choices=Status.choices)
+    submitted_at = models.DateTimeField(null=True)
+    acknowledged = models.BooleanField(default=False)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+")
+    remarks = models.CharField(max_length=500, blank=True)
+    evidence = models.BinaryField(null=True)
+    photo = models.BinaryField(null=True)
+    # Preserve the quantities, units, tracking rules and labels the requester saw.
+    lines = models.JSONField()
+    search_text = models.TextField()
+
+    class Meta:
+        ordering = ["-updated_at", "-pk"]
+        indexes = [models.Index(fields=["branch", "status", "updated_at"], name="adj_branch_queue")]
+
+    @property
+    def reference(self):
+        return f"ADJ-{self.key[:10]}"

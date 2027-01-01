@@ -1,13 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Page access · {{ editor.position_title }}{% endblock %}
+{% block title %}Position permissions · {{ editor.position_title }}{% endblock %}
 {% block content %}
 <div class="org-workspace">
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-    <div><h1 class="h4 mb-1">Page access · {{ editor.position_title }}</h1>
-      <p class="text-body-secondary mb-0">Choose the functional pages available to this position.</p></div>
+    <div><h1 class="h4 mb-1">Position permissions · {{ editor.position_title }}</h1>
+      <p class="text-body-secondary mb-0">Choose which pages personnel in this position can access.</p></div>
     <a class="btn btn-outline-secondary" href="{% url 'organization:overview' business_id %}?tab=positions">Back to positions</a>
   </div>
-  <div class="alert alert-info">Configuration preview only. Live permissions are unchanged. Unavailable grants are preserved ({{ editor.hidden_grant_count }}).</div>
+  {% include "organization/_position_access_nav.html" with position_id=editor.position_id access_tab="pages" %}
+  <div class="alert alert-info">Page access is required before actions on that page can be used. Configure the Actions tab as well. New grants apply to reviewed, enabled routes; older modules still use legacy access. Unavailable grants are preserved ({{ editor.hidden_grant_count }}).</div>
   <form method="post" id="page-editor">
     {% csrf_token %}
     {{ form.snapshot }}

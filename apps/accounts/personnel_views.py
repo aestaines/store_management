@@ -10,7 +10,7 @@ from django.utils import timezone
 from .personnel_photos import update_photo
 from apps.core.decorators import access_required
 from apps.core.utils import listing_pagination
-from .business_access import business_entities_for_user
+from .business_access import business_administration_role, business_entities_for_user
 from .staff_permissions import editable_override_codes
 from .models import BusinessEntityStaffMembership
 from .personnel import personnel_for_user
@@ -20,10 +20,11 @@ from .personnel_forms import personnel_manageable_entities
 
 @access_required()
 def personnel_list(request):
-    entities = business_entities_for_user(request.user)
+    from .business_user_scope import business_user_scope
+    entities, selected = business_user_scope(request)
     if not request.user.is_active or (not request.user.is_superuser and not entities.exists()):
         raise PermissionDenied
-    entity = request.GET.get("business", "")
+    entity = str(selected.pk) if selected else request.GET.get("business", "")
     if entity and (not entity.isdecimal() or not entities.filter(pk=entity).exists()):
         raise PermissionDenied
     q = request.GET.get("q", "").strip()
@@ -58,6 +59,14 @@ def personnel_list(request):
             )
         membership.can_edit, membership.can_manage_branches = permissions[membership.business_entity_id]
         membership.can_manage_permissions = (membership.lifecycle_status in ("pending", "active") and bool(editable_override_codes(request.user, membership.business_entity)))
+        membership.can_manage_access_exceptions = (
+            not request.user.is_superuser and not request.user.is_staff
+            and request.user.pk == membership.business_entity.primary_owner_id
+            and business_administration_role(request.user, membership.business_entity) == "owner"
+            and membership.restricted_login and membership.is_active
+            and membership.lifecycle_status == "active" and membership.user.is_active
+            and not membership.user.is_staff and not membership.user.is_superuser
+        )
     page_obj.object_list = rows
     manageable = personnel_manageable_entities(request.user)
     if entity:
@@ -65,7 +74,7 @@ def personnel_list(request):
     return render(request, "accounts/personnel_list.html", {
         "can_add_personnel": manageable.exists(),
         "can_bulk": any(has_business_permission(request.user, e, "staff_access.manage") for e in manageable),
-        **pagination, "entities": entities,
+        **pagination, "entities": entities, "selected_business": selected,
         "business": entity, "q": q, "position": position, "status": status,
         "positions": positions.select_related("business_entity").order_by("title", "pk"),
     })

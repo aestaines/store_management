@@ -5,13 +5,14 @@ from django.core.management.base import CommandError
 from django.test import TestCase
 
 from apps.accounts.operational_access import RESOURCE_READ_CONTRACTS
+from apps.core.management.commands.sync_operational_capabilities import capability_contracts
 from apps.core.models import RegisteredModule, ResourceCapability
 from apps.organization.models import JobPositionCapability
 
 
 class OperationalCapabilityRegistryTests(TestCase):
     def setUp(self):
-        for module, _, _ in RESOURCE_READ_CONTRACTS.values():
+        for module, _, _ in capability_contracts():
             RegisteredModule.objects.get_or_create(
                 key=module, defaults={"plugin": module.rpartition(".")[0], "definition": {}},
             )

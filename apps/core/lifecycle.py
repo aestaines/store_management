@@ -49,6 +49,7 @@ def rules(model, deleting=False):
         fields = ("base_unit", "purchase_unit", "selling_unit") if key.endswith("unitofmeasurement") else (model._meta.model_name,)
         checks.extend(("catalog.Product", f, {"is_active": True}, "Reassign active products first.") for f in fields)
         if key.endswith("unitofmeasurement"):
+            checks.append(("catalog.RecipeIngredient", "measure_unit", {}, "Change the unit in linked recipes first."))
             checks.extend(("catalog.UnitConversion", f, {}, "Remove unit conversions first.") for f in ("from_unit", "to_unit"))
     if key in {"stores.store", "stores.warehouse", "catalog.product", "catalog.productvariant"}:
         path = {"stores.store": "warehouse__store", "stores.warehouse": "warehouse",
@@ -61,6 +62,7 @@ def rules(model, deleting=False):
                 ("inventory.StockCount", path, {"status": "open"}, "Finish open stock counts first."),
                 ("purchases.PurchaseOrder", path, {"status__in": pending}, "Resolve open purchase orders first.")])
         else:
+            checks.append(("catalog.RecipeIngredient", path, {}, "Remove this ingredient from recipes first."))
             checks.append(("inventory.StockCountItem", path, {"count__status": "open"}, "Finish open stock counts first."))
             checks.append(("purchases.PurchaseOrderItem", path, {"purchase_order__status__in": pending}, "Resolve open purchase orders first."))
     for name, field, filters, reason in checks:

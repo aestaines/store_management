@@ -73,13 +73,16 @@ def recalculate(po):
 
 # ------------------------------------------------------------------ create / edit
 def save_order(*, po=None, user, supplier, warehouse, order_date, expected_date, discount_amount, tax_rate, notes, lines,
-               request=None):
+               request=None, branch=None):
     """Create a draft or replace the lines of an existing draft. `lines`: dicts of variant, quantity, unit_cost."""
     if not lines:
         raise PurchaseError("Add at least one product to the order.")
     with transaction.atomic():
-        access = PurchaseScope(user)
+        access = PurchaseScope(user, branch=branch)
         supplier, warehouse, variants = _purchase_inputs(access, supplier, warehouse, lines)
+        if branch is not None and (not supplier.is_active or any(
+                not v.is_active or not v.product.is_active for v in variants.values())):
+            raise PurchaseError("Only active suppliers and products are available.")
         if po is None:
             po = PurchaseOrder(created_by=user)
         else:
@@ -107,6 +110,8 @@ def save_order(*, po=None, user, supplier, warehouse, order_date, expected_date,
             _base(variant, qty, unit)  # fail early if the unit cannot be converted
             PurchaseOrderItem.objects.create(purchase_order=po, variant=variant, unit=unit, quantity=qty, unit_cost=cost)
         recalculate(po)
+        if branch is not None and max(po.total, po.subtotal, po.tax_amount) >= 10**12:
+            raise PurchaseError("Order total exceeds the supported amount.")
         po.save()
         audit.record(Action.PURCHASE, "purchases", request=request, user=user, instance=po,
                      new={"supplier": str(supplier), "total": po.total, "status": po.status},
@@ -141,28 +146,28 @@ def approve(po, user, request=None, *, branch=None):
                           approved_by=user, approved_at=timezone.now())
 
 
-def return_to_draft(po, user, request=None):
+def return_to_draft(po, user, request=None, *, branch=None):
     return _change_status(po, (Status.PENDING, Status.APPROVED), Status.DRAFT, user, f"{po.number} returned to draft", request,
-                          approved_by=None, approved_at=None)
+                          branch=branch, approved_by=None, approved_at=None)
 
 
-def cancel(po, user, request=None):
+def cancel(po, user, request=None, *, branch=None):
     if po.receipts.exists():
         raise PurchaseError("Goods have already been received on this order, so it cannot be cancelled.")
     return _change_status(po, (Status.DRAFT, Status.PENDING, Status.APPROVED), Status.CANCELLED, user,
-                          f"{po.number} cancelled", request)
+                          f"{po.number} cancelled", request, branch=branch)
 
 
 # ------------------------------------------------------------------ receiving
-def receive(po, user, lines, note="", request=None):
+def receive(po, user, lines, note="", request=None, *, branch=None):
     """Receive goods. `lines`: dicts of item (PurchaseOrderItem), quantity, batch_number, expiry_date."""
     with transaction.atomic():
-        access = PurchaseScope(user)
+        access = PurchaseScope(user, branch=branch)
         po = _locked(access.orders().select_related("supplier", "warehouse", "warehouse__store"), po)
         if po.status not in (Status.APPROVED, Status.PARTIAL):
             raise PurchaseError("Only approved orders can receive goods.")
         items = {i.pk: i for i in po.items.select_for_update().select_related(
-            "variant", "variant__product", "variant__product__base_unit", "unit")}
+            "variant", "variant__product__category", "variant__product__base_unit", "unit")}
         if any(item.variant.product.business_entity_id != access.business_id for item in items.values()):
             raise PurchaseError("A product is unavailable for the current business.")
         receipt = GoodsReceipt.objects.create(purchase_order=po, warehouse=po.warehouse, received_by=user, note=note[:255])
@@ -183,7 +188,10 @@ def receive(po, user, lines, note="", request=None):
             base_qty = _base(variant, qty, item.unit)
             base_cost = (item.unit_cost * qty / base_qty).quantize(Decimal("0.0001"))
             try:
-                batch = stock.resolve_batch(variant, line.get("batch_number", ""), line.get("expiry_date"))
+                expiry = line.get("expiry_date") if variant.product.requires_expiry else None
+                # Separate deliveries without a supplier lot must not share a daily default.
+                lot = (line.get("batch_number") or "").strip() or f"{receipt.number}-{item.pk}"
+                batch = stock.resolve_batch(variant, lot, expiry)
             except StockError as exc:
                 raise PurchaseError(str(exc))
             stock.update_average_cost(variant, base_qty, base_cost)
@@ -217,14 +225,15 @@ def order_balance(po):
     return po.balance_due
 
 
-def record_payment(*, supplier, user, amount, method, reference="", paid_on=None, note="", purchase_order=None, request=None):
+def record_payment(*, supplier, user, amount, method, reference="", paid_on=None, note="", purchase_order=None, request=None,
+                   branch=None):
     from .selectors import supplier_balance
 
     amount = money(amount)
     if amount <= 0:
         raise PurchaseError("The payment must be more than zero.")
     with transaction.atomic():
-        access = PurchaseScope(user)
+        access = PurchaseScope(user, branch=branch)
         supplier = _locked(access.suppliers, supplier)
         if purchase_order is not None:
             purchase_order = _locked(access.orders(), purchase_order)
@@ -235,6 +244,8 @@ def record_payment(*, supplier, user, amount, method, reference="", paid_on=None
         else:
             due = supplier_balance(supplier, scope=access)
             scope = supplier.name
+        if branch is not None and amount > due:
+            raise PurchaseError("Payment exceeds the available balance. Review outstanding credits and payments.")
         if amount > due:
             raise PurchaseError(f"The payment of {amount:,.2f} is more than the {due:,.2f} currently owed on {scope}.")
         payment = PurchasePayment.objects.create(

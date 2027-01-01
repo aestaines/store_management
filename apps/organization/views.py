@@ -28,7 +28,11 @@ def authorized_businesses(user):
 @login_required
 @require_GET
 def index(request):
+    from apps.stores.business_workspace_session import selected_business_id
+    selected = selected_business_id(request)
     businesses = authorized_businesses(request.user)
+    if selected is not None:
+        businesses = [entity for entity in businesses if entity.pk == selected]
     if not businesses:
         raise PermissionDenied
     q = request.GET.get("q", "").strip()[:150]
@@ -66,7 +70,12 @@ def overview(request, business_id):
     if tab == "units":
         rows = rows.select_related("parent", "unit_type")
     if tab == "positions":
-        rows = rows.annotate(personnel_count=Count("personnelpositionassignment", filter=Q(personnelpositionassignment__ended_at__isnull=True, personnelpositionassignment__membership__business_entity=entity)))
+        current = Q(personnelpositionassignment__ended_at__isnull=True,
+                    personnelpositionassignment__membership__business_entity=entity)
+        local = Q(personnelpositionassignment__unit__isnull=True) | Q(
+            personnelpositionassignment__unit__business_entity=entity)
+        rows = rows.annotate(personnel_count=Count(
+            "personnelpositionassignment__membership", filter=current & local, distinct=True))
     pagination = listing_pagination(request, rows.order_by(field, "pk"))
     return render(request, "organization/overview.html", {
         "entity": entity, "tab": tab, **pagination, "q": query, "status": status,

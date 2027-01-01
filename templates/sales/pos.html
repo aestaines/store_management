@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}POS Terminal{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{% static 'css/pos-terminal.css' %}?v=17">{% endblock %}
 {% block topbar_extra %}
   <div id="activeTerminalNav" class="d-none align-items-center gap-2 ms-auto me-3">
     <span class="badge text-bg-light border text-dark d-flex align-items-center gap-2 py-2">
@@ -8,7 +9,18 @@
       <span class="d-none d-sm-inline">Terminal:</span>
       <strong id="activeTerminalLabel" class="fw-semibold"></strong>
     </span>
-    <button type="button" id="terminalRelease" class="btn btn-outline-secondary btn-sm"
+    <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap" id="shiftButton" aria-expanded="false" aria-controls="shiftMenu" hidden>Shift</button>
+    <div id="shiftMenu" popover class="bg-body text-body border shadow rounded-3 p-1"></div>
+    <button type="button" id="closeShift" class="btn btn-outline-danger btn-sm" title="Close shift" aria-label="Close shift" hidden><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i></button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="posExpand" title="Full screen" aria-label="Full screen" aria-pressed="false">
+      <i class="fa-solid fa-expand" aria-hidden="true"></i>
+    </button>
+    <button type="button" id="autoPrint" data-user="{{ request.user.pk }}" class="btn btn-outline-secondary btn-sm text-nowrap" title="Automatic receipt printing for this tab" aria-label="Automatic receipt printing"><i class="fa-solid fa-print" aria-hidden="true"></i></button>
+    <button type="button" id="posPrinterTest" class="btn btn-outline-secondary btn-sm" title="Test print" aria-label="Test print">
+      <i class="fa-solid fa-print" aria-hidden="true"></i>
+    </button>
+    <button type="button" id="agentOpen" data-caption="Printer" class="btn btn-outline-secondary btn-sm" hidden title="Connect Windows Print Agent" aria-label="Connect Windows Print Agent"><i class="fa-solid fa-plug"></i></button>
+    <button type="button" id="terminalRelease" data-caption="Switch till" class="btn btn-outline-secondary btn-sm"
             title="Switch POS terminal" aria-label="Switch POS terminal">
       <i class="fa-solid fa-right-left"></i>
     </button>
@@ -20,12 +32,12 @@
   <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap org-banner pos-page-heading">
     <h1 class="page-title mb-0"><i class="fa-solid fa-cash-register text-primary me-2"></i>POS Terminal
       <small class="text-muted fs-6 ms-2">{{ store.name }} &middot; {{ warehouse.name }}</small></h1>
-    {% if not restricted_workspace or config.canResume %}<a href="{% url 'sales:hold_list' %}" class="btn btn-light btn-sm"><i class="fa-solid fa-pause me-1"></i>Held sales <span class="badge text-bg-secondary">{{ held_count }}</span></a>{% endif %}
+    {% if not restricted_workspace or config.canResume or config.canViewHolds %}<a id="posHeld" href="{% url 'sales:hold_list' %}" class="btn btn-light btn-sm"><i class="fa-solid fa-pause me-1"></i>Held sales <span class="badge text-bg-secondary">{{ held_count }}</span></a>{% endif %}
   </div>
 
   <section id="terminalGate" class="container-fluid py-3">
     <div class="row justify-content-center">
-      <div class="col-12 col-md-8 col-lg-6 col-xl-5">
+      <div class="col-12 col-lg-10 col-xl-9">
         <div class="card shadow-sm">
           <div class="card-body p-4">
             <div class="text-center mb-3">
@@ -33,12 +45,14 @@
               <h3 class="h4 mb-1">Select POS Terminal</h3>
               <p class="text-muted small mb-0">{{ store.name }} &middot; {{ warehouse.name }}</p>
             </div>
-            <label class="form-label fw-semibold" for="terminalSelect">Available terminals</label>
-            <select id="terminalSelect" class="form-select" aria-label="Select POS terminal" disabled>
+            <div class="small text-body-secondary mb-2 text-end" id="terminalSync">Checking terminals…</div>
+            <div id="terminalCards" class="terminal-cards"></div>
+            <label class="visually-hidden" for="terminalSelect">Available terminals</label>
+            <select id="terminalSelect" hidden class="form-select" aria-label="Select POS terminal" disabled>
               <option value="">Loading terminals...</option>
             </select>
             <div id="terminalMessage" class="small text-muted mt-2" role="status" aria-live="polite">Checking terminal availability...</div>
-            <button type="button" id="terminalConnect" class="btn btn-primary btn-lg w-100 mt-3" disabled>
+            <button type="button" id="terminalConnect" hidden class="btn btn-primary btn-lg w-100 mt-3" disabled>
               <i class="fa-solid fa-play me-2"></i>Start POS
             </button>
           </div>
@@ -47,8 +61,24 @@
     </div>
   </section>
 
+  <div id="invoiceAlert" class="alert alert-danger py-2" hidden></div>
+  <button type="button" id="pickupNotice" class="btn btn-warning mb-2 w-100" hidden></button>
+  <section id="shiftStage" hidden aria-labelledby="stageTitle">
+    <div class="card shadow-sm mx-auto my-3" style="max-width:560px">
+      <div class="card-header p-3">
+        <div class="small text-body-secondary mb-1">{{ store.name }} · {{ request.user.username }}</div>
+        <h2 id="stageTitle" class="h4 mb-1"></h2>
+        <div class="small text-body-secondary" id="stageSubtitle"></div>
+      </div>
+      <div id="stageSlot"></div>
+      <div id="stageTools" class="card-footer erp-actions justify-content-end p-3">
+        <button type="button" id="stageExit" class="btn btn-outline-secondary btn-sm">Back to terminals</button>
+        <button type="button" id="stageRefresh" class="btn btn-link btn-sm">Refresh</button>
+      </div>
+    </div>
+  </section>
   <div class="row g-2 d-none pos-workspace-row" id="posWorkspace">
-    <div class="col-xl-8 pos-cart-column">
+    <div class="pos-cart-column">
       <div class="card pos-search-card">
         <div class="card-body p-2">
           <div class="pos-search-toolbar">
@@ -82,16 +112,38 @@
           </div>
         </div>
       </div>
+      <section id="touchMenu" class="card p-2" hidden aria-label="Featured products">
+        <div class="d-flex gap-2 align-items-center">
+          <button type="button" id="menuCategory" class="btn btn-sm btn-outline-primary" data-keep-label
+                  aria-haspopup="dialog" aria-controls="categoryPicker" title="Filter featured categories">
+            <i class="fa-solid fa-layer-group me-1"></i><span>All featured</span>
+          </button>
+          <input type="search" id="featuredSearch" class="form-control form-control-sm" maxlength="100"
+                 aria-label="Search featured items" placeholder="Featured item or SKU">
+          <button type="button" id="menuReset" data-caption="Reset" class="btn btn-sm btn-outline-secondary" title="Reset featured filters" aria-label="Reset featured filters" hidden><i class="fa-solid fa-rotate-left"></i></button>
+        </div>
+        <div id="menuTiles" class="mt-2"></div>
+      </section>
       <div class="card pos-cart-card">
         <div class="card-header py-2 px-3 d-flex justify-content-between align-items-center">
           <strong><i class="fa-solid fa-basket-shopping me-2 text-primary"></i>Current sale</strong>
-          <span class="small text-muted" id="cartItemCount">Cart items</span>
+          <span class="small text-muted ms-2 me-auto" id="cartItemCount">0 items</span>
+          <span id="posSaleTools" class="d-flex gap-2">
+            <button id="saleToggle" class="btn btn-sm btn-outline-primary" type="button" hidden
+                    title="Minimize current sale" aria-label="Minimize current sale" aria-expanded="true" aria-controls="saleItems">
+              <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+            </button>
+            <button id="menuToggle" class="btn btn-sm btn-outline-primary" type="button" title="Featured menu" aria-label="Featured menu" aria-pressed="false" aria-controls="touchMenu"><i class="fa-solid fa-table-cells-large"></i></button>
+            {% if config.workspaceRevision and config.canCheckout %}
+            <button id="kioskOpen" style="position:relative;overflow:visible" data-caption="Kiosk" class="btn btn-sm btn-outline-primary" type="button" title="Kiosk orders and pairing" aria-label="Kiosk orders and pairing"><i class="fa-solid fa-tablet-screen-button"></i><span id="kioskCount" style="position:absolute;right:-5px;top:-6px;font-size:10px" class="badge text-bg-warning" hidden></span></button>
+            {% endif %}
+          </span>
         </div>
-        <div class="card-body p-0 pos-cart-card-body">
+        <div id="saleItems" class="card-body p-0 pos-cart-card-body">
           <div class="table-responsive pos-cart">
-            <table class="table table-sticky align-middle mb-0">
+            <table class="table table-sm table-sticky align-middle mb-0">
               <thead><tr>
-                <th>Item</th><th class="text-end">Price</th><th style="width:150px">Quantity</th><th class="text-end">Total</th><th style="width:44px"></th>
+                <th>Item</th><th class="text-end">Price</th><th class="text-center">Quantity</th><th class="text-end">Total</th><th aria-label="Remove"></th>
               </tr></thead>
               <tbody id="cartBody"></tbody>
             </table>
@@ -101,15 +153,22 @@
       </div>
     </div>
 
-    <div class="col-xl-4 pos-checkout-column">
+    <div class="pos-checkout-column">
       <div class="card pos-checkout-card" id="posCheckoutPanel">
         <div class="card-header py-2 px-3 d-flex justify-content-between align-items-center">
           <strong><i class="fa-solid fa-receipt me-2 text-primary"></i>Checkout</strong>
-          <span class="small text-muted">{{ store.name }}</span>
+          <span class="small text-muted text-truncate ms-2" title="{{ store.name }} · {{ warehouse.name }}">{{ store.name }} · {{ warehouse.name }}</span>
         </div>
         <div class="card-body p-3">
-          {% if restricted_workspace %}<div class="small text-muted mb-2">Walk-in sale · {{ store.name }}</div>{% endif %}
-          <div class="mb-2 position-relative{% if restricted_workspace %} d-none{% endif %}">
+          {% if restricted_workspace and not config.canCustomer %}<div class="small text-muted mb-2">Walk-in sale · {{ store.name }}</div>{% endif %}
+          <div id="diningBox" class="mb-2" hidden>
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+              <label class="form-label small mb-0" for="dining" id="diningLabel">Order type</label>
+              <button id="cancelKiosk" class="btn btn-sm btn-outline-danger d-none" type="button" data-keep-label>Cancel order</button>
+            </div>
+            <select id="dining" class="form-select form-select-sm"><option value="">Standard sale</option><option value="here">Dine-in</option><option value="away">Takeout</option></select>
+          </div>
+          <div class="mb-2 position-relative{% if restricted_workspace and not config.canCustomer %} d-none{% endif %}">
             <label class="form-label small mb-1" for="custSearch">Customer</label>
             <div id="custSelected" class="alert alert-info py-2 d-none d-flex justify-content-between align-items-center mb-1"><span></span>
               <button type="button" class="btn-close" id="custClear" aria-label="Remove customer"></button></div>
@@ -118,40 +177,164 @@
           </div>
           <div class="row g-2 mb-2">
             <div class="col-5"><label class="form-label small mb-1" for="priceType">Prices</label>
-              <select id="priceType" class="form-select form-select-sm"><option value="retail">Retail</option><option value="wholesale">Wholesale</option></select></div>
-            <div class="col-7"><label class="form-label small mb-1" for="discValue">Discount</label>
+              <select id="priceType" class="form-select form-select-sm"><option value="retail">Retail</option>{% if not restricted_workspace or config.canWholesale %}<option value="wholesale">Wholesale</option>{% endif %}</select></div>
+            <div class="col-7{% if restricted_workspace and not config.canDiscount %} d-none{% endif %}"><label class="form-label small mb-1" for="discValue">Manual discount</label>
               <div class="input-group input-group-sm"><select id="discType" class="form-select" style="max-width:70px"><option value="percent">%</option><option value="amount">{{ store.currency_symbol }}</option></select>
-                <input id="discValue" type="number" min="0" step="1" class="form-control" placeholder="0"></div></div>
+                <input id="discValue" type="number" min="0" step="0.01" class="form-control" placeholder="0"></div></div>
           </div>
           <div class="pos-totals">
             <div class="d-flex justify-content-between"><span>Subtotal</span><span id="sumSub">0.00</span></div>
             <div class="d-flex justify-content-between"><span>Discount</span><span id="sumDisc">0.00</span></div>
             <div class="d-flex justify-content-between text-muted small"><span id="taxLabel">Tax</span><span id="sumTax">0.00</span></div>
             <div class="d-flex justify-content-between fs-4 fw-bold border-top pt-2 mt-2 mb-2"><span>TOTAL</span><span id="sumTotal">0.00</span></div>
+            {% if restricted_workspace %}
+              <div role="status" class="small text-body-secondary">
+                <span id="pricingStatus"></span>
+                <button id="retryPricing" type="button" class="btn btn-link btn-sm" hidden>Retry pricing</button>
+              </div>
+            {% endif %}
           </div>
           <hr class="my-2">
           <div id="payments"></div>
           <button type="button" class="btn btn-sm btn-outline-secondary mb-2" id="addPay"><i class="fa-solid fa-plus me-1"></i>Split payment</button>
-          <div class="d-flex justify-content-between small"><span>Change</span><strong id="sumChange" class="text-success">0.00</strong></div>
-          <div class="d-flex justify-content-between small"><span>Still to pay</span><strong id="sumDue">0.00</strong></div>
+          <div class="pos-balance"><div class="d-flex justify-content-between small"><span>Change</span><strong id="sumChange" class="text-success">0.00</strong></div>
+          <div class="d-flex justify-content-between small"><span>Still to pay</span><strong id="sumDue">0.00</strong></div></div>
           <div id="posError" class="alert alert-danger py-2 mt-2 d-none"></div>
           <div class="pos-checkout-actions">
-            <div class="d-grid gap-2">
-              <button id="chargeBtn" type="button" class="btn btn-success" disabled><i class="fa-solid fa-print me-2"></i>Charge &amp; print receipt</button>
+            <div class="pos-action-grid">
+              {% if config.workspaceRevision and not config.canCheckout %}<div class="alert alert-info py-2 mb-0">Preview only. Your position can open the terminal but cannot charge sales.</div>{% endif %}
+              <button {% if config.workspaceRevision and not config.canCheckout %}hidden{% endif %} id="chargeBtn" data-keep-label type="button" class="btn btn-success" disabled><i class="fa-solid fa-print me-2"></i>Charge &amp; print receipt</button>
               <div class="input-group input-group-sm{% if restricted_workspace and not config.canHold %} d-none{% endif %}"><input id="holdLabel" class="form-control" placeholder="Hold label (optional)" maxlength="80">
-                <button id="holdBtn" type="button" class="btn btn-outline-primary"><i class="fa-solid fa-pause me-1"></i>Hold</button></div>
+                <button id="holdBtn" type="button" class="btn btn-outline-primary"><i class="fa-solid fa-pause me-1"></i>{% if config.initial.hold_id %}Update hold{% else %}Hold{% endif %}</button></div>
               <button id="clearBtn" type="button" class="btn btn-outline-danger btn-sm"><i class="fa-solid fa-trash me-1"></i>Clear cart</button>
+              <button id="parkKiosk" style="grid-column:1/-1" data-keep-label type="button" class="btn btn-outline-primary d-none"><i class="fa-solid fa-pause me-1"></i>Park order</button>
             </div>
           </div>
         </div>
       </div>
     </div>
   </div>
-  <button type="button" id="mobileCartToggle" class="pos-mobile-cart-toggle d-none" aria-controls="posWorkspace" aria-expanded="false">
-    <span class="pos-mobile-cart-label"><i class="fa-solid fa-basket-shopping me-2"></i><span id="mobileCartToggleLabel">View cart &amp; checkout</span><small id="mobileCartToggleCount" class="ms-2 opacity-75">0 items</small></span>
+  <button type="button" id="mobileCartToggle" data-keep-label class="pos-mobile-cart-toggle d-none" aria-controls="posCheckoutPanel" aria-expanded="false">
+    <span class="pos-mobile-cart-label"><i class="fa-solid fa-basket-shopping me-2"></i><span id="mobileCartToggleLabel">Checkout</span><small id="mobileCartToggleCount" class="ms-2 opacity-75">0 items</small></span>
     <strong id="mobileCartToggleTotal">₱0.00</strong>
   </button>
 </div>
+<dialog id="categoryPicker" class="rounded-4 shadow border bg-body text-body" aria-labelledby="categoryTitle">
+  <div class="d-flex align-items-center justify-content-between gap-2">
+    <h2 id="categoryTitle" class="h5 mb-0">Featured categories</h2>
+    <button id="categoryCancel" class="btn-close" aria-label="Cancel category changes" type="button"></button>
+  </div>
+  <input type="search" id="categorySearch" class="form-control" placeholder="Search categories" aria-label="Search categories" autofocus>
+  <div id="categoryCards"></div>
+  <div class="d-flex align-items-center flex-wrap gap-2">
+    <span id="categoryCount" class="small me-auto" role="status"></span>
+    <button type="button" id="categoryClear" class="btn btn-outline-secondary" data-keep-label>Clear all</button>
+    <button type="button" id="categoryApply" class="btn btn-primary" data-keep-label>Apply</button>
+  </div>
+</dialog>
+<dialog id="measureDialog" class="rounded-4 shadow border bg-body text-body p-3" style="width:min(23rem,95vw)" aria-labelledby="measureTitle">
+  <form id="measureForm">
+    <h2 id="measureTitle" class="h5 text-break"></h2>
+    <label for="measureAmount" id="measureLabel"></label>
+    <div class="input-group my-2">
+      <input class="form-control form-control-lg" type="text" inputmode="decimal" id="measureAmount" autocomplete="off" maxlength="12" required>
+      <select id="measureUnit" aria-label="Input unit" class="form-select flex-grow-0" style="width:5rem"></select>
+    </div>
+    <div id="measurePreview" class="mb-2 small" aria-live="polite"></div>
+    <div id="measureQuick" class="d-flex gap-1 mb-2"></div>
+    <div class="d-grid gap-2" style="grid-template-columns:repeat(3,1fr)">
+      {% for key in "789456123.0⌫" %}<button type="button" data-key="{{ key }}" class="btn btn-lg btn-outline-secondary"{% if key == '⌫' %} aria-label="Backspace"{% endif %}>{{ key }}</button>{% endfor %}
+    </div>
+    <div class="d-flex gap-2 mt-3">
+      <button type="button" id="measureCancel" class="btn btn-secondary">Cancel</button>
+      <button id="measureSave" type="submit" class="btn btn-primary flex-fill">Add to sale</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="orderOptions" class="rounded-4 shadow border bg-body text-body p-0" aria-labelledby="orderTitle">
+  <form id="orderForm">
+    <header class="d-flex align-items-center justify-content-between gap-3 p-3 border-bottom">
+      <h2 class="h5 mb-0" id="orderTitle"></h2>
+      <button type="button" class="btn-close" aria-label="Cancel customization" id="orderCancel"></button>
+    </header>
+    <div class="p-3 overflow-auto">
+      <div id="orderGroups"></div>
+      <label for="orderNote" class="form-label">Special instructions (optional)</label>
+      <input id="orderNote" maxlength="120" class="form-control" placeholder="Less ice">
+    </div>
+    <footer class="border-top p-3">
+      <div id="orderAvailability" aria-live="polite"></div>
+      <button type="submit" class="btn btn-primary w-100" data-keep-label>Add to cart · <span id="orderPrice"></span></button>
+    </footer>
+  </form>
+</dialog>
+<dialog id="agentPanel" class="rounded-4 border bg-body text-body p-4 shadow" style="width:min(94vw,440px)" aria-labelledby="agentTitle">
+  <div class="d-flex align-items-center justify-content-between mb-2">
+    <h2 class="h5 mb-0" id="agentTitle">Windows Print Agent</h2>
+    <form method="dialog" data-no-loading><button class="btn-close" aria-label="Close"></button></form>
+  </div>
+  <strong id="agentProfile"></strong>
+  <p class="small text-body-secondary mt-2">Start the agent on this computer for <code id="agentOrigin"></code>. Pairing lasts until you reload or leave this page.</p>
+  <label for="agentCode">Pairing code</label>
+  <div class="input-group mb-3"><input class="form-control" id="agentCode" type="password" autocomplete="off" maxlength="64">
+    <button type="button" class="btn btn-outline-primary" id="agentCheck">Check queue</button></div>
+  <p class="small text-break" id="agentStatus" role="status"></p>
+  <div class="d-flex flex-wrap gap-2">
+    <button type="button" class="btn btn-outline-secondary" id="agentTest" disabled>Test print</button>
+    <button type="button" class="btn btn-primary" id="agentEnable" disabled>Enable silent printing</button>
+    <button type="button" class="btn btn-outline-secondary" id="agentOff" disabled>Use browser</button>
+  </div>
+</dialog>
+<dialog id="saleComplete" aria-labelledby="saleHeading" aria-describedby="drawerReminder"
+        class="rounded-4 shadow border bg-body text-body p-0">
+  <div class="drawer-summary">
+    <div class="drawer-meta">
+      <span class="badge rounded-pill text-success-emphasis bg-success-subtle px-3 py-2"><i class="fa-solid fa-check me-1"></i>Sale complete</span>
+      <span id="saleNumber" class="small text-body-secondary"></span>
+    </div>
+    <strong id="pickupNumber" class="fs-4" hidden></strong>
+    <svg id="drawerArt" viewBox="0 0 200 104" aria-hidden="true" focusable="false">
+      <ellipse cx="100" cy="93" rx="86" ry="9" fill="currentColor" opacity=".09"/>
+      <rect x="35" y="10" width="130" height="55" rx="9" fill="#475976"/>
+      <rect x="40" y="15" width="120" height="33" rx="5" fill="#19283e"/>
+      <rect x="48" y="21" width="44" height="20" rx="3" fill="#99f6d1"/>
+      <path d="m62 31 5 5 11-11" stroke="#08624c" fill="none" stroke-width="3" stroke-linecap="round"/>
+      <path d="M103 25h8m6 0h8m6 0h8m-36 11h8m6 0h8m6 0h8" stroke="#b5c5dd" stroke-width="5" stroke-linecap="round"/>
+      <rect x="145" y="22" width="8" height="17" rx="2" fill="#35d494"/>
+      <path d="M35 49h130l21 27v13q0 6-6 6H20q-6 0-6-6V76Z" fill="#425877"/>
+      <path d="M39 52h122l17 23H22Z" fill="#122137"/>
+      <path d="M41 55h26l-5 17H30Zm30 0h26v17H66Zm30 0h26l5 17h-31Z" fill="#56d5a0"/>
+      <path d="M46 56h14l-4 15H38Zm31 0h13v15H74Zm31 0h12l4 15h-16Z" fill="#b1f5ce"/>
+      <g fill="#ffce63" stroke="#d88b22" stroke-width="1.5">
+        <ellipse cx="145" cy="60" rx="8" ry="5"/><ellipse cx="157" cy="67" rx="9" ry="5"/><ellipse cx="142" cy="69" rx="7" ry="4"/>
+      </g>
+      <rect x="14" y="77" width="172" height="18" rx="5" fill="#647e9e"/>
+      <rect x="79" y="81" width="42" height="7" rx="3.5" fill="#203249"/>
+      <path d="M18 22v14m-7-7h14m155-19v12m-6-6h12" stroke="#22bc89" stroke-width="4" stroke-linecap="round"/>
+    </svg>
+    <h2 id="saleHeading" class="h4 fw-bold mb-1" tabindex="-1" autofocus></h2>
+    <p id="drawerReminder" class="text-body-secondary small mb-3"></p>
+    <div class="drawer-amounts rounded-3 bg-body-tertiary">
+      <div>Sale total<strong id="paidTotal"></strong></div>
+      <div id="cashRow">Cash received<strong id="cashReceived"></strong></div>
+      <div id="changeRow" class="border-top">Change due<strong id="paidChange" class="text-success-emphasis"></strong></div>
+    </div>
+    <div id="drawerStatus" role="status" class="small fw-semibold"></div>
+    <div id="receiptStatus" role="status" class="small text-body-secondary"></div>
+  </div>
+  <iframe id="receiptPaper" title="Receipt for printing" aria-hidden="true" tabindex="-1" hidden></iframe>
+  <div class="drawer-actions bg-body">
+    <button type="button" id="nextSale" class="btn btn-primary fw-semibold">Start new sale <i class="fa-solid fa-arrow-right ms-2"></i></button>
+    <button type="button" id="printReceipt" class="btn btn-outline-secondary">Print receipt</button>
+  </div>
+</dialog>
+<dialog id="posLineInfo" aria-labelledby="posLineTitle" class="rounded-3 border p-3 bg-body text-body">
+  <form method="dialog" data-no-loading class="d-flex align-items-start gap-3 mb-3">
+    <h2 class="h5 text-break me-auto mb-0" id="posLineTitle"></h2>
+    <button class="btn-close" aria-label="Close item details" autofocus></button>
+  </form>
+  <dl id="posLineFacts" class="mb-0"></dl>
+</dialog>
 <div class="modal fade" id="posCameraModal" tabindex="-1" aria-labelledby="posCameraModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-lg">
     <div class="modal-content">
@@ -173,8 +356,71 @@
     </div>
   </div>
 </div>
+<div id="shiftToast" class="position-fixed top-0 start-50 translate-middle-x mt-3 shadow rounded-3 bg-success text-white p-3" style="position:fixed;z-index:1090;width:max-content;max-width:92vw;pointer-events:none" role="status" aria-live="polite" hidden>
+  <i class="fa-solid fa-circle-check me-2" aria-hidden="true"></i><span id="shiftToastText"></span>
+  <button type="button" class="btn-close btn-close-white ms-2" style="pointer-events:auto" aria-label="Dismiss confirmation" id="dismissShiftToast"></button>
+</div>
+<dialog id="heldPanel" aria-labelledby="heldTitle" class="bg-body text-body border rounded-3 shadow">
+  <div class="d-flex align-items-center mb-2"><h5 class="me-auto" id="heldTitle">My held sales</h5>
+    <form method="dialog"><button class="btn-close" aria-label="Close"></button></form>
+  </div>
+  <p class="small" id="heldHint"></p>
+  <input id="heldQuery" class="form-control mb-2" type="search" placeholder="Search held sales by label" aria-label="Search held sales">
+  <div id="heldRows" aria-live="polite"></div>
+  <div class="d-flex align-items-center justify-content-between mt-3">
+    <button class="btn btn-sm btn-outline-secondary" id="heldPrev" aria-label="Previous page">‹</button>
+    <span id="heldPage"></span>
+    <button class="btn btn-sm btn-outline-secondary" id="heldNext" aria-label="Next page">›</button>
+  </div>
+</dialog>
+<dialog id="shiftPanel" aria-labelledby="shiftTitle" class="bg-body text-body border rounded-4 p-0 shadow" style="width:min(430px,95vw);max-height:90dvh">
+  <div class="d-flex align-items-center gap-2 p-3 border-bottom">
+    <i class="fa-solid fa-cash-register text-primary fs-4"></i>
+    <h5 id="shiftTitle" class="m-0 me-auto">Cashier shift</h5>
+    <button id="shiftRefresh" type="button" class="btn btn-sm btn-outline-secondary">Refresh</button>
+    <button id="shiftDismiss" type="button" class="btn-close" aria-label="Close shift panel"></button>
+  </div>
+  <div class="p-3">
+    <div id="shiftContent"></div>
+    <div role="alert" class="text-danger small mt-2" id="shiftError"></div>
+  </div>
+</dialog>
+<dialog id="cancelKioskDialog" class="rounded-4 border bg-body text-body p-4" style="width:min(94vw,450px)" aria-labelledby="cancelKioskTitle">
+  <form id="cancelKioskForm" method="post">
+    {% csrf_token %}
+    <h2 class="h5" id="cancelKioskTitle">Cancel order #<span id="cancelKioskNumber"></span>?</h2>
+    <p>This releases reserved ingredients. The order cannot be resumed. To serve another customer first, use Park order.</p>
+    <label for="cancelKioskReason" class="form-label">Reason for cancellation</label>
+    <input id="cancelKioskReason" class="form-control" maxlength="160" autocomplete="off" required>
+    <div class="d-flex flex-wrap gap-2 mt-3 justify-content-end">
+      <button type="button" id="keepKiosk" class="btn btn-outline-secondary" data-keep-label>Keep order</button>
+      <button type="submit" class="btn btn-danger" data-keep-label>Confirm cancellation</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="kioskDialog" class="rounded-4 border bg-body text-body p-3 p-md-4" style="width:min(96vw,640px);max-height:92dvh">
+  <form id="kioskForm">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <h2 class="h5 mb-0">Kiosk orders</h2>
+      <button type="button" id="kioskCancel" aria-label="Close" class="btn-close"></button>
+    </div>
+    <label for="kioskCode" class="form-label">Customer order number or device code</label>
+    <input placeholder="Scan QR or type a number" id="kioskCode" required maxlength="8" autocomplete="off" class="form-control text-uppercase mb-2">
+    <button class="btn btn-primary w-100" type="submit" value="load" data-keep-label>Load order</button>
+    <button type="button" id="kioskCamera" class="btn btn-outline-secondary mt-2" hidden>Scan with camera</button>
+    <video id="kioskVideo" muted playsinline class="w-100" style="max-height:200px" hidden></video>
+    <p id="kioskMessage" role="status" class="mt-2"></p>
+    <h3 class="h6">Awaiting payment</h3>
+    <div id="kioskQueue" class="vstack gap-2 mb-3" style="max-height:38dvh;overflow:auto"></div>
+    <details><summary>Pair a kiosk</summary>
+    <p class="small">On the store kiosk, open <strong>{{ request.get_host }}{% url 'sales:kiosk' %}</strong> in a signed-out browser. Enter the code displayed on that device above.</p>
+    <button class="btn btn-outline-secondary" type="submit" value="pair" data-keep-label>Pair device</button></details>
+  </form>
+</dialog>
 {{ config|json_script:"pos-config" }}
 {% endblock %}
 {% block extra_js %}
-<script src="{% static 'js/pos.js' %}?v=21"></script>
+<script src="{% static 'js/receipt-printer.js' %}?v=2"></script>
+<script src="{% static 'js/print-agent.js' %}?v=2"></script>
+<script src="{% static 'js/pos.js' %}?v=65"></script>
 {% endblock %}

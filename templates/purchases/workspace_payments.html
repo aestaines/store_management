@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Supplier payments · {{ po.number }}{% endblock %}
+{% block heading %}Supplier payments · {{ po.number }}{% endblock %}
+{% block content %}
+<a href="{% url 'purchases:payment_create' %}">← Branch balances</a>
+<section class="card card-body my-3"><h5>{{ po.supplier.name }} · {{ branch.name }} {% include "purchases/_payment_status.html" %}</h5>
+<div class="row g-3 mt-1">
+<div class="col-6 col-md-3">Received<h5>{% money po.received_total %}</h5></div>
+<div class="col-6 col-md-3">Supplier credits<h5>{% money credits %}</h5></div>
+<div class="col-6 col-md-3">Paid<h5{% if paid > 0 %} class="text-success-emphasis"{% endif %}>{% money paid %}</h5></div>
+<div class="col-6 col-md-3">{% if due < 0 %}Net credit{% else %}Order balance{% endif %}<h5{% if due > 0 %} class="text-danger-emphasis"{% endif %}>{% money due %}</h5></div>
+</div></section>
+{% if record %}<section class="card card-body mb-3"><h5>Record a payment</h5>
+<p class="text-body-secondary">Enter a payment already made to this supplier. Saving records the payment without sending funds.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">{{ form.non_field_errors }}<div class="row g-3">{% for field in form %}<div class="col-md-6 col-xl-4">
+<label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+{{ field }}{{ field.errors }}</div>{% endfor %}</div><button class="btn btn-primary mt-3">Record payment</button></form></section>{% endif %}
+<section class="card card-body"><h5>Payment history</h5><div class="table-responsive"><table class="table">
+<thead><tr><th>Paid on</th><th>Method</th><th>Reference</th><th>Note</th><th class="text-end">Amount</th></tr></thead>
+<tbody>{% for p in payments %}<tr><td>{{ p.paid_on }}</td><td>{{ p.get_method_display }}</td><td>{{ p.reference|default:"—" }}</td><td>{{ p.note }}</td><td class="text-end">{% money p.amount %}</td></tr>
+{% empty %}<tr><td colspan="5">No payments recorded for this order.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

@@ -49,7 +49,32 @@ class WorkspaceTests(RoleTestCase):
                 self.assertEqual(form["store"].value(), self.second.pk)
         response = self.client.get(reverse("dashboard:index"))
         self.assertContains(response, "Platform overview")
+        self.assertContains(response, "Businesses without a plan")
+        self.assertContains(response, "Renewals in 30 days")
+        self.assertNotContains(response, "My pending actions")
         self.assertNotContains(response, "Sales today")
+
+    def test_platform_dashboard_billing_and_renewals(self):
+        from datetime import timedelta
+        from apps.core.models import BillingStatement
+        now = timezone.now()
+        plan = SubscriptionPlan.objects.create(code="monthly", version=1)
+        for business, days in [(self.a, 7), (self.b, -1), (self.c, 60)]:
+            subscription = BusinessSubscription.objects.create(
+                business=business, plan=plan, starts_at=now - timedelta(days=10), ends_at=now + timedelta(days=days))
+            if business == self.a:
+                for status, amount in [("open", 100), ("review", 25), ("paid", 70), ("void", 10)]:
+                    BillingStatement.objects.create(subscription=subscription, plan=plan, cycle="monthly",
+                        due=timezone.localdate() - timedelta(days=1), amount=amount, previous_end=now, status=status)
+        self.client.force_login(self.superuser)
+        response = self.client.get(reverse("dashboard:index"))
+        self.assertEqual(response.context["outstanding"], 125)
+        self.assertEqual(response.context["renewal_count"], 1)
+        self.assertEqual(response.context["renewals"][0].business, self.a)
+        counts = {row[0]: row[1] for row in response.context["platform_work"]}
+        self.assertEqual(counts["Overdue statements"], 1)
+        self.assertEqual(counts["Expired subscriptions"], 1)
+        self.assertContains(response, "?status=review")
 
     def test_dashboard_scope_and_subscription(self):
         synchronize(dry_run=False)

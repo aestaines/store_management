@@ -21,6 +21,7 @@ from .models import BillingStatement, BusinessSubscription, PaymentAttachment, S
 from .notices import notify
 from .payment_files import admin_attachments, payment_image
 from .subscriptions import platform_only
+from .transaction_security import lock_business_for_operation
 from .utils import listing_pagination
 
 
@@ -28,12 +29,20 @@ def owned(user):
     return business_entities_for_user(user).filter(primary_owner=user)
 
 
-def _scope(user):
+def _workspace_owned(request):
+    from apps.stores.business_workspace_session import selected_business_id
+    businesses = owned(request.user)
+    selected = selected_business_id(request)
+    return businesses.filter(pk=selected) if selected is not None else businesses
+
+
+def _scope(request):
+    user = request.user
     if not user.is_active:
         raise PermissionDenied
     rows = BillingStatement.objects.all()
     if not user.is_superuser:
-        rows = rows.filter(subscription__business__in=owned(user))
+        rows = rows.filter(subscription__business__in=_workspace_owned(request))
     return rows
 
 
@@ -90,13 +99,13 @@ def dashboard(request):
     admin = request.user.is_superuser
     if admin != (request.resolver_match.url_name == "subscription_billing"):
         raise PermissionDenied
-    businesses = None if admin else owned(request.user).select_related("businesssubscription__plan").prefetch_related(
+    businesses = None if admin else _workspace_owned(request).select_related("businesssubscription__plan").prefetch_related(
         "businesssubscription__plan__modules", "businesssubscription__suspended_modules").order_by("registered_name")
     if not admin and not businesses.exists():
         raise PermissionDenied
     q = request.GET.get("q", "").strip()[:150]
     status = request.GET.get("status", "")
-    rows = _scope(request.user).select_related("subscription__business", "plan")
+    rows = _scope(request).select_related("subscription__business", "plan")
     if q:
         rows = rows.filter(Q(subscription__business__registered_name__icontains=q) |
                            Q(subscription__business__code__icontains=q) | Q(plan__code__icontains=q))
@@ -123,7 +132,12 @@ def dashboard(request):
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
 def issue(request, pk):
+    lock_business_for_operation(pk)
     sub = get_object_or_404(BusinessSubscription.objects.select_for_update(), business_id=pk, business__is_active=True)
+    if (sub.planchangerequest_set.filter(status="scheduled").exists()
+            or sub.closure):
+        messages.warning(request, "Resolve scheduled changes or reactivate the closed subscription before billing.")
+        return redirect("core:subscription_manage", pk)
     existing = sub.billingstatement_set.filter(status__in=["open", "review"]).first()
     if existing:
         return redirect("core:statement", existing.pk)
@@ -144,7 +158,10 @@ def issue(request, pk):
 
 
 def _settle(bill, sub, payment, user):
-    if sub.plan_id != bill.plan_id or sub.ends_at != bill.previous_end:
+    if bill.upgrade_id:
+        from .adjustments import check_statement, settle
+        change = check_statement(bill, sub)
+    elif sub.closure or sub.plan_id != bill.plan_id or sub.ends_at != bill.previous_end:
         raise ValidationError("Subscription changed. Reconcile this payment against the current terms.")
     now = timezone.now()
     payment.reviewed_by = user
@@ -157,16 +174,30 @@ def _settle(bill, sub, payment, user):
         if not SubscriptionPayment.objects.filter(verified_key=payment.verified_key).exists():
             raise
         raise ValidationError("This payment reference was already verified.")
-    sub.ends_at = next_end(max(now, sub.ends_at), bill.cycle)
-    sub.save(update_fields=["ends_at"])
-    bill.renewed_until = sub.ends_at
+    if bill.upgrade_id:
+        settle(bill, sub, change, user)
+    else:
+        sub.ends_at = next_end(max(now, sub.ends_at), bill.cycle)
+        sub.save(update_fields=["ends_at"])
+        bill.renewed_until = sub.ends_at
     bill.status = "paid"
 
 
 @transaction.atomic
 def _process(request, pk, sub_id, payment_data, attachments):
-    sub = BusinessSubscription.objects.select_for_update().get(pk=sub_id)
-    bill = get_object_or_404(_scope(request.user).select_for_update(), pk=pk, subscription=sub)
+    business_id = get_object_or_404(
+        BusinessSubscription.objects.only("business_id"),
+        pk=sub_id,
+    ).business_id
+
+    lock_business_for_operation(business_id)
+
+    sub = get_object_or_404(
+        BusinessSubscription.objects.select_for_update(),
+        pk=sub_id,
+        business_id=business_id,
+    )
+    bill = get_object_or_404(_scope(request).select_for_update(), pk=pk, subscription=sub)
     admin = request.user.is_superuser
     operation = request.POST.get("operation")
     payment = None
@@ -179,6 +210,9 @@ def _process(request, pk, sub_id, payment_data, attachments):
         if admin:
             _settle(bill, sub, payment, request.user)
         else:
+            if bill.upgrade_id:
+                from .adjustments import check_statement
+                check_statement(bill, sub)
             payment.save()
             bill.status = "review"
     elif admin and operation in ("approve", "reject") and bill.status == "review":
@@ -197,6 +231,13 @@ def _process(request, pk, sub_id, payment_data, attachments):
             payment.save(update_fields=["rejection", "reviewed_by", "reviewed_at"])
             bill.status = "open"
     elif admin and operation == "void" and bill.status == "open":
+        if bill.upgrade_id:
+            from .plan_changes import log
+            change = bill.upgrade
+            change.status = "void"
+            change.reason = "Upgrade statement cancelled. Submit a new request if needed."
+            change.save(update_fields=["status", "reason", "updated_at"])
+            log(request, change)
         bill.status = "void"
     else:
         raise ValidationError("This action is unavailable. Check the current statement status.")
@@ -216,7 +257,7 @@ def _process(request, pk, sub_id, payment_data, attachments):
 @never_cache
 @require_http_methods(["GET", "POST"])
 def statement(request, pk):
-    bill = get_object_or_404(_scope(request.user).select_related("subscription__business", "plan"), pk=pk)
+    bill = get_object_or_404(_scope(request).select_related("subscription__business", "plan"), pk=pk)
     posting = request.method == "POST"
     submitting = posting and request.POST.get("operation") == "submit"
     form = PaymentForm(request.POST if submitting else None, request.FILES if submitting else None,
@@ -256,7 +297,7 @@ def payment_attachment(request, pk):
 @never_cache
 @require_GET
 def proof(request, pk):
-    payment = get_object_or_404(SubscriptionPayment, pk=pk, statement__in=_scope(request.user), proof__isnull=False)
+    payment = get_object_or_404(SubscriptionPayment, pk=pk, statement__in=_scope(request), proof__isnull=False)
     response = HttpResponse(payment.proof, content_type="image/jpeg")
     response["X-Content-Type-Options"] = "nosniff"
     response["Content-Disposition"] = 'inline; filename="payment.jpg"'

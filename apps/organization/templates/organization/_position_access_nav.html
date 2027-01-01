@@ -1,0 +1,8 @@
+<nav class="nav nav-tabs mb-2" aria-label="Position permissions">
+  <a class="nav-link {% if access_tab == 'pages' %}active{% endif %}" {% if access_tab == 'pages' %}aria-current="page"{% endif %} href="{% url 'organization:position_pages' business_id position_id %}">Page access</a>
+  <a class="nav-link {% if access_tab == 'actions' %}active{% endif %}" {% if access_tab == 'actions' %}aria-current="page"{% endif %} href="{% url 'organization:position_capabilities' business_id position_id %}">Actions</a>
+</nav>
+<div class="d-flex flex-wrap justify-content-between gap-2 mb-3 small text-body-secondary">
+  <span>Set the defaults for all personnel in this job position. Individual exceptions are managed per employee.</span>
+  <a href="{% url 'organization:position_roles' business_id position_id %}">Legacy access (older modules)</a>
+</div>

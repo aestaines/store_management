@@ -22,12 +22,22 @@ class PersonnelPageEditorViewTests(TestCase):
         add_business_administrator(actor=self.owner, business_entity=self.business, user=self.admin)
         self.member = BusinessEntityStaffMembership.objects.create(
             business_entity=self.business, user=self.worker, created_by=self.owner,
-            employee_id="EMP001", lifecycle_status="active", is_active=True,
+            employee_id="EMP001", lifecycle_status="active", is_active=True, restricted_login=True,
+        )
+        foreign_worker = User.objects.create_user(
+            username="foreign-worker", email="foreign-worker@example.test",
         )
         self.foreign_member = BusinessEntityStaffMembership.objects.create(
-            business_entity=self.foreign, user=self.worker, created_by=self.other,
+            business_entity=self.foreign, user=foreign_worker, created_by=self.other,
             employee_id="EMP002", lifecycle_status="active", is_active=True,
         )
+        from apps.stores.models import Store
+        from apps.accounts.store_access import assign_user_to_store
+        branch = Store.objects.create(
+            business_entity=self.business,
+            code="ONE-TEST", name="Test Branch",
+        )
+        assign_user_to_store(self.worker, branch, make_primary=True)
         module = RegisteredModule.objects.create(key="aes.platform.dashboard", plugin="aes.platform", definition={})
         self.page = RegisteredPage.objects.create(key="dashboard.home", module=module, label="Dashboard", is_active=True)
         self.url = reverse("organization:personnel_pages", args=[self.business.pk, self.member.pk])

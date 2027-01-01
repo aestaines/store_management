@@ -17,10 +17,14 @@ NAVIGATION = [
     {"section": "Sales", "menu_code": "group-sales", "items": [
         {"label": "Transactions", "icon": "fa-receipt", "url": "sales:sale_list",
          "perms": [P + "view_sales"], "match": ["sales:sale", "sales:receipt"]},
+        {"label": "Kitchen queue", "icon": "fa-utensils", "url": "sales:kitchen",
+         "perms": [], "match": ["sales:kitchen"]},
         {"label": "Held sales", "icon": "fa-pause", "url": "sales:hold_list",
          "perms": [P + "use_pos"], "match": ["sales:hold"]},
         {"label": "Sales returns", "icon": "fa-rotate-left", "url": "sales:return_list",
          "perms": [P + "manage_sales_returns"], "match": ["sales:return"]},
+        {"label": "Regulatory approvals", "icon": "fa-file-circle-check", "url": "sales:approvals",
+         "perms": [], "match": ["sales:approval"]},
         {"label": "Invoice Series", "icon": "fa-file-invoice",
             "url": "sales:invoice_series_list",
             "perms": [P + "manage_invoice_series"],
@@ -96,7 +100,7 @@ NAVIGATION = [
         {"label": "Platform Login history", "icon": "fa-clock-rotate-left", "url": "accounts:login_history", "platform_only": True,
          "perms": [P + "view_users"], "match": ["accounts:login_history"]},
         {"label": "Settings", "icon": "fa-gear", "url": "stores:settings",
-         "perms": [P + "manage_settings"], "match": ["stores:settings", "stores:business_entity", "stores:store_", "stores:warehouse_", "stores:pos_terminal", "stores:regulatory_approval", "stores:registration_document"]},
+         "perms": [P + "manage_settings"], "match": ["stores:settings", "stores:business_entity", "stores:store_", "stores:warehouse_", "stores:pos_terminal", "stores:printer_", "stores:regulatory_approval", "stores:registration_document"]},
         {"label": "Audit logs", "icon": "fa-clipboard-list", "url": "audit_logs:list",
          "perms": [P + "view_audit_logs"], "match": ["audit_logs:"]},
     ]},
@@ -132,32 +136,94 @@ def _link(item, current):
     }
 
 
-def build_navigation(user, current, *, capabilities=(), branch_links=(), workspace_branch=None):
+def build_navigation(user, current, *, capabilities=(), branch_links=(), workspace_branch=None,
+                     operational_workspace=None):
     from apps.accounts.personnel_middleware import is_restricted_personnel
     from apps.accounts.operational_access import ROUTES
     from apps.accounts.personnel_middleware import ALLOWED_VIEWS
 
     restricted = is_restricted_personnel(user)
 
+    from .inventory_overview_pilot import enabled as inventory_pilot_enabled, overview_visible
+
+    from apps.catalog.secure_products import enabled as catalog_enabled, products_visible
+
+    from . import store_inventory, store_sales, store_pos, store_purchasing
+
+    from . import store_customers, store_expenses, store_promotions
+
+    from . import catalog_config
+
+    from . import store_reports
+
     def visible(item):
+        if item["url"] == "reports:index" and store_reports.enabled():
+            return store_reports.visible(user, operational_workspace)
+        if item["url"] in catalog_config.TOOLS and catalog_config.enabled():
+            return catalog_config.visible(user, operational_workspace, item["url"])
+        if item["url"] in store_promotions.TOOLS and store_promotions.enabled():
+            return store_promotions.visible(user, operational_workspace, item["url"])
+        if item["url"] in store_expenses.TOOLS and store_expenses.enabled():
+            return store_expenses.visible(user, operational_workspace, item["url"])
+        if item["url"] in store_customers.TOOLS and store_customers.enabled():
+            return store_customers.visible(user, operational_workspace)
+        if item["url"].startswith(("purchases:", "suppliers:")) and store_purchasing.enabled():
+            return item["url"] in store_purchasing.TOOLS and store_purchasing.visible(user, operational_workspace, item["url"])
+        if item["url"] in {"sales:approvals", "sales:kitchen"} and not store_sales.enabled():
+            return False
+        if item["url"] in store_sales.TOOLS and store_sales.enabled():
+            return store_sales.visible(user, operational_workspace, item["url"])
+        if item["url"] in store_inventory.TOOLS and store_inventory.enabled():
+            if item["url"] == "inventory:adjust":
+                return any(store_inventory.adjustment_allowed(user, operational_workspace, code)
+                           for code in ("direct", *store_inventory.ADJUSTMENT_ACTIONS))
+            return store_inventory.visible(user, operational_workspace, item["url"])
+        if catalog_enabled() and item["url"].startswith("catalog:"):
+            return item["url"] == "catalog:product_list" and products_visible(user, operational_workspace)
+        if item["url"] == "inventory:overview" and inventory_pilot_enabled():
+            return overview_visible(user, operational_workspace)
         if not restricted:
             return _allowed(user, item)
         route = item["url"]
         if route in ROUTES:
             return ROUTES[route] in capabilities
-        return (route in ALLOWED_VIEWS or route == "core:help_center") and _allowed(user, item)
+        return route in ALLOWED_VIEWS and _allowed(user, item)
 
     from .page_pilot_policy import pilot_enabled_for
     pilot = pilot_enabled_for(user, "dashboard:index")
     nav = []
     for entry in NAVIGATION:
+        if entry.get("url") == "sales:pos" and store_pos.enabled():
+            if store_pos.visible(user, operational_workspace):
+                nav.append(_link(entry, current))
+            continue
         if pilot and entry.get("url") == "dashboard:index":
             from .page_navigation import build_page_navigation
             nav.extend(build_page_navigation(actor=user, branch=workspace_branch,
                                              current=current, reviewed_routes=("dashboard:index",)))
             continue
         if "section" in entry:
-            links = [_link(i, current) for i in entry["items"] if visible(i)]
+            items = entry["items"]
+            if entry.get("menu_code") == "group-catalog" and catalog_config.enabled():
+                items = [dict(i, match=["catalog:unit"]) if i["url"] == "catalog:unit_list" else i for i in items]
+                items.append({"label": "Unit conversions", "url": "catalog:conversion_list",
+                              "match": ["catalog:conversion"], "icon": "fa-right-left"})
+            if entry.get("menu_code") == "group-purchasing" and store_purchasing.enabled():
+                items = [dict(i, match=["purchases:order"]) if i["url"] == "purchases:order_list" else i
+                         for i in items]
+                items.append({"label": "Supplier payments", "url": "purchases:payment_create",
+                              "match": ["purchases:payment"], "icon": "fa-wallet"})
+            if entry.get("menu_code") == "group-business" and store_promotions.enabled():
+                items = [dict(i, match=["promotions:list", "promotions:detail", "promotions:create", "promotions:edit"])
+                         if i["url"] == "promotions:list" else i for i in items]
+                items.append({"label": "Promotion reports", "url": "promotions:report",
+                              "match": ["promotions:report"], "icon": "fa-chart-line"})
+            if entry.get("menu_code") == "group-business" and store_expenses.enabled():
+                items = [dict(i, match=["expenses:expense"]) if i["url"] == "expenses:expense_list" else i
+                         for i in items]
+                items.append({"label": "Expense categories", "url": "expenses:category_list",
+                              "match": ["expenses:category"], "icon": "fa-tags"})
+            links = [_link(i, current) for i in items if visible(i)]
             if links:
                 nav.append({"type": "section", "label": entry["section"]})
                 nav.extend(links)

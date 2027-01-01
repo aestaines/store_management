@@ -1,10 +1,22 @@
 from django.urls import path
+from django.core.exceptions import PermissionDenied
 
 from . import views
+from .secure_products import protect_catalog_route
 
 app_name = "catalog"
 
+
+def unavailable(request, **kwargs):
+    raise PermissionDenied
+
+
 urlpatterns = [
+    path("brands/<int:pk>/toggle/", unavailable, name="brand_toggle"),
+    path("units/<int:pk>/toggle/", unavailable, name="unit_toggle"),
+    path("conversions/", unavailable, name="conversion_list"),
+    path("conversions/<int:pk>/edit/", unavailable, name="conversion_edit"),
+    path("conversions/<int:pk>/delete/", unavailable, name="conversion_remove"),
     path("categories/", views.category_list, name="category_list"),
     path("categories/new/", views.category_create, name="category_create"),
     path("categories/<int:pk>/edit/", views.category_edit, name="category_edit"),
@@ -48,7 +60,12 @@ urlpatterns = [
     path("variants/<int:pk>/toggle/", views.variant_toggle, name="variant_toggle"),
     path("variants/<int:pk>/barcodes/new/", views.barcode_create, name="barcode_create"),
     path("barcodes/<int:pk>/delete/", views.barcode_delete, name="barcode_delete"),
+    path("weighing/", unavailable, name="weighing"),
     path("variants/<int:pk>/label/", views.variant_label, name="variant_label"),
     path("api/variants/search/", views.api_variant_search, name="api_variant_search"),
     path("api/categories/<int:category_id>/subcategories/",views.api_category_subcategories,name="api_category_subcategories",),
 ]
+
+# Every Catalog route participates in the opt-in fail-closed boundary.
+for pattern in urlpatterns:
+    pattern.callback = protect_catalog_route(pattern.callback, pattern.name)

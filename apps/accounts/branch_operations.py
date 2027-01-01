@@ -39,7 +39,7 @@ def listing(request, branch, module, live):
             "-starts_on", "-pk").values_list("name", "starts_on", "ends_on", "is_active")
     elif module == "expenses":
         headers = ["Date", "Category", "Payee", "Amount"]
-        rows = Expense.objects.filter(store=branch).values_list(
+        rows = Expense.objects.filter(store=branch, category__business_entity_id=branch.business_entity_id).values_list(
             "expense_date", "category__name", "payee", "amount", "pk", "created_by_id")
     elif module == "reports":
         headers = ["Date", "Receipts", "Sales before returns"]
@@ -73,10 +73,11 @@ def expense(request, branch, live, pk=None):
     required = "edit_own_expense" if pk is not None else "create_expense"
     if required not in live:
         raise PermissionDenied
-    obj = (get_object_or_404(Expense.objects.select_for_update(), pk=pk, store=branch, created_by=request.user)
+    obj = (get_object_or_404(Expense.objects.select_for_update(), pk=pk, store=branch,
+                             category__business_entity_id=branch.business_entity_id, created_by=request.user)
            if pk is not None else Expense(store=branch, created_by=request.user))
     before = snapshot(obj, EXPENSE_FIELDS) if pk is not None else {}
-    form = ExpenseForm(request.POST if request.method == "POST" else None, user=request.user, instance=obj)
+    form = ExpenseForm(request.POST if request.method == "POST" else None, user=request.user, instance=obj, branch=branch)
     # Branch and author are server-selected. Attachments stay in the existing review workflow.
     del form.fields["store"], form.fields["receipt"]
     back = reverse("accounts:branch_records", args=["expenses"]) + f"?branch={branch.pk}"

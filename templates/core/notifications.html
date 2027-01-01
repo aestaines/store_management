@@ -2,6 +2,7 @@
 {% block title %}Notifications{% endblock %}
 {% block heading %}Notifications{% endblock %}
 {% block content %}
+{% if strict_workspace_branch and branch_switch_revision %}<section class="card mb-3" id="inboxActions"></section>{% endif %}
 {% if leads %}<a class="alert alert-info d-block" href="{% url 'core:requests' %}?status=new">{{ leads }} new registration request{{ leads|pluralize }} · Review requests →</a>{% endif %}
 <section class="card org-panel">
   <div class="org-heading"><h2>Inbox</h2></div>

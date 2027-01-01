@@ -103,6 +103,18 @@ def claim_existing_business_entity(*, actor, business_entity, owner):
     ).exists():
         raise ValidationError("This business has an owner membership but no primary owner; resolve the inconsistency first.")
 
+    existing = BusinessEntityMembership.objects.select_for_update().filter(
+        business_entity=locked_entity,
+        user=owner,
+    ).first()
+
+    if existing is not None:
+        _clear_delegated_grants(
+            actor=actor,
+            membership=existing,
+            reason="Historical delegated grants cleared on business ownership claim.",
+        )
+
     membership, created = BusinessEntityMembership.objects.update_or_create(
         business_entity=locked_entity,
         user=owner,
@@ -179,6 +191,22 @@ def add_business_administrator(*, actor, business_entity, user):
         raise PermissionDenied("Only the primary owner or platform Super Administrator may manage administrator memberships.")
     if not getattr(user, "pk", None) or not user.is_active:
         raise ValidationError("An active, saved user is required.")
+    existing = BusinessEntityMembership.objects.select_for_update().filter(
+        business_entity=locked_entity,
+        user=user,
+    ).first()
+
+    if existing is not None and (
+        not existing.is_active
+        or existing.role != BusinessEntityMembership.Role.ADMINISTRATOR
+        or locked_entity.primary_owner_id == user.pk
+    ):
+        _clear_delegated_grants(
+            actor=actor,
+            membership=existing,
+            reason="Historical delegated grants cleared before membership appointment.",
+        )
+
     if locked_entity.primary_owner_id == user.pk:
         membership, _ = BusinessEntityMembership.objects.update_or_create(
             business_entity=locked_entity,
@@ -205,6 +233,26 @@ def add_business_administrator(*, actor, business_entity, user):
 
 
 def _clear_delegated_grants(*, actor, membership, reason):
+    capability_ids = sorted(
+        membership.capability_grants.values_list(
+            "capability_id", flat=True,
+        )
+    )
+    if capability_ids:
+        membership.capability_grants.all().delete()
+        record(
+            Action.PERMISSION_CHANGE,
+            "accounts",
+            user=actor,
+            instance=membership,
+            old={"capability_ids": capability_ids},
+            new={
+                "capability_ids": [],
+                "business_entity_id": membership.business_entity_id,
+            },
+            message=reason,
+        )
+
     page_keys = sorted(membership.page_grants.values_list("page_id", flat=True))
     if page_keys:
         membership.page_grants.all().delete()

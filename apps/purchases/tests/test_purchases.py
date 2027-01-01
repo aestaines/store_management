@@ -95,6 +95,20 @@ class WorkflowTests(PurchaseBase):
 
         self.assertEqual(StockLevel.objects.get(variant=milk).batch.batch_number, "M1")
 
+    def test_unlabelled_receipts_keep_separate_expiry_dates(self):
+        milk = make_product("Milk", expiry=True)
+        po = self.draft(variant=milk, qty="10", cost="50", discount="0", tax="0")
+        services.submit(po, self.purchasing)
+        services.approve(po, self.manager)
+        item = po.items.get()
+        for days in (14, 7):
+            services.receive(po, self.inventory, [{
+                "item": item, "quantity": Decimal("5"), "expiry_date": TODAY + dt.timedelta(days=days),
+            }])
+        self.assertEqual(milk.batches.count(), 2)
+        self.assertEqual(set(milk.batches.values_list("expiry_date", flat=True)),
+                         {TODAY + dt.timedelta(days=days) for days in (14, 7)})
+
     def test_status_rules_for_editing_and_cancelling(self):
         po = self.draft()
         with self.assertRaises(PurchaseError):

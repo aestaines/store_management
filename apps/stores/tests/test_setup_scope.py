@@ -26,6 +26,20 @@ class SetupScopeTests(TestCase):
     def setUp(self):
         self.client.force_login(self.owner)
 
+    def test_printer_scope(self):
+        from apps.stores.models import Printer
+        profile = Printer.objects.create(name="Beta USB", store=self.foreign, terminal=self.terminal)
+        self.assertNotContains(self.client.get(reverse("stores:settings") + "?tab=printers"), "Beta USB")
+        self.assertEqual(self.client.get(reverse("stores:printer_edit", args=[profile.pk])).status_code, 404)
+        url = reverse("stores:printer_create")
+        self.assertNotContains(self.client.get(url), "Beta Till")
+        data = dict(name="Counter", store=self.branch.pk, business_entity=self.a.pk,
+                    connection="usb", purpose="receipt", receipt_format="roll57", is_active="on")
+        self.client.post(url, dict(data, terminal=self.terminal.pk))
+        self.assertEqual(Printer.objects.count(), 1)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertTrue(Printer.objects.filter(store=self.branch, name="Counter").exists())
+
     def test_settings_and_document_boundaries(self):
         response = self.client.get(reverse("stores:settings"))
         for label in ("Alpha Retail", "Gamma Retail", "Alpha Shop", "Gamma Shop"):

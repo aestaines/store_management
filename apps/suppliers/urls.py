@@ -1,8 +1,13 @@
-from django.urls import path
+from django.urls import path as django_path
+from apps.core.store_purchasing import guard
 
 from . import views
 
 app_name = "suppliers"
+
+def path(pattern, view, *, name):
+    return django_path(pattern, guard(f"{app_name}:{name}", view), name=name)
+
 
 urlpatterns = [
     path("", views.supplier_list, name="supplier_list"),

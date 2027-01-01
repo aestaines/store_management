@@ -17,7 +17,7 @@ from decimal import Decimal
 
 from django.urls import reverse
 from django.utils import timezone
-from django.test import Client
+from django.test import Client, override_settings
 
 from apps.catalog.models import Brand, ProductBarcode, UnitConversion
 from apps.core.factories import make_product, make_store, make_unit, on_hand, stock_in
@@ -519,6 +519,38 @@ class StockEffectTests(SalesBase):
         self.assertEqual((created1, created2, first.pk), (True, False, second.pk))
         self.assertEqual((Sale.objects.count(), on_hand(self.item)), (1, D("8")))
 
+    def test_fifo_for_equal_expiry_with_repeated_deliveries(self):
+        item = make_product("Sardines", expiry=True, tax="exempt")
+        date = timezone.localdate() + dt.timedelta(days=90)
+        for lot, qty in [("A", 2), ("B", 3), ("A", 4)]:
+            stock_in(item, self.wh, qty, batch_number=lot, expiry=date)
+        sale, _ = self.sell(lines=[{"variant": item, "quantity": D("4")}])
+        self.assertEqual([(a.batch.batch_number, a.base_quantity) for a in sale.items.get().allocations.all()],
+                         [("A", 2), ("B", 2)])
+        sale, _ = self.sell(lines=[{"variant": item, "quantity": D("2")}])
+        self.assertEqual([(a.batch.batch_number, a.base_quantity) for a in sale.items.get().allocations.all()],
+                         [("B", 1), ("A", 1)])
+
+    def test_quarantine_protects_sale_and_hold_even_with_negative_stock(self):
+        milk = make_product("Milk", price="10.00", expiry=True, tax="exempt")
+        for name, days in (("A", 1), ("B", 4)):
+            stock_in(milk, self.wh, 5, batch_number=name, expiry=timezone.localdate() + dt.timedelta(days=days))
+        level = StockLevel.objects.get(variant=milk, batch__batch_number="A")
+        level.quarantined = 4
+        level.save()
+        self.store.allow_negative_stock = True
+        self.store.save()
+        lines = [{"variant": milk, "quantity": D("7")}]
+        with self.assertRaises(InsufficientStock):
+            self.sell(lines=lines)
+        with self.assertRaises(InsufficientStock):
+            services.hold_sale(user=self.cashier, store=self.store, warehouse=self.wh, label="Check", lines=lines)
+        sale, _ = self.sell(lines=[{"variant": milk, "quantity": D("6")}])
+        used = {a.batch.batch_number: a.base_quantity for a in sale.items.get().allocations.all()}
+        self.assertEqual(used, {"A": D("1"), "B": D("5")})
+        level.refresh_from_db()
+        self.assertEqual((level.quantity, level.quarantined), (4, 4))
+
     def test_batches_are_sold_earliest_expiry_first_and_expired_ones_never(self):
         milk = make_product("Milk", price="100.00", expiry=True, tax="exempt")
         stock_in(milk, self.wh, 5, batch_number="OLD", expiry=timezone.localdate() - dt.timedelta(days=1))
@@ -552,6 +584,14 @@ class HoldTests(SalesBase):
     def hold(self, qty="6"):
         return services.hold_sale(user=self.cashier, store=self.store, warehouse=self.wh, label="Table 3",
                                   lines=[{"variant": self.item, "quantity": D(qty)}])
+
+    def test_fulfillment_changed_while_cart_was_open(self):
+        product = self.item.product
+        type(product).objects.filter(pk=product.pk).update(made_to_order=True)
+        with self.assertRaisesMessage(services.SaleError, "fulfillment changed"):
+            self.hold()
+        with self.assertRaisesMessage(services.SaleError, "fulfillment changed"):
+            self.sell()
 
     def test_held_items_are_reserved(self):
         hold = self.hold()
@@ -655,6 +695,10 @@ class ReturnTests(SalesBase):
             self.make_return(sale, "0")
 
 
+# These requests use role-based access and a session terminal. The workspace
+# protocol (branch revision and lease headers) is exercised by StorePosTests.
+@override_settings(ERP_STORE_POS_ENABLED=False, ERP_BUSINESS_WORKSPACE_ENABLED=False,
+                   ERP_STORE_SALES_READ_ENABLED=False, OTP_LOGIN_INTEGRATION_ENABLED=False)
 class PosViewTests(SalesBase):
     def post_json(self, name, payload):
         if name in {"sales:api_checkout", "sales:api_hold"}:
@@ -665,11 +709,12 @@ class PosViewTests(SalesBase):
                     code="TEST-POS",
                     defaults={"name": "Test POS"},
                 )
-                self.client.post(
+                acquired = self.client.post(
                     reverse("sales:api_terminal_acquire"),
                     data=json.dumps({"terminal_id": terminal.pk}),
                     content_type="application/json",
                 )
+                self.assertEqual(acquired.status_code, 200, "Test terminal acquisition failed")
         return self.client.post(reverse(name), data=json.dumps(payload), content_type="application/json")
 
     def cart_payload(self, qty="2", **extra):
@@ -770,15 +815,19 @@ class PosViewTests(SalesBase):
     def test_checkout_api_is_idempotent_and_server_priced(self):
         self.client.force_login(self.cashier)
         payload = self.cart_payload(price="1", total="1")  # client-supplied totals are ignored
-        first = self.post_json("sales:api_checkout", payload).json()
-        again = self.post_json("sales:api_checkout", payload).json()
-        self.assertTrue(first["ok"] and again["duplicate"])
+        for duplicate in (False, True):
+            response = self.post_json("sales:api_checkout", payload)
+            self.assertEqual(response.status_code, 200, "Checkout failed")
+            self.assertEqual(response.headers["Content-Type"].split(";")[0], "application/json")
+            result = response.json()
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["duplicate"], duplicate)
+            self.assertIn("print=1", result["receipt_url"])
         sale = Sale.objects.get()
         self.assertEqual(sale.total, D("224.00"))
         self.assertIsNotNone(sale.terminal_id)
         self.assertEqual(sale.terminal_id, self.client.session["pos_terminal_id"])
         self.assertEqual(on_hand(self.item), D("8"))
-        self.assertIn("print=1", first["receipt_url"])
 
     def test_checkout_api_errors_are_clean(self):
         self.client.force_login(self.cashier)
@@ -793,7 +842,8 @@ class PosViewTests(SalesBase):
         self.client.force_login(self.cashier)
         self.assertEqual(self.post_json("sales:api_checkout", self.cart_payload(discount_type="percent", discount_value=10)).status_code, 200)
         self.client.force_login(self.accountant)  # cannot even use the POS
-        self.assertEqual(self.post_json("sales:api_checkout", self.cart_payload()).status_code, 403)
+        denied = self.client.post(reverse("sales:api_checkout"), self.cart_payload(), content_type="application/json")
+        self.assertEqual(denied.status_code, 403)
 
     def test_hold_api_and_resume(self):
         self.client.force_login(self.cashier)

@@ -38,6 +38,15 @@ class ModuleAdminTests(TestCase):
         data.update(fields)
         return self.client.post(url, data)
 
+    def test_workspace_labels_and_platform_help(self):
+        page = self.client.get(self.index, {"q": "Store Management"})
+        self.assertContains(page, "Retail &amp; POS")
+        self.assertContains(page, "Website listings")
+        self.assertContains(page, "/core/help/?app=platform")
+        help_page = self.client.get(reverse("core:help_center"), {"app": "platform"})
+        self.assertContains(help_page, "Does publishing an application enable it")
+        self.assertNotContains(help_page, "How do I start a shift?")
+
     def test_only_superadministrator_can_read_or_write(self):
         self.client.force_login(self.staff)
         for url in (self.index, self.url(self.pos)):

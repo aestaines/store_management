@@ -36,6 +36,6 @@ class Command(BaseCommand):
         for category, description, amount in DEMO_EXPENSES:
             Expense.objects.get_or_create(
                 description=description, store=store,
-                defaults={"category": ExpenseCategory.objects.get(name=category), "amount": Decimal(amount),
+                defaults={"category": ExpenseCategory.objects.get(business_entity=None, name=category), "amount": Decimal(amount),
                           "expense_date": dt.date.today().replace(day=1)})
         self.stdout.write(self.style.SUCCESS("Demo data ready. Prices and names are illustrative only."))

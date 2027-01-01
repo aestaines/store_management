@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% load l10n %}
+{% block title %}Cash deposits · {{ business.code }}{% endblock %}
+{% block heading %}Cash deposits{% endblock %}
+{% block heading_detail %}<p class="mb-0">{{ business.business_name }} · Manual bank reconciliation</p>{% endblock %}
+{% block heading_actions %}<a class="btn btn-light btn-sm me-2" href="{% url 'sales:outstanding_cash' %}">Outstanding cash</a> <a class="btn btn-light btn-sm" href="{% url 'sales:cash_collections' %}">Cash collections</a>{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-3 align-items-center justify-content-between mb-3">
+  <nav class="nav nav-pills gap-1" aria-label="Deposit status">
+    <a class="nav-link {% if tab == 'available' %}active{% endif %}" href="?status=available&branch={{ branch }}">Available · {{ counts.available }}</a>
+    <a class="nav-link {% if tab == 'pending' %}active{% endif %}" href="?status=pending&branch={{ branch }}">Awaiting bank · {{ counts.pending }}</a>
+    <a class="nav-link {% if tab == 'difference' %}active{% endif %}" href="?status=difference&branch={{ branch }}">Differences · {{ counts.difference }}</a>
+    <a class="nav-link {% if tab == 'matched' %}active{% endif %}" href="?status=matched&branch={{ branch }}">Reconciled · {{ counts.matched }}</a>
+    <a class="nav-link {% if tab == 'void' %}active{% endif %}" href="?status=void&branch={{ branch }}">Voided · {{ counts.void }}</a>
+  </nav>
+  <form method="get" class="d-flex gap-2">
+    <input type="hidden" name="status" value="{{ tab }}">
+    <select name="branch" aria-label="Branch" class="form-select"><option value="">All branches</option>
+    {% for store in branches %}<option value="{{ store.pk }}" {% if branch == store.pk|stringformat:"s" %}selected{% endif %}>{{ store.name }} · {{ store.code }}</option>{% endfor %}</select>
+    <button class="btn btn-outline-primary">Filter</button>
+  </form>
+</div>
+{% if tab == 'available' %}
+<p class="small text-body-secondary">Select whole collections from one branch. Only confirmed amounts and approved recounts are available. Record a slip after making the deposit at your bank.</p>
+{% if page.paginator.count %}
+<form id="deposit" action="{% url 'sales:cash_deposits' %}" method="post">{% csrf_token %}
+  <input type="hidden" name="revision" value="{{ revision }}"><input type="hidden" name="action" value="deposit">
+  <div class="row g-3">
+    <section class="col-lg-7"><div class="card card-body">
+      <h2 class="h5">Cash ready for deposit</h2>
+      {% for row in page %}
+      <label class="d-flex align-items-center gap-3 border-top py-3">
+        <input class="form-check-input flex-shrink-0" type="checkbox" name="collection" value="{{ row.pk }}" data-branch="{{ row.shift.store_id }}" data-amount="{{ row.depositable|floatformat:'2u' }}" data-currency="{{ row.shift.store.currency_symbol }}">
+        <span class="me-auto">{{ row.shift.store.name }} · {{ row.shift.terminal.code }} · #{{ row.pk }}
+          <small class="d-block text-body-secondary">{{ row.recipient.username }} · {{ row.acknowledged_at|date:"M j, Y H:i" }}{% if row.difference %} · Approved recount{% endif %}</small>
+        </span>
+        <strong>{{ row.shift.store.currency_symbol }}{{ row.depositable|floatformat:"2g" }}</strong>
+      </label>
+      {% endfor %}
+    </div></section>
+    <section class="col-lg-5"><div class="card card-body">
+      <h2 class="h5">Record a deposit slip</h2>
+      <output id="selectedTotal" class="fs-4 fw-semibold mb-3" aria-live="polite">No cash selected</output>
+      <label class="mb-2">Bank account label<input class="form-control" name="account" maxlength="80" placeholder="Bank name and last four digits" required></label>
+      <label class="mb-2">Deposit slip reference<input class="form-control" name="reference" maxlength="80" required></label>
+      <label class="mb-2">Deposit date<input class="form-control" name="deposited_on" type="date" value="{{ today|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required></label>
+      <label class="mb-3">Amount on slip<input class="form-control" name="amount" type="number" min="0.01" step="0.01" required></label>
+      <label class="mb-3"><input class="form-check-input me-2" type="checkbox" name="confirm" value="yes" required>I deposited the selected cash and verified the slip.</label>
+      <button class="btn btn-primary">Record deposit</button>
+    </div></section>
+  </div>
+</form>
+{% else %}<p class="card card-body">No confirmed cash is awaiting deposit.</p>{% endif %}
+{% else %}
+{% for row in page %}
+<article class="card mb-3"><div class="card-body">
+  <div class="d-flex flex-wrap gap-2 justify-content-between">
+    <div><h2 class="h5 text-break">{{ row.account }} · Slip {{ row.reference }}</h2>
+      <p class="text-body-secondary small">{{ row.store.name }} · {{ row.deposited_on|date:"M j, Y" }} · Recorded by {{ row.recorded_by.username }}</p>
+    </div>
+    <strong class="fs-4">{{ row.store.currency_symbol }}{{ row.amount|floatformat:"2g" }}</strong>
+  </div>
+  <details class="mb-2"><summary>Included collections</summary>
+    {% for item in row.allocations.all %}<div>Collection #{{ item.collection_id }} · {{ item.amount|floatformat:"2g" }}</div>{% endfor %}
+  </details>
+  {% if row.voided_at %}<p class="text-break">Voided by {{ row.voided_by.username }} · {{ row.voided_at|date:"M j, Y H:i" }} · {{ row.void_reason }}</p>{% endif %}
+  {% for check in row.history %}
+  <div class="border-top py-2 text-break">
+    <strong>Bank credit {{ check.credited|floatformat:"2g" }}</strong> · {{ check.posted_on|date:"M j, Y" }} · {{ check.reference }}
+    {% if check.difference %}<strong class="text-danger">Difference {{ check.difference|floatformat:"2g" }}</strong>{% else %}<strong class="text-success">Matched</strong>{% endif %}
+    <div class="small">{{ check.checked_by.username }} · {{ check.checked_at|date:"M j, Y H:i" }} · {{ check.note }}</div>
+  </div>
+  {% endfor %}
+  {% if tab == 'pending' or tab == 'difference' %}
+  <details class="pt-2 border-top"><summary class="fw-semibold">Compare with bank statement</summary>
+    <form action="{% url 'sales:cash_deposits' %}" method="post" class="row g-2 mt-2">{% csrf_token %}
+      <input type="hidden" name="revision" value="{{ revision }}"><input type="hidden" name="action" value="check">
+      <input type="hidden" name="deposit" value="{{ row.pk }}"><input type="hidden" name="latest" value="{{ row.history.0.pk|default:'0' }}">
+      <label class="col-md-4">Statement reference<input class="form-control" name="reference" maxlength="80" required></label>
+      <label class="col-md-4">Posting date<input class="form-control" type="date" min="{{ row.deposited_on|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" name="posted_on" required></label>
+      <label class="col-md-4">Full credited amount<input class="form-control" name="credited" type="number" min="0" step="0.01" required></label>
+      <label>Note (required for differences and follow-ups)<input class="form-control" name="note" maxlength="500" {% if row.history %}required{% endif %}></label>
+      <label><input class="form-check-input me-2" type="checkbox" name="confirm" value="yes" required>I verified this credit. An exact match closes the deposit permanently.</label>
+      <div><button class="btn btn-primary">Save comparison</button></div>
+    </form>
+  </details>
+  {% if tab == 'pending' %}<details class="mt-3"><summary>Void an incorrect entry</summary>
+    <form action="{% url 'sales:cash_deposits' %}" method="post" class="mt-2">{% csrf_token %}
+      <input type="hidden" name="revision" value="{{ revision }}"><input type="hidden" name="action" value="void">
+      <input type="hidden" name="deposit" value="{{ row.pk }}"><input type="hidden" name="latest" value="0">
+      <label class="d-block mb-2">Reason<input class="form-control" name="note" maxlength="500" required></label>
+      <label class="d-block mb-2"><input class="form-check-input me-2" type="checkbox" name="confirm" value="yes" required>Release these collections. This only voids the ERP entry.</label>
+      <button class="btn btn-outline-danger">Void entry</button>
+    </form>
+  </details>{% endif %}
+  {% endif %}
+</div></article>
+{% empty %}<p class="card card-body">No deposits in this view.</p>{% endfor %}
+{% endif %}
+{% if page.has_other_pages %}<nav class="d-flex justify-content-center gap-3" aria-label="Deposit pages">
+  {% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %}
+  Page {{ page.number }} of {{ page.paginator.num_pages }}
+  {% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}
+</nav>{% endif %}
+{% endblock %}
+{% block extra_js %}
+<script>
+const slip = document.getElementById('deposit');
+if (slip) {
+  const boxes = [...slip.querySelectorAll('[name=collection]')];
+  const refresh = () => {
+    const selected = boxes.filter(box => box.checked);
+    const first = selected[0]?.dataset;
+    boxes.forEach(box => { box.disabled = !!first && box.dataset.branch !== first.branch; });
+    const cents = selected.reduce((sum, box) => sum + BigInt(box.dataset.amount.replace('.', '')), 0n);
+    const amount = (cents / 100n).toLocaleString('en-US') + '.' + String(cents % 100n).padStart(2,'0');
+    document.getElementById('selectedTotal').textContent = first ? selected.length + ' selected · ' + first.currency + amount : 'No cash selected';
+    slip.querySelector('button').disabled = !first;
+  };
+  slip.addEventListener('change', refresh);
+  refresh();
+}
+</script>
+{% endblock %}

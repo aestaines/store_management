@@ -1,24 +1,30 @@
 import datetime as dt
+from uuid import uuid4
 from decimal import Decimal
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Case, Count, DecimalField, ExpressionWrapper, F, Q, Value, When, CharField
+from django.db.models import Case, Count, Sum, DecimalField, ExpressionWrapper, F, Q, Value, When, CharField
 from django.shortcuts import get_object_or_404, redirect, render
 from django.http import HttpResponse
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.accounts.tenant_access import tenant_stores, tenant_warehouses
-from apps.catalog.models import Category, ProductBarcode, ProductVariant
+from apps.catalog.business_scope import business_variants
+from apps.catalog.models import Brand, Subcategory, Category, ProductBarcode, ProductVariant
+from apps.core.authorization_scope import valid_scope_id
+from apps.core import store_inventory
 from apps.core.crud import render_list
 from apps.core.decorators import access_required
+from apps.core.inventory_overview_pilot import inventory_overview_access
 from apps.core.tables import Column, choice_filter
 from apps.core.utils import day_start, decimal_or_error, next_day_start, parse_date, parse_lines, paginate
 from apps.core.exporting import export_response
 
-from . import services
+from . import adjustment_review, adjustments, expiry_correction, lot_removal, monitor, replenishment, reporting, services
 from .forms import AdjustForm, CountForm, TransferForm
 from .models import StockCount, StockCountItem, StockMovement, StockTransfer, StockTransferItem
 from .selectors import expiring_levels, inventory_valuation, matching_stock, variant_stock_total
@@ -34,35 +40,66 @@ VIEW, MANAGE = "accounts.view_inventory", "accounts.manage_inventory"
 def _selected(request, key, choices):
     value = request.GET.get(key) or None
     if value and (len(value) > 19 or not value.isascii() or not value.isdecimal()
-                  or not choices.filter(pk=value).exists()):
+                  or not valid_scope_id(int(value)) or not choices.filter(pk=value).exists()):
         raise PermissionDenied(f"Invalid or unauthorized {key}.")
     return value
 
 
 def _inventory_filters(request):
-    stores = tenant_stores(request.user)
-    store_id = _selected(request, "store", stores)
-    warehouses = tenant_warehouses(request.user, store=store_id)
+    workspace = getattr(request, "inventory_overview_workspace", None)
+    stores = tenant_stores(request.user, workspace_business=getattr(workspace, "business_id", None))
+    if workspace is not None:
+        # Neither querystring identifiers nor primary/POS assignments can
+        # widen the selected operational branch.
+        if any(len(request.GET.getlist(key)) > 1 for key in ("store", "warehouse", "category", "subcategory", "brand", "variant", "detail")):
+            raise PermissionDenied("Ambiguous inventory scope.")
+        stores = stores.filter(pk=workspace.branch_id, business_entity_id=workspace.business_id)
+        _selected(request, "store", stores)
+        store_id = str(workspace.branch_id)
+        warehouses = tenant_warehouses(request.user, store=workspace.branch_id, workspace_business=workspace.business_id).filter(
+            store__business_entity_id=workspace.business_id,
+        )
+    else:
+        store_id = _selected(request, "store", stores)
+        warehouses = tenant_warehouses(request.user, store=store_id)
     return stores, store_id, warehouses, _selected(request, "warehouse", warehouses)
 
 
 # ================================================================== overview
-@access_required(VIEW)
+@inventory_overview_access
 def overview(request):
+    pilot = getattr(request, "inventory_overview_workspace", None) is not None
     allowed_stores, store_id, allowed, wh_id = _inventory_filters(request)
     scope = allowed.filter(pk=wh_id) if wh_id else allowed
 
-    qs = (ProductVariant.objects.filter(
-            product__business_entity_id__in=scope.values("store__business_entity_id"),
-            is_active=True,
-            product__is_active=True
-        )
-          .select_related("product", "product__category", "product__base_unit")
+    variants = ProductVariant.objects.filter(
+        product__business_entity_id__in=scope.values("store__business_entity_id"),
+        product__made_to_order=False, is_active=True, product__is_active=True,
+    )
+    categories = Category.objects.filter(
+        Q(business_entity_id__in=scope.values("store__business_entity_id")) | Q(business_entity__isnull=True))
+    if pilot:
+        from apps.core import catalog_config
+        variants = business_variants(variants, request.inventory_overview_workspace.business_id)
+        if catalog_config.enabled():
+            categories = categories.filter(business_entity_id=request.inventory_overview_workspace.business_id)
+        categories = categories.filter(pk__in=variants.order_by().values("product__category_id"))
+        _selected(request, "category", categories)
+    if "menu" in request.GET:
+        if not pilot or not store_inventory.enabled():
+            raise PermissionDenied
+        from .menu_availability import dashboard
+        return dashboard(request, allowed_stores.get(pk=store_id), allowed, wh_id)
+    if "monitor" in request.GET:
+        if not pilot or not store_inventory.enabled():
+            raise PermissionDenied
+        return monitor.dashboard(request, allowed_stores.get(pk=store_id), variants, allowed, scope, wh_id,
+                                 _visible_transfers)
+    qs = (variants.select_related("product", "product__category", "product__base_unit")
           .annotate(qty=variant_stock_total(warehouses=scope))
           .annotate(state=Case(When(qty__lte=0, then=Value("Out of stock")),
-                               When(qty__lte=F("product__reorder_level"), then=Value("Low")),
-                               default=Value("OK"), output_field=CharField()),
-                    value=ExpressionWrapper(F("qty") * F("cost_price"), output_field=DecimalField(max_digits=26, decimal_places=7))))
+                               When(qty__lte=F("product__reorder_level"), then=Value("Low stock")),
+                               default=Value("In stock"), output_field=CharField())))
     if not scope.exists():
         qs = qs.none()
 
@@ -79,21 +116,81 @@ def overview(request):
         qs = qs.filter(qty__lte=0)
     elif level == "in":
         qs = qs.filter(qty__gt=0)
+    workspace = getattr(request, "inventory_overview_workspace", None)
+    full = pilot and store_inventory.enabled()
+    extra_filters = []
+    if full:
+        brands = Brand.objects.filter(business_entity_id=workspace.business_id,
+                                      pk__in=variants.order_by().values("product__brand_id"))
+        subs = Subcategory.objects.filter(category__in=categories, pk__in=variants.filter(
+            product__subcategory__category_id=F("product__category_id"),
+        ).order_by().values("product__subcategory_id")).select_related("category")
+        if request.GET.get("category"):
+            subs = subs.filter(category_id=request.GET["category"])
+        if _selected(request, "brand", brands):
+            qs = qs.filter(product__brand_id=request.GET["brand"])
+        if _selected(request, "subcategory", subs):
+            qs = qs.filter(product__subcategory_id=request.GET["subcategory"],
+                           product__subcategory__category_id=F("product__category_id"))
+        extra_filters = [
+            choice_filter(request, "subcategory", "All subcategories",
+                          [(s.pk, f"{s.category.name} / {s.name}") for s in subs]),
+            choice_filter(request, "brand", "All brands", brands.values_list("pk", "name")),
+        ]
     columns = [
         Column("SKU", "sku", "badge"), 
         Column("Product", "display_name"), Column("Category", "product.category.name"),
         Column("In stock", "qty", "qty", "end", suffix="product.base_unit.abbreviation"),
         Column("Reorder at", "product.reorder_level", "qty", "end"), 
-        Column("Level", "state", "badge")
+        Column("Level", "state", "status_label")
     ]
     summary = []
-    if request.user.has_perm("accounts.view_cost_price"):
+    cost = (store_inventory.report_allowed(request, "stock", "view_cost") if pilot
+            else request.user.has_perm("accounts.view_cost_price"))
+    if pilot and not cost:
+        qs = qs.defer("cost_price")
+    if cost:
+        qs = qs.annotate(value=ExpressionWrapper(
+            F("qty") * F("cost_price"), output_field=DecimalField(max_digits=26, decimal_places=7),
+        ))
         columns.insert(5, Column("Value (cost)", "value", "money", "end"))
         store = allowed_stores.filter(pk=store_id).first() if store_id else None
         symbol = store.currency_symbol if store else "₱"
-        total = inventory_valuation(warehouses=scope)
+        total = (qs.aggregate(total=Sum("value"))["total"] or 0) if pilot else inventory_valuation(warehouses=scope)
         summary.append(("Stock value at cost", f"{symbol}{total:,.2f}"))
     
+    from .models import StockLevel
+    show_packs = StockLevel.objects.filter(matching_stock(), warehouse__in=scope, packed__gt=0,
+                                            variant__in=variants).exists()
+    if show_packs:
+        qs = qs.annotate(sealed=variant_stock_total(warehouses=scope, packed=True)).annotate(
+            unpacked=F("qty") - F("sealed"))
+        columns[4:4] = [Column("Unpacked", "unpacked", "qty", "end"),
+                        Column("In packages", "sealed", "qty", "end")]
+    qs = qs.order_by("product__name", "name", "pk")
+    toolbar = reporting.downloads(request, "stock")
+    if request.GET.get("format"):
+        return reporting.stock_file(request.GET["format"], qs, cost, show_packs)
+    adjust = store_inventory.visible(request.user, workspace, "inventory:adjust") if full else False
+    if full:
+        toolbar.insert(0, {"url": "inventory:overview", "label": "Inventory monitor",
+                           "icon": "fa-chart-line", "query": "?monitor=stock" + (f"&warehouse={wh_id}" if wh_id else "")})
+        toolbar.insert(1, {"url": "inventory:overview", "label": "Menu availability",
+                           "icon": "fa-mug-hot", "query": "?menu=1" + (f"&warehouse={wh_id}" if wh_id else "")})
+        toolbar.insert(2, {"url": "inventory:overview", "label": "Featured recipes",
+                           "icon": "fa-star", "query": "?menu=1&featured=1" + (f"&warehouse={wh_id}" if wh_id else "")})
+        review = store_inventory.visible(request.user, workspace, "inventory:movement_list")
+        if _selected(request, "detail", qs):
+            return reporting.balances(request, get_object_or_404(qs, pk=request.GET["detail"]),
+                                      scope, review, adjust)
+        for permitted, route, label, icon in (
+            (review, "inventory:movement_list", "Movements", "fa-arrow-right-arrow-left"),
+            (store_inventory.visible(request.user, workspace, "inventory:expiry"),
+             "inventory:expiry", "Expiry", "fa-hourglass-half"),
+        ):
+            if permitted:
+                toolbar.append({"url": route, "label": label, "icon": icon,
+                                "query": f"?warehouse={wh_id}" if wh_id else ""})
     filters = [
             {
                 "name": "store",
@@ -113,7 +210,7 @@ def overview(request):
                 request,
                 "category",
                 "All categories",
-                Category.objects.values_list("pk", "name")
+                categories.values_list("pk", "name")
             ),
             {
                 "name": "level",
@@ -127,15 +224,19 @@ def overview(request):
             }
     ]
 
+    if full:
+        filters[2].update(auto_submit=True, clear_field="subcategory")
+        filters[3:3] = extra_filters
     return render_list(
-        request, 
-        qs.order_by("product__name", "name"), 
-        title="Stock overview", 
+        request,
+        qs,
+        stock_details=full,
+        title="Stock overview (pilot)" if pilot else "Stock overview",
         icon="fa-boxes-stacked", 
         per_page=30,
         search_placeholder="Search name, SKU or barcode", 
         summary=summary,
-        toolbar=[
+        toolbar=toolbar if pilot else [
             {
                 "url": "inventory:movement_list", 
                 "icon": "fa-arrow-right-arrow-left", 
@@ -147,7 +248,7 @@ def overview(request):
                 "label": "Expiry"
             }
         ],
-        create_url=reverse("inventory:adjust") if request.user.has_perm(MANAGE) else None, create_label="Adjust stock",
+        create_url=reverse("inventory:adjust") if adjust or (not pilot and request.user.has_perm(MANAGE)) else None, create_label="Adjust stock",
         filters=filters,
         # filters=[choice_filter(request, "store", "All Store", Store.objects.values_list("pk", "name")),
         #          choice_filter(request, "warehouse", "All locations", filtered_warehouses),
@@ -160,7 +261,7 @@ def overview(request):
 
 
 # ================================================================== movements
-@access_required(VIEW)
+@store_inventory.inventory_access("inventory:movement_list", VIEW)
 def movement_list(request):
     stores, store_id, warehouses, warehouse_id = _inventory_filters(request)
 
@@ -173,6 +274,9 @@ def movement_list(request):
         "created_by",
     )
     qs = qs.filter(matching_stock(), warehouse__store__in=stores)
+    if getattr(request, "inventory_overview_workspace", None):
+        qs = qs.filter(warehouse__in=warehouses)
+    qs = qs.select_related("batch").defer("unit_cost", "variant__cost_price")
     # qs = scope_store(StockMovement.objects.select_related(
     #     "warehouse", "variant", "variant__product", "variant__product__base_unit", "created_by"), request.user, "warehouse__store")
     
@@ -185,7 +289,7 @@ def movement_list(request):
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(Q(variant__product__name__icontains=q) | Q(variant__sku__icontains=q)
-                       | Q(reference_label__icontains=q) | Q(note__icontains=q))
+                       | Q(batch__batch_number__icontains=q) | Q(reference_label__icontains=q) | Q(note__icontains=q))
         
     movement_type = request.GET.get("type")
     if movement_type:
@@ -193,22 +297,26 @@ def movement_list(request):
     # if request.GET.get("warehouse"):
     #     qs = qs.filter(warehouse_id=request.GET["warehouse"])
     if request.GET.get("variant"):
-        qs = qs.filter(variant_id=request.GET["variant"])
-    start, end = parse_date(request.GET.get("from", "")), parse_date(request.GET.get("to", ""))
-    if start:
-        qs = qs.filter(created_at__gte=day_start(start))
-    if end:
-        qs = qs.filter(created_at__lt=next_day_start(end))
+        value = request.GET["variant"]
+        if not (value.isascii() and value.isdecimal() and len(value) <= 19 and valid_scope_id(int(value))):
+            raise PermissionDenied
+        qs = qs.filter(variant_id=value)
+    qs = _created_dates(request, qs)
+    toolbar = reporting.downloads(request, "movements")
+    if request.GET.get("format"):
+        return reporting.movement_file(request.GET["format"], qs)
     return render_list(
-        request, 
-        qs, 
-        title="Stock movements", 
+        request,
+        qs,
+        toolbar=toolbar,
+        movement_variant=request.GET.get("variant"),
+        title="Stock movements",
         icon="fa-arrow-right-arrow-left", 
         per_page=40, 
         date_filters=True,
         date_from=request.GET.get("from", ""), 
         date_to=request.GET.get("to", ""),
-        search_placeholder="Search product, SKU, reference or note",
+        search_placeholder="Search product, SKU, batch, reference or note",
         # filters=[choice_filter(request, "type", "All types", StockMovement.Type.choices),
         #          choice_filter(request, "warehouse", "All locations", allowed_warehouses(request.user).values_list("pk", "name"))],
         filters=[
@@ -236,6 +344,7 @@ def movement_list(request):
         columns=[Column("When", "created_at", "datetime"), 
                  Column("Location", "warehouse.name"),
                  Column("Product", "variant.display_name"), 
+                 Column("Batch", "batch.batch_number"),
                  Column("Type", "get_movement_type_display", "badge"),
                  Column("Change", "quantity", "qty", "end", suffix="variant.product.base_unit.abbreviation"),
                  Column("Balance", "balance_after", "qty", "end"), 
@@ -247,12 +356,49 @@ def movement_list(request):
 
 
 # ================================================================== adjustments
-@access_required(MANAGE)
+@store_inventory.inventory_access("inventory:adjust", MANAGE)
 def adjust(request):
-    initial = {}
-    if request.GET.get("variant"):
+    workspace = getattr(request, "inventory_overview_workspace", None)
+    mode = request.GET.get("mode")
+    if not workspace and (mode in ("request", "history") or "lot" in request.GET):
+        raise PermissionDenied
+    if workspace and not mode and request.adjustment_access != "direct":
+        return redirect(adjustment_review.history_url())
+    if mode == "expiry":
+        return expiry_correction.page(request, workspace)
+    initial = {"store": workspace.branch_id} if workspace else {}
+    if not workspace and request.GET.get("variant"):
         initial["variant"] = request.GET["variant"]
-    form = AdjustForm(request.POST or None, user=request.user, initial=initial)
+    form = AdjustForm(request.POST or None, user=request.user, workspace=workspace, initial=initial)
+    if workspace:
+        from django import forms
+        form.fields["store"].queryset = form.fields["store"].queryset.filter(
+            pk=workspace.branch_id, business_entity_id=workspace.business_id,
+        )
+        form.fields["warehouse"].queryset = form.fields["warehouse"].queryset.filter(
+            store_id=workspace.branch_id, is_active=True,
+        )
+        field = form.fields["variant"]
+        field.widget = forms.Select(attrs={"class": "form-select"})
+        field.queryset = business_variants(field.queryset, workspace.business_id).filter(
+            product__made_to_order=False, product__is_active=True, is_active=True,
+        ).order_by("product__name", "sku")
+        if request.method == "GET":
+            for key in ("variant", "warehouse"):
+                selected = _selected(request, key, form.fields[key].queryset)
+                if selected:
+                    form.initial[key] = selected
+
+        if mode == "request" and "waste" in request.GET:
+            from . import wastage
+            return wastage.request_page(request, workspace, form)
+        if "lot" in request.GET and mode in (None, "request"):
+            return lot_removal.page(request, workspace, form)
+        if mode == "history":
+            return adjustment_review.history(request, workspace, form)
+        if mode == "request" or request.method == "GET" or "rows-TOTAL_FORMS" in request.POST:
+            return adjustments.worksheet(request, workspace, form)
+
     if request.method == "POST" and form.is_valid():
         cd = form.cleaned_data
         reason, qty = form.movement_type_and_sign()
@@ -264,17 +410,28 @@ def adjust(request):
             form.add_error(None, str(exc))
         else:
             messages.success(request, f"Stock updated for {cd['variant'].display_name}.")
+            if workspace and not store_inventory.visible(request.user, workspace, "inventory:movement_list"):
+                return redirect("stores:store_management")
             return redirect("inventory:movement_list")
     return render(request, "form_page.html", {
         "form": form, "title": "Stock adjustment", "submit_label": "Record adjustment",
-        "back_url": reverse("inventory:overview"),
+        "inventory_revision": workspace.revision if workspace else None,
+        "back_url": reverse("stores:store_management" if workspace else "inventory:overview"),
         "subtitle": "Use this for corrections, damaged or expired goods. Every change is saved in the stock ledger.",
     })
 
 
 # ================================================================== transfers
-def _visible_transfers(user):
-    warehouses = tenant_warehouses(user)
+def _stock_quantity(raw, minimum):
+    from django import forms
+    try:
+        return forms.DecimalField(max_digits=14, decimal_places=3, min_value=minimum).clean(raw)
+    except forms.ValidationError as exc:
+        raise StockError("Enter a valid quantity with up to three decimal places.") from exc
+
+
+def _visible_transfers(user, workspace):
+    warehouses = tenant_warehouses(user, workspace_business=getattr(workspace, "business_id", None))
     invalid = StockTransferItem.objects.exclude(matching_stock("transfer__from_warehouse"))
     return StockTransfer.objects.exclude(pk__in=invalid.values("transfer_id")).filter(
         from_warehouse__in=warehouses,
@@ -283,12 +440,30 @@ def _visible_transfers(user):
     ).select_related("from_warehouse__store", "to_warehouse__store", "created_by")
 
 
-@access_required(MANAGE)
+def _created_dates(request, qs):
+    for key in ("from", "to"):
+        raw = request.GET.get(key)
+        if raw:
+            day = parse_date(raw)
+            if not day or day == dt.date.max or len(request.GET.getlist(key)) != 1:
+                return qs.none()
+            qs = (qs.filter(created_at__gte=day_start(day)) if key == "from"
+                  else qs.filter(created_at__lt=next_day_start(day)))
+    return qs
+
+
+@store_inventory.inventory_access("inventory:transfer_list", MANAGE)
 def transfer_list(request):
-    stores = tenant_stores(request.user)
+    workspace = getattr(request, "inventory_overview_workspace", None)
+    stores = tenant_stores(request.user, workspace_business=getattr(workspace, "business_id", None))
+    if workspace:
+        stores = stores.filter(business_entity_id=workspace.business_id)
     from_store_id = _selected(request, "from_store", stores)
     to_store_id = _selected(request, "to_store", stores)
-    qs = _visible_transfers(request.user).annotate(line_count=Count("items"))
+    qs = _visible_transfers(request.user, workspace).annotate(line_count=Count("items"))
+    if workspace:
+        qs = qs.filter(Q(from_warehouse__store_id=workspace.branch_id)
+                       | Q(to_warehouse__store_id=workspace.branch_id))
     if from_store_id:
         qs = qs.filter(from_warehouse__store_id=from_store_id)
     if to_store_id:
@@ -302,17 +477,35 @@ def transfer_list(request):
             | Q(note__icontains=q)
         )
 
+    can_open = not workspace or store_inventory.visible(request.user, workspace, "inventory:transfer_detail")
+    toolbar = []
+    if workspace and can_open and store_inventory.visible(
+            request.user, workspace, "inventory:transfer_create", transfer_action="request"):
+        toolbar.append({"url": "inventory:transfer_create", "query": "?mode=request",
+                        "label": "Request stock", "icon": "fa-truck-ramp-box"})
+    if request.GET.get("status"):
+        qs = qs.filter(status=request.GET["status"])
+    if request.GET.get("queue") == "active":
+        qs = qs.filter(status__in=replenishment.ACTIVE)
+    qs = _created_dates(request, qs)
+    totals = qs.aggregate(**{state: Count("pk", filter=Q(status=state), distinct=True)
+                             for state in replenishment.ACTIVE})
+    can_create = can_open and (not workspace or store_inventory.visible(request.user, workspace, "inventory:transfer_create"))
     return render_list(
         request,
-        qs,
+        qs, toolbar=toolbar,
+        summary=[(replenishment.STATES[k], v) for k, v in totals.items()] if workspace else [],
         title="Stock transfers",
+        date_filters=True, date_from=request.GET.get("from", ""), date_to=request.GET.get("to", ""),
         icon="fa-truck-ramp-box",
-        search_placeholder="Search transfer number",
+        search_placeholder="Search transfer number or note",
 
-        create_url=reverse("inventory:transfer_create"),
-        create_label="New transfer",
+        create_url=None if not can_create else reverse("inventory:transfer_create"),
+        create_label="Immediate transfer" if workspace else "New transfer",
 
         filters=[
+            choice_filter(request, "status", "All statuses", list(replenishment.STATES.items())),
+            choice_filter(request, "queue", "All transfers", [("active", "Still open")]),
             {
                 "name": "from_store",
                 "label": "All source stores",
@@ -328,7 +521,7 @@ def transfer_list(request):
         ],
 
         columns=[
-            Column("Number", "number", "link",
+            Column("Number", "number") if not can_open else Column("Number", "number",
                    link="inventory:transfer_detail"),
             Column("Date", "created_at", "datetime"),
             Column("From Store", "from_warehouse.store.name"),
@@ -340,7 +533,7 @@ def transfer_list(request):
             Column("Status", "status", "status")
         ],
 
-        actions=[
+        actions=[] if not can_open else [
             {
                 "label": "View",
                 "url": "inventory:transfer_detail",
@@ -352,33 +545,76 @@ def transfer_list(request):
     )
 
 
-@access_required(MANAGE)
+@store_inventory.inventory_access("inventory:transfer_create", MANAGE)
 def transfer_create(request):
-    form = TransferForm(request.POST or None, user=request.user)
+    workspace = getattr(request, "inventory_overview_workspace", None)
+    requested = store_inventory.requesting(request)
+    if not workspace and ("mode" in request.GET or "request_key" in request.POST):
+        raise PermissionDenied
+    if not requested and "request_key" in request.POST:
+        raise PermissionDenied
+    form = TransferForm(request.POST or None, user=request.user, workspace=workspace)
+    choices = None
+    if workspace:
+        fixed = "to" if requested else "from"
+        form.initial[fixed + "_store"] = workspace.branch_id
+        for prefix in ("from", "to"):
+            stores = form.fields[prefix + "_store"]
+            locations = form.fields[prefix + "_warehouse"]
+            stores.queryset = stores.queryset.filter(business_entity_id=workspace.business_id, is_active=True)
+            if prefix == fixed:
+                stores.queryset = stores.queryset.filter(pk=workspace.branch_id)
+            elif requested:
+                stores.queryset = stores.queryset.exclude(pk=workspace.branch_id)
+            locations.queryset = locations.queryset.filter(store__in=stores.queryset, is_active=True)
+        choices = business_variants(ProductVariant.objects.all(), workspace.business_id).select_related(
+            "product", "product__base_unit",
+        ).filter(
+            product__made_to_order=False, product__is_active=True, is_active=True,
+        ).order_by("product__name", "sku")
+    if workspace and request.method == "GET" and "lookup" in request.GET:
+        return adjustments.lookup(request, choices.select_related("product__category"), workspace)
     rows = parse_lines(request.POST, ["variant", "quantity"]) if request.method == "POST" else []
     valid = request.method == "POST" and form.is_valid()
     source = form.cleaned_data.get("from_warehouse") if form.is_bound else None
     variants = ProductVariant.objects.none()
-    if source:
+    if workspace:
+        variants = choices
+        if len(request.POST.getlist("variant")) != len(request.POST.getlist("quantity")):
+            raise PermissionDenied
+        for row in rows:
+            value = row["variant"]
+            if not value:
+                form.add_error(None, "Choose a product for each line or remove the empty line.")
+                valid = False
+            elif not (value.isascii() and value.isdecimal() and len(value) <= 19 and valid_scope_id(int(value))):
+                raise PermissionDenied
+    elif source:
         variants = ProductVariant.objects.select_related("product", "product__base_unit").filter(
-            product__business_entity_id=source.store.business_entity_id,
+            product__made_to_order=False, product__business_entity_id=source.store.business_entity_id,
         )
     if valid:
         try:
             lines = []
             for row in rows:
                 variant = get_object_or_404(variants, pk=row["variant"])
-                qty = decimal_or_error(row["quantity"], "Quantity", minimum=Decimal("0.001"), error=StockError)
+                qty = (_stock_quantity(row["quantity"], Decimal("0.001")) if workspace else
+                       decimal_or_error(row["quantity"], "Quantity", minimum=Decimal("0.001"), error=StockError))
                 if not variant.product.base_unit.allow_decimal and qty != qty.to_integral_value():
                     raise StockError(f"{variant.display_name} cannot be split; use a whole number.")
                 lines.append((variant, qty))
-            transfer = services.transfer_stock(from_warehouse=form.cleaned_data["from_warehouse"],
-                                               to_warehouse=form.cleaned_data["to_warehouse"], lines=lines,
-                                               user=request.user, note=form.cleaned_data["note"], request=request)
+            if requested:
+                transfer = replenishment.submit(request, form.cleaned_data["from_warehouse"],
+                                                form.cleaned_data["to_warehouse"], lines, form.cleaned_data["note"])
+            else:
+                transfer = services.transfer_stock(from_warehouse=form.cleaned_data["from_warehouse"],
+                                                   to_warehouse=form.cleaned_data["to_warehouse"], lines=lines,
+                                                   user=request.user, note=form.cleaned_data["note"], request=request)
         except StockError as exc:
             form.add_error(None, str(exc))
         else:
-            messages.success(request, f"Transfer {transfer.number} completed.")
+            messages.success(request, f"Stock request {transfer.number} submitted." if requested
+                             else f"Transfer {transfer.number} completed.")
             return redirect("inventory:transfer_detail", pk=transfer.pk)
     initial_lines = []
     for row in rows:
@@ -386,14 +622,45 @@ def transfer_create(request):
         if v:
             initial_lines.append({"id": v.pk, "name": v.display_name, "sku": v.sku, "unit": v.product.base_unit.abbreviation,
                                   "values": {"quantity": row.get("quantity", "1")}})
-    return render(request, "inventory/transfer_form.html", {"form": form, "initial_lines": initial_lines})
+    return render(request, "inventory/transfer_form.html", {
+        "form": form, "initial_lines": initial_lines,
+        "requested": requested, "request_key": request.POST.get("request_key") or uuid4(),
+        "inventory_revision": workspace.revision if workspace else None,
+    })
 
 
-@access_required(MANAGE)
+@store_inventory.inventory_access("inventory:transfer_detail", MANAGE)
 def transfer_detail(request, pk):
-    transfer = get_object_or_404(_visible_transfers(request.user), pk=pk)
+    workspace = getattr(request, "inventory_overview_workspace", None)
+    transfers = _visible_transfers(request.user, workspace)
+    if workspace:
+        transfers = transfers.filter(
+            Q(from_warehouse__store_id=workspace.branch_id) | Q(to_warehouse__store_id=workspace.branch_id),
+            from_warehouse__store__business_entity_id=workspace.business_id,
+        )
+    post = request.method == "POST"
+    if post and not workspace:
+        raise PermissionDenied
+    transfer = get_object_or_404(transfers.select_for_update() if post else transfers, pk=pk)
+    if post:
+        try:
+            replenishment.transition(request, transfer)
+        except StockError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, f"{transfer.number} · {replenishment.STATES[transfer.status]}")
+        return redirect("inventory:transfer_detail", pk=pk)
     items = transfer.items.select_related("variant", "variant__product", "variant__product__base_unit", "batch")
-    return render(request, "inventory/transfer_detail.html", {"transfer": transfer, "items": items})
+    actions = []
+    if workspace and transfer.request_key:
+        actions = [a for a in replenishment.actions(transfer, workspace, request.user)
+                   if store_inventory.visible(request.user, workspace, "inventory:transfer_detail", transfer_action=a)]
+    events = list(transfer.events.select_related("actor").order_by("-pk")) if transfer.request_key else []
+    return render(request, "inventory/transfer_detail.html", {
+        "transfer": transfer, "items": items, "events": events, "steps": actions,
+        "revision": workspace.revision if workspace else None,
+        "state": replenishment.STATES.get(transfer.status, transfer.status),
+    })
 
 
 # ================================================================== physical counts
@@ -402,8 +669,9 @@ def _visible_counts(warehouses):
     return StockCount.objects.filter(warehouse__in=warehouses).exclude(pk__in=invalid.values("count_id"))
 
 
-@access_required(MANAGE)
+@store_inventory.inventory_access("inventory:count_list", MANAGE)
 def count_list(request):
+    workspace = getattr(request, "inventory_overview_workspace", None)
     stores, store_id, warehouses, warehouse_id = _inventory_filters(request)
     qs = _visible_counts(warehouses).select_related(
         "warehouse",
@@ -416,14 +684,23 @@ def count_list(request):
     if warehouse_id:
         qs = qs.filter(warehouse_id=warehouse_id)
 
+    qs = _created_dates(request, qs)
+    q = request.GET.get("q", "").strip()
+    if q:
+        qs = qs.filter(Q(number__icontains=q) | Q(note__icontains=q))
+    if request.GET.get("status"):
+        qs = qs.filter(status=request.GET["status"])
+    can_open = not workspace or store_inventory.visible(request.user, workspace, "inventory:count_detail")
+    can_create = can_open and (not workspace or store_inventory.visible(request.user, workspace, "inventory:count_create"))
     return render_list(
         request,
         qs,
         title="Stock counts",
         icon="fa-clipboard-check",
-        searchable=False,
+        search_placeholder="Search count number or note",
+        date_filters=True, date_from=request.GET.get("from", ""), date_to=request.GET.get("to", ""),
 
-        create_url=reverse("inventory:count_create"),
+        create_url=None if not can_create else reverse("inventory:count_create"),
         create_label="Start a count",
 
         filters=[
@@ -440,21 +717,22 @@ def count_list(request):
                 "label": "All warehouses",
                 "selected": warehouse_id or "",
                 "options": warehouses.values_list("pk", "name"),
-            }
+            },
+            choice_filter(request, "status", "All statuses", StockCount.Status.choices),
         ],
 
         columns=[
-            Column("Number", "number", "link",
+            Column("Number", "number") if not can_open else Column("Number", "number",
                    link="inventory:count_detail"),
             Column("Store", "warehouse.store.name"),
             Column("Warehouse", "warehouse.name"),
             Column("Started", "created_at", "datetime"),
             Column("Lines", "line_count", align="end"),
             Column("By", "created_by.username"),
-            Column("Status", "status", "status")
+            Column("Status", "get_status_display", "status")
         ],
 
-        actions=[
+        actions=[] if not can_open else [
             {
                 "label": "Open",
                 "url": "inventory:count_detail",
@@ -466,28 +744,54 @@ def count_list(request):
     )
 
 
-@access_required(MANAGE)
+@store_inventory.inventory_access("inventory:count_create", MANAGE)
 def count_create(request):
-    form = CountForm(request.POST or None, user=request.user)
+    workspace = getattr(request, "inventory_overview_workspace", None)
+    form = CountForm(request.POST or None, user=request.user, workspace=workspace)
+    if workspace:
+        form.initial["store"] = workspace.branch_id
+        form.fields["store"].queryset = form.fields["store"].queryset.filter(pk=workspace.branch_id)
+        form.fields["warehouse"].queryset = form.fields["warehouse"].queryset.filter(
+            store_id=workspace.branch_id, is_active=True,
+        )
+        from apps.core import catalog_config
+        categories = Category.objects.filter(business_entity_id=workspace.business_id)
+        if not catalog_config.enabled():
+            categories = categories | Category.objects.filter(business_entity__isnull=True)
+        form.fields["category"].queryset = categories.filter(pk__in=ProductVariant.objects.filter(
+            product__made_to_order=False, product__business_entity_id=workspace.business_id,
+        ).values("product__category_id"))
     if request.method == "POST" and form.is_valid():
-        count = services.create_count(warehouse=form.cleaned_data["warehouse"], user=request.user,
-                                      note=form.cleaned_data["note"], category=form.cleaned_data["category"])
+        count = services.create_count(request=request, warehouse=form.cleaned_data["warehouse"], user=request.user,
+                                      note=form.cleaned_data["note"], category=form.cleaned_data["category"],
+                                      blind=form.cleaned_data.get("counting_mode") != "visible")
         messages.success(request, f"Count {count.number} started with {count.items.count()} lines.")
         return redirect("inventory:count_detail", pk=count.pk)
     return render(request, "form_page.html", {
+        "inventory_revision": workspace.revision if workspace else None,
         "form": form, "title": "Start a physical stock count", "submit_label": "Start count",
         "back_url": reverse("inventory:count_list"),
-        "subtitle": "The system lists what it expects to find. You then enter what you actually counted.",
+        "subtitle": ("Count all listed lots, then submit for independent approval. Choose a category for a smaller sheet."
+                     if workspace else "Enter the quantities you physically counted."),
     })
 
 
-@access_required(MANAGE)
+@store_inventory.inventory_access("inventory:count_detail", MANAGE)
 @transaction.atomic
 def count_detail(request, pk):
-    counts = _visible_counts(tenant_warehouses(request.user))
+    workspace = getattr(request, "inventory_overview_workspace", None)
+    warehouses = tenant_warehouses(request.user, workspace_business=getattr(workspace, "business_id", None))
+    if workspace:
+        warehouses = warehouses.filter(store_id=workspace.branch_id)
+    counts = _visible_counts(warehouses)
     if request.method == "POST":
         counts = counts.select_for_update()
     count = get_object_or_404(counts.select_related("warehouse", "created_by"), pk=pk)
+    if workspace:
+        from . import physical_counts
+        return physical_counts.detail(request, workspace, count)
+    if count.requires_review:
+        raise PermissionDenied
     items = list(count.items.select_related("variant", "variant__product", "variant__product__base_unit", "batch"))
     if request.method == "POST":
         action = request.POST.get("action")
@@ -496,10 +800,14 @@ def count_detail(request, pk):
             return redirect("inventory:count_detail", pk=pk)
         if action in ("save", "apply"):
             try:
+                from .physical_counts import entry_fields
+                fields = entry_fields(request.POST, items)
                 for item in items:
-                    raw = request.POST.get(f"counted_{item.pk}", "").strip()
-                    item.counted_quantity = decimal_or_error(raw, f"Counted quantity for {item.variant.display_name}",
-                                                             minimum=Decimal("0"), error=StockError) if raw != "" else None
+                    raw = fields[f"counted_{item.pk}"].strip()
+                    item.counted_quantity = decimal_or_error(
+                        raw, f"Counted quantity for {item.variant.display_name}",
+                        minimum=Decimal("0"), error=StockError,
+                    ) if raw != "" else None
                     item.save(update_fields=["counted_quantity"])
                 if action == "apply":
                     adjusted = services.apply_count(count, request.user, request=request)
@@ -514,7 +822,9 @@ def count_detail(request, pk):
             count.save(update_fields=["status", "updated_at"])
             messages.success(request, "Count cancelled. No stock was changed.")
         return redirect("inventory:count_detail", pk=pk)
-    return render(request, "inventory/count_detail.html", {"count": count, "items": items})
+    return render(request, "inventory/count_detail.html", {
+        "count": count, "items": items, "can_save": True, "can_apply": True, "can_cancel": True,
+    })
 
 
 # ================================================================== expiry
@@ -547,22 +857,30 @@ def count_detail(request, pk):
 
 def _expiry_report_data(request):
     """Build the scoped, filtered expiry rows shared by the page and exports."""
-    today = dt.date.today()
+    today = timezone.localdate()
 
     stores, store_id, warehouses, warehouse_id = _inventory_filters(request)
     status = request.GET.get("status", "30")
-    if status not in {"expired", "7", "30", "60", "90", "all"}:
+    if status not in {"quarantine", "expired", "7", "30", "60", "90", "all"}:
         status = "30"
 
     # Load all dated, positive-quantity batches in the authorized location scope.
     # The same base set drives the summary cards, page, and exports.
     levels = expiring_levels(
-        days=36500,
+        days=36500, today=today,
         store_id=store_id,
         warehouse_id=warehouse_id,
         include_expired=True,
     ).filter(warehouse__in=warehouses)
 
+    categories = Category.objects.filter(business_entity_id__in=stores.values("business_entity_id"))
+    category_id = _selected(request, "category", categories)
+    if category_id:
+        levels = levels.filter(variant__product__category_id=category_id)
+    q = request.GET.get("q", "").strip()
+    if q:
+        levels = levels.filter(Q(variant__product__name__icontains=q)
+                               | Q(variant__sku__icontains=q) | Q(batch__batch_number__icontains=q))
     rows = []
     for level in levels:
         days_left = (level.batch.expiry_date - today).days
@@ -587,7 +905,9 @@ def _expiry_report_data(request):
         ("Expiring in 30 days", sum(0 <= row.days_left <= 30 for row in rows), "fa-calendar-days", "info"),
     ]
 
-    if status == "expired":
+    if status == "quarantine":
+        filtered = [row for row in rows if row.quarantined > 0]
+    elif status == "expired":
         filtered = [row for row in rows if row.days_left < 0]
     elif status == "all":
         filtered = [row for row in rows if row.days_left >= 0]
@@ -603,12 +923,14 @@ def _expiry_report_data(request):
         "warehouse_id": warehouse_id,
         "status": status,
         "rows": filtered,
+        "categories": categories, "category_id": category_id, "q": q,
         "summary": summary,
     }
 
 
-@access_required(VIEW)
+@store_inventory.inventory_access("inventory:expiry", VIEW)
 def expiry(request):
+    workspace = getattr(request, "inventory_overview_workspace", None)
     data = _expiry_report_data(request)
     page_obj, querystring = paginate(request, data["rows"], per_page=24)
     export_query = request.GET.urlencode()
@@ -622,11 +944,14 @@ def expiry(request):
         "title": "Expiry tracking",
         "icon": "fa-hourglass-half",
         "subtitle": "Monitor product batches approaching their expiry date across your authorized stores and warehouses.",
+        "lot_rights": lot_removal.access(request.user, workspace),
+        "can_correct_expiry": workspace and expiry_correction.available(request, workspace),
+        "can_export_expiry": not workspace or store_inventory.visible(request.user, workspace, store_inventory.EXPORT),
         "export_query": export_query,
     })
 
 
-@access_required(VIEW)
+@store_inventory.inventory_access("inventory:expiry_export", VIEW)
 def expiry_export(request):
     data = _expiry_report_data(request)
     rows = data["rows"]
@@ -707,4 +1032,3 @@ def expiry_export(request):
         return response
 
     return HttpResponse("Unsupported export format.", status=400)
-

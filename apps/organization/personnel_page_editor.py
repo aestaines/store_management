@@ -39,6 +39,8 @@ def personnel_page_editor(*, actor, business_id, membership_id):
         })
     return {
         "membership_id": member.pk,
+        "business_name": business.registered_name,
+        "legacy_override_count": member.permission_overrides.count(),
         "user_name": member.user.get_full_name() or member.user.get_username(),
         "position_title": position.title if position else None,
         "groups": [{"module": key, "pages": pages} for key, pages in groups.items()],

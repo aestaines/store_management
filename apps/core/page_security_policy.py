@@ -13,29 +13,32 @@ class PageSecurity(str, Enum):
 
 # Candidate classifications do not certify route or object-level safety.
 _OPERATIONAL = frozenset({
-    "dashboard.home", "pos.checkout", "sales.held", "sales.transactions",
+    "dashboard.home", "pos.checkout", "sales.kitchen", "sales.held", "sales.transactions",
     "catalog.products", "inventory.overview", "inventory.movements",
     "inventory.expiry", "purchases.orders", "purchasing.suppliers",
     "business.customers", "business.collaboration", "reports.index",
 })
 _SENSITIVE = frozenset({
+    "sales.regulatory",
+    "settings.catalog.categories", "settings.catalog.subcategories", "settings.catalog.brands",
+    "settings.catalog.units", "settings.catalog.conversions",
     "sales.returns", "sales.payment_verification", "purchases.approvals",
     "purchases.receiving", "purchases.payments", "purchases.returns",
     "inventory.adjustments", "inventory.transfers", "inventory.counts",
-    "business.promotions", "business.expenses", "reports.promotions",
+    "business.promotions", "business.expenses", "settings.expense_categories", "reports.promotions",
     "administration.audit",
 })
 _OWNER_CONTROLLED = frozenset({
     "organization.structure", "organization.appointments",
     "administration.personnel", "administration.business_users",
-    "settings.branches", "settings.warehouses", "settings.terminals",
+    "settings.branches", "settings.warehouses", "settings.terminals", "settings.printers",
     "settings.regulatory", "settings.invoice_series",
     "catalog.product_cleanup",
 })
 
 
 def security_classification(page_key):
-    if page_key not in BY_KEY:
+    if not isinstance(page_key, str) or page_key not in BY_KEY:
         return PageSecurity.REVIEW_REQUIRED
     if page_key in _OWNER_CONTROLLED:
         return PageSecurity.OWNER_CONTROLLED

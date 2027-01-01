@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block content %}
+{% if form %}
+<a href="{% url home %}">← {{ title }}</a>
+<section class="card card-body p-4 mt-3">
+  <h2 class="h5">{% if editing %}Edit{% else %}Add{% endif %} {{ singular }}</h2>
+  <p class="text-body-secondary">{{ hint }}</p>
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="workspace_revision" value="{{ revision }}">
+    <input type="hidden" name="version" value="{{ version }}">
+    {{ form.non_field_errors }}
+    <div class="row g-3">
+    {% for field in form %}
+      <div class="{% if field.name == 'description' %}col-12{% elif resource == 'conversions' %}col-md-4{% else %}col-md-6{% endif %}">
+        {% if field.field.widget.input_type == "checkbox" %}
+          <div class="form-check">{{ field }} <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
+        {% else %}
+          <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+          {{ field }}
+        {% endif %}
+        {{ field.errors }}
+        {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+      </div>
+    {% endfor %}
+    </div>
+    <div class="mt-4 d-flex gap-2">
+      <button class="btn btn-primary">Save {{ singular }}</button>
+      <a class="btn btn-outline-secondary" href="{% url home %}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% else %}
+<section class="card org-panel">
+  <div class="org-heading">
+    <div>
+      <h2>{{ title }} <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
+      <p>{{ hint }} Changes apply across this business’s branches.</p>
+    </div>
+    {% if can_create %}<a class="btn btn-primary" href="{% url create %}"><i class="fa-solid fa-plus me-2" aria-hidden="true"></i>Add {{ singular }}</a>{% endif %}
+  </div>
+  <form class="org-toolbar" method="get">
+    <input type="hidden" name="per_page" value="{{ per_page }}">
+    <div class="org-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+      <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Search {{ title|lower }}" aria-label="Search {{ title|lower }}">
+    </div>
+    {% if resource == 'subcategories' %}
+    <select class="form-select" name="category" aria-label="Parent category">
+      <option value="">All categories</option>
+      {% for c in parents %}<option value="{{ c.pk }}" {% if request.GET.category == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+    </select>
+    {% elif resource == 'categories' %}
+    <select class="form-select" name="expiry_tracking" aria-label="Expiry tracking">
+      <option value="">All expiry rules</option>
+      <option value="tracked" {% if request.GET.expiry_tracking == 'tracked' %}selected{% endif %}>Expiry required</option>
+      <option value="not_tracked" {% if request.GET.expiry_tracking == 'not_tracked' %}selected{% endif %}>Expiry optional</option>
+    </select>
+    {% endif %}
+    {% if resource != 'conversions' %}
+    <select class="form-select" name="status" aria-label="Status">
+      <option value="">All statuses</option>
+      <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
+      <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option>
+    </select>
+    {% endif %}
+    {% include "partials/_filter_actions.html" %}
+  </form>
+  <div class="table-responsive">
+    <table class="table org-table table-hover align-middle">
+      <thead><tr>
+        {% if resource == 'conversions' %}<th>From</th><th>Equivalent quantity</th>
+        {% else %}
+          <th>Name</th>
+          {% if resource == 'categories' %}<th>SKU prefix</th>{% elif resource == 'subcategories' %}<th>Category</th>{% endif %}
+          {% if resource == 'units' %}<th>Abbreviation</th><th>Quantity</th>{% else %}<th>Description</th>{% endif %}
+          <th>Status</th>
+        {% endif %}
+        {% if can_update or can_delete or can_status %}<th class="text-end">Actions</th>{% endif %}
+      </tr></thead>
+      <tbody>
+      {% for row in page_obj %}
+        <tr>
+          {% if resource == 'conversions' %}
+            <td><strong>1 {{ row.from_unit }}</strong></td><td>{{ row.factor|floatformat:"-6" }} {{ row.to_unit }}</td>
+          {% else %}
+            <td><strong>{{ row.name }}</strong></td>
+            {% if resource == 'categories' %}<td><span class="org-pill">{{ row.code }}</span>{% if row.require_expiry %} <span class="badge text-bg-info"><i class="fa-solid fa-calendar-days me-1" aria-hidden="true"></i>Expiry required</span>{% endif %}</td>
+            {% elif resource == 'subcategories' %}<td>{{ row.category }}</td>{% endif %}
+            {% if resource == 'units' %}<td>{{ row.abbreviation }}</td><td><span class="badge text-bg-info">{{ row.allow_decimal|yesno:"Fractions allowed,Whole numbers" }}</span></td>
+            {% else %}<td class="text-break">{{ row.description|default:"—" }}</td>{% endif %}
+            <td><span class="org-pill {% if row.is_active %}is-active{% else %}is-inactive{% endif %}">{{ row.is_active|yesno:"Active,Inactive" }}</span></td>
+          {% endif %}
+          {% if can_update or can_delete or can_status %}
+          <td>
+            <div class="d-flex flex-wrap justify-content-end gap-2">
+              {% if can_update and row.edit_reason %}<button class="btn btn-sm btn-outline-secondary" disabled title="{{ row.edit_reason }}">Edit</button>
+              {% elif can_update %}<a class="btn btn-sm btn-outline-primary" href="{% url edit row.pk %}">Edit</a>{% endif %}
+              {% if can_status %}
+                <form method="post" action="{% url toggle row.pk %}">{% csrf_token %}
+                  <input type="hidden" name="workspace_revision" value="{{ revision }}">
+                  <input type="hidden" name="version" value="{{ row.token }}">
+                  <button class="btn btn-sm btn-outline-secondary" {% if row.usage_reason and row.is_active or row.usage_reason and resource == 'subcategories' %}disabled title="{{ row.usage_reason }}"{% endif %}>{{ row.is_active|yesno:"Deactivate,Activate" }}</button>
+                </form>
+              {% endif %}
+              {% if can_delete %}
+                <form method="post" action="{% url delete row.pk %}" data-confirm="Permanently delete this {{ singular }}?">{% csrf_token %}
+                  <input type="hidden" name="workspace_revision" value="{{ revision }}">
+                  <input type="hidden" name="version" value="{{ row.token }}">
+                  <button class="btn btn-sm btn-outline-danger" {% if row.delete_reason %}disabled title="{{ row.delete_reason }}"{% endif %}>Delete</button>
+                </form>
+              {% endif %}
+            </div>
+          </td>
+          {% endif %}
+        </tr>
+      {% empty %}<tr><td colspan="6" class="text-center text-body-secondary py-4">No {{ title|lower }} found.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "partials/_pagination.html" %}
+</section>
+{% endif %}
+{% endblock %}

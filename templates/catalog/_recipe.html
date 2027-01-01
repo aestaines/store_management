@@ -1,0 +1,44 @@
+{% load static %}
+<form id="recipe" class="card mb-3" method="post" action="{% url 'catalog:product_edit' product.pk %}">
+  {% csrf_token %}
+  <input type="hidden" name="operation" value="recipe">
+  <input type="hidden" name="version" value="{{ pos_version }}">
+  <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
+  <div class="card-header d-flex align-items-center gap-2">
+    <i class="fa-solid fa-mug-hot"></i><strong class="me-auto">Recipe per serving</strong>
+    <button type="button" class="btn btn-outline-primary btn-sm" id="addIngredient" aria-label="Add ingredient" title="Add ingredient"><i class="fa-solid fa-plus"></i></button>
+    <button type="submit" class="btn btn-primary btn-sm" aria-label="Save recipe" title="Save recipe"><i class="fa-solid fa-floppy-disk"></i></button>
+  </div>
+  <div class="card-body">
+    <p class="small text-body-secondary">Choose a unit per ingredient. For a 1 kg pack, enter 100 g to use 0.1 pack. Add missing conversions on the ingredient product. Each selected option adds to the base recipe. Applies to all variants and branches. Save new POS choices above before linking ingredients.</p>
+    <datalist id="ingredientOptions"></datalist>
+    <div id="ingredientRows"></div>
+    <p id="noIngredients" class="small mb-0">No recipe. This item uses no ingredient stock.</p>
+    <label id="clearRecipe" hidden><input type="checkbox" name="clear_recipe" value="yes"> Remove this recipe and stop ingredient deductions</label>
+    {% if recipe_editor.canCost %}<div class="mt-2 fw-semibold" id="baseCost" aria-live="polite"></div>{% endif %}
+  </div>
+  <template id="ingredientTemplate">
+    <div class="row g-2 align-items-end border-bottom pb-3 mb-3">
+      <label class="col-12 col-md"><span class="small">Ingredient</span>
+        <input list="ingredientOptions" class="form-control" required placeholder="Search SKU or product" autocomplete="off">
+        <input type="hidden" name="ingredient">
+      </label>
+      <label class="col-6 col-md-2"><span class="small">Quantity</span>
+        <input type="number" name="amount" class="form-control" min="0.001" max="99999999999.999" step="0.001" required>
+      </label>
+      <label class="col-6 col-md-2"><span class="small">Unit</span>
+        <select name="measure" class="form-select" required></select>
+      </label>
+      <label class="col-8 col-md-3"><span class="small">Apply to</span>
+        <select name="condition" class="form-select"><option value="0">Every order</option></select>
+      </label>
+      <div class="col-auto d-flex align-items-center gap-2">
+        <output data-price></output>
+        <button type="button" class="btn btn-sm btn-outline-danger" aria-label="Remove ingredient" title="Remove ingredient"><i class="fa-solid fa-trash"></i></button>
+      </div>
+      <small class="col-12 text-body-secondary mt-1" data-equivalent aria-live="polite"></small>
+    </div>
+  </template>
+</form>
+{{ recipe_editor|json_script:"recipeData" }}
+<script src="{% static 'js/recipe.js' %}?v=2" defer></script>

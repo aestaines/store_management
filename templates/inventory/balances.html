@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+  <div>
+    <h4>{{ variant.display_name }}</h4>
+    <span class="text-body-secondary">{{ variant.sku }} · On hand <strong>{{ variant.qty|floatformat:"-3" }} {{ variant.product.base_unit.abbreviation }}</strong></span>
+  </div>
+  <a class="btn btn-outline-secondary" href="{{ back_url }}">Back to stock overview</a>
+</div>
+<div class="card">
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead><tr><th>Location</th><th>Batch</th><th class="text-end">On hand</th>
+        {% if can_review %}<th class="text-end">Net change</th><th class="text-end">Last balance</th><th>Ledger check</th>{% endif %}
+        {% if can_review or can_adjust %}<th class="text-end">Actions</th>{% endif %}
+      </tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td>{{ row.warehouse__name }}</td><td>{{ row.batch__batch_number|default:"—" }}</td>
+          <td class="text-end">{{ row.quantity|floatformat:"-3"|default:"—" }}</td>
+          {% if can_review %}
+            <td class="text-end">{{ row.net|floatformat:"-3"|default:"—" }}</td>
+            <td class="text-end">{{ row.last|floatformat:"-3"|default:"—" }}</td>
+            <td><span class="badge {% if row.status == 'Matched' %}text-bg-success{% else %}text-bg-warning{% endif %}">{{ row.status }}</span></td>
+          {% endif %}
+          {% if can_review or can_adjust %}
+          <td class="text-end">
+            {% if can_review %}<a class="btn btn-sm btn-outline-primary" href="{% url 'inventory:movement_list' %}?variant={{ variant.pk }}&amp;warehouse={{ row.warehouse_id }}">Location history</a>{% endif %}
+            {% if can_adjust and not row.batch_id %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'inventory:adjust' %}?variant={{ variant.pk }}&amp;warehouse={{ row.warehouse_id }}">Adjust</a>{% endif %}
+          </td>
+          {% endif %}
+        </tr>
+      {% empty %}<tr><td colspan="7">No balances in the selected locations.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if can_review %}<p class="small text-body-secondary p-3 mb-0">Review indicates a difference in recorded balances or incomplete opening history. This check never changes stock.</p>{% endif %}
+</div>
+{% endblock %}

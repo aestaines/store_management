@@ -1,0 +1,17 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Order pickup · {{ branch.name }}</title>
+  <link rel="stylesheet" href="{% static 'css/kitchen.css' %}">
+</head>
+<body id="pickup">
+  <header><h1>{{ branch.name }}</h1><span id="sync">Connecting…</span></header>
+  <main id="kitchen" data-revision="{{ revision }}" data-url="{% url 'sales:kitchen' %}">
+    <section><h2>Preparing</h2><div id="pending"></div></section>
+    <section><h2>Ready for pickup</h2><div id="ready" aria-live="polite"></div></section>
+  </main>
+  <script src="{% static 'js/kitchen.js' %}"></script>
+</body>
+</html>

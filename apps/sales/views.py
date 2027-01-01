@@ -1,4 +1,7 @@
+from django.core.exceptions import PermissionDenied
+from django.utils import timezone
 import json
+import time
 import uuid
 from decimal import Decimal, InvalidOperation
 from apps.accounts import roles
@@ -21,6 +24,8 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from apps.catalog.models import ProductVariant
+from apps.catalog.menu import revision as menu_revision
+from apps.catalog.business_scope import business_variants
 from apps.catalog.services import ConversionError, conversion_factor, find_variant_by_code, search_variants
 from apps.core.crud import render_list
 from apps.core.decorators import access_any, access_required, personnel_or_legacy
@@ -53,9 +58,9 @@ USE_POS, VIEW_SALES, RETURNS = "accounts.use_pos", "accounts.view_sales", "accou
 
 
 # ================================================================== helpers
-def pos_location(user):
+def pos_location(user, selected=None):
     """The store and warehouse this user sells from."""
-    store = get_active_store(user)
+    store = selected or get_active_store(user)
     if store is None:
         return None, None
     warehouse = (store.warehouses.filter(is_active=True, is_default=True).first()
@@ -72,15 +77,24 @@ def visible_sales(user):
     return qs if sees_all_sales(user) else qs.filter(cashier=user)
 
 
-def variant_json(variant, store, warehouse):
+def show_wholesale(request):
+    return not hasattr(request, "pos_options") or "wholesale" in request.pos_options
+
+
+def price_options(request):
+    return {} if show_wholesale(request) else {"show_wholesale_price": False}
+
+
+def variant_json(variant, store, warehouse, *, exclude_hold=None, show_wholesale_price=True):
     product = variant.product
     unit = product.unit_for_sale
 
-    try:
-        factor = conversion_factor(unit, product.base_unit, product)
-        available = stock.available_for_sale(variant, warehouse) / factor
-    except ConversionError:
-        available = Decimal("0")
+    if not product.made_to_order:
+        try:
+            factor = conversion_factor(unit, product.base_unit, product)
+            available = stock.available_for_sale(variant, warehouse, exclude_hold=exclude_hold) / factor
+        except ConversionError:
+            available = Decimal("0")
 
     promotion = get_best_promotion(
         variant=variant,
@@ -96,11 +110,18 @@ def variant_json(variant, store, warehouse):
         "brand": product.brand.name if product.brand_id else "",
         "category": product.category.name,
         "price": str(variant.selling_price),
-        "wholesale": str(variant.wholesale_price),
+        "wholesale": str(variant.wholesale_price) if show_wholesale_price else "0",
         "unit": unit.abbreviation,
         "allow_decimal": unit.allow_decimal,
+        "measure_mode": variant.measure_mode,
+        "shelf_only": variant.measure_mode == "weight" and variant.pack_mode == "shelf",
         "tax": product.tax_type,
-        "available": format_qty(available),
+        "available": None if product.made_to_order else format_qty(available),
+        "made_to_order": product.made_to_order,
+        "featured": product.featured and not variant.measure_mode,
+        "has_recipe": product.made_to_order and product.recipe.exists(),
+        "menu_groups": product.menu_groups,
+        "menu_revision": menu_revision(product.menu_groups),
         "promotion": {
             "name": promotion["promotion"].name,
             "discount": str(promotion["discount"]),
@@ -123,14 +144,17 @@ def valid_hold_id(value):
 
 
 def own_holds(request, warehouse):
-    return SuspendedSale.objects.filter(store=request.user.store, warehouse=warehouse,
-                                        cashier=request.user, customer__isnull=True)
+    carts = SuspendedSale.objects.filter(store=getattr(request, "pos_store", None) or request.user.store, warehouse=warehouse, cashier=request.user)
+    if hasattr(request, "pos_options"):
+        from apps.core.store_pos import held_filter
+        return carts.filter(held_filter(request.pos_options, warehouse.store.business_entity_id))
+    return carts.filter(customer__isnull=True)
 
 
 def pos_customer(request, store, customer_id):
     if customer_id is None or customer_id == "":
         return None
-    if hasattr(request, "operational_access"):
+    if hasattr(request, "operational_access") and "select_customer" not in getattr(request, "pos_options", ()):
         raise SaleError("Only walk-in sales are available.")
     value = str(customer_id)
     if value.isascii() and value.isdecimal() and len(value) <= 19 and 0 < int(value) < 2**63:
@@ -153,11 +177,13 @@ def store_holds(store):
 def staff_cart(request, data, warehouse):
     if not hasattr(request, "operational_access"):
         return parse_cart(data, store=warehouse.store)
-    if data.get("customer_id"):
+    if data.get("customer_id") and "select_customer" not in getattr(request, "pos_options", ()):
         raise SaleError("Only walk-in sales are available.")
     if data.get("hold_id") and ("resume_sale" not in request.operational_access
                                 or not valid_hold_id(data["hold_id"])):
         raise SaleError("This held sale is unavailable.")
+    if hasattr(request, "pos_revision"):
+        request.hold_version = data.get("hold_version")
     return parse_cart(data, warehouse=warehouse, store=warehouse.store)
 
 
@@ -166,9 +192,9 @@ def parse_cart(data, warehouse=None, store=None):
     lines = []
     variants = _load_variants()
     if store is not None:
-        variants = variants.filter(product__business_entity_id=store.business_entity_id)
+        variants = business_variants(variants, store.business_entity_id)
     if warehouse is not None:
-        variants = variants.filter(stock_levels__warehouse=warehouse, is_active=True,
+        variants = variants.filter(Q(stock_levels__warehouse=warehouse) | Q(product__made_to_order=True), is_active=True,
                                    product__is_active=True).distinct()
     for it in items:
         try:
@@ -176,34 +202,85 @@ def parse_cart(data, warehouse=None, store=None):
             variant = variants.get(pk=int(it.get("variant_id")))
         except (InvalidOperation, TypeError, ValueError, ProductVariant.DoesNotExist):
             raise SaleError("The cart contains an item that could not be found.")
-        lines.append({"variant": variant, "quantity": qty})
+        package = it.get("package")
+        if package is not None and (not isinstance(package, str) or len(package) != 13 or not package.isascii() or not package.isdigit()):
+            raise SaleError("Invalid package barcode.")
+        if not package and variant.measure_mode == "weight" and variant.pack_mode == "shelf":
+            raise SaleError("This product requires a prepacked station barcode.")
+        if package:
+            from .weighing import WeighedPackage, check_package
+            pack = WeighedPackage.objects.filter(warehouse=warehouse, variant=variant, code=package).first()
+            try:
+                if not (pack and pack.sale_item_id and str(pack.sale_item.sale.idempotency_key) == data.get("key")):
+                    check_package(pack, warehouse, variant)
+            except ValueError as exc:
+                raise SaleError(str(exc)) from exc
+            if qty != pack.kg:
+                raise SaleError("Package weight changed. Scan again.")
+            if not pack.current_price:
+                variant.selling_price = pack.rate
+            variant.wholesale_price = 0
+        lines.append({"variant": variant, "quantity": qty, "selection": it.get("selection"), "package": package})
     return lines
 
 
 # ================================================================== POS terminal
 @personnel_or_legacy(access_required(USE_POS))
 def pos(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
     if store is None or warehouse is None:
         return render(request, "sales/pos_unavailable.html", status=200)
+    if request.GET.get("panel") == "holds":
+        if not getattr(request, "pos_view_holds", False):
+            raise PermissionDenied
+        from django.core.paginator import Paginator
+        holds = own_holds(request, warehouse).order_by("-created_at", "-pk")
+        query = request.GET.get("q", "").strip()[:80]
+        if query:
+            holds = holds.filter(label__icontains=query)
+        page = Paginator(holds, 12).get_page(request.GET.get("page"))
+        return JsonResponse({"total": page.paginator.count, "page": page.number, "more": page.has_next(),
+            "rows": [{"id": h.pk, "label": h.label, "lines": len(h.cart),
+                      "date": timezone.localtime(h.created_at).strftime("%b %d, %H:%M"),
+                      "version": h.updated_at.isoformat(),
+                      "resume": reverse("sales:hold_resume", args=[h.pk]) if "resume_sale" in request.operational_access else "",
+                      "discard": reverse("sales:hold_discard", args=[h.pk]) if request.pos_can_discard else ""}
+                     for h in page]})
     initial = {"items": [], "customer": None, "price_type": "retail", "discount_type": "percent",
                "discount_value": "", "hold_id": None, "hold_label": ""}
     
     hold_id = request.GET.get("hold")
     if hold_id:
         holds = store_holds(store)
-        variants = _load_variants().filter(product__business_entity_id=store.business_entity_id)
+        variants = business_variants(_load_variants(), store.business_entity_id)
         if hasattr(request, "operational_access"):
             if "resume_sale" not in request.operational_access or not valid_hold_id(hold_id):
                 raise Http404
             holds = own_holds(request, warehouse)
-            variants = variants.filter(stock_levels__warehouse=warehouse)
+            variants = variants.filter(Q(stock_levels__warehouse=warehouse) | Q(product__made_to_order=True)).distinct()
         hold = get_object_or_404(holds, pk=hold_id, store=store)
+        if hasattr(request, "pos_revision"):
+            if not hold.cart or any(
+                    not isinstance(c, dict) or type(c.get("variant_id")) is not int or "quantity" not in c
+                    for c in hold.cart):
+                raise Http404
+            initial["hold_version"] = hold.updated_at.isoformat()
         variants = {v.pk: v for v in variants.filter(pk__in=[c["variant_id"] for c in hold.cart])}
         for c in hold.cart:
             v = variants.get(c["variant_id"])
             if v and v.is_active and v.product.is_active:
-                initial["items"].append({**variant_json(v, store, warehouse), "quantity": c["quantity"]})
+                entry = variant_json(v, store, warehouse, exclude_hold=hold.pk, **price_options(request))
+                if c.get("package"):
+                    from .models import WeighedPackage
+                    pack = WeighedPackage.objects.filter(code=c["package"], warehouse=warehouse, variant=v).first()
+                    if pack:
+                        entry.update(available=str(pack.kg), wholesale="0",
+                                     price=str(v.selling_price if pack.current_price else pack.rate))
+                initial["items"].append({**entry, "quantity": c["quantity"], "selection": c.get("selection"),
+                                         "package": c.get("package")})
+        if hasattr(request, "pos_revision") and len(initial["items"]) != len(hold.cart):
+            messages.error(request, "Some held products are unavailable. The original cart is still reserved.")
+            return redirect("sales:hold_list")
         initial.update(
             customer={"id": hold.customer_id, "name": hold.customer.name, "discount": str(hold.customer.discount_percent)}
             if hold.customer_id else None,
@@ -227,40 +304,95 @@ def pos(request):
         "paymentProofUpload": reverse("sales:api_payment_proof_upload"),
         
     }
+    if hasattr(request, "pos_revision"):
+        config["urls"]["shift"] = reverse("sales:api_shift")
+        config["workspaceRevision"] = request.pos_revision
+        config["canCustomer"] = "select_customer" in request.pos_options
+        config["canWholesale"] = show_wholesale(request)
+        config["canCheckout"] = request.pos_checkout
+        config["canCancelKiosk"] = request.pos_checkout and request.pos_can_discard
+        config["canViewHolds"] = request.pos_view_holds
     if hasattr(request, "operational_access"):
         config["canHold"] = "hold_sale" in request.operational_access
         config["canResume"] = "resume_sale" in request.operational_access
     return render(request, "sales/pos.html", {"store": store, "warehouse": warehouse, "config": config,
-                                              "held_count": SuspendedSale.objects.filter(store=store, cashier=request.user).count()})
+                                              "held_count": SuspendedSale.objects.filter(store=store, cashier=request.user).count(),
+                                              **({"restricted_workspace": True} if hasattr(request, "pos_revision") else {})})
 
 
 @personnel_or_legacy(access_required(USE_POS))
 def api_lookup(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
     if warehouse is None:
         return JsonResponse({"error": "No sales location is set up."}, status=400)
     code = request.GET.get("code", "").strip()
     variant = find_variant_by_code(code, business_entity=store.business_entity)
+    from apps.catalog.scales import lookup
+    try:
+        variant, measured = lookup(code, store.business_entity_id, variant)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    package = None
+    if len(code) == 13 and code.startswith("2") and code.isascii() and code.isdigit():
+        from .weighing import WeighedPackage, catalogue, check_package
+        package = WeighedPackage.objects.filter(code=code, warehouse=warehouse).first()
+        if package:
+            if variant:
+                return JsonResponse({"error": "Package barcode conflict. Check the catalog."}, status=400)
+            variant = catalogue(warehouse).filter(pk=package.variant_id).first()
+            if variant:
+                try:
+                    check_package(package, warehouse, variant)
+                except ValueError as exc:
+                    return JsonResponse({"error": str(exc)}, status=400)
     if variant is not None and variant.product.business_entity_id != store.business_entity_id:
         variant = None
     if variant is None or (hasattr(request, "operational_access") and
-                           not variant.stock_levels.filter(warehouse=warehouse).exists()):
+                           not variant.product.made_to_order and not variant.stock_levels.filter(warehouse=warehouse).exists()):
         return JsonResponse({"error": f"No product found for '{code}'."}, status=404)
-    return JsonResponse(variant_json(variant, store, warehouse))
+    result = variant_json(variant, store, warehouse, **price_options(request))
+    if package:
+        result.update(package=code, scale_quantity=str(package.kg), available=str(package.kg),
+                      price=str(variant.selling_price if package.current_price else package.rate), wholesale="0")
+    if not package and variant.measure_mode == "weight" and variant.pack_mode == "shelf":
+        return JsonResponse({"error": "Scan the shelf package barcode."}, status=400)
+    if measured:
+        result.update(scale_quantity=measured, scale_value=variant.scale_value)
+    return JsonResponse(result)
 
 
 @personnel_or_legacy(access_required(USE_POS))
 def api_search(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
     if warehouse is None:
         return JsonResponse({"results": []})
+    if request.GET.get("menu") == "1":
+        from django.core.paginator import Paginator
+        menu = business_variants(_load_variants(), store.business_entity_id).filter(
+            Q(product__made_to_order=True) | Q(stock_levels__warehouse=warehouse),
+            is_active=True, product__is_active=True, product__featured=True,
+        ).distinct()
+        categories = list(menu.order_by("product__category__name", "product__category_id").values_list(
+            "product__category_id", "product__category__name").annotate(items=Count("pk", distinct=True)))
+        requested = {value for field in request.GET.getlist("category") for value in field.split(",") if value}
+        if requested:
+            menu = menu.filter(product__category_id__in=[pk for pk, _, _ in categories if str(pk) in requested])
+        term = request.GET.get("q", "").strip()[:100]
+        if term:
+            menu = menu.filter(Q(product__name__icontains=term) | Q(name__icontains=term) | Q(sku__icontains=term))
+        menu = menu.select_related("product__category", "product__brand").prefetch_related("barcodes", "product__recipe")
+        page = Paginator(menu.order_by("product__name", "name", "pk"), 12).get_page(request.GET.get("page"))
+        return JsonResponse({"categories": categories, "page": page.number, "more": page.has_next(),
+            "results": [{**variant_json(v, store, warehouse, **price_options(request)),
+                         "image": (v.image or v.product.image).url if v.image or v.product.image else ""}
+                        for v in page]})
     field = request.GET.get("field", "all").strip().lower()
     scope = {"warehouse": warehouse} if hasattr(request, "operational_access") else {}
     scope["business_entity"] = store.business_entity
     return JsonResponse({
         "results": [
-            variant_json(v, store, warehouse)
-            for v in search_variants(request.GET.get("q", ""), field=field, limit=10, **scope)
+            variant_json(v, store, warehouse, **price_options(request))
+            for v in search_variants(request.GET.get("q", ""), field=field, limit=10, pos_menu=True, **scope)
             if v.product.business_entity_id == store.business_entity_id
         ]
     })
@@ -313,7 +445,7 @@ def validate_payment_proof_image(upload):
 @personnel_or_legacy(access_required(USE_POS))
 @require_POST
 def api_payment_proof_upload(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
 
     if store is None or warehouse is None:
         return JsonResponse(
@@ -420,13 +552,42 @@ def api_payment_proof_upload(request):
 @personnel_or_legacy(access_required(USE_POS))
 @require_POST
 def api_preview(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
 
     try:
         data = json.loads(request.body)
 
         if warehouse is None:
             raise SaleError("No sales location is set up.")
+
+        if data.get("kiosk") in ("pair", "load", "queue", "renew", "release", "reduce", "cancel"):
+            from .kiosk import cashier
+            return cashier(request, data, warehouse)
+
+        if "servings" in data:
+            from .recipes import serving_counts
+            hold_id = data.get("hold_id")
+            if hold_id is not None:
+                if hasattr(request, "pos_revision"):
+                    from apps.core.store_pos import held_permissions
+                    if "resume" not in held_permissions(request.user, request.shift_workspace):
+                        raise PermissionDenied
+                    request.operational_access.add("resume_sale")
+                if (not valid_hold_id(hold_id) or not own_holds(request, warehouse).filter(
+                        pk=hold_id, store=store).exists()):
+                    raise SaleError("This held sale is unavailable.")
+            items = data.get("items", [])
+            if not isinstance(items, list) or any(not isinstance(i, dict) for i in items):
+                raise SaleError("Invalid cart.")
+            lines = staff_cart(request, data, warehouse)
+            kiosk_id = None
+            if data.get("kiosk_reference"):
+                from .kiosk import checkout_order
+                _, order = checkout_order(data, lines, warehouse, "retail", hold_id, lock=False)
+                kiosk_id = order.pk
+            counts = serving_counts(data["servings"], lines, store, warehouse,
+                                    exclude_hold=hold_id, exclude_kiosk=kiosk_id)
+            return JsonResponse({"ok": True, "servings": counts})
 
         customer = pos_customer(request, store, data.get("customer_id"))
 
@@ -443,7 +604,7 @@ def api_preview(request):
             price_type=data.get("price_type", "retail"),
             discount_type=data.get("discount_type", ""),
             discount_value=discount_value,
-            customer=customer,
+            customer=customer, standing=hasattr(request, "pos_options"),
         )
 
         results = []
@@ -460,6 +621,7 @@ def api_preview(request):
                 "discount_type": (
                     "promotion" if p["promotion_discount_amount"] > 0
                     else "manual" if p["manual_discount_amount"] > 0
+                    else "customer" if p["customer_discount_amount"] > 0
                     else "bnpc" if p["bnpc_discount_amount"] > 0
                     else None
                 ),
@@ -491,7 +653,7 @@ def api_preview(request):
 @personnel_or_legacy(access_required(USE_POS))
 @require_POST
 def api_checkout(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
     try:
         data = json.loads(request.body)
         key = uuid.UUID(str(data.get("key")))
@@ -506,6 +668,7 @@ def api_checkout(request):
         if warehouse is None:
             raise SaleError("No sales location is set up.")
         customer = pos_customer(request, store, data.get("customer_id"))
+        request.dining_request = data
         sale, created = services.checkout(
             user=request.user, store=store, warehouse=warehouse, lines=staff_cart(request, data, warehouse), payments=data.get("payments") or [],
             idempotency_key=key, customer=customer, price_type=data.get("price_type", "retail"),
@@ -515,20 +678,36 @@ def api_checkout(request):
             terminal_token=request.session.get("pos_terminal_token"))
     except (SaleError, StockError, InvalidOperation) as exc:
         return JsonResponse({"error": str(exc)}, status=400)
+    if created and hasattr(request, "pos_revision"):
+        request.session["pos_latest_receipt"] = [sale.pk, str(request.pos_revision), time.time() + 300]
+    cash_payments = list(sale.payments.filter(method=Payment.Method.CASH, amount__gt=0))
+    cash_received = sum(p.tendered if p.tendered is not None else p.amount for p in cash_payments)
+    printer = terminal.printer_settings()
+    drawer_ticket = None
+    if (created and cash_payments and sale.status == Sale.Status.COMPLETED
+            and sale.terminal_id == terminal.pk and sale.store_id == terminal.store_id
+            and printer.get("drawer_pin") and printer["receipt_format"].startswith("roll")):
+        from apps.stores.drawer import issue_ticket
+        drawer_ticket = issue_ticket(printer, sale.idempotency_key.hex, data.get("drawer_session"))
     return JsonResponse({"ok": True, "number": sale.number, "duplicate": not created,
+                         "pickup_number": sale.kitchen_ticket.number if hasattr(sale, "kitchen_ticket") else None,
+                         "invoice_number": getattr(getattr(sale, "invoice", None), "number", None),
+                         "cash_received": str(cash_received), "printer": printer, "drawer_ticket": drawer_ticket,
+                         "print_job": sale.idempotency_key.hex,
+                         "total": str(sale.total), "change": str(sale.change_given or 0),
                          "receipt_url": reverse("sales:receipt", args=[sale.pk]) + "?print=1"})
 
 
 @personnel_or_legacy(access_required(USE_POS))
 @require_POST
 def api_hold(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
     try:
         data = json.loads(request.body)
     except (ValueError, TypeError):
         return JsonResponse({"error": "Invalid request."}, status=400)
 
-    terminal_error = require_owned_terminal(request, store)
+    terminal, terminal_error = get_owned_terminal(request, store)
     if terminal_error:
         return terminal_error
 
@@ -547,19 +726,50 @@ def api_hold(request):
         hold = services.hold_sale(user=request.user, store=store, warehouse=warehouse, lines=lines,
                                   customer=customer, label=str(data.get("label", "")), price_type=data.get("price_type", "retail"),
                                   discount_type=data.get("discount_type", ""), discount_value=discount_value, hold=hold,
-                                  request=request)
+                                  request=request, terminal=terminal)
     except (SaleError, StockError, InvalidOperation) as exc:
         return JsonResponse({"error": str(exc) or "Invalid discount."}, status=400)
+    if hasattr(request, "pos_revision"):
+        audit.record(Action.UPDATE if data.get("hold_id") else Action.CREATE, "sales", request=request,
+                     user=request.user, instance=hold, new={"store_id": store.pk, "warehouse_id": warehouse.pk},
+                     message="Cart held at POS.")
+        messages.success(request, "Cart held. Stocked items are reserved until checkout or discard.")
+        return JsonResponse({"ok": True, "hold_id": hold.pk, "url": reverse("sales:pos")})
     destination = "sales:hold_list"
     if hasattr(request, "operational_access") and "resume_sale" not in request.operational_access:
         destination = "sales:pos"
     return JsonResponse({"ok": True, "hold_id": hold.pk, "url": reverse(destination)})
 
 
+def workspace_held_action(request, store, pk, action):
+    """Called inside the verified POS transaction for an own eligible cart."""
+    if not 0 < pk < 2**63:
+        raise Http404
+    warehouse = store.warehouses.get(is_active=True, is_default=True)
+    hold = get_object_or_404(own_holds(request, warehouse).select_for_update(), pk=pk, store=store)
+    if action == "resume" and request.method == "GET":
+        return redirect(f"{reverse('sales:pos')}?hold={hold.pk}")
+    if action != "discard" or request.method != "POST":
+        raise Http404
+    if request.POST.get("hold_version") != hold.updated_at.isoformat():
+        if request.headers.get("Accept") == "application/json":
+            return JsonResponse({"error": "Cart changed. Reopen Held sales."}, status=409)
+        messages.warning(request, "This cart changed. Review the latest version before discarding.")
+        return redirect("sales:hold_list")
+    audit.record(Action.DELETE, "sales", request=request, user=request.user, instance=hold,
+                 old={"store_id": store.pk, "warehouse_id": warehouse.pk},
+                 message="Held cart discarded at POS.")
+    services.discard_hold(hold)
+    if request.headers.get("Accept") == "application/json":
+        return JsonResponse({"ok": True})
+    messages.success(request, "Held sale discarded and its stock released.")
+    return redirect("sales:hold_list")
+
+
 # ================================================================== held sales
 @personnel_or_legacy(access_required(USE_POS))
 def hold_list(request):
-    store, warehouse = pos_location(request.user)
+    store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
     if hasattr(request, "operational_access"):
         return render_list(request, own_holds(request, warehouse), title="My held sales", icon="fa-pause",
                            searchable=False, columns=[Column("Label", "label"), Column("Held at", "created_at", "datetime")],
@@ -583,7 +793,7 @@ def hold_list(request):
 @personnel_or_legacy(access_required(USE_POS))
 def hold_resume(request, pk):
     if hasattr(request, "operational_access"):
-        _, warehouse = pos_location(request.user)
+        _, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
         get_object_or_404(own_holds(request, warehouse), pk=pk)
     return redirect(f"{reverse('sales:pos')}?hold={pk}")
 
@@ -591,7 +801,7 @@ def hold_resume(request, pk):
 @access_required(USE_POS)
 @require_POST
 def hold_discard(request, pk):
-    store, _ = pos_location(request.user)
+    store, _ = pos_location(request.user, getattr(request, "pos_store", None))
     hold = get_object_or_404(SuspendedSale, pk=pk, store=store)
     services.discard_hold(hold)
     messages.success(request, "Held sale discarded and its stock released.")
@@ -960,16 +1170,26 @@ def sale_detail(request, pk):
 
 @personnel_or_legacy(access_any(VIEW_SALES, USE_POS))
 def receipt(request, pk):
-    sale = get_object_or_404(
-        visible_sales(request.user).select_related("store", "store__business_entity"),
-        pk=pk,
-    )
+    if hasattr(request, "pos_revision") and settings.ERP_STORE_SALES_READ_ENABLED:
+        latest = request.session.get("pos_latest_receipt", [])
+        if latest[:2] != [pk, str(request.pos_revision)] or latest[2] < time.time():
+            raise Http404
+    selected = getattr(request, "pos_store", None)
+    sales = Sale.objects.filter(store=selected, cashier=request.user) if selected else visible_sales(request.user)
+    sale = get_object_or_404(sales.select_related("store", "store__business_entity"), pk=pk)
     store = sale.store
     if hasattr(request, "operational_access") and (
-        sale.cashier_id != request.user.pk or store.pk != request.user.store_id
-        or sale.warehouse.store_id != store.pk or sale.customer_id
+        sale.cashier_id != request.user.pk or store.pk != (selected.pk if selected else request.user.store_id)
+        or sale.warehouse.store_id != store.pk
+        or (sale.customer_id and ("select_customer" not in getattr(request, "pos_options", ())
+                                 or sale.customer.business_entity_id != store.business_entity_id))
     ):
         raise Http404
+    return render(request, "sales/receipt.html", receipt_context(sale))
+
+
+def receipt_context(sale):
+    store = sale.store
     entity = store.business_entity
     items = list(sale.items.select_related("variant__product"))
     total_quantity = sum((item.quantity for item in items), Decimal("0"))
@@ -1029,7 +1249,11 @@ def receipt(request, pk):
         "province": store.province,
         "postal_code": store.postal_code,
     }
-    return render(request, "sales/receipt.html", {
+    terminal = sale.terminal
+    receipt_format = (terminal.printer_settings()["receipt_format"]
+                      if terminal and terminal.store_id == sale.store_id else "roll80")
+    return {
+        "receipt_format": receipt_format,
         "sale": sale,
         "items": items,
         "total_quantity": total_quantity,
@@ -1042,7 +1266,7 @@ def receipt(request, pk):
             if sale.prices_include_tax is not None
             else store.prices_include_tax
         ),
-    })
+    }
 
 
 # ================================================================== returns

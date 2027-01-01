@@ -11,7 +11,7 @@ class PageSecurityPolicyTests(SimpleTestCase):
                 self.assertEqual(security_classification(key), PageSecurity.OPERATIONAL)
 
     def test_sensitive_workflows_are_separate(self):
-        for key in ("sales.returns", "sales.payment_verification", "purchases.approvals",
+        for key in ("settings.catalog.conversions", "sales.returns", "sales.payment_verification", "purchases.approvals",
                     "purchases.payments", "inventory.adjustments", "reports.profit-and-loss"):
             with self.subTest(key=key):
                 self.assertEqual(security_classification(key), PageSecurity.SENSITIVE)
@@ -23,7 +23,7 @@ class PageSecurityPolicyTests(SimpleTestCase):
                 self.assertEqual(security_classification(key), PageSecurity.OWNER_CONTROLLED)
 
     def test_unknown_and_unreviewed_pages(self):
-        for key in ("", "reports.unknown", "platform.users", "settings.catalog.conversions"):
+        for key in ("", "reports.unknown", "platform.users", "settings.catalog.unknown"):
             with self.subTest(key=key):
                 self.assertEqual(security_classification(key), PageSecurity.REVIEW_REQUIRED)
 

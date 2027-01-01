@@ -3,19 +3,37 @@
 {% block heading %}Help &amp; FAQ{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
-  <div><p class="text-muted mb-0">Find practical answers about using the store management system.</p></div>
+  <div><p class="text-muted mb-0">Browse help for your current access. Choose All applications to search across your guides.</p></div>
 </div>
-<div class="card border-0 shadow-sm mb-4"><div class="card-body">
+<div id="topics" style="scroll-margin-top:7rem" class="card border-0 shadow-sm mb-4"><div class="card-body">
+  <div class="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Filter by application">
+    <button type="button" class="btn btn-outline-primary" data-guide="">All applications</button>
+    {% for app in help_apps %}
+    <button type="button" class="btn btn-outline-primary" data-guide="{{ app.key }}">{{ app.label }} · {{ app.count }}</button>
+    {% endfor %}
+  </div>
   <label for="helpSearch" class="form-label fw-semibold">Search help topics</label>
-  <input type="search" class="form-control" id="helpSearch" placeholder="Search questions, VAT, payments, receipts..." autocomplete="off">
-  <div class="form-text">Search by keyword or question. Clear the search to see all topics.</div>
+  <div class="input-group"><input type="search" class="form-control" id="helpSearch" placeholder="Search questions and answers" autocomplete="off">
+  <button type="button" class="btn btn-outline-secondary" id="clearHelp">Clear search</button></div>
+  <div class="mt-2 small" id="helpCount" role="status"></div>
+  <nav class="row g-2 mt-1" aria-label="Help topics">
+  {% for section in sections %}
+    <div class="col-12 col-sm-6 col-xl-4" id="topic-{{ section.id }}">
+      <a class="border rounded p-2 d-flex gap-2 align-items-center h-100 text-body text-decoration-none" href="#{{ section.id }}">
+        <span class="text-primary fw-bold">{{ forloop.counter|stringformat:"02d" }}</span>{{ section.title }}
+        <span class="ms-auto text-secondary small" data-count>{{ section.faqs|length }}</span>
+      </a>
+    </div>
+  {% endfor %}
+  </nav>
+  <div class="form-text">Search by keyword or question. Clear search resets all filters.</div>
 </div></div>
 {% for section in sections %}
-<section class="mb-4 help-section" data-section-title="{{ section.title|lower }}">
-  <div class="mb-2"><h2 class="h5 mb-1">{{ section.title }}</h2><p class="text-muted small mb-0">{{ section.description }}</p></div>
+<section id="{{ section.id }}" tabindex="-1" style="scroll-margin-top:7rem" class="mb-4 help-section" data-app="{{ section.app }}" data-section-title="{{ section.title|lower }}">
+  <div class="mb-2"><a href="#topics" class="float-end small ms-2">↑ Topics</a><div class="small fw-semibold text-body-secondary">{{ section.application }}</div><h2 class="h5 mb-1">{{ forloop.counter|stringformat:"02d" }} · {{ section.title }}</h2><p class="text-muted small mb-0">{{ section.description }}</p></div>
   <div class="accordion shadow-sm" id="accordion-{{ section.id }}">
     {% for faq in section.faqs %}
-    <div class="accordion-item help-item" data-search="{{ section.title|lower }} {{ faq.question|lower }} {{ faq.answer|lower }}">
+    <div class="accordion-item help-item" data-app="{{ section.app }}" data-search="{{ section.application|lower }} {{ section.title|lower }} {{ section.description|lower }} {{ faq.question|lower }} {{ faq.answer|lower }}">
       <h3 class="accordion-header" id="heading-{{ section.id }}-{{ forloop.counter }}">
         <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#answer-{{ section.id }}-{{ forloop.counter }}" aria-expanded="false" aria-controls="answer-{{ section.id }}-{{ forloop.counter }}">{{ faq.question }}</button>
       </h3>
@@ -38,19 +56,42 @@
   const sections = [...document.querySelectorAll('.help-section')];
   const empty = document.getElementById('helpNoResults');
   if (!input) return;
-  input.addEventListener('input', () => {
-    const query = input.value.trim().toLocaleLowerCase();
+  const guides = [...document.querySelectorAll('[data-guide]')];
+  let selected = '{{ selected_app|escapejs }}';
+  guides.forEach(button => button.addEventListener('click', () => {
+    selected = button.dataset.guide;
+    filterHelp();
+  }));
+  function filterHelp() {
+    guides.forEach(button => {
+      const active = selected === button.dataset.guide;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    const query = input.value.trim().toLocaleLowerCase().split(/\s+/);
     let visible = 0;
     items.forEach(item => {
-      const match = !query || item.dataset.search.includes(query);
+      const match = (!selected || selected === item.dataset.app) && query.every(word => item.dataset.search.includes(word));
       item.classList.toggle('d-none', !match);
       if (match) visible += 1;
     });
     sections.forEach(section => {
-      section.classList.toggle('d-none', !section.querySelector('.help-item:not(.d-none)'));
+      const count = section.querySelectorAll('.help-item:not(.d-none)').length;
+      const topic = document.getElementById('topic-' + section.id);
+      topic.querySelector('[data-count]').textContent = count;
+      topic.hidden = section.hidden = count === 0;
     });
     empty.classList.toggle('d-none', visible > 0);
+    document.getElementById('helpCount').textContent = visible + ' of ' + items.length + ' answers';
+  }
+  input.addEventListener('input', filterHelp);
+  document.getElementById('clearHelp').addEventListener('click', () => {
+    selected = '';
+    input.value = '';
+    filterHelp();
+    input.focus();
   });
+  filterHelp();
 })();
 </script>
 {% endblock %}

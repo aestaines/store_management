@@ -7,6 +7,7 @@ from . import roles
 class User(AbstractUser):
     email = models.EmailField("email address", unique=True)
     phone = models.CharField(max_length=30, blank=True)
+    otp_enabled = models.BooleanField(default=False, help_text="Require email OTP at login when optional.")
     store = models.ForeignKey(
         "stores.Store", null=True, blank=True, on_delete=models.SET_NULL, related_name="staff",
         help_text="The store this user normally works in.",
@@ -353,3 +354,45 @@ class PersonnelImportHistory(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-pk"]
+
+
+class OTPChallenge(models.Model):
+    """Short-lived login challenge; never stores the plaintext code."""
+
+    id = models.CharField(primary_key=True, max_length=43, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="otp_challenges")
+    code_digest = models.CharField(max_length=64, editable=False)
+    session_binding_digest = models.CharField(max_length=64, editable=False)
+    credential_digest = models.CharField(max_length=64, editable=False, default="")
+    purpose = models.CharField(max_length=16, choices=[("login", "Sign-in"), ("disable_otp", "Disable OTP")], default="login", editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(db_index=True)
+    resend_after = models.DateTimeField()
+    failed_attempts = models.PositiveSmallIntegerField(default=0)
+    delivery_started_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    invalidated_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        indexes = [models.Index(fields=["user", "created_at"], name="otp_user_created_idx")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(failed_attempts__lte=5), name="otp_attempts_max_five"),
+            models.CheckConstraint(
+                condition=models.Q(consumed_at__isnull=True) | models.Q(invalidated_at__isnull=True),
+                name="otp_terminal_state_exclusive",
+            ),
+        ]
+
+
+class OTPRateLimit(models.Model):
+    """Shared database counters for OTP request throttling."""
+
+    key = models.CharField(primary_key=True, max_length=64, editable=False)
+    window_started_at = models.DateTimeField()
+    expires_at = models.DateTimeField(db_index=True)
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        default_permissions = ()

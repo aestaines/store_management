@@ -78,6 +78,8 @@ class BusinessSubscription(models.Model):
     is_active = models.BooleanField(default=True)
     suspended_modules = models.ManyToManyField(RegisteredModule, blank=True, related_name="+")
     compatibility = models.BooleanField(default=False)
+    closure = models.CharField(max_length=10, blank=True, default="",
+                               choices=[("cancelled", "Cancelled"), ("terminated", "Terminated")])
 
     class Meta:
         default_permissions = ()
@@ -85,6 +87,10 @@ class BusinessSubscription(models.Model):
             models.CheckConstraint(
                 condition=models.Q(ends_at__isnull=True) | models.Q(ends_at__gt=models.F("starts_at")),
                 name="core_valid_subscription_dates",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(closure="") | models.Q(is_active=False, closure__in=["cancelled", "terminated"]),
+                name="core_closed_subscription_inactive",
             ),
         ]
 
@@ -117,6 +123,9 @@ class BranchRoleAssignment(TimeStampedModel):
 
 
 class BillingStatement(TimeStampedModel):
+    upgrade = models.OneToOneField("PlanChangeRequest", null=True, blank=True,
+                                   on_delete=models.PROTECT, related_name="adjustment")
+    calculation = models.JSONField(default=dict, blank=True)
     subscription = models.ForeignKey(BusinessSubscription, on_delete=models.PROTECT)
     plan = models.ForeignKey(SubscriptionPlan, on_delete=models.PROTECT)
     amount = models.DecimalField(max_digits=12, decimal_places=2)
@@ -559,3 +568,83 @@ class AdministratorPageGrant(models.Model):
                 fields=["membership", "page"], name="core_admin_page_unique",
             ),
         ]
+
+
+class AdministratorCapabilityGrant(TimeStampedModel):
+    """Explicit granular action grant for one business administrator.
+
+    Storage alone does not authorize an operation.
+    Runtime authorization must validate membership, scope,
+    delegation policy, subscription and capability eligibility.
+    """
+
+    membership = models.ForeignKey(
+        "accounts.BusinessEntityMembership",
+        on_delete=models.CASCADE,
+        related_name="capability_grants",
+    )
+
+    capability = models.ForeignKey(
+        ResourceCapability,
+        on_delete=models.PROTECT,
+        related_name="administrator_grants",
+    )
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("membership_id", "capability_id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["membership", "capability"],
+                name="core_admin_capability_unique",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+
+        if self.pk is not None:
+            identity = type(self).objects.filter(
+                pk=self.pk,
+            ).values_list(
+                "membership_id",
+                "capability_id",
+            ).first()
+
+            if identity is not None and identity != (
+                self.membership_id,
+                self.capability_id,
+            ):
+                raise ValidationError(
+                    "Membership and capability cannot be changed."
+                )
+
+        if self.membership_id is not None:
+            from apps.accounts.models import BusinessEntityMembership
+
+            if not BusinessEntityMembership.objects.filter(
+                pk=self.membership_id,
+                role=BusinessEntityMembership.Role.ADMINISTRATOR,
+            ).exists():
+                raise ValidationError({
+                    "membership": (
+                        "Only business administrator memberships "
+                        "can receive administrator capability grants."
+                    ),
+                })
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+
+class PlanChangeRequest(TimeStampedModel):
+    subscription = models.ForeignKey(BusinessSubscription, on_delete=models.PROTECT)
+    target = models.ForeignKey(SubscriptionPlan, on_delete=models.PROTECT)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    proposal = models.JSONField()
+    status = models.CharField(max_length=16, default="pending")
+    reason = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        default_permissions = ()

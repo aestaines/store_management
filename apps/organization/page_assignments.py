@@ -76,6 +76,10 @@ def replace_personnel_page_overrides(*, actor, business_id, membership_id,
         raise PermissionDenied("Choose active operational personnel in this business.")
     if member.user.groups.exists() or member.user.user_permissions.exists():
         raise PermissionDenied("Resolve legacy global permissions before assigning exceptions.")
+    from apps.accounts.personnel_middleware import validated_personnel_membership
+    validated = validated_personnel_membership(member.user)
+    if validated.pk != member.pk:
+        raise PermissionDenied("Invalid personnel scope.")
     editable = editable_pages(business.pk)
     requested = dict(overrides)
     if not set(requested) <= editable:

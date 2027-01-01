@@ -25,13 +25,53 @@ The POS workspace should prioritize:
 3. A dedicated **Select POS Terminal** screen appears before the sales workspace.
 4. The screen lists active terminals belonging to the user's active/authorized store.
 5. Available terminals can be selected. Occupied terminals remain visible but disabled and display **In Use**; where appropriate, show the occupying username.
-6. A sensible available/default terminal may be preselected, but the cashier explicitly confirms with **Start POS**.
+6. Select the terminal card to connect. A browser session with a live lease resumes its terminal automatically.
 7. The server atomically acquires the terminal for that Django browser session.
-8. Only after successful acquisition does the application display the POS workspace.
+8. With shift tracking enabled, open your shift and accept the opening balance before selling. If you resume a shift in reconciliation, finish the count or cancel reconciliation before selling.
 9. The navbar shows the active terminal beside the logged-in user.
-10. The cashier can explicitly release the terminal or use the supported switch-terminal flow.
+10. Close an active shift before releasing or switching terminals. Finalizing the count releases the terminal. Return to terminal selection from the closing report.
 
 If every terminal is occupied, explain that no terminal is available and do not expose checkout actions. If acquisition fails because another browser wins the race, refresh the availability state and ask the cashier to select an available terminal.
+
+### Terminal readiness and receipt printing
+
+While the selector is visible it checks availability every five seconds. Green cards indicate ready terminals and handovers. Amber indicates occupancy, collection, or a review step. Red indicates an invoice problem. Read the message on the card for the specific reason. The server checks again when connecting.
+
+For businesses with invoice issuance enabled, a missing, expired, invalid or exhausted assignment prevents a new connection. An existing shift can still be recovered for reconciliation. Checking availability does not reserve a number.
+
+**Auto-print** starts with the terminal preference. Change it in the toolbar for your user and terminal in this browser tab. Turning it off leaves **Charge** and manual **Print receipt** available. A charge still records the sale, updates inventory and issues any required invoice. Use test data for trials.
+
+### Collecting cash without opening a shift
+
+Enable shift tracking first. The primary owner can collect from **Cash Drawers** or the POS selector. For delegated work, use the permissions below. A cashier releasing cash needs **Hand cash to a collector during a shift**. Staff cannot request money from their own shift. The primary owner can confirm personal custody.
+
+Assign the employee to the branch. In job position permissions or the individual employee’s exceptions, allow the **POS Terminal** page and choose the actions for their duties.
+
+| Duty | Permissions |
+|---|---|
+| Receive a shift-close handover | Receive cash collections |
+| Process pickups assigned by the owner | Receive cash collections and Collect retained cash and request mid-shift collections |
+| Initiate pickups independently from the selector | Both collection permissions plus Open and reserve a POS terminal |
+
+For collection-only personnel, keep **Open and reserve a POS terminal**, checkout and shift actions off. Check inherited grants when using individual exceptions. The primary owner selects **Cash Drawers → Collect cash → Collector**. Only eligible people from the terminal’s branch appear. The source cashier is excluded from staff choices. The owner can still choose **Myself**.
+
+The employee selects the assigned branch and opens the task in **All Applications**. A standalone assignment immediately reserves the terminal, so assign it when the collector is present. The assigned person counts the cash and chooses how much to collect. For a mid-shift transfer, the owner specifies the amount and the employee confirms receipt in **Cash collections** after release. If access is revoked before transfer, the owner can cancel while the money remains in the drawer.
+
+- **Idle terminal** — Choose **Collect cash** for an unleased drawer with a positive retained balance. Reserve it, enter the physical count and the amount to remove, then confirm custody. Explain any difference from the expected count. The next handover uses the remaining cash. No cashier shift is created.
+- **Open shift** — Request an amount. Sales continue until the cashier finishes the current sale and accepts the request. Only that terminal pauses. Verify the amount, hand over the cash and confirm the release. Selling resumes on the same shift. A separate collector confirms receipt in **Cash collections**.
+- **Interrupted collection** — If the cash is still in the drawer, the collector or owner can reopen the collection and cancel with a reason. The cashier can decline a request or cancel before release. Closing a tab alone does not cancel a reservation.
+
+### Cashier-requested pickup
+
+Give cashiers **Hand cash to a collector during a shift**. They can then choose **Shift # → Request collection**, select the primary owner or a different eligible branch collector and enter an amount. They do not need permission to receive collections. Submitting the request leaves the balance and current cart unchanged. A pending request must be completed or cancelled before closing.
+
+1. The collector opens **All Applications** in the business workspace (staff select their assigned branch), opens **Review cashier request** and chooses **Ready to collect** at the drawer.
+2. The cashier finishes or holds the current sale, reviews the collection, pauses selling and confirms the physical handover.
+3. Selling resumes. The recipient counts the cash and confirms receipt in **Cash collections**. The owner can still choose personal custody on their own shift.
+
+Cash in, cash out and successful refund payouts close the dialog and show a brief confirmation. Only give a refund to the customer after the payout is recorded. Open **Shift details** for a quick review during checkout.
+
+Use **Shift #** for authorized cash movements, pending cash refunds, X-reading and history. Keep approved refund payouts separate from cash out. Use **Close shift** for reconciliation. X/Z reports list pickups separately from closing collections. A pickup after a Z-reading goes into the next period.
 
 ### Terminal occupancy and security rules
 
@@ -241,3 +281,83 @@ A green check means the proof image was successfully uploaded; it does **not** m
 - ENH-312 — Cross-device QA and documentation.
 
 Related existing roadmap items include ENH-281 to ENH-292 (BIR/invoice and receipt work), ENH-293 to ENH-298 (X/Z readings and cashier/day closing), and ENH-299 to ENH-304 (customer portal and loyalty).
+
+
+## 11. Shift and bank reconciliation acceptance
+
+Use a test business, an empty terminal with shift tracking enabled and a product whose final price is ₱10.00. Start with no previous float or unclosed reporting period. The following example assumes an exact cash payment and no refunds or other drawer movements. Use simulated slip and statement references in the test environment.
+
+| Step | Action | Expected result |
+|---|---|---|
+| 1 | Sign in as the primary owner, choose the branch and terminal, and open with ₱500.00. | The opening balance is ₱500.00. |
+| 2 | Complete a ₱10.00 cash sale. Save an X-reading under Cash Drawers → X / Z readings. | Sales are ₱10.00. The shift remains open. |
+| 3 | Begin closing, then cancel once and resume closing. | Selling pauses during reconciliation. Canceling restores the same shift. |
+| 4 | Count ₱510.00, retain ₱100.00 and choose your own name marked “myself · owner”. Review and finalize. | Variance is zero. Personal custody of ₱410.00 is confirmed immediately. The terminal is released. |
+| 5 | Open Cash Drawers → Reconciliation history and filter by the closing date. | The shift appears on the local closing date. Both endpoints of a date range include the entire day. |
+| 6 | Finalize the Z-reading. | The report shows ₱410.00 collected and ₱100.00 retained. No new sale can be charged to that closed shift. |
+| 7 | Open Cash Drawers → Cash deposits, select the collection and record a ₱410.00 slip. | The collection moves from Available to Awaiting bank. A second submission cannot reuse it. |
+| 8 | Compare the slip with a ₱410.00 credit using a statement reference and posting date. | The deposit becomes Reconciled. A second comparison cannot change the match. |
+| 9 | Acquire the terminal again and accept the retained cash without adding a float. | Opening cash is ₱100.00. The previous Z-reading remains unchanged. |
+
+### Exceptions to check
+
+- **Staff handoff.** A staff cashier must select another authorized recipient. A pending collection does not prevent the next shift from opening. The owner can see every branch in the selected business.
+- **Collection difference.** Record a short count and explain it. The recipient submits a recount, or the cashier submits it if the owner received the cash. The owner can return it with a reason or approve it. Only the approved positive recount becomes available for deposit.
+- **Bank difference.** Enter the full statement credit and a note. A mismatch remains under Differences. Verify the statement before another comparison. Each comparison remains visible. An unchecked incorrect slip can be voided with a reason, releasing its collections.
+- **Duplicate submissions.** In two tabs, attempt to record the same collection, then try matching the same deposit twice. Refresh after the first success. There should be one allocation and one final match.
+
+Bank reconciliation records a manual comparison. It does not send funds or connect to a bank. Keep UI acceptance separate from automated test results.
+
+## Outstanding cash
+
+As the primary owner, go to **Cash Drawers → Outstanding cash** or open the report from **Cash deposits**. The report covers the selected business. Choose a branch and refresh, then select a status card to filter the list. Cards show totals for the selected branch scope, grouped by currency symbol. The CSV includes every page of the filtered list.
+
+| Status | Amount shown | Next step |
+|---|---|---|
+| Awaiting receipt | Cash released to the recipient | Ask the recipient to confirm the count. |
+| Collection under review | Expected collection | Check the signed difference and open the investigation. |
+| Ready to deposit | Matched receipt or approved positive recount | Record a deposit slip. |
+| Awaiting bank | Full slip amount | Compare the deposit against the statement. |
+| Bank difference | Full slip amount | Check the latest credit and signed difference before recording a correction. |
+
+Age is measured in local calendar days since the collection was released or the deposit was recorded. A deposit replaces the collections on that slip. Voiding an unchecked slip restores the collections to the available balance. A matched deposit leaves this report. For retained cash and transfers still in progress, use **Cash Drawers**.
+
+## Terminal cash limits
+
+The primary owner can open **Cash Drawers → Cash limits** on each terminal. A terminal has no limits until saved. Turn on shift tracking and enter three positive amounts in increasing order. For example, use ₱10,000 to notify the owner, ₱15,000 to recommend collection and ₱20,000 for urgent collection. These are examples only. To pause alerts, uncheck **Enable cash alerts** and save the existing amounts.
+
+The owner’s business workspace shows alerts across branches. **Cash Drawers** respects the selected branch. While either page is visible, the alert list checks every 30 seconds. Refresh the page to update the underlying terminal cards. Alerts are in-app only. They show the highest threshold reached, including exact matches, and clear below the first threshold.
+
+Open drawers use expected cash from the shift reading. Closed drawers use the latest retained or verified balance. Use **Request collection** during an open shift or **Collect cash** for retained funds. **View collection** opens an existing request. The collection page checks eligibility again. An alert alone never blocks checkout or reserves a drawer.
+
+
+## Shift and drawer history
+
+Use **Shift # → Shift details** during checkout for the current shift and up to three recent closed shifts. **View shift & drawer history** opens a separate tab filtered to the terminal. Keeping the sales tab open preserves the cart. Normal terminal lease and session rules still apply.
+
+**All Applications → Shift & drawer history** is available without acquiring a terminal. Owners can also open it from **Cash Drawers**. Each drawer card previews the latest three shifts, including any open shift. Use **View all shifts** to see older entries.
+
+- **Shifts** uses opening dates. Filter by status, terminal and shift number. Expand a closed shift's summary or follow **Events** to see the activity for that shift across all dates.
+- **Drawer events** uses event dates. Filter by activity, terminal or shift number. Select a shift number to open the corresponding shift. The embedded table on Cash Drawers follows the branch selector. Its pagination is independent of the terminal cards.
+- Both tables show newest first and offer 10, 25, 50 or 100 rows. Date ranges include both endpoints in local time. The original **Reconciliation history** still filters by closing date.
+
+The primary owner can filter across the selected business. In the POS Terminal permission editor, **View all shifts and drawer events in the selected branch** gives reviewers read-only access, including operator and cashier filters. It can be granted without reserving a terminal. Cashiers with POS access and **View X-reading and shift history** see their own shifts and only their own actions on those shifts unless granted branch review access.
+
+## Live POS
+
+Open **All Applications → Live POS** to monitor terminals without reserving one. The primary owner can also open it from **Cash Drawers** and filter by branch. Personnel with **View all shifts and drawer events in the selected branch** can monitor only that branch. Personal shift history access alone does not grant monitoring access.
+
+The totals cover all terminals in the selection, including inactive terminals. Each page shows up to 25. Open shifts include shifts in reconciliation. Active collections include requests awaiting acceptance and pickups in progress. A collection can involve a closed drawer, so the counts can overlap.
+
+Cash sales and expected cash cover each open shift, including overnight shifts. Expected cash starts with opening cash, adds cash sales and cash in, then subtracts cash out, refunds and completed pickups. A dash means there is no open shift. Check **Cash Drawers** for retained balances. Select the terminal for shift history or the shift number for its drawer events.
+
+The visible page checks for changes every 15 seconds. Check the update time if a connection fails. Use **Refresh** to retry immediately. Reload after switching workspaces.
+
+## Sales & alerts
+
+The primary owner can open **All Applications → Live POS → Sales & alerts** without starting a shift. Select a branch and choose **Apply**, then group by branch, terminal or cashier. The selection applies to the whole report. The visible tab refreshes every 15 seconds.
+
+- **Transactions** counts each POS sale once, including sales later returned. The report uses the configured local day (default Asia/Manila) across shifts. Payments show the amounts applied at checkout before returns, excluding change.
+- **Net sales** subtracts returns recorded today from today's sales after discounts. A return against an older sale can make today's net negative. It is assigned to the original cashier and terminal. Separate currency symbols have separate totals.
+- **Operational alerts** include shifts open for at least 12 hours, today's nonzero closing variances, active collection requests and pickups, pending receipts and unresolved collection differences. The collection queue links cover the business. Alerts are advisory and do not pause checkout.
+- For businesses using invoice allocation, the report shows sales invoice ranges reaching their configured thresholds and exhausted ranges without a current active replacement at that scope. Business-wide series are shared across branches. These alerts track number supply. The terminal's checkout preflight still checks invoice eligibility.

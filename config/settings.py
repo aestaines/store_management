@@ -26,14 +26,23 @@ if not SECRET_KEY:
     )
 
 DEBUG = env_bool("DJANGO_DEBUG", False)
-# ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS","localhost,127.0.0.1").split(",") if h.strip(), ".trycloudflare.com"]
-ALLOWED_HOSTS = ['localhost', '127.0.0.1', '.trycloudflare.com',"tlm3r2bk-8000.asse.devtunnels.ms",]
-CSRF_TRUSTED_ORIGINS = [
-    "http://localhost:8000",
-    'https://*.trycloudflare.com', 
-    "https://tlm3r2bk-8000.asse.devtunnels.ms"
-    ]
-SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# OTP bypass is explicitly limited to nonproduction debug environments.
+from apps.accounts.authentication_policy import validate_test_bypass
+
+APP_ENV = os.environ.get("APP_ENV", "production").strip().lower()
+OTP_TEST_BYPASS = validate_test_bypass(
+    app_env=APP_ENV, raw_value=os.environ.get("OTP_TEST_BYPASS", "false"), debug=DEBUG,
+)
+
+def env_list(name, default=""):
+    return [item.strip() for item in os.environ.get(name, default).split(",") if item.strip()]
+
+
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]")
+CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+if env_bool("DJANGO_TRUST_PROXY_SSL_HEADER"):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 USE_HTTPS = env_bool("USE_HTTPS", False)
 
@@ -74,10 +83,12 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.accounts.otp_assurance_middleware.OTPAssuranceMiddleware",
     "apps.core.module_navigation.ModuleAvailabilityMiddleware",
     "apps.accounts.personnel_middleware.RestrictedPersonnelMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "apps.core.errors.FriendlyNotFoundMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -146,7 +157,6 @@ if USE_HTTPS:
     CSRF_COOKIE_SECURE = True
     SECURE_HSTS_SECONDS = 31536000
     SECURE_SSL_REDIRECT = True
-    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 
@@ -204,5 +214,36 @@ LOGGING = {
     "root": {"handlers": ["console"], "level": "WARNING"},
 }
 
+# Business selection after authentication; existing operational routes keep their own guards.
+ERP_BUSINESS_WORKSPACE_ENABLED = os.environ.get(
+    "ERP_BUSINESS_WORKSPACE_ENABLED", "false",
+).strip().lower() == "true"
+
 # Opt-in tenant Dashboard PBAC pilot; keep disabled until registry and grants are reviewed.
 PAGE_DASHBOARD_PILOT_ENABLED = os.environ.get("PAGE_DASHBOARD_PILOT_ENABLED", "false").strip().lower() == "true"
+
+# Opt-in, read-only operational pilot. Legacy routes remain unchanged.
+ERP_UNIFIED_PERMISSIONS_ENABLED = env_bool("ERP_UNIFIED_PERMISSIONS_ENABLED", False)
+ERP_CATALOG_CONFIG_ENABLED = env_bool("ERP_CATALOG_CONFIG_ENABLED", False)
+ERP_STORE_REPORTS_ENABLED = env_bool("ERP_STORE_REPORTS_ENABLED", False)
+ERP_STORE_PROMOTIONS_ENABLED = env_bool("ERP_STORE_PROMOTIONS_ENABLED", False)
+ERP_STORE_EXPENSES_ENABLED = env_bool("ERP_STORE_EXPENSES_ENABLED", False)
+ERP_STORE_CUSTOMERS_ENABLED = env_bool("ERP_STORE_CUSTOMERS_ENABLED", False)
+ERP_STORE_PURCHASING_ENABLED = env_bool("ERP_STORE_PURCHASING_ENABLED", False)
+ERP_STORE_POS_ENABLED = env_bool("ERP_STORE_POS_ENABLED", False)
+# Explicit tenant opt-in. Invalid IDs must stop startup rather than silently omit a tenant.
+ERP_INVOICE_BUSINESS_IDS = frozenset(
+    int(value.strip()) for value in os.environ.get("ERP_INVOICE_BUSINESS_IDS", "").split(",") if value.strip()
+)
+if any(pk <= 0 for pk in ERP_INVOICE_BUSINESS_IDS):
+    raise ValueError("ERP_INVOICE_BUSINESS_IDS must contain positive business IDs.")
+ERP_STORE_SALES_READ_ENABLED = env_bool("ERP_STORE_SALES_READ_ENABLED", False)
+ERP_STORE_INVENTORY_ENABLED = os.environ.get("ERP_STORE_INVENTORY_ENABLED", "false").strip().lower() == "true"
+ERP_INVENTORY_OVERVIEW_PILOT_ENABLED = os.environ.get(
+    "ERP_INVENTORY_OVERVIEW_PILOT_ENABLED", "false",
+).strip().lower() == "true"
+
+# Opt-in live product catalog. Unreviewed catalog routes are denied in this mode.
+ERP_CATALOG_PRODUCTS_PILOT_ENABLED = os.environ.get(
+    "ERP_CATALOG_PRODUCTS_PILOT_ENABLED", "false",
+).strip().lower() == "true"

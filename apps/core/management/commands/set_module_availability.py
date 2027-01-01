@@ -4,6 +4,8 @@ from django.db import transaction
 
 from apps.audit_logs.services import Action, record
 from apps.core.models import BusinessSubscription
+from django.core.exceptions import PermissionDenied
+from apps.core.transaction_security import lock_business_for_operation
 
 
 class Command(BaseCommand):
@@ -24,6 +26,12 @@ class Command(BaseCommand):
             raise CommandError("Provide a reason of up to 250 characters.")
         rows = BusinessSubscription.objects.filter(business_id=options["business"])
         if options["apply"]:
+            try:
+                lock_business_for_operation(options["business"])
+            except PermissionDenied as exc:
+                raise CommandError(
+                    "An active business is required."
+                ) from exc
             rows = rows.select_for_update()
         sub = rows.first()
         if not sub or key not in set(sub.plan.modules.values_list("pk", flat=True)):

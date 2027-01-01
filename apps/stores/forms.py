@@ -7,7 +7,7 @@ from PIL import Image, UnidentifiedImageError
 
 from apps.core.forms import BootstrapFormMixin
 
-from .models import BusinessEntity, POSTerminal, Store, Warehouse
+from .models import BusinessEntity, POSTerminal, Printer, Store, Warehouse
 
 BUSINESS_ENTITY_FIELDS = [
     "code", "registered_name", "business_name", "tin", "tax_registration_status",
@@ -256,8 +256,31 @@ class WarehouseForm(BranchSetupForm):
             pk=self.instance.store_id
         )
 
+        self.fields["code"].help_text = "Unique within this branch. Other branches can reuse the code."
+
+    duplicate_code = "This location code is already used in this branch."
+
+    def code_conflicts(self):
+        store, code = self.cleaned_data.get("store"), self.cleaned_data.get("code")
+        return bool(store and code and Warehouse.objects.filter(
+            store=store, code=code,
+        ).exclude(pk=self.instance.pk).exists())
+
+    def clean(self):
+        data = super().clean()
+        if self.code_conflicts():
+            self.add_error("code", self.duplicate_code)
+        if self.instance.is_default and self.instance.is_active and not data.get("is_default"):
+            self.add_error("is_default", "Choose another POS default location in this branch first.")
+        elif data.get("is_default") and not data.get("is_active"):
+            self.add_error("is_default", "The POS default location must be active.")
+        return data
+
     def clean_code(self):
         return self.cleaned_data["code"].strip().upper()
+
+
+PRINTER_FIELDS = ("printer_label", "receipt_format", "receipt_copies", "auto_print", "receipt_preview", "simulate_drawer")
 
 
 class POSTerminalForm(BranchSetupForm):
@@ -266,11 +289,16 @@ class POSTerminalForm(BranchSetupForm):
         fields = [
             "store", "code", "name", "machine_identification_number",
             "machine_serial_number", "software_license_number",
-            "is_default", "is_active",
+            "is_default", "is_active", *PRINTER_FIELDS,
         ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Older setup clients omit the complete printing section.
+        if self.is_bound and not any(self.add_prefix(name) in self.data for name in PRINTER_FIELDS):
+            for name in PRINTER_FIELDS:
+                self.fields[name].disabled = True
+        self.fields["printer_label"].widget.attrs["placeholder"] = "e.g. EPSONA84CE3 (L3250 Series)"
         current_store_id = self.instance.store_id
         stores = Store.objects.filter(is_active=True)
         if current_store_id:
@@ -279,6 +307,22 @@ class POSTerminalForm(BranchSetupForm):
 
     def clean_code(self):
         return self.cleaned_data["code"].strip().upper()
+
+
+class PrinterForm(BranchSetupForm):
+    class Meta:
+        model = Printer
+        fields = ["store", "name", "connection", "purpose", "receipt_format", "terminal", "drawer_pin", "is_active"]
+
+    def __init__(self, *args, scope, selected, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["store"].queryset = scope.stores.filter(is_active=True)
+        setup_hierarchy(scope.restrict(self), scope, selected)
+        terminals = scope.terminals.filter(store__in=self.fields["store"].queryset).select_related("store")
+        self.fields["terminal"].queryset = terminals
+        self.fields["terminal"].empty_label = "Unassigned"
+        self.fields["drawer_pin"].choices = [("", "Off"), *Printer._meta.get_field("drawer_pin").choices]
+        self.terminal_branches = dict(terminals.values_list("pk", "store_id"))
 
 
 class RegulatoryApprovalForm(BootstrapFormMixin, forms.ModelForm):

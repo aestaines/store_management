@@ -90,6 +90,8 @@ class ExportAndAccessTests(ReportBase):
         from openpyxl import load_workbook
 
         sheet = load_workbook(io.BytesIO(xlsx.content)).active
+        self.assertEqual(sheet.freeze_panes, "A2")
+        self.assertEqual(sheet.auto_filter.ref, sheet.dimensions)
         labels = [sheet.cell(row=r, column=1).value for r in range(1, sheet.max_row + 1)]
         self.assertIn("NET OPERATING PROFIT", labels)
 

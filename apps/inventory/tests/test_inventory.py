@@ -83,6 +83,16 @@ class BatchTests(TestCase):
             stock.allocate(self.milk, self.wh, 11)
         self.assertEqual(sum(q for _, q in stock.allocate(self.milk, self.wh, 15, include_expired=True)), Decimal("15"))
 
+    def test_undated_fifo_uses_receipts_at_this_warehouse(self):
+        item = make_product("Paper", batches=True)
+        stock_in(item, self.wh, 1, batch_number="A")
+        stock.post_movement(warehouse=self.wh, variant=item, quantity=-1,
+                            batch=item.batches.get(batch_number="A"), movement_type=Type.POS_SALE)
+        stock_in(item, self.wh, 2, batch_number="B")
+        stock_in(item, self.wh, 2, batch_number="A")
+        self.assertEqual([(b.batch_number, q) for b, q in stock.allocate(item, self.wh, 3)],
+                         [("B", 2), ("A", 1)])
+
     def test_tracked_products_need_an_expiry_date(self):
         with self.assertRaises(StockError):
             stock.resolve_batch(self.milk, "X", None)

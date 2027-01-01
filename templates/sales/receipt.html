@@ -1,20 +1,45 @@
-{% load ui %}<!doctype html>
+{% load ui static %}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Receipt {{ sale.number }}</title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
 <style>
   body { background: #eee; }
   .receipt { width: 80mm; margin: 18px auto; background: #fff; padding: 8px 10px; font-family: "Courier New", monospace; font-size: 12px; color: #000; }
-  .receipt table { width: 100%; } .receipt td { vertical-align: top; padding: 1px 0; } .r { text-align: right; }
+  .receipt table { width: 100%; font: inherit; border-collapse: collapse; } .receipt td { vertical-align: top; padding: 1px 0; }
+  .receipt td.r { width: 1%; padding-left: 1ch; text-align: right; }
+  .receipt td.r, .receipt .unit-price { white-space: nowrap; }
   hr { border-top: 1px dashed #000; opacity: 1; margin: 6px 0; }
-  @media print { body { background: #fff; } .no-print { display: none !important; } .receipt { margin: 0; width: 100%; } @page { size: 80mm auto; margin: 0; } }
+  @media print { body { background: #fff; } .no-print { display: none !important; } .receipt { margin: 0; width: 100%; } @page { size: auto; margin: 0; } }
+  {% if receipt_copy and not reprinting %}@media print { .receipt { display: none !important; } }{% endif %}
 </style></head><body>
 <div class="no-print text-center mt-3">
+  {% if receipt_copy %}
+  <div class="d-flex justify-content-center gap-2 flex-wrap">
+    <a class="btn btn-outline-secondary" href="{% url 'sales:sale_detail' sale.pk %}">Back to transaction</a>
+    {% if can_reprint or can_pdf %}
+    <form method="post" class="d-flex gap-2">
+      {% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}">
+      {% if can_reprint %}<button class="btn btn-primary" formaction="{% url 'sales:receipt_reprint' sale.pk %}">Reprint receipt</button>{% endif %}
+      {% if can_pdf %}<button class="btn btn-outline-primary" formaction="{% url 'sales:invoice_pdf' sale.pk %}">Download invoice PDF</button>{% endif %}
+    </form>
+    {% endif %}
+  </div>
+  <p class="small text-secondary mt-2">Copy generated from the sale and current business details.</p>
+  {% if show_history %}
+  <details class="mx-auto bg-white rounded p-2" style="max-width:34rem">
+    <summary>Print and download history</summary>
+    <p class="small text-secondary">Last 20 requests. Printer completion is unknown.</p>
+    {% for event in copy_history %}<div class="small border-top p-2">{{ event.created_at|date:"Y-m-d H:i" }} · {{ event.username }} · {{ event.message }}</div>{% empty %}No requests recorded.{% endfor %}
+  </details>
+  {% endif %}
+  {% else %}
   <button class="btn btn-primary" onclick="window.print()"><i class="fa-solid fa-print me-1"></i>Print</button>
-  {% if perms.accounts.use_pos or restricted_workspace %}<a class="btn btn-success" href="{% url 'sales:pos' %}"><i class="fa-solid fa-cash-register me-1"></i>New sale</a>{% endif %}
+  {% if request.pos_revision or perms.accounts.use_pos or restricted_workspace %}<a id="new-sale" class="btn btn-success" href="{% url 'sales:pos' %}"><i class="fa-solid fa-cash-register me-1"></i>New sale</a>{% endif %}
   {% if perms.accounts.view_sales %}<a class="btn btn-secondary" href="{% url 'sales:sale_detail' sale.pk %}">Details</a>{% endif %}
+  {% endif %}
 </div>
 <div class="receipt">
+  {% if receipt_copy %}<div class="text-center fw-bold">RECEIPT COPY</div>{% endif %}
   <div class="text-center">
     <strong style="font-size:15px">{{ seller.registered_name }}</strong><br>
     {% if seller.business_name %}{{ seller.business_name }}<br>{% endif %}
@@ -27,13 +52,16 @@
     {% if store.phone %}Tel: {{ store.phone }}<br>{% endif %}
   </div>
   <hr>
+  {% if sale.invoice %}<div style="overflow-wrap:anywhere">Invoice no. {{ sale.invoice.receipt_number }}</div>{% endif %}
+  {% if sale.dining %}<div style="text-align:center;font-weight:bold">{{ sale.get_dining_display }}{% if sale.kioskorder %} · {{ sale.kioskorder.reference }}{% endif %}</div>{% endif %}
+  {% if sale.kitchen_ticket %}<div style="font-size:1.5em;font-weight:bold;text-align:center">Pickup {{ sale.kitchen_ticket.number }}</div>{% endif %}
   <div>Receipt: {{ sale.number }}<br>Date: {{ sale.created_at|date:"Y-m-d H:i" }}<br>Cashier: {{ sale.cashier.username|default:"-" }}<br>    Prices: {% if prices_include_tax %}VAT-inclusive{% else %}VAT-exclusive{% endif %}<br>
 
     {% if sale.customer %}Customer: {{ sale.customer.name }}<br>{% endif %}{% if sale.status != 'completed' %}<strong>{{ sale.get_status_display|upper }}</strong>{% endif %}</div>
   <hr>
   <table>{% for i in items %}
-    <tr><td colspan="2">{{ i.product_name }}</td></tr>
-    <tr><td>&nbsp;&nbsp;{{ i.quantity|qty }} {{ i.unit }} x {{ i.unit_price|floatformat:2 }}</td><td class="r">{{ i.gross_amount|floatformat:2 }}</td></tr>
+    <tr><td colspan="2">{{ i.product_name }}{% if i.customization %}<div class="small" style="overflow-wrap:anywhere">{{ i.customization }}</div>{% endif %}</td></tr>
+    <tr><td>&nbsp;&nbsp;{{ i.quantity|qty }} {{ i.unit }} x <span class="unit-price">{{ i.unit_price|floatformat:2 }}</span></td><td class="r">{{ i.gross_amount|floatformat:2 }}</td></tr>
     {% if i.discount_amount %}<tr><td>&nbsp;&nbsp;&nbsp;Discount</td><td class="r">-{{ i.discount_amount|floatformat:2 }}</td></tr>{% endif %}
     <tr><td>&nbsp;&nbsp;&nbsp;Line total</td><td class="r">{{ i.line_total|floatformat:2 }}</td></tr>
   {% endfor %}
@@ -49,7 +77,7 @@
     {% if sale.discount_total %}<tr><td>Total Discounts (already deducted)</td><td class="r">{{ sale.discount_total|floatformat:2 }}</td></tr>{% endif %}
     <tr><td><strong>Total Sales (including applicable VAT)</strong></td><td class="r"><strong>{{ tax_summary.total_sales|floatformat:2 }}</strong></td></tr>
     <tr><td><strong>TOTAL AMOUNT DUE</strong></td><td class="r"><strong>{{ store.currency_symbol }}{{ sale.total|floatformat:2 }}</strong></td></tr>
-    {% for p in payments %}<tr><td>{{ p.get_method_display }}{% if p.reference %} ({{ p.reference }}){% endif %}</td><td class="r">{{ p.tendered|default:p.amount|floatformat:2 }}</td></tr>{% endfor %}
+    {% for p in payments %}<tr><td>{{ p.get_method_display }}{% if p.reference and not receipt_copy %} ({{ p.reference }}){% endif %}</td><td class="r">{{ p.tendered|default:p.amount|floatformat:2 }}</td></tr>{% endfor %}
     {% if sale.change_given %}<tr><td>Change</td><td class="r">{{ sale.change_given|floatformat:2 }}</td></tr>{% endif %}
   </table>
   {% if tax_summary.unclassified_items or tax_summary.reconciliation_difference %}
@@ -66,5 +94,29 @@
   <hr>
   <div class="text-center">{% if sale.loyalty_points_earned %}Points earned: {{ sale.loyalty_points_earned }}<br>{% endif %}{{ store.receipt_footer }}</div>
 </div>
-{% if request.GET.print %}<script>window.addEventListener('load', function () { window.print(); });</script>{% endif %}
+<script src="{% static 'js/receipt-printer.js' %}?v=2"></script>
+<script>
+  // A standalone view or an audited reprint represents a single copy.
+  window.receiptPrinter?.layout(document, {receipt_format:"{{ receipt_format|escapejs }}"});
+</script>
+{% if reprinting %}
+<script>
+  history.replaceState(null, "", "{% url 'sales:receipt_copy' sale.pk %}");
+  window.addEventListener("load", () => window.print(), {once: true});
+</script>
+{% elif request.GET.print %}
+<script>
+  window.addEventListener('load', function () {
+    const nextSale = document.getElementById('new-sale');
+    if (nextSale && window.location.hash === '#pos-checkout') {
+      // Closing the print dialog (including Cancel) leaves the sale completed.
+      // Keep New sale available if the browser never emits afterprint.
+      window.addEventListener('afterprint', function () {
+        window.location.replace(nextSale.href);
+      }, {once: true});
+    }
+    window.print();
+  }, {once: true});
+</script>
+{% endif %}
 </body></html>

@@ -52,8 +52,29 @@ class PromotionForm(BootstrapFormMixin, forms.ModelForm):
             is_active=True, business_entity_id=self.scope.business_id,
         ).order_by("name")
         self.fields["stores"].queryset = self.scope.stores
+        if getattr(workspace_request, "promotion_scope", None):
+            from apps.catalog.business_scope import business_products
+            self.fields["products"].queryset = business_products(self.scope.business_id).filter(is_active=True).order_by("name")
+            self.fields.pop("is_active")
+            if not self.instance.pk:
+                self.instance.is_active = False
+            if self.scope.branch_id:
+                self.initial["stores"] = [self.scope.branch_id]
+                self.fields["stores"].required = True
+                self.fields["stores"].help_text = "This promotion applies to the selected branch only."
 
     
+    def preview_prices(self):
+        from apps.catalog.models import ProductVariant
+        from apps.catalog.business_scope import business_variants
+        variants = business_variants(ProductVariant.objects.all(), self.scope.business_id).filter(
+            product__in=self.fields["products"].queryset, is_active=True,
+        ).order_by("product_id", "sku")
+        prices = {}
+        for pk, sku, price in variants.values_list("product_id", "sku", "selling_price"):
+            prices.setdefault(str(pk), []).append([sku, str(price)])
+        return prices
+
     def clean(self):
         cleaned_data = super().clean()
 

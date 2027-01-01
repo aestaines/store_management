@@ -6,7 +6,7 @@
 <section class="card org-panel">
   <div class="org-heading">
     <div><h2>Plan revisions <span class="org-count">{{ page_obj.paginator.count }}</span></h2>
-    <p>Edit or delete unused revisions. For plans with subscription or billing history, publish a new revision.</p></div>
+    <p>Select a plan to see subscribers or duplicate it. Create a revision to change coverage for future enrollments.</p></div>
     {% if initialized %}<a class="btn btn-primary" href="{% url 'core:subscription_publish' %}"><i aria-hidden="true" class="fa-solid fa-plus me-2"></i>New plan</a>{% endif %}
   </div>
   <form method="get" class="org-toolbar">
@@ -17,9 +17,9 @@
   <div class="table-responsive"><table class="table org-table table-hover align-middle">
     <thead><tr><th>Plan</th><th>Revision</th><th>Included modules</th><th>Status</th><th>Public pricing</th><th class="text-end">Actions</th></tr></thead>
     <tbody>{% for plan in page_obj %}
-      <tr><td><strong>{{ plan.public_name }}</strong><div class="org-sub">{{ plan.code }}</div><div class="org-sub text-nowrap">{{ plan.terms }}</div></td><td>v{{ plan.version }}</td>
+      <tr><td><a class="fw-semibold" href="{% url 'core:subscription_plan_detail' plan.pk %}">{{ plan.public_name }}</a><div class="org-sub">{{ plan.code }}</div><div class="org-sub text-nowrap">{{ plan.terms }}</div><a class="small" href="{% url 'core:subscription_plan_detail' plan.pk %}#subscribers">{{ plan.subscribers }} subscriber{{ plan.subscribers|pluralize }}</a></td><td>v{{ plan.version }}</td>
       <td>{% for module in plan.modules.all %}<span class="org-pill my-1">{{ module.definition.label|default:module.key }}</span> {% endfor %}</td>
-      <td>{% if plan.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Inactive</span>{% endif %}</td>
+      <td>{% if plan.is_active %}<span class="org-pill is-active">Active</span>{% else %}<span class="org-pill is-inactive">Archived</span>{% endif %}</td>
       <td>
         {% if plan.is_public or plan.price and plan.is_active %}
         <form method="post" action="{% url 'core:visibility' plan.pk %}" {% if not plan.is_public %}data-confirm="Show {{ plan.code }} v{{ plan.version }}, its price and modules to everyone on the pricing page?"{% endif %}>{% csrf_token %}
@@ -28,6 +28,7 @@
         </form>{% else %}Private{% endif %}
       </td>
       <td class="text-end text-nowrap">
+        <a class="btn btn-sm btn-outline-primary" href="{% url 'core:subscription_revise' plan.pk %}">Create revision</a>
         <a class="btn org-icon" href="{% url 'core:subscription_presentation' plan.pk %}" title="Edit presentation" aria-label="Edit presentation for {{ plan.public_name }}"><i class="fa-solid fa-palette" aria-hidden="true"></i></a>
         {% if plan.pk in protected %}
           <span class="org-pill" title="Hide public listings before editing. Used plans remain protected."><i class="fa-solid fa-lock" aria-hidden="true"></i>Protected</span>

@@ -1,6 +1,12 @@
 {% for e in form.non_field_errors %}<div class="alert alert-danger py-2">{{ e }}</div>{% endfor %}
 {% for f in form.hidden_fields %}{{ f }}{% endfor %}
 {% for f in form.visible_fields %}
+{% if f.name == "printer_label" and form.receipt_format %}
+  <div class="border-top pt-4 mb-3">
+    <h2 class="h5"><i class="fa-solid fa-print text-primary me-2"></i>Receipt printer</h2>
+    <p class="small text-body-secondary">{% with profile=form.instance.receipt_printer %}{% if profile %}Assigned printer <strong>{{ profile.name }} · {{ profile.get_receipt_format_display }}</strong>. The name and paper below are fallbacks. Edit the assignment in Settings → Printers. {% endif %}{% endwith %}These settings follow the terminal across browsers. Choose the physical printer and matching paper in each browser. Automatic printing may open a print dialog.</p>
+  </div>
+{% endif %}
 <div class="mb-3">
   {% if f.field.widget.allow_multiple_selected and f.field.widget.input_type == 'checkbox' %}
     <label class="form-label fw-semibold">{{ f.label }}</label>
@@ -11,7 +17,7 @@
     <div class="form-check form-switch">{{ f }} <label class="form-check-label" for="{{ f.id_for_label }}">{{ f.label }}</label></div>
   {% else %}
     <label class="form-label fw-semibold" for="{{ f.id_for_label }}">{{ f.label }}{% if f.field.required %} <span class="text-danger">*</span>{% endif %}</label>
-    {% if form.branch_parents != None and f.name == "business_entity" or form.branch_parents != None and f.name == "store" %}
+    {% if form.branch_parents != None and f.name == "business_entity" or form.branch_parents != None and f.name == "store" or form.terminal_branches != None and f.name == "terminal" %}
       {% include "organization/searchable_select.html" with field=f %}
     {% else %}{{ f }}{% endif %}
   {% endif %}

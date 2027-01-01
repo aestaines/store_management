@@ -1,0 +1,160 @@
+/* Status colors stay stable when the workspace accent changes. */
+:root {
+  --tag-muted: #374151; --tag-muted-bg: #edf0f5;
+  --tag-good: #075c40; --tag-good-bg: #dcf8e9;
+  --tag-warn: #784000; --tag-warn-bg: #ffedbf;
+  --tag-bad: #a11c32; --tag-bad-bg: #ffe4e8;
+  --tag-info: #124e91; --tag-info-bg: #deefff;
+  --tag-brand: var(--ink-accent); --tag-brand-bg: var(--tint);
+}
+:root[data-bs-theme="dark"] {
+  --tag-muted: #e0e5ee; --tag-muted-bg: #383d47;
+  --tag-good: #87f4bf; --tag-good-bg: #103e30;
+  --tag-warn: #ffda82; --tag-warn-bg: #493411;
+  --tag-bad: #ffabb6; --tag-bad-bg: #521e2b;
+  --tag-info: #a6d6ff; --tag-info-bg: #153858;
+}
+html[data-palette][data-bs-theme] body :is(.badge,.org-pill,.org-count) {
+  color: var(--tag-fg, var(--tag-muted)) !important;
+  background: var(--tag-bg, var(--tag-muted-bg)) !important;
+  border: 1px solid color-mix(in srgb,currentColor 34%,transparent) !important;
+  border-radius: 1rem;
+  font-weight: 650;
+  font-size: .78rem;
+  line-height: 1.25;
+  letter-spacing: normal;
+  padding: .23rem .56rem;
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.badge, .org-count, .org-pill { --tag-fg: var(--tag-muted); --tag-bg: var(--tag-muted-bg); }
+.badge:is(.bg-primary,.text-bg-primary), .org-count, .org-pill:not([class*="is-"]) {
+  --tag-fg: var(--tag-brand); --tag-bg: var(--tag-brand-bg);
+}
+.badge:is(.bg-info,.text-bg-info,.text-bg-info-subtle), .org-pill:is(.is-invited,.is-scheduled) {
+  --tag-fg: var(--tag-info); --tag-bg: var(--tag-info-bg);
+}
+.badge:is(.bg-success,.text-bg-success,.text-bg-success-subtle), .org-pill:is(.is-active,.is-approved,.is-completed) {
+  --tag-fg: var(--tag-good); --tag-bg: var(--tag-good-bg);
+}
+.badge:is(.bg-warning,.text-bg-warning,.text-bg-warning-subtle), .org-pill:is(.is-pending,.is-paused) {
+  --tag-fg: var(--tag-warn); --tag-bg: var(--tag-warn-bg);
+}
+.badge:is(.bg-danger,.text-bg-danger,.text-bg-danger-subtle), .org-pill:is(.is-rejected,.is-expired,.is-suspended,.is-revoked) {
+  --tag-fg: var(--tag-bad); --tag-bg: var(--tag-bad-bg);
+}
+html[data-palette][data-bs-theme] .badge:is(.rounded-circle,.position-absolute,.btn .badge) {
+  padding: .1rem .34rem;
+  font-size: .72rem;
+}
+main .d-flex > form:has(> :is(.erp-action,.erp-disabled)):not(:has(input:not([type=hidden]),textarea,select)) {
+  margin-block: 0;
+  align-self: center;
+}
+html[data-palette] .btn.erp-action {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  vertical-align: middle;
+  width: 2.3rem !important;
+  min-width: 2.3rem;
+  height: 2.3rem;
+  align-self: center;
+  flex: none;
+  padding: .4rem !important;
+  border-radius: .55rem;
+  font-size: 0 !important;
+  letter-spacing: 0;
+}
+html[data-palette] .btn.erp-action > i { margin: 0 !important; font-size: .96rem; pointer-events: none; }
+html[data-palette] .btn.erp-action:disabled { opacity: .65; color: var(--tag-muted); background: var(--tag-muted-bg); }
+html[data-palette] .btn.erp-action.btn-outline-danger:not(:hover,:disabled,:active) { color: var(--tag-bad); background: var(--tag-bad-bg); }
+html[data-palette] .btn.erp-action.btn-outline-secondary:not(:hover,:disabled,:active) { color: var(--tag-muted); background: var(--tag-muted-bg); }
+.erp-action:focus-visible, .erp-disabled:focus-visible { outline: 3px solid var(--ink-accent); outline-offset: 2px; }
+.erp-disabled { align-self: center; display: inline-flex; cursor: not-allowed; border-radius: .55rem; }
+.erp-tip {
+  position: fixed;
+  pointer-events: none;
+  z-index: 1095;
+  padding: .42rem .7rem;
+  border-radius: .45rem;
+  max-width: min(22rem, 94vw);
+  background: #161a24;
+  color: #fff;
+  border: 1px solid #747b89;
+  box-shadow: 0 3px 12px #0003;
+  overflow-wrap: anywhere;
+  font: 500 .85rem/1.4 system-ui,sans-serif;
+}
+[data-bs-theme="dark"] .erp-tip { background: #f3f5fa; color: #161a24; }
+/* Keep action-only groups inline, even when their original layout was a grid. */
+:root { --action-gap: .5rem; }
+.erp-actions:not([hidden],.d-none),
+:is(.d-grid,.drawer-actions,.d-flex,.card-footer,.modal-footer):not([hidden],.d-none):has(> :is(.erp-action,.erp-disabled,.org-icon)):not(:has(> :not(.erp-action,.erp-disabled,.org-icon,[hidden],input[type=hidden]))) {
+  display: flex !important;
+  flex-flow: row wrap !important;
+  align-items: center;
+  gap: var(--action-gap) !important;
+}
+:is(.erp-actions,.d-grid,.d-flex,.card-footer,.modal-footer) > :is(.erp-action,.erp-disabled,.org-icon):not(.ms-auto,.me-auto) {
+  margin: 0 !important;
+}
+:is(td,.card-body,form):not(.d-flex,.d-grid,.erp-actions,.input-group) > :is(.erp-action,.erp-disabled,.org-icon) + :is(.erp-action,.erp-disabled,.org-icon) {
+  margin-inline-start: var(--action-gap);
+}
+.erp-actions[hidden], .erp-action[hidden], .erp-actions.d-none { display: none !important; }
+@media (pointer: coarse), (max-width: 767px) {
+  :root { --action-gap: .625rem; }
+  html[data-palette] .btn:is(.erp-action,.org-icon) { width: 44px !important; min-width: 44px; height: 44px; }
+}
+dialog.choice-search {
+  width: min(34rem, 94vw);
+  max-height: 85dvh;
+  padding: 1rem;
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 1rem;
+  box-shadow: 0 .8rem 3rem #0003;
+}
+dialog.choice-search::backdrop { background: #080d1966; }
+.choice-search .list-group { max-height: 48dvh; overscroll-behavior: contain; }
+.choice-search .list-group-item { min-height: 44px; text-align: start; }
+.choice-search .list-group-item.active { background: var(--brand); border-color: var(--brand); color:white; }
+
+/* Give authored icon buttons the same visible name as their accessible label. */
+html[data-palette] .btn[data-action-label] {
+  width: auto !important;
+  max-width: 100%;
+  height: auto;
+  min-height: 2.3rem;
+  padding: .4rem .7rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+html[data-palette] .btn.org-icon[data-action-label] { display: inline-flex; align-items: center; }
+.btn[data-action-label]::after { content: attr(data-action-label); margin-inline-start: .4rem; }
+@media (pointer: coarse), (max-width: 767px) {
+  main :is(.org-toolbar,.org-heading,.card-footer,.erp-actions,form) .btn:not(.erp-action),
+  html[data-palette] .btn[data-action-label] { min-height: 44px; }
+  main :is(.org-toolbar,.org-heading,.card-footer,.erp-actions) { flex-wrap: wrap; }
+}
+.topbar, #activeTerminalNav, #posSaleTools { flex-wrap: wrap; }
+html[data-palette] .topbar .btn[data-action-label] {
+  padding: .3rem .5rem;
+  font-size: .8rem;
+}
+@media (max-width: 900px) {
+  .topbar:has([data-action-label]) { gap: .35rem; }
+  .topbar .btn[data-action-label]::after { display: block; margin: 0; font-size: .72rem; }
+  #posSaleTools { max-width: 100%; }
+}
+
+/* Global navbar utility shortcuts: icon only, preserve accessible labels and badges. */
+html[data-palette] .topbar :is(.btn[data-caption="Mail"], .btn[data-caption="Chat"], .btn[data-caption="Mail and chat"], .btn[aria-label="Platform mail"], #notificationBell > summary.btn, #appearanceToggle > .btn) { display:inline-flex; align-items:center; justify-content:center; width:38px !important; min-width:38px; height:38px; padding:0 !important; flex-shrink:0; line-height:1; }
+html[data-palette] .topbar :is(.btn[data-caption="Mail"], .btn[data-caption="Chat"], .btn[data-caption="Mail and chat"], .btn[aria-label="Platform mail"], #notificationBell > summary.btn, #appearanceToggle > .btn)::after { content:none !important; display:none !important; }
+html[data-palette] .topbar :is(.btn[data-caption="Mail"], .btn[data-caption="Chat"], .btn[data-caption="Mail and chat"], .btn[aria-label="Platform mail"], #notificationBell > summary.btn, #appearanceToggle > .btn) > i { margin:0 !important; line-height:1; font-size:1rem; }
+html[data-palette] .topbar :is(.btn[data-caption="Mail"], .btn[data-caption="Chat"], .btn[data-caption="Mail and chat"], .btn[aria-label="Platform mail"], #notificationBell > summary.btn, #appearanceToggle > .btn)::marker { content:""; }
+html[data-palette] .topbar :is(.btn[data-caption="Mail"], .btn[data-caption="Chat"], .btn[data-caption="Mail and chat"], .btn[aria-label="Platform mail"], #notificationBell > summary.btn, #appearanceToggle > .btn)::-webkit-details-marker { display:none; }
+@media (pointer:coarse), (max-width:767px) { html[data-palette] .topbar :is(.btn[data-caption="Mail"], .btn[data-caption="Chat"], .btn[data-caption="Mail and chat"], .btn[aria-label="Platform mail"], #notificationBell > summary.btn, #appearanceToggle > .btn) { width:44px !important; min-width:44px; height:44px; } }

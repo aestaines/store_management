@@ -1,5 +1,9 @@
 import json
 from django.http import JsonResponse
+from django.urls import reverse
+from .invoice_allocation import readiness
+from django.db import transaction
+from .models import CashierShift, ShiftPolicy
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
@@ -16,6 +20,30 @@ from apps.stores.terminal_services import (
 USE_POS = "accounts.use_pos"
 
 
+def terminal_state(request, store, terminal):
+    from .shifts import handover, reconciling
+    if not hasattr(request, "pos_revision") or not ShiftPolicy.objects.filter(
+            business_id=store.business_entity_id, enabled=True).exists():
+        return "Available", False
+    shifts = CashierShift.objects.filter(store=store, terminal=terminal)
+    current = shifts.filter(active=True).first()
+    if current:
+        if current.cashier_id == request.user.pk:
+            return ("Resume reconciliation" if reconciling(current) else "Resume your shift"), False
+        if store.business_entity.primary_owner_id == request.user.pk:
+            return "Owner recovery", False
+        return "Another cashier’s shift", True
+    if CashierShift.objects.filter(store__business_entity_id=store.business_entity_id,
+                                   cashier=request.user, active=True).exists():
+        return "Finish your open shift first", True
+    last = shifts.filter(closed_at__isnull=False).order_by("-pk").first()
+    if last:
+        if handover(last)["pending"]:
+            return "Awaiting owner review", True
+        return "Accept handover", False
+    return "Available", False
+
+
 def _session_key(request):
     if not request.session.session_key:
         request.session.save()
@@ -23,7 +51,7 @@ def _session_key(request):
 
 
 def _terminal_context(request):
-    store = get_active_store(request.user)
+    store = getattr(request, "pos_store", None) or get_active_store(request.user)
     if store is None:
         return None, None
     return store, _session_key(request)
@@ -77,6 +105,10 @@ def api_terminal_options(request):
         "active_lease__user"
     )
     now = timezone.now()
+    from . import pickups
+    scope = getattr(request, "shift_workspace", None)
+    collect = bool(scope and ShiftPolicy.objects.filter(business_id=scope.business_id, enabled=True).exists()
+                   and pickups.allowed(request.user, store.business_entity, scope))
     results = []
     for terminal in terminals:
         lease = getattr(terminal, "active_lease", None)
@@ -87,13 +119,34 @@ def api_terminal_options(request):
             and lease.session_key == session_key
         )
         in_use = bool(lease and lease.expires_at > now and not owned_by_me)
+        state, blocked = terminal_state(request, store, terminal)
+        job = pickups.live(terminal)
+        issue = readiness(store, terminal)
+        recovery = state in ("Resume reconciliation", "Resume your shift", "Owner recovery")
+        owner_recovery = bool(in_use and state in ("Resume reconciliation", "Resume your shift")
+                              and lease.user_id == store.business_entity.primary_owner_id
+                              and lease.user_id != request.user.pk)
+        if job:
+            state = "Collection in progress" if job.accepted_at else "Collection requested"
+        elif owner_recovery:
+            state = "Your shift · Owner recovery"
+        elif in_use:
+            state = "In use"
+        elif issue and not recovery and not blocked:
+            state = "Invoice unavailable"
+        elif state == "Available":
+            state = "Ready"
         results.append({
+            "state": state, "invoice": issue, "owner_recovery": owner_recovery,
+            "collection_url": reverse("sales:drawer_pickup", args=[terminal.pk]) if collect else None,
+            "collecting": bool(job),
             "id": terminal.pk,
             "code": terminal.code,
             "name": terminal.name,
             "label": f"{terminal.code} — {terminal.name}",
             "is_default": terminal.is_default,
-            "in_use": in_use,
+            "in_use": bool(in_use or (blocked and not owned_by_me) or (job and job.standalone)
+                           or (issue and not recovery)),
             "owned_by_me": owned_by_me,
             "occupied_by": lease.user.get_username() if in_use else None,
         })
@@ -102,6 +155,7 @@ def api_terminal_options(request):
 
 @personnel_or_legacy(access_required(USE_POS))
 @require_POST
+@transaction.atomic
 def api_terminal_acquire(request):
     store, session_key = _terminal_context(request)
     if store is None:
@@ -125,7 +179,14 @@ def api_terminal_acquire(request):
                 )
             request.session.pop("pos_terminal_id", None)
             request.session.pop("pos_terminal_token", None)
-        terminal = POSTerminal.objects.get(pk=terminal_id, store=store, is_active=True)
+        terminal = POSTerminal.objects.select_for_update().get(pk=terminal_id, store=store, is_active=True)
+        state, blocked = terminal_state(request, store, terminal)
+        issue = readiness(store, terminal)
+        if issue and not CashierShift.objects.filter(terminal=terminal, store=store, active=True).exists():
+            return JsonResponse({"error": issue}, status=409)
+        if blocked and not (current_terminal_id == terminal_id and POSTerminalLease.objects.filter(
+                terminal=terminal, user=request.user, session_key=session_key, expires_at__gt=timezone.now()).exists()):
+            return JsonResponse({"error": state}, status=409)
         lease, acquired = acquire_terminal(
             terminal_id=terminal.pk,
             user=request.user,
@@ -136,12 +197,17 @@ def api_terminal_acquire(request):
     except TerminalLeaseError as exc:
         return JsonResponse({"error": str(exc)}, status=409)
 
+    from .pickups import allowed
+    scope = getattr(request, "shift_workspace", None)
+    collect = bool(scope and allowed(request.user, store.business_entity, scope))
     request.session["pos_terminal_id"] = terminal.pk
     request.session["pos_terminal_token"] = str(lease.token)
     return JsonResponse({
         "ok": True,
         "acquired": acquired,
         "terminal": {"id": terminal.pk, "code": terminal.code, "name": terminal.name},
+        "collection_url": reverse("sales:drawer_pickup", args=[terminal.pk]) if collect else None,
+        "invoice": issue, "printer": terminal.printer_settings(),
         "token": str(lease.token),
         "expires_at": lease.expires_at.isoformat(),
     })
@@ -166,7 +232,16 @@ def api_terminal_heartbeat(request):
         return JsonResponse({"error": "Invalid terminal session."}, status=400)
     except TerminalLeaseError as exc:
         return JsonResponse({"error": str(exc)}, status=409)
-    return JsonResponse({"ok": True, "expires_at": lease.expires_at.isoformat()})
+    response = {"ok": True, "expires_at": lease.expires_at.isoformat(), "invoice": readiness(store, terminal)}
+    if hasattr(request, "pos_revision"):
+        from .shifts import reconciling
+        row = CashierShift.objects.filter(store=store, terminal=terminal, active=True).first()
+        from .pickups import live
+        job = live(terminal)
+        response.update(pickup=job.pk if job else None, waiting=bool(job and job.waiting_for_collector),
+                        paused=bool(job and job.accepted_at))
+        response.update(shift=row.pk if row else None, closing=reconciling(row))
+    return JsonResponse(response)
 
 
 @personnel_or_legacy(access_required(USE_POS))
@@ -181,6 +256,9 @@ def api_terminal_release(request):
     except (ValueError, TypeError, AttributeError, json.JSONDecodeError, POSTerminal.DoesNotExist):
         return JsonResponse({"error": "Invalid terminal session."}, status=400)
 
+    if hasattr(request, "pos_revision") and CashierShift.objects.filter(
+            terminal=terminal, store=store, cashier=request.user, active=True).exists():
+        return JsonResponse({"error": "Close your active shift before switching terminals."}, status=409)
     released = release_terminal(
         terminal_id=terminal.pk,
         user=request.user,

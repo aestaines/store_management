@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{% if po %}Edit {{ po.number }}{% else %}New purchase order{% endif %}{% endblock %}
+{% block heading %}{% if po %}Edit {{ po.number }}{% else %}New purchase order{% endif %}{% endblock %}
+{% block content %}
+<form method="post" novalidate id="draft">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
+<section class="card card-body mb-3"><h5 class="mb-3">{{ branch.name }} · Delivery details</h5>{% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+<div class="row g-3">{% for field in form.visible_fields %}
+<div class="col-md-6 col-xl-4"><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+{{ field }}{{ field.errors }}{% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}</div>
+{% endfor %}</div></section>
+<section class="card card-body mb-3"><div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+<h5 class="me-auto mb-0">Order items</h5>
+{% if show_stock %}
+<button type="button" class="btn btn-sm btn-outline-primary" data-populate="low">Add low stock</button>
+<button type="button" class="btn btn-sm btn-outline-primary" data-populate="out">Add out of stock</button>
+{% endif %}
+</div>
+<p class="text-body-secondary small">{% if show_stock %}Choose a delivery location to see available stock. Stock buttons add matching SKUs across the location. Review supplier suitability and quantities before saving. {% endif %}Unit costs are editable. Saving a draft leaves stock unchanged.</p>
+<div id="draft-note" class="small mb-2" role="status"></div>
+{{ lines.management_form }}{{ lines.non_form_errors }}
+<datalist id="choices"></datalist>
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th style="width:43%">Product SKU</th><th>Quantity</th><th>Unit cost</th><th class="text-center">Action</th></tr></thead>
+<tbody id="rows">{% for row in lines %}{% include "purchases/_draft_row.html" %}{% endfor %}</tbody></table></div>
+<template id="blank"><table><tbody>{% include "purchases/_draft_row.html" with row=lines.empty_form %}</tbody></table></template>
+<div><button type="button" id="add" class="btn btn-outline-primary btn-sm">+ Add item</button></div></section>
+<button class="btn btn-primary">Save draft</button> <a href="{% url 'purchases:order_list' %}" class="btn btn-outline-secondary">Cancel</a></form>
+<script src="{% static 'js/purchase-draft.js' %}?v=1"></script>
+{% endblock %}

@@ -1,0 +1,67 @@
+{% load ui l10n %}
+<section aria-labelledby="branch-overview" class="mb-4">
+  <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-3">
+    <div><div class="small text-body-secondary">{{ strict_workspace_branch.name }} · {{ dashboard_date|date:"D, M j, Y" }}</div>
+      <h2 id="branch-overview" class="h4 mb-0">{{ dashboard_role }} dashboard</h2></div>
+    {% if owner_dashboard %}<a class="btn btn-outline-primary btn-sm" href="{% url 'reports:report' 'profit-and-loss' %}?dashboard=1">Compare branches and periods <i class="fa-solid fa-arrow-right ms-1"></i></a>{% endif %}
+  </div>
+  {% url 'sales:pos' as pos_url %}
+  {% for tool in store_links %}{% if tool.href == pos_url %}
+    <a class="btn btn-success mb-3" href="{{ tool.href }}"><i class="fa-solid fa-cash-register me-2"></i>Open POS</a>
+  {% endif %}{% endfor %}
+  {% if incomplete %}<p class="alert alert-warning">Incomplete results. Check expense categories and missing stock loss costs for this branch.</p>{% endif %}
+  {% if today_loss or loss_missing %}
+  <div class="alert alert-warning">Posted losses today · {{ branch_currency }}{{ today_loss|floatformat:2 }}
+    {% if loss_missing %} · {{ loss_missing }} missing costs{% endif %}
+    <a class="alert-link" href="{% url 'reports:report' 'profit-and-loss' %}?breakdown=products&amp;from={{ dashboard_date|date:'Y-m-d' }}&amp;to={{ dashboard_date|date:'Y-m-d' }}">Review products</a>
+  </div>
+  {% endif %}
+  {% if owner_metrics %}
+  <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-2 mb-3">
+    {% for name, amount in owner_metrics %}<div class="col"><div class="card card-body h-100">
+      <div class="small text-body-secondary">{{ name }} today</div>
+      <strong class="fs-4 text-break {% if amount < 0 %}text-danger-emphasis{% elif forloop.last and amount > 0 %}text-success-emphasis{% endif %}">{{ branch_currency }}{{ amount|cellfmt }}</strong>
+    </div></div>{% endfor %}
+  </div>
+  {% endif %}
+  {% if missing_location %}<p class="alert alert-warning">No inventory location is available for this branch. Check the warehouse setup and your access.</p>{% endif %}
+  {% if stock_signals %}
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    {% for key, title, count, tone in stock_signals %}
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'inventory:overview' %}?monitor={{ key }}">{{ title }} <span class="badge text-bg-{% if count %}{{ tone }}{% else %}secondary{% endif %}">{{ count }}</span></a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if activity_panels %}
+  <div class="d-flex gap-2 align-items-baseline flex-wrap mb-2">
+    <h3 class="h5 mb-0">Recent activity</h3>
+    <span class="text-body-secondary small">Today so far and yesterday · Latest four per section</span>
+  </div>
+  <div class="row row-cols-1 {% if activity_panels|length > 1 %}row-cols-lg-2{% endif %} {% if activity_panels|length == 3 %}row-cols-xxl-3{% endif %} g-3 mb-3">
+    {% for panel in activity_panels %}
+    <div class="col"><article class="card card-body h-100">
+      <h4 class="h6 fw-bold mb-3">{{ panel.title }}</h4>
+      {% for label, count, percent in panel.bars %}
+      <div class="d-flex align-items-center gap-2 mb-2 small">
+        <span style="min-width:5rem">{{ label }}</span>
+        <div class="progress flex-grow-1" style="height:.65rem" aria-hidden="true">
+          <div class="progress-bar {% if forloop.first %}bg-primary{% else %}bg-secondary{% endif %}" style="width:{{ percent|unlocalize }}%"></div>
+        </div>
+        <strong class="text-end" style="min-width:2rem">{{ count }}</strong>
+      </div>
+      {% endfor %}
+      <ul class="list-unstyled mt-2 mb-3">
+      {% for time, name, detail, value in panel.entries %}
+        <li class="border-top py-2 text-break">
+          <div class="d-flex justify-content-between flex-wrap gap-1"><strong>{{ name }}</strong><span class="fw-semibold">{{ value }}</span></div>
+          <div class="small text-body-secondary">{{ time|date:"M j, g:i A" }} · {{ detail }}</div>
+        </li>
+      {% empty %}<li class="small text-body-secondary">No activity today or yesterday.</li>{% endfor %}
+      </ul>
+      <a class="mt-auto" href="{% url panel.route %}">{{ panel.link }} →</a>
+    </article></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% include "dashboard/_pending.html" %}
+</section>

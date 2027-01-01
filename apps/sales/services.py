@@ -6,6 +6,7 @@ from apps.sales.bnpc import apply_bnpc_discount
 from apps.promotions.services import get_best_promotion
 from apps.sales.bnpc import calculate_bnpc_discount, get_bnpc_usage
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.db.models.functions import Greatest
@@ -20,10 +21,12 @@ from apps.inventory import services as stock
 from apps.inventory.models import StockMovement, StockReservation
 from apps.inventory.services import InsufficientStock, StockError, q3
 
+from . import invoice_allocation, recipes
 from .models import (
     Payment,
     PaymentProof,
     Sale,
+    KitchenTicket,
     SaleItem,
     SaleItemAllocation,
     SaleReturn,
@@ -78,7 +81,57 @@ def _lock_customer(store, customer):
     return customer
 
 
-def prepare_lines(store, lines, price_type, discount_type, discount_value, customer=None):
+def menu_selection(product, selection):
+    from apps.catalog.menu import revision
+    groups = product.menu_groups
+    if not groups and selection is None:
+        return (), Decimal("0"), ""
+    if (not groups or not product.made_to_order or not isinstance(selection, dict)
+            or selection.get("revision") != revision(groups)):
+        raise SaleError(f"Remove and re-add {product.name} to review current choices.")
+    picks = selection.get("picks")
+    note = selection.get("note", "")
+    if (not isinstance(picks, list) or len(picks) != len(groups)
+            or not isinstance(note, str) or len(note) > 120 or not note.isprintable()):
+        raise SaleError("Invalid product choices or instructions.")
+    extra = Decimal("0")
+    labels = []
+    for group, indexes in zip(groups, picks):
+        choices = group["choices"]
+        if (not isinstance(indexes, list) or len(indexes) > len(choices)
+                or any(type(i) is not int or not 0 <= i < len(choices) for i in indexes)
+                or sorted(set(indexes)) != indexes
+                or (group["mode"] == "one" and len(indexes) != 1)):
+            raise SaleError(f"Review your choices for {group['name']}.")
+        if indexes:
+            labels.append(group["name"] + ": " + ", ".join(choices[i]["name"] for i in indexes))
+            extra += sum(Decimal(choices[i]["price"]) for i in indexes)
+    if note.strip():
+        labels.append("Note: " + note.strip())
+    return (tuple(map(tuple, picks)), note.strip()), extra, " · ".join(labels)
+
+
+def merge_lines(lines):
+    merged = {}
+    for line in lines:
+        variant = line["variant"]
+        selection = line.get("selection")
+        identity, extra, description = menu_selection(variant.product, selection)
+        if selection is not None:
+            selection = dict(revision=selection["revision"], note=selection.get("note", "").strip(),
+                             picks=selection["picks"])
+        package = line.get("package")
+        key = (variant.pk, identity, package)
+        if package and key in merged:
+            raise SaleError("This package is already in the cart.")
+        if key not in merged:
+            merged[key] = dict(variant=variant, package=package, quantity=Decimal("0"), extra=extra,
+                               customization=description, selection=selection)
+        merged[key]["quantity"] += Decimal(line["quantity"])
+    return merged
+
+
+def prepare_lines(store, lines, price_type, discount_type, discount_value, customer=None, *, standing=False):
     """Calculate line pricing, compare eligible discounts, and calculate totals."""
     if not lines:
         raise SaleError("The cart is empty.")
@@ -86,17 +139,7 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
     if price_type not in dict(Sale.PriceType.choices):
         raise SaleError("Unknown price type.")
 
-    merged = {}
-
-    for line in lines:
-        key = line["variant"].pk
-        if key in merged:
-            merged[key]["quantity"] += Decimal(line["quantity"])
-        else:
-            merged[key] = {
-                "variant": line["variant"],
-                "quantity": Decimal(line["quantity"]),
-            }
+    merged = merge_lines(lines)
 
     prepared = []
 
@@ -114,6 +157,14 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
             raise SaleError(f"{variant.display_name} is not available for sale.")
 
         unit = product.unit_for_sale
+        if variant.measure_mode:
+            from apps.catalog.scales import validate_mode
+            try:
+                validate_mode(product, variant.measure_mode)
+            except ValueError as exc:
+                raise SaleError(str(exc)) from exc
+            if line["quantity"] != q3(line["quantity"]):
+                raise SaleError("Use up to three decimal places for measured items.")
         qty = q3(line["quantity"])
 
         if qty <= 0:
@@ -132,9 +183,12 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
         except ConversionError as exc:
             raise SaleError(str(exc))
 
-        price = unit_price(variant, price_type)
+        price = unit_price(variant, price_type) + line["extra"]
 
         prepared.append({
+            "package": line["package"],
+            "customization": line["customization"],
+            "selection": line["selection"],
             "variant": variant,
             "product": product,
             "unit": unit,
@@ -273,6 +327,14 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
             
             
 
+        if standing and customer and price_type == Sale.PriceType.RETAIL:
+            if not 0 <= customer.discount_percent <= 100:
+                raise SaleError("Invalid customer discount.")
+            customer_candidate = money(gross * customer.discount_percent / 100)
+            if customer_candidate > winning_discount:
+                winner = "customer"
+                winning_discount = customer_candidate
+
         promotion_discount = (
             winning_discount if winner == "promotion"
             else Decimal("0.00")
@@ -304,7 +366,7 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
             "bnpc_discount_amount": bnpc_discount,
             "bnpc_qualified_purchase_amount": bnpc_qualified_amount,
 
-            "customer_discount_amount": Decimal("0.00"),
+            "customer_discount_amount": winning_discount if winner == "customer" else Decimal("0.00"),
             "senior_discount_amount": Decimal("0.00"),
             "pwd_discount_amount": Decimal("0.00"),
 
@@ -355,7 +417,7 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
             (p["bnpc_discount_amount"] for p in prepared),
             Decimal("0.00"),
         ),
-        "customer_discount_total": Decimal("0.00"),
+        "customer_discount_total": sum((p["customer_discount_amount"] for p in prepared), Decimal("0.00")),
         "senior_discount_total": Decimal("0.00"),
         "pwd_discount_total": Decimal("0.00"),
         "tax_total": sum(
@@ -517,17 +579,48 @@ def checkout(*, user, store, warehouse, lines, payments, idempotency_key, custom
         return existing, False
     try:
         with transaction.atomic():
-            sale = _create_sale(user=user, store=store, warehouse=warehouse, lines=lines, payments=payments,
-                                idempotency_key=idempotency_key, customer=customer, price_type=price_type,
-                                discount_type=discount_type, discount_value=discount_value, hold_id=hold_id,
-                                can_discount=can_discount, request=request, terminal=terminal,
-                                terminal_session_key=terminal_session_key, terminal_token=terminal_token)
+            issuer = None
+            if store.business_entity_id in settings.ERP_INVOICE_BUSINESS_IDS:
+                issuer = invoice_allocation.lock_issuer(store, terminal)
+                existing = _existing_sale(idempotency_key, user, store)
+                if existing:
+                    return existing, False
+            sale, created = _create_sale(
+                user=user, store=store, warehouse=warehouse, lines=lines, payments=payments,
+                idempotency_key=idempotency_key, customer=customer, price_type=price_type,
+                discount_type=discount_type, discount_value=discount_value, hold_id=hold_id,
+                can_discount=can_discount, request=request, terminal=terminal,
+                terminal_session_key=terminal_session_key, terminal_token=terminal_token,
+            )
+            if issuer and created:
+                invoice_allocation.allocate(issuer, sale)
+    except invoice_allocation.AllocationError as exc:
+        raise SaleError(str(exc)) from exc
     except IntegrityError:
         existing = _existing_sale(idempotency_key, user, store)
         if existing:
             return existing, False
         raise
-    return sale, True
+    return sale, created
+
+
+def _allowed_hold(request, hold, store):
+    if not hasattr(request, "pos_options"):
+        return not hold.customer_id
+    from apps.core.store_pos import held_filter
+    return SuspendedSale.objects.filter(held_filter(request.pos_options, store.business_entity_id),
+                                        pk=hold.pk, store=store).exists()
+
+
+def _lock_fulfillment(lines):
+    """Serialize first sale/hold with catalog conversions, even without stock rows."""
+    from apps.catalog.models import Product
+    expected = {line["variant"].product_id: (line["variant"].product.made_to_order, line["variant"].product.menu_groups)
+                for line in lines}
+    current = {p.pk: (p.made_to_order, p.menu_groups) for p in
+               Product.objects.select_for_update().filter(pk__in=expected).order_by("pk").only("made_to_order", "menu_groups")}
+    if current != expected:
+        raise SaleError("Product fulfillment changed. Refresh the cart and try again.")
 
 
 def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, customer, price_type, discount_type,
@@ -557,6 +650,18 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         ):
             raise SaleError("Your POS terminal session has expired. Please select an available terminal.")
 
+    from .shifts import checkout_shift
+    shift = checkout_shift(store, terminal, user, request)
+    _lock_fulfillment(lines)
+    # A concurrent retry may have waited here while the original checkout
+    # consumed the last unit, completed a kiosk order or released a held cart.
+    existing = _existing_sale(idempotency_key, user, store)
+    if existing:
+        return existing, False
+    from .kiosk import checkout_order
+    dining, kiosk_order = checkout_order(
+        getattr(request, "dining_request", {}), lines, warehouse, price_type, hold_id,
+        terminal=terminal, lease_token=terminal_token)
     if warehouse.store_id != store.pk or not warehouse.is_active:
         raise SaleError("This sales location is not available.")
     
@@ -572,7 +677,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         price_type,
         discount_type,
         discount_value,
-        customer=customer,
+        customer=customer, standing=hasattr(request, "pos_options"),
     )
 
     # Lock the suspended sale, if this checkout is completing a hold.
@@ -585,31 +690,17 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
 
         if hasattr(request, "operational_access") and (
                 "resume_sale" not in request.operational_access or not hold or hold.cashier_id != user.pk
-                or hold.warehouse_id != warehouse.pk or hold.customer_id):
+                or hold.warehouse_id != warehouse.pk or not _allowed_hold(request, hold, store)):
             raise SaleError("This held sale is unavailable.")
 
-    # Validate stock before payment validation or creating the sale.
-    for p in prepared:
-        variant = p["variant"]
+        if hasattr(request, "pos_revision") and request.hold_version != hold.updated_at.isoformat():
+            raise SaleError("This cart changed. Resume the latest version before checkout.")
 
-        if store.allow_negative_stock:
-            continue
-
-        sellable = stock.sellable_on_hand(variant, warehouse)
-        reserved = stock.reserved_quantity(
-            variant,
-            warehouse,
-            exclude_hold=hold.pk if hold else None,
-        )
-
-        available = sellable - reserved
-
-        if available < p["base_qty"]:
-            raise InsufficientStock(
-                variant,
-                available,
-                p["base_qty"],
-            )
+    if kiosk_order:
+        # The locked order matches the exact cart. Failed payments roll this deletion back.
+        StockReservation.objects.filter(warehouse=warehouse, reference_type="kiosk",
+                                        reference_id=str(kiosk_order.pk)).delete()
+    variants, _ = recipes.plan_stock(prepared, warehouse, store, exclude_hold=hold.pk if hold else None)
 
     # Only validate payments after stock availability is confirmed.
     rows, tendered, change = settle_payments(totals["total"], payments)
@@ -641,7 +732,8 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         hold = SuspendedSale.objects.select_for_update().filter(pk=hold_id, store=store).first()
 
     sale = Sale.objects.create(
-        store=store, terminal=terminal, warehouse=warehouse, cashier=user, customer=customer, price_type=price_type,
+        dining=dining,
+        shift=shift, store=store, terminal=terminal, warehouse=warehouse, cashier=user, customer=customer, price_type=price_type,
         prices_include_tax=store.prices_include_tax,
         
         subtotal=totals["subtotal"],
@@ -667,16 +759,33 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
     for p in prepared:
         variant = p["variant"]
 
-        plan = stock.allocate(
-            variant,
-            warehouse,
-            p["base_qty"],
-            allow_negative=store.allow_negative_stock,
-        )
+        package = None
+        if p["package"]:
+            from .weighing import WeighedPackage, check_package, release
+            package = WeighedPackage.objects.select_for_update().filter(
+                code=p["package"], warehouse=warehouse, variant=variant).first()
+            try:
+                base = check_package(package, warehouse, variant, lock=True)
+            except ValueError as exc:
+                raise SaleError(str(exc)) from exc
+            if package.kg != p["quantity"] or base != p["base_qty"] or (not package.current_price and package.rate != p["price"]):
+                raise SaleError("Package weight or price changed. Reweigh at the counter.")
+            try:
+                release(package)
+            except ValueError as exc:
+                raise SaleError(str(exc)) from exc
+            plan = [(package.batch, base)]
+        else:
+            plan = [] if variant.product.made_to_order else stock.allocate(
+                variant, warehouse, p["base_qty"], allow_negative=store.allow_negative_stock,
+            )
             
         item = SaleItem.objects.create(
+            needs_preparation=variant.product.made_to_order,
+            customization=p["customization"],
             sale=sale, variant=variant, product_name=variant.display_name, sku=variant.sku, unit=p["unit"].abbreviation,
-            quantity=p["quantity"], base_per_unit=p["factor"], unit_price=p["price"], unit_cost=variant.cost_price,
+            quantity=p["quantity"], base_per_unit=p["factor"], unit_price=p["price"],
+            unit_cost=recipes.cost_per_base(p, variants),
             
             gross_amount=p["gross"],
             discount_amount=p["discount"],
@@ -699,6 +808,10 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
             line_total=p["line_total"],
             )
         
+        if package:
+            package.sale_item = item
+            package.save(update_fields=["sale_item"])
+        recipes.consume(p, variants, item, sale, warehouse, user)
         for batch, part in plan:
             stock.post_movement(warehouse=warehouse, variant=variant, quantity=-part,
                                 movement_type=StockMovement.Type.POS_SALE, batch=batch, unit_cost=variant.cost_price,
@@ -740,30 +853,37 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
     audit.record(Action.SALE, "sales", request=request, user=user, instance=sale,
                  new={"total": sale.total, "items": len(prepared), "payments": [r["method"] for r in rows]},
                  message=f"Sale {sale.number} completed ({sale.total:,.2f})")
-    return sale
+    if kiosk_order:
+        kiosk_order.sale = sale
+        kiosk_order.claim_terminal = kiosk_order.claim_lease = kiosk_order.claim_token = kiosk_order.claim_until = None
+        kiosk_order.save(update_fields=["sale", "claim_terminal", "claim_lease", "claim_token", "claim_until"])
+    if any(p["product"].made_to_order for p in prepared):
+        KitchenTicket.objects.create(sale=sale)
+    return sale, True
 
 
 # ------------------------------------------------------------------ held (suspended) sales
 def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_type="retail", discount_type="",
-              discount_value=0, hold=None, request=None):
+              discount_value=0, hold=None, request=None, terminal=None):
     """Park a cart and reserve its stock. Pass `hold` to update an existing held sale."""
     if not lines:
         raise SaleError("The cart is empty.")
     with transaction.atomic():
+        from .shifts import checkout_shift
+        shift = checkout_shift(store, terminal, user, request)
+        _lock_fulfillment(lines)
         if customer is not None:
             customer = _lock_customer(store, customer)
         if hold is not None:
             hold = SuspendedSale.objects.select_for_update().filter(pk=hold.pk).first()
             if not hold or (hasattr(request, "operational_access") and (
                     "resume_sale" not in request.operational_access or hold.cashier_id != user.pk
-                    or hold.store_id != store.pk or hold.warehouse_id != warehouse.pk or hold.customer_id)):
+                    or hold.store_id != store.pk or hold.warehouse_id != warehouse.pk or not _allowed_hold(request, hold, store))):
                 raise SaleError("This held sale is unavailable.")
+            if hasattr(request, "pos_revision") and request.hold_version != hold.updated_at.isoformat():
+                raise SaleError("This cart changed. Resume the latest version before updating.")
             StockReservation.objects.filter(reference_type="hold", reference_id=str(hold.pk)).delete()
-        merged = {}
-        for line in lines:
-            v = line["variant"]
-            merged.setdefault(v.pk, {"variant": v, "quantity": Decimal("0")})["quantity"] += Decimal(line["quantity"])
-        reservations = []
+        merged = merge_lines(lines)
         for line in merged.values():
             v = line["variant"]
             unit = v.product.unit_for_sale
@@ -773,13 +893,13 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
                 raise SaleError(str(exc))
             if base <= 0:
                 raise SaleError("Quantities must be greater than zero.")
-            if not store.allow_negative_stock:
-                available = stock.available_for_sale(v, warehouse)
-                if available < base:
-                    raise InsufficientStock(v, available, base)
-            reservations.append((v, base, line["quantity"]))
-        cart = [{"variant_id": v.pk, "quantity": str(q)} for v, _, q in reservations]
-        data = dict(store=store, warehouse=warehouse, cashier=user, customer=customer, label=label[:80],
+            line["base_qty"] = base
+        variants, required = recipes.plan_stock(merged.values(), warehouse, store)
+        cart = [{"variant_id": row["variant"].pk, "quantity": str(row["quantity"]),
+                 **({"package": row["package"]} if row["package"] else {}),
+                 **({"selection": row["selection"]} if row["selection"] else {})}
+                for row in merged.values()]
+        data = dict(store=store, warehouse=warehouse, shift=shift, cashier=user, customer=customer, label=label[:80],
                     price_type=price_type, discount_type=discount_type, discount_value=Decimal(discount_value or 0), cart=cart)
         if hold is None:
             hold = SuspendedSale.objects.create(**data)
@@ -788,8 +908,8 @@ def hold_sale(*, user, store, warehouse, lines, customer=None, label="", price_t
                 setattr(hold, k, v)
             hold.save()
         StockReservation.objects.bulk_create([
-            StockReservation(warehouse=warehouse, variant=v, quantity=base, reference_type="hold", reference_id=str(hold.pk))
-            for v, base, _ in reservations])
+            StockReservation(warehouse=warehouse, variant=variants[key], quantity=qty, reference_type="hold", reference_id=str(hold.pk))
+            for key, qty in required.items()])
     return hold
 
 
@@ -838,7 +958,10 @@ def process_return(*, sale, user, items, reason, refund_method, request=None):
                 raise SaleError("Choose the condition of the returned goods.")
             restock = bool(entry.get("restock")) and condition == SaleReturnItem.Condition.RESELLABLE
             base_qty = q3(qty * item.base_per_unit)
-            _give_back(sale, item, base_qty, restock, ret, user)
+            if item.variant.product.made_to_order:
+                restock = False
+            else:
+                _give_back(sale, item, base_qty, restock, ret, user)
             item.returned_quantity += qty
             item.refunded_total += amount
             item.refunded_net += net
@@ -859,6 +982,7 @@ def process_return(*, sale, user, items, reason, refund_method, request=None):
                 Customer.objects.filter(pk=sale.customer_id).update(loyalty_points=Greatest(F("loyalty_points") - back, 0))
                 sale.loyalty_points_reversed += back
         fully = all(i.returned_quantity >= i.quantity for i in sale_items.values())
+        KitchenTicket.objects.filter(sale=sale, claimed_at=None).update(version=F("version") + 1)
         sale.status = Sale.Status.RETURNED if fully else Sale.Status.PARTIAL
         sale.save()
         audit.record(Action.REFUND, "sales", request=request, user=user, instance=ret,

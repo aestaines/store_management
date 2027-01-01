@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Collect cash · {{ terminal.code }}{% endblock %}
+{% block heading %}Collect cash{% endblock %}
+{% block heading_detail %}<p class="mb-0">{{ terminal.store.name }} · {{ terminal.name }} · {{ terminal.code }}</p>{% endblock %}
+{% block heading_actions %}
+{% if owner %}<a class="btn btn-light btn-sm" href="{% url 'sales:cash_drawers' %}">Cash Drawers</a>{% else %}<a class="btn btn-light btn-sm" href="{% url 'stores:business_workspace_home' %}">Workspace</a>{% endif %}
+<a class="btn btn-light btn-sm" href="{% url 'sales:cash_collections' %}">Cash collections</a>
+{% endblock %}
+{% block content %}
+<div class="row g-3">
+<section class="col-lg-6"><div class="card card-body">
+  <div class="d-flex justify-content-between"><h2 class="h5">{% if source.active %}Shift #{{ source.pk }} · {{ source.cashier.username }}{% else %}Retained drawer cash{% endif %}</h2><a href="">Refresh</a></div>
+  {% if balance != None %}<p class="text-body-secondary mb-0">Expected cash</p><strong class="fs-3 mb-3">{{ terminal.store.currency_symbol }}{{ balance|floatformat:"2g" }}</strong>{% endif %}
+  {% if job %}<div class="alert alert-warning">
+    {% if job.waiting_for_collector %}The cashier requested a pickup. Sales can continue until handover.{% elif job.accepted_at %}Collection in progress. Selling is paused.{% else %}Waiting for the cashier to accept. Selling can continue.{% endif %}
+    <div>{{ job.collector.username }} · #{{ job.pk }} {% if job.amount %}· {{ job.amount|floatformat:"2g" }}{% endif %}</div>
+  </div>{% endif %}
+  {% if reason %}<p>{{ reason }}</p>
+  {% elif job.waiting_for_collector %}
+    {% if mine %}
+    <form method="post">{% csrf_token %}
+      <input type="hidden" name="action" value="ready">
+      <input type="hidden" name="revision" value="{{ revision }}">
+      <input type="hidden" name="job" value="{{ job.pk }}">
+      <input type="hidden" name="source" value="{{ source.pk }}">
+      <p>Confirm when you are at the drawer. The cashier will pause sales and hand over the money. Confirm the count separately in Cash collections.</p>
+      <button class="btn btn-primary" name="confirm" value="yes">Ready to collect {{ terminal.store.currency_symbol }}{{ job.amount|floatformat:"2g" }}</button>
+    </form>
+    {% else %}<p>Waiting for {{ job.collector.username }} to confirm availability.</p>{% endif %}
+  {% elif job and not job.standalone %}<p>The cashier accepts or declines in the Shift menu. After release, {{ job.collector.username }} confirms the amount in <a href="{% url 'sales:cash_collections' %}">Cash collections</a>.</p>
+  {% elif job and not mine %}<p>{{ job.collector.username }} must open the assigned count in their branch workspace and confirm custody.</p>
+  {% elif not balance %}<p>No cash is available to collect.</p>
+  {% elif not job and source.active and source.cashier_id == request.user.pk and not owner %}
+    <p class="alert alert-info">To request a pickup for your own shift, return to POS and choose <strong>Shift # → Request collection</strong>. You need cash handover permission.</p>
+    <a class="btn btn-primary" href="{% url 'sales:pos' %}">Return to POS</a>
+  {% elif not job or mine %}
+  <form method="post" id="collectForm">{% csrf_token %}
+    <input type="hidden" name="source" value="{{ source.pk }}">
+    <input type="hidden" name="revision" value="{{ revision }}">
+    <input type="hidden" name="job" value="{{ job.pk|default:'0' }}">
+    {% if owner and not job %}
+      <label class="d-block mb-3">Collector
+        <select name="collector" class="form-select">
+          <option value="self">Myself · {{ request.user.username }}</option>
+          {% for person in delegates %}<option value="{{ person.pk }}">{{ person.get_full_name|default:person.username }} ({{ person.username }})</option>{% endfor %}
+        </select>
+      </label>
+      <p class="small text-body-secondary">Eligible staff need branch access and both Receive cash collections and Collect retained cash permissions. The selected person will see the task in their branch workspace.</p>
+    {% endif %}
+    {% if job %}
+      <input type="hidden" name="action" value="finish">
+      <label class="d-block mb-3">Cash counted<input class="form-control" type="number" name="count" min="0.01" step="0.01" required></label>
+      <label class="d-block mb-2">Amount to collect<input class="form-control" name="amount" type="number" min="0.01" step="0.01" required></label>
+      <button type="button" id="all" class="btn btn-outline-secondary btn-sm">Collect all</button>
+      <output id="remaining" class="d-block fw-semibold my-3"></output>
+      <label class="d-block mb-3">Note (required if count differs)<input class="form-control" name="note" maxlength="240"></label>
+      <label class="d-block mb-3"><input type="checkbox" name="confirm" value="yes" required> I counted the drawer and take custody of this collection.</label>
+      <button class="btn btn-primary">Confirm and release terminal</button>
+    {% elif source.active %}
+      <input type="hidden" name="action" value="request">
+      <label class="d-block mb-3">Amount to request<input type="number" class="form-control" name="amount" min="0.01" step="0.01" required></label>
+      <label class="d-block mb-3"><input type="checkbox" name="confirm" value="yes" required> The selected collector will receive this cash from the cashier.</label>
+      <button class="btn btn-primary">Request collection</button>
+    {% else %}
+      <input type="hidden" name="action" value="start">
+      <label class="d-block mb-3"><input type="checkbox" name="confirm" value="yes" required> Reserve this drawer until the count is completed or cancelled.</label>
+      <button class="btn btn-primary">Start collection without a shift</button>
+    {% endif %}
+  </form>
+  {% endif %}
+  {% if job and mine or job and owner %}
+  <details class="border-top mt-3 pt-2"><summary>Cancel or recover collection</summary>
+    <form method="post">{% csrf_token %}
+      <input type="hidden" name="action" value="cancel"><input type="hidden" name="job" value="{{ job.pk }}">
+      <input type="hidden" name="revision" value="{{ revision }}">
+      <label class="d-block my-2">Reason<input class="form-control" name="note" required maxlength="240"></label>
+      <label class="d-block mb-2"><input type="checkbox" name="confirm" value="yes" required> The cash is still in the drawer.</label>
+      <button class="btn btn-outline-danger">Cancel collection</button>
+    </form>
+  </details>{% endif %}
+</div></section>
+<section class="col-lg-6"><div class="card card-body"><h2 class="h5">Recent collections</h2>
+{% for item in history %}
+<div class="border-top py-2">
+<strong>#{{ item.pk }} · {{ item.collector.username }}</strong> · {% if item.standalone %}Standalone{% else %}Shift #{{ item.source_id }}{% endif %}
+<div class="small text-body-secondary">{{ item.started_at|date:"M j, Y H:i" }}</div>
+{% if item.completed_at %}Collected {{ item.amount|floatformat:"2g" }} · Left {{ item.remaining|floatformat:"2g" }}
+{% if item.standalone %}<div>Expected {{ item.expected|floatformat:"2g" }} · Counted {{ item.counted|floatformat:"2g" }}</div>{% endif %}
+{% elif item.cancelled_at %}Cancelled by {{ item.cancelled_by.username }}{% else %}In progress{% endif %}
+{% if item.note %}<div class="small text-break">{{ item.note }}</div>{% endif %}</div>
+{% empty %}No collections yet.{% endfor %}
+</div></section>
+</div>
+{% endblock %}
+{% block extra_js %}
+{% if job.standalone and mine %}
+<script>
+const form = document.getElementById('collectForm');
+if (form) {
+  const {count, amount, note} = form.elements;
+  function updateCount() {
+    const cents = Math.round(count.valueAsNumber * 100);
+    const left = cents - Math.round(amount.valueAsNumber * 100);
+    note.required = cents !== Math.round(Number('{{ balance|floatformat:"2u" }}') * 100);
+    amount.setCustomValidity(left < 0 ? 'Collection exceeds the physical count.' : '');
+    document.getElementById('remaining').textContent = Number.isFinite(left) ? 'Leave in drawer · ' + (left / 100).toFixed(2) : '';
+  }
+  form.oninput = updateCount;
+  document.getElementById('all').onclick = () => { amount.value = count.value; updateCount(); };
+}
+</script>
+{% endif %}
+{% endblock %}
