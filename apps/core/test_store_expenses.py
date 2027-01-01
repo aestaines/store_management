@@ -71,7 +71,12 @@ class StoreExpenseTests(TestCase):
         self.assertContains(self.client.get(home), listing)
         response = self.client.get(listing)
         self.assertContains(response, self.record.payee)
+        self.assertContains(response, 'name="status"')
+        self.assertContains(response, "Recorded only")
         self.assertNotContains(response, self.other_record.payee)
+        self.assertEqual(list(self.client.get(listing, {"status": "paid"}).context["page_obj"]), [])
+        self.assertEqual(list(self.client.get(listing, {"status": "recorded_only"}).context["page_obj"]), [self.record])
+        self.assertEqual(self.client.get(listing, {"status": "pending"}).status_code, 403)
         for url in (create, edit, receipt, reverse("expenses:category_list")):
             self.assertNotContains(response, url)
             self.assertEqual(self.client.get(url).status_code, 403)
@@ -201,6 +206,8 @@ class StoreExpenseTests(TestCase):
         row.refresh_from_db()
         self.assertEqual(row.status, "approved")
         self.assertFalse(FundEntry.objects.exists())
+        # Neither pending nor approved/unpaid requests enter the paid register.
+        self.assertFalse(self.client.get(listing, {"status": "paid"}).context["page_obj"].object_list.exists())
         bank = FundAccount.objects.create(store=self.branch, kind="bank", name="Private funding bank")
         FundEntry.objects.create(store=self.branch, key=uuid4(), kind="opening", destination=bank, amount=50,
                                  reference="Opening balance", actor=self.owner)
@@ -219,6 +226,21 @@ class StoreExpenseTests(TestCase):
         self.assertNotContains(response, "Private funding bank")
         self.assertNotContains(response, other.payee)
         self.assertNotContains(response, f'action="{pay}"')
+        # Expense register shows payment evidence without mixing in unpaid requests.
+        register = self.client.get(listing)
+        self.assertContains(register, "Status")
+        self.assertContains(register, "Recorded only")
+        self.assertContains(register, 'badge text-bg-success')
+        self.assertEqual({item.payment_status for item in register.context["page_obj"]}, {"Recorded only", "Paid"})
+        self.assertNotContains(register, other.payee)
+        self.assertNotContains(register, self.other_record.payee)
+        paid = self.client.get(listing, {"status": "paid", "category": self.local.pk, "q": "Personnel"})
+        self.assertEqual(list(paid.context["page_obj"]), [row.expense])
+        self.assertEqual(paid.context["summary"][0][1], f"{self.branch.currency_symbol}10.00")
+        recorded = self.client.get(listing, {"status": "recorded_only"})
+        self.assertEqual(list(recorded.context["page_obj"]), [self.record])
+        self.assertEqual(recorded.context["summary"][0][1], f"{self.branch.currency_symbol}15.00")
+        self.assertEqual(list(self.client.get(listing, {"status": "paid", "q": "Other petrol"}).context["page_obj"]), [])
         # Plan downgrade never permits unentitled requests; legacy register remains accessible.
         self.plan.modules.remove(TREASURY)
         self.assertEqual(self.client.get(requests).status_code, 403)

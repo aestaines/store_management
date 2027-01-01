@@ -38,6 +38,10 @@ class ExpenseCategory(TimeStampedModel):
 
 
 class Expense(TimeStampedModel):
+    class PaymentStatus(models.TextChoices):
+        PAID = "paid", "Paid"
+        RECORDED_ONLY = "recorded_only", "Recorded only"
+
     store = models.ForeignKey("stores.Store", on_delete=models.PROTECT, related_name="expenses")
     category = models.ForeignKey(ExpenseCategory, on_delete=models.PROTECT, related_name="expenses")
     expense_date = models.DateField(default=dt.date.today)
@@ -59,6 +63,13 @@ class Expense(TimeStampedModel):
     @property
     def can_edit(self):
         return not hasattr(self, "funding_request")
+
+    @property
+    def payment_status(self):
+        # Only paid requests may link an Expense (enforced by the request's
+        # payment-state constraint). Legacy/manual rows cannot establish payment.
+        return (self.PaymentStatus.PAID if hasattr(self, "funding_request")
+                else self.PaymentStatus.RECORDED_ONLY).label
 
     @property
     def funding_source(self):

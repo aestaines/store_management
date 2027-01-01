@@ -36,6 +36,11 @@ def expense_list(request):
                 or not available_categories(branch).filter(pk=category).exists()):
             raise PermissionDenied
         qs = qs.filter(category_id=category)
+    status = request.GET.get("status", "")
+    if status:
+        if len(request.GET.getlist("status")) != 1 or status not in Expense.PaymentStatus.values:
+            raise PermissionDenied
+        qs = qs.filter(funding_request__isnull=status == Expense.PaymentStatus.RECORDED_ONLY)
     start, end = parse_date(request.GET.get("from", "")), parse_date(request.GET.get("to", ""))
     if start:
         qs = qs.filter(expense_date__gte=start)
@@ -61,16 +66,19 @@ def expense_list(request):
         toolbar.append({"url": request_route, "icon": "fa-file-invoice-dollar", "label": "Expense requests"})
     return render_list(
         request, qs, title="Expenses", icon="fa-wallet", search_placeholder="Search payee, description or category",
+        subtitle="Paid: linked to a Treasury or POS drawer payment. Recorded only: no linked payment.",
         date_filters=True, date_from=request.GET.get("from", ""), date_to=request.GET.get("to", ""),
         summary=[("Total in this view", f"{symbol}{total:,.2f}")],
         create_url=(reverse(request_route) + "#submit-request" if new_request else None) if controlled else (
             reverse("expenses:expense_create") if _allows(request, "expense_create") else None),
         create_label="Request expense" if controlled else "Add expense",
         toolbar=toolbar,
-        filters=[choice_filter(request, "category", "All categories", available_categories(branch).values_list("pk", "name"))],
+        filters=[choice_filter(request, "category", "All categories", available_categories(branch).values_list("pk", "name")),
+                 choice_filter(request, "status", "All statuses", Expense.PaymentStatus.choices)],
         columns=[Column("Date", "expense_date", "date"), Column("Category", "category.name", "badge"),
                  Column("Payee", "payee"), Column("Description", "description"), Column("Store", "store.name"),
-                 Column("Funding source", "funding_source"), Column("Amount", "amount", "money", "end")],
+                 Column("Funding source", "funding_source"), Column("Status", "payment_status", "status_label"),
+                 Column("Amount", "amount", "money", "end")],
         actions=[item for item in [{"label": "Receipt", "url": "expenses:expense_receipt", "icon": "fa-paperclip", "when": "receipt",
                   "class": "btn-outline-secondary"},
                  {"label": "Edit", "url": "expenses:expense_edit", "icon": "fa-pen", "when": "can_edit"},

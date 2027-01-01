@@ -143,3 +143,13 @@ Then synchronize page routes, actions and menus, and prepare the Expenses defini
 No new schema migration or automatic personnel grant is required. Existing
 Expenses records.view and records.create grants continue to apply. Review the
 optional branch monitoring permission separately.
+
+### Expense register payment status
+
+The Expense records table shows a green **Paid** badge for expenses linked to
+a paid request (including POS drawer payouts) and a neutral **Recorded only**
+badge for direct/manual or historical expenses without a linked payment.
+Recorded only does not assert that a bill is unpaid. The status filter combines
+with the existing branch, category, search and date filters; the displayed total
+reflects the filtered records. Pending, approved but unpaid and rejected
+requests remain in Expense requests. No balances or legacy records are changed.

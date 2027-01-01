@@ -38,6 +38,27 @@ applies; delegated administrators retain the existing review policy.
 - Historical or separately recorded purchase payments already reduce the order
   balance and appear as not linked to treasury. Do not pay or import them again.
 
+### Example — minimart stock bought on credit
+
+For a test supplier, create an order for ₱10,000, receive the goods into the
+selected branch, and leave the purchase unpaid. Open Accounting > Accounts
+payable: Received is ₱10,000, Paid is ₱0, and Balance is ₱10,000 (assuming no
+returns or credits). Set the agreed due date. Once an actual ₱4,000 payment is
+verified, record it using Pay from treasury, with the appropriate active
+funding account, method and payment reference. The order balance becomes
+₱6,000 and that account's balance decreases by ₱4,000. Record the remaining
+₱6,000 only when actually paid; the order then appears under Settled. Check
+payment History and the linked Treasury debit(s). Existing recorded payments
+are already included: never record the same payment twice.
+
+The current payable register is purchase-order-based, not a general bill
+register. Utility bills, rent and other operating expenses use Expenses >
+Expense requests and Treasury approval/payment. Approved but unpaid utility
+requests do not create accounts payable rows automatically. Supplier payments
+settle inventory purchase obligations without creating an additional operating
+expense. Dedicated non-purchase bill payables and their integration with
+expense requests are not yet implemented.
+
 ## Receivables
 - Register verified external unpaid invoices or opening customer balances with
   the original document reference, issue date, due date and verification notes.

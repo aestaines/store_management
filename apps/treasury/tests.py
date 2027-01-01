@@ -66,6 +66,7 @@ class TreasuryTests(TestCase):
         paid = s.pay(self.scope, self.actor, pk=row.pk, account_id=self.cash.pk, key=uuid4(), ref="Receipt 1")
         self.assertEqual(paid.status, ExpenseRequest.Status.PAID)
         self.assertEqual(paid.expense.funding_source, "Safe")
+        self.assertEqual(paid.expense.payment_status, "Paid")
         self.assertEqual(self.cash.balance, Decimal("800"))
         with self.assertRaises(s.TreasuryError):
             s.pay(self.scope, self.actor, pk=row.pk, account_id=self.cash.pk, key=uuid4(), ref="Duplicate")
@@ -116,6 +117,7 @@ class TreasuryTests(TestCase):
         row.refresh_from_db()
         self.assertEqual(row.drawer_event, event)
         self.assertEqual(row.expense.funding_source, "POS · 01")
+        self.assertEqual(row.expense.payment_status, "Paid")
         self.assertEqual(FundEntry.objects.count(), 0)
         with self.assertRaises(s.TreasuryError):
             s.pay_drawer(self.scope, self.actor, pk=row.pk, shift=shift, key=uuid4(), amount="200")
