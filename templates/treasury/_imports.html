@@ -20,10 +20,10 @@
       <p class="text-body-secondary">Credit a POS bank deposit that has been matched against the bank statement.</p>
       {% if bank_accounts and deposits %}
       <form method="post" action="{% url 'treasury:import_deposit' %}" class="d-grid gap-3">{% include "treasury/_revision.html" %}<input type="hidden" name="key" value="{{ deposit_key }}">
-        <label>Deposit<select class="form-select" name="origin" required><option value="">Choose matched deposit</option>{% for d in deposits %}<option value="{{ d.pk }}">#{{ d.pk }} · {{ d.account }} · {{ d.amount }}</option>{% endfor %}</select></label>
-        <label>Matching bank account<select class="form-select" name="account" required>{% include "treasury/_accounts.html" with active=bank_accounts %}</select></label>
-        <small class="text-body-secondary">The account name must match the reconciled deposit account.</small>
-        <button class="btn btn-primary">Credit bank funds</button>
+        <label>Deposit<select class="form-select" name="origin" required><option value="">Choose matched deposit</option>{% for d in deposits %}<option value="{{ d.pk }}" data-bank-name="{{ d.account }}">#{{ d.pk }} · {{ d.account }} · {{ d.amount }}</option>{% endfor %}</select></label>
+        <label>Matching bank account<select class="form-select" name="account" required><option value="">Choose funding account</option>{% for a in bank_accounts %}<option value="{{ a.pk }}" data-bank-name="{{ a.name }}">{{ a.name }} · {{ a.get_kind_display }}</option>{% endfor %}</select></label>
+        <small class="text-body-secondary" id="deposit-account-hint" aria-live="polite">Select a deposit to find its matching bank account.</small>
+        <button class="btn btn-primary" id="deposit-credit-button">Credit bank funds</button>
       </form>
       {% elif not bank_accounts %}<div class="alert alert-info mb-0">An active bank fund account is required. <a href="{% url 'treasury:index' %}?tab=accounts">View accounts</a>.</div>
       {% else %}<div class="alert alert-info mb-0">No eligible matched bank deposits are available to import.</div>{% endif %}
@@ -31,3 +31,35 @@
     </section>
   </div>
 </div>
+
+<script>
+(function () {
+  const button = document.getElementById("deposit-credit-button");
+  if (!button) return;
+  const form = button.form;
+  const deposit = form.elements.origin;
+  const account = form.elements.account;
+  const hint = document.getElementById("deposit-account-hint");
+  const normalize = value => value.trim().toLowerCase();
+  function sync() {
+    const selected = deposit.options[deposit.selectedIndex];
+    const name = selected && selected.dataset.bankName;
+    const matches = [];
+    for (const option of account.options) {
+      if (!option.value) continue;
+      const eligible = Boolean(name && normalize(option.dataset.bankName) === normalize(name));
+      option.hidden = !eligible;
+      option.disabled = !eligible;
+      if (eligible) matches.push(option);
+    }
+    account.value = matches.length === 1 ? matches[0].value : "";
+    account.disabled = !matches.length;
+    button.disabled = !matches.length;
+    hint.textContent = !name ? "Select a deposit to find its matching bank account." :
+      matches.length ? "Select the matching bank account." :
+      "No active bank account matches the recorded destination: " + name + ". Verify the deposit record before importing.";
+  }
+  deposit.addEventListener("change", sync);
+  sync();
+})();
+</script>
