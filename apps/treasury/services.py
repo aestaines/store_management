@@ -173,7 +173,10 @@ def import_deposit(scope, actor, *, deposit_id, account_id, key):
     if not deposit or not deposit.checks.filter(credited=deposit.amount).exists():
         raise TreasuryError("A matched bank deposit is required.")
     if row.name.casefold() != deposit.account.strip().casefold():
-        raise TreasuryError("The funding account name must match the reconciled deposit account.")
+        raise TreasuryError(
+            f"Deposit #{deposit.pk} records bank account '{deposit.account}', but you selected "
+            f"'{row.name}'. Verify the destination against the bank statement before importing."
+        )
     previous = FundEntry.objects.filter(deposit=deposit).first()
     if previous and previous.key != UUID(str(key)):
         raise TreasuryError("This deposit was already imported.")
