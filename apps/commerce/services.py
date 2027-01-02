@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from decimal import Decimal
 import re
 import json
+import hashlib
 from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -12,6 +13,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from apps.audit_logs import services as audit
+from apps.catalog import menu
 from apps.core.action_registry import COMMERCE
 from apps.core.runtime_module_security import coordinated_runtime_transaction
 from apps.core.notices import notify_business
@@ -85,6 +87,51 @@ def price_options(item, qty):
     return options
 
 
+def read_menu_selection(product, menu_revision, menu_choices):
+    """Translate native form radio/checkbox values into validated POS-style picks."""
+    if menu_revision is None and not menu_choices:
+        selection = None
+    else:
+        groups = product.menu_groups
+        if (not isinstance(menu_revision, str) or not isinstance(menu_choices, list)
+                or len(menu_choices) > 60 or not groups):
+            raise ValidationError("Review the current product options.")
+        picks = [[] for _ in groups]
+        for raw in menu_choices:
+            if not isinstance(raw, str) or not re.fullmatch(r"[0-9]{1,2}:[0-9]{1,2}", raw, re.ASCII):
+                raise ValidationError("Invalid product option.")
+            group, choice = map(int, raw.split(":"))
+            if group >= len(groups):
+                raise ValidationError("Invalid product option.")
+            picks[group].append(choice)
+        selection = {"revision": menu_revision, "picks": [sorted(values) for values in picks]}
+    selection, key, _, _ = checked_menu_selection(product, selection or {})
+    return selection, key
+
+
+def checked_menu_selection(product, selection):
+    """Validate persisted choices against the current shared menu; never trust client prices."""
+    if not isinstance(selection, dict) or (selection and set(selection) != {"revision", "picks"}):
+        raise ValidationError("Invalid product options.")
+    try:
+        _, extra, label = menu.validate_selection(product, selection or None)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    key = hashlib.sha256(json.dumps(selection, sort_keys=True, separators=(",", ":")).encode()).hexdigest() if selection else ""
+    return selection, key, extra, label
+
+
+def menu_price(item, extra):
+    """Honor listing visibility: a hidden base price stays hidden, even with extras."""
+    for mode in ("retail", "trade"):
+        if item[mode] is not None:
+            price = item[mode] + extra
+            if price < 0 or price > Decimal("999999999999.99"):
+                raise ValidationError("Invalid product price.")
+            item[mode] = price
+    return item
+
+
 def cart_items(actor, storefront, cart):
     """Reproject current listings and validate stored quantity/unit; no stale price disclosure."""
     lines = list(cart.lines.order_by("pk"))
@@ -100,10 +147,15 @@ def cart_items(actor, storefront, cart):
             if line.selling_unit_id == unit.pk:
                 try:
                     valid_quantity(line.quantity, unit)
+                    _, key, extra, label = checked_menu_selection(listing.variant.product, line.menu_selection)
+                    if key != line.menu_key:
+                        raise ValidationError("Product choices changed.")
+                    projected = menu_price(discovery_policy.project(listing, trade), extra)
                 except ValidationError:
                     pass
                 else:
-                    item = discovery_policy.project(listing, trade)
+                    item = projected
+                    item["menu_label"] = label
                     item["step"] = "0.001" if unit.allow_decimal else "1"
         result.append({
             "line": line, "item": item, "listing": listing,
@@ -156,6 +208,7 @@ def order_price_token(actor, storefront, cart, rows):
         values.append([row["line"].listing_id, str(row["line"].quantity), row["line"].selling_unit_id,
                        item["name"] if item else None, item["unit"] if item else None,
                        item["size"] if item else None, item["color"] if item else None,
+                       row["line"].menu_key, item["menu_label"] if item else None,
                        str(price) if price is not None else None, kind])
     payload = [actor.pk, storefront.pk, storefront.branch_id, storefront.branch.currency_symbol,
                str(cart.revision), values]
@@ -170,7 +223,8 @@ def buyer_notices(actor):
     return OrderNotice.objects.filter(order__buyer_id=actor.pk)
 
 
-def change_cart(actor, storefront_id, *, listing_id, operation, raw_quantity, revision=None, selected=None):
+def change_cart(actor, storefront_id, *, listing_id, operation, raw_quantity, revision=None, selected=None,
+                line_id=None, menu_revision=None, menu_choices=None):
     with buyer_transaction(actor, storefront_id) as (storefront, settings_row, connection):
         if operation not in {"add", "set", "remove", "increment", "decrement", "select", "select_all"}:
             raise ValidationError("Invalid cart operation.")
@@ -179,12 +233,22 @@ def change_cart(actor, storefront_id, *, listing_id, operation, raw_quantity, re
                 raise ValidationError("Choose on or off for the cart selection.")
         elif selected is not None:
             raise ValidationError("Invalid cart selection.")
+        if operation != "add" and (menu_revision is not None or menu_choices):
+            raise ValidationError("Remove and re-add an item to change its options.")
         cart = cart_rows(actor, storefront).select_for_update().first()
         if operation != "add" and (not cart or str(cart.revision) != revision):
             raise ValidationError("Your cart changed. Refresh and try again.")
+        current = None
+        if operation not in {"add", "select_all"}:
+            # Legacy clients can address a listing only when it has a single line.
+            # All new cart controls address the exact scoped cart line.
+            matches = cart.lines.filter(pk=line_id) if line_id is not None else cart.lines.filter(listing_id=listing_id)
+            candidates = list(matches[:2])
+            if len(candidates) != 1:
+                raise ValidationError("That cart line is missing or ambiguous. Refresh and try again.")
+            current = candidates[0]
         if operation == "remove":
-            if not cart.lines.filter(listing_id=listing_id).delete()[0]:
-                raise ValidationError("That item is not in your cart.")
+            current.delete()
             rotate(cart)
             return cart.lines.count()
         if operation in {"select", "select_all"}:
@@ -195,23 +259,28 @@ def change_cart(actor, storefront_id, *, listing_id, operation, raw_quantity, re
                 if selected == "1":
                     cart.lines.filter(pk__in=eligible).update(selected=True)
             else:
-                line = cart.lines.filter(listing_id=listing_id).first()
-                if line is None:
-                    raise ValidationError("That item is not in your cart.")
-                if selected == "1" and line.pk not in eligible:
+                if selected == "1" and current.pk not in eligible:
                     raise ValidationError("That item is no longer available.")
-                line.selected = selected == "1"
-                line.save(update_fields=["selected"])
+                current.selected = selected == "1"
+                current.save(update_fields=["selected"])
             rotate(cart)
             return cart.lines.count()
-        listing = get_object_or_404(discovery_policy.listings(storefront), pk=listing_id)
-        unit = listing.variant.product.unit_for_sale
-        if not cart:
-            cart = Cart.objects.create(buyer=actor, storefront=storefront, branch_id=storefront.branch_id)
-        current = cart.lines.filter(listing=listing).first()
+        listing = get_object_or_404(discovery_policy.listings(storefront), pk=current.listing_id if current else listing_id)
+        product = listing.variant.product
+        unit = product.unit_for_sale
+        if operation == "add":
+            selection, key = read_menu_selection(product, menu_revision, menu_choices or [])
+            if not cart:
+                cart = Cart.objects.create(buyer=actor, storefront=storefront, branch_id=storefront.branch_id)
+            current = cart.lines.filter(listing=listing, menu_key=key).first()
+        else:
+            selection, key, _, _ = checked_menu_selection(product, current.menu_selection)
+            if key != current.menu_key:
+                raise ValidationError("Product choices changed. Remove this item and add it again.")
+        # Reject overflows/invalid prices now as well as at request submission.
+        _, _, extra, _ = checked_menu_selection(product, selection)
+        menu_price(discovery_policy.project(listing, discovery_policy.approved_trade(actor, storefront)), extra)
         if operation in {"increment", "decrement"}:
-            if current is None:
-                raise ValidationError("That item is not in your cart.")
             delta = Decimal("1") if operation == "increment" else Decimal("-1")
             qty = valid_quantity(current.quantity + delta, unit)
         else:
@@ -227,8 +296,9 @@ def change_cart(actor, storefront_id, *, listing_id, operation, raw_quantity, re
             raise ValidationError("That item is not in your cart.")
         else:
             if cart.lines.count() >= MAX_LINES:
-                raise ValidationError("A request can contain at most 100 different products.")
-            CartLine.objects.create(cart=cart, listing=listing, quantity=qty, selling_unit_id=unit.pk)
+                raise ValidationError("A request can contain at most 100 different product configurations.")
+            CartLine.objects.create(cart=cart, listing=listing, quantity=qty, selling_unit_id=unit.pk,
+                                    menu_selection=selection, menu_key=key)
         rotate(cart)
         return cart.lines.count()
 
@@ -260,14 +330,15 @@ def submit(actor, storefront_id, data, request=None):
         for row in selected:
             line, item, listing = row["line"], row["item"], row["listing"]
             if not item:
-                raise ValidationError("A selected item is no longer available or its selling unit changed. Switch it off or remove it before submitting.")
+                raise ValidationError("A selected item is no longer available or its selling unit or options changed. Switch it off or remove it before submitting.")
             price, kind = reference_price(item, values["kind"])
             if values["kind"] == OrderRequest.Kind.ORDER and price is None:
                 raise ValidationError("Selected price-on-request products require a quotation. Switch them off for a regular order.")
             if price is not None and price < 0:
                 raise ValidationError("An item has an invalid price. Contact the seller.")
             snapshots.append(dict(variant=listing.variant, name=item["name"], size=item["size"], color=item["color"], unit=item["unit"], quantity=line.quantity,
-                                  reference_price=price, price_kind=kind))
+                                  reference_price=price, price_kind=kind, menu_selection=line.menu_selection,
+                                  menu_key=line.menu_key, menu_label=item["menu_label"]))
         if values["kind"] == OrderRequest.Kind.ORDER and not constant_time_compare(
                 values["price_token"], order_price_token(actor, storefront, cart, rows)):
             raise ValidationError("Product prices or selection changed. Review the cart and agree to the current prices.")

@@ -25,14 +25,34 @@
         <fieldset class="product-option-group" data-picker-size hidden><legend>Size</legend><div class="product-option-buttons"></div></fieldset>
         <fieldset class="product-option-group" data-picker-color hidden><legend>Color</legend><div class="product-option-buttons"></div></fieldset>
       </div>
-      <div class="product-option-group" data-picker-variant-wrap {% if variants|length == 1 and initial_option.variant_name == "Standard" and not initial_option.size and not initial_option.color %}hidden{% endif %}>
+      <div class="product-option-group" data-picker-variant-wrap {% if menu_groups %}hidden{% elif variants|length == 1 and initial_option.variant_name == "Standard" and not initial_option.size and not initial_option.color %}hidden{% endif %}>
         <label for="product-variant-choice" class="product-option-label">Variant</label>
         <select class="form-select" id="product-variant-choice" name="listing" data-picker-variant required>
           {% for item in variants %}
-          <option value="{{ item.id }}" data-size="{{ item.size }}" data-color="{{ item.color }}" data-name="{{ item.variant_name }}" data-photo="{{ item.image_url }}" data-price="{% if item.applied_price != None %}{{ item.applied_price|floatformat:'2u' }}{% endif %}" data-retail="{% if item.retail != None %}{{ item.retail|floatformat:'2u' }}{% endif %}" data-trade="{% if item.trade != None %}{{ item.trade|floatformat:'2u' }}{% endif %}" data-price-label="{{ item.price_label }}" data-unit="{{ item.unit }}" data-step="{{ item.quantity_step }}">{{ item.variant_name }}{% if item.size %} · Size: {{ item.size }}{% endif %}{% if item.color %} · Color: {{ item.color }}{% endif %} · {% if item.applied_price != None %}{{ currency }}{{ item.applied_price|floatformat:"2g" }}{% else %}Price on request{% endif %}</option>
+          <option value="{{ item.id }}" data-size="{% if not menu_groups %}{{ item.size }}{% endif %}" data-color="{% if not menu_groups %}{{ item.color }}{% endif %}" data-name="{{ item.variant_name }}" data-photo="{{ item.image_url }}" data-price="{% if item.applied_price != None %}{{ item.applied_price|floatformat:'2u' }}{% endif %}" data-retail="{% if item.retail != None %}{{ item.retail|floatformat:'2u' }}{% endif %}" data-trade="{% if item.trade != None %}{{ item.trade|floatformat:'2u' }}{% endif %}" data-price-label="{{ item.price_label }}" data-unit="{{ item.unit }}" data-step="{{ item.quantity_step }}">{{ item.variant_name }}{% if item.size %} · Size: {{ item.size }}{% endif %}{% if item.color %} · Color: {{ item.color }}{% endif %} · {% if item.applied_price != None %}{{ currency }}{{ item.applied_price|floatformat:"2g" }}{% else %}Price on request{% endif %}</option>
           {% endfor %}
         </select>
       </div>
+      {% if menu_groups %}
+      <input type="hidden" name="menu_revision" value="{{ menu_revision }}">
+      <div class="product-menu-groups" data-picker-menu>
+        {% for group in menu_groups %}
+          <fieldset class="product-option-group" data-menu-group data-mode="{{ group.mode }}">
+            <legend>{{ group.name }} <small class="text-body-secondary fw-normal ms-1">{% if group.mode == "one" %}Pick one{% else %}Optional{% endif %}</small></legend>
+            <div class="product-menu-choices">
+            {% for choice in group.choices %}
+              <label class="product-menu-choice">
+                <input class="form-check-input" type="{% if group.mode == 'one' %}radio{% else %}checkbox{% endif %}" name="menu_group_{{ forloop.parentloop.counter0 }}" value="{{ choice.token }}"{% if group.mode == "one" %} required{% endif %} data-menu-choice data-extra="{% if choice.price != None %}{{ choice.price|floatformat:'2u' }}{% endif %}">
+                <span>{{ choice.name }}</span>
+                {% if choice.price != None %}<small class="text-body-secondary ms-auto">{% if choice.price %}+{{ currency }}{{ choice.price|floatformat:"2g" }}{% else %}Included{% endif %}</small>{% endif %}
+              </label>
+            {% endfor %}
+            </div>
+          </fieldset>
+        {% endfor %}
+        <p class="small text-body-secondary" data-menu-feedback role="status">Choose all required options.</p>
+      </div>
+      {% endif %}
       {% if can_order %}
       <div class="product-quick-quantity-row">
         <div><label for="product-quantity" class="product-option-label">Quantity <span data-picker-unit>({{ initial_option.unit }})</span></label>

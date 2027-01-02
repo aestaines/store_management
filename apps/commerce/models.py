@@ -42,11 +42,13 @@ class CartLine(models.Model):
     quantity = models.DecimalField(max_digits=12, decimal_places=3)
     selling_unit_id = models.PositiveBigIntegerField()
     selected = models.BooleanField(default=True)
+    menu_selection = models.JSONField(default=dict, blank=True)
+    menu_key = models.CharField(max_length=64, blank=True, default="")
 
     class Meta:
         default_permissions = ()
         constraints = [
-            models.UniqueConstraint(fields=["cart", "listing"], name="commerce_cart_listing_unique"),
+            models.UniqueConstraint(fields=["cart", "listing", "menu_key"], name="commerce_cart_config_unique"),
             models.CheckConstraint(condition=Q(quantity__gt=0, quantity__lte=Decimal("1000000")),
                                    name="commerce_cart_quantity_valid"),
         ]
@@ -146,12 +148,15 @@ class OrderLine(models.Model):
     quantity = models.DecimalField(max_digits=12, decimal_places=3)
     reference_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     price_kind = models.CharField(max_length=8, choices=PriceKind.choices)
+    menu_selection = models.JSONField(default=dict, blank=True)
+    menu_key = models.CharField(max_length=64, blank=True, default="")
+    menu_label = models.TextField(blank=True, default="")
 
     class Meta:
         default_permissions = ()
         ordering = ["pk"]
         constraints = [
-            models.UniqueConstraint(fields=["order", "variant"], name="commerce_order_variant_unique"),
+            models.UniqueConstraint(fields=["order", "variant", "menu_key"], name="commerce_order_config_unique"),
             models.CheckConstraint(condition=Q(quantity__gt=0, quantity__lte=Decimal("1000000")),
                                    name="commerce_order_quantity_valid"),
             models.CheckConstraint(condition=(Q(price_kind="quote", reference_price__isnull=True) |

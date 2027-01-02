@@ -563,3 +563,119 @@ class CommerceTests(TestCase):
         variant.save(update_fields=["size", "color"])
         self.assertContains(self.client.get(self.url("order_detail", order.reference)), "Color: Ivory")
         self.assertEqual(line.size, "36")
+
+    def configure_drink(self):
+        product = self.listing.variant.product
+        product.name = "Americano"
+        product.made_to_order = product.featured = True
+        product.menu_groups = [
+            {"name": "Size", "mode": "one", "choices": [
+                {"name": "Small", "price": "0.00"}, {"name": "Medium", "price": "30.00"}, {"name": "Large", "price": "60.00"}]},
+            {"name": "Sugar", "mode": "one", "choices": [
+                {"name": "50%", "price": "0.00"}, {"name": "100%", "price": "0.00"}]},
+            {"name": "Extras", "mode": "many", "choices": [{"name": "Espresso shot", "price": "25.00"}]},
+        ]
+        product.save()
+        self.listing.variant.name = "Small"
+        self.listing.variant.size = "Small"
+        self.listing.variant.selling_price = Decimal("150")
+        self.listing.variant.save()
+        from apps.catalog.menu import revision
+        return product, revision(product.menu_groups)
+
+    def test_online_menu_choices_group_cart_and_snapshot_options(self):
+        product, version = self.configure_drink()
+        duplicate = ProductVariant.objects.create(product=product, name="Large", sku="COFFEE-L",
+                                                  selling_price=Decimal("210"))
+        listing = CustomerCatalogListing.objects.create(storefront=self.shop, variant=duplicate, published=True, price_mode="retail")
+        self.buyer_login()
+        catalog = self.client.get(self.url("catalog", self.shop.pk))
+        self.assertContains(catalog, "Customizable")
+        page = self.client.get(self.url("catalog_product", self.shop.pk, product.pk))
+        self.assertContains(page, "Espresso shot")
+        self.assertContains(page, 'data-extra="25.00"')
+        self.assertContains(page, 'name="menu_group_0"')
+        self.assertEqual([v["id"] for v in page.context["variants"]], [self.listing.pk])
+        self.assertEqual(self.add(listing, menu_revision=version, menu_choice=["0:0", "1:0"]).status_code, 404)
+        self.assertEqual(self.add().status_code, 400)
+        for choices in (["0:0"], ["0:0", "0:1", "1:0"], ["0:0", "1:0", "2:0", "2:0"], ["0:9", "1:0"]):
+            self.assertEqual(self.add(menu_revision=version, menu_choice=choices).status_code, 400)
+        self.assertEqual(self.add(menu_revision="stale", menu_choice=["0:0", "1:0"]).status_code, 400)
+        self.assertFalse(CartLine.objects.exists())
+        # Native form input groups; each configuration retains its own line and price.
+        small = {"menu_revision": version, "menu_group_0": "0:0", "menu_group_1": "1:0"}
+        large = {"menu_revision": version, "menu_group_0": "0:2", "menu_group_1": "1:1", "menu_group_2": "2:0"}
+        self.assertEqual(self.add(qty="1", **small).status_code, 200)
+        self.assertEqual(self.add(qty="2", **large).status_code, 200)
+        self.assertEqual(self.add(qty="1", **small).status_code, 200)
+        small_line, large_line = CartLine.objects.order_by("pk")
+        self.assertEqual((small_line.quantity, large_line.quantity), (Decimal("2"), Decimal("2")))
+        self.assertNotEqual(small_line.menu_key, large_line.menu_key)
+        self.assertEqual(self.cart_mutation("increment").status_code, 400)  # ambiguous legacy listing
+        cart = Cart.objects.get()
+        result = self.client.post(self.url("cart_change", self.shop.pk), {
+            "line": large_line.pk, "operation": "increment", "revision": str(cart.revision)},
+            HTTP_ACCEPT="application/json", HTTP_X_CART_VIEW="1")
+        self.assertEqual(result.status_code, 200)
+        self.assertIn("Size: Large", result.json()["items_html"])
+        self.assertIn("Espresso shot", result.json()["items_html"])
+        page = self.client.get(self.url("cart", self.shop.pk))
+        self.assertEqual(page.context["selection"]["summaries"][1]["known_total"], Decimal("1005"))
+        self.assertEqual(self.submit(kind="order").status_code, 302)
+        order = OrderRequest.objects.get()
+        self.assertEqual(order.lines.count(), 2)
+        self.assertEqual(order.product_subtotal, Decimal("1005"))
+        line = order.lines.get(menu_key=large_line.menu_key)
+        self.assertEqual(line.reference_price, Decimal("235"))
+        self.assertIn("Size: Large · Sugar: 100% · Extras: Espresso shot", line.menu_label)
+        self.assertEqual(line.size, "")
+        product.menu_groups[0]["choices"][2]["name"] = "Extra Large"
+        product.save(update_fields=["menu_groups"])
+        detail = self.client.get(self.url("order_detail", order.reference))
+        self.assertContains(detail, "Size: Large")
+        self.assertNotContains(detail, "Extra Large")
+        self.assertFalse(Sale.objects.exists())
+        self.assertFalse(StockMovement.objects.exists())
+
+    def test_menu_price_visibility_and_stale_selections(self):
+        product, version = self.configure_drink()
+        self.listing.price_mode = "quote"
+        self.listing.save(update_fields=["price_mode"])
+        self.buyer_login()
+        detail = self.client.get(self.url("catalog_product", self.shop.pk, product.pk))
+        self.assertContains(detail, "Espresso shot")
+        self.assertNotContains(detail, 'data-extra="25.00"')
+        self.assertNotContains(detail, 'data-price="150.00"')
+        self.assertEqual(self.add(menu_revision=version, menu_choice=["0:2", "1:1", "2:0"]).status_code, 200)
+        page = self.client.get(self.url("cart", self.shop.pk))
+        self.assertTrue(page.context["selection"]["order_blocked"])
+        self.assertFalse(page.context["selection"]["rfq_blocked"])
+        product.menu_groups[2]["choices"][0]["price"] = "35.00"
+        product.save(update_fields=["menu_groups"])
+        page = self.client.get(self.url("cart", self.shop.pk))
+        self.assertContains(page, "Unavailable item")
+        self.assertTrue(page.context["selection"]["rfq_blocked"])
+        self.submit()
+        self.assertFalse(OrderRequest.objects.exists())
+        self.assertEqual(self.cart_mutation("remove").status_code, 200)
+        from apps.catalog.menu import revision
+        self.assertEqual(self.add(menu_revision=revision(product.menu_groups), menu_choice=["0:2", "1:1", "2:0"]).status_code, 200)
+        self.submit()
+        line = OrderRequest.objects.get().lines.get()
+        self.assertIsNone(line.reference_price)
+        self.assertIn("Espresso shot", line.menu_label)
+
+    def test_wholesale_menu_and_listing_scope(self):
+        product, version = self.configure_drink()
+        CustomerCreditPolicy.objects.create(customer=self.customer, classification="reseller",
+                                           currency_symbol=self.branch.currency_symbol, updated_by=self.owner)
+        self.buyer_login()
+        self.assertEqual(self.add(qty="1", menu_revision=version, menu_choice=["0:1", "1:0", "2:0"]).status_code, 200)
+        page = self.client.get(self.url("cart", self.shop.pk))
+        self.assertEqual(page.context["selection"]["summaries"][1]["known_total"], Decimal("95"))
+        line = CartLine.objects.get()
+        self.client.force_login(self.stranger)
+        response = self.client.post(self.url("cart_change", self.shop.pk), {
+            "line": line.pk, "operation": "remove", "revision": str(line.cart.revision)}, HTTP_ACCEPT="application/json")
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(CartLine.objects.filter(pk=line.pk).exists())

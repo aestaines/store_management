@@ -55,6 +55,15 @@
     const unit = form.querySelector('[data-picker-unit]');
     const button = form.querySelector('button[type=submit]');
     const feedback = form.querySelector('[data-cart-status]');
+    const menuPanel = form.querySelector('[data-picker-menu]');
+    const menuGroups = Array.from(form.querySelectorAll('[data-menu-group]'));
+    const menuChoices = Array.from(form.querySelectorAll('[data-menu-choice]'));
+    const menuFeedback = form.querySelector('[data-menu-feedback]');
+    function menuState() {
+      const complete = menuGroups.every(group => group.dataset.mode !== 'one' || !!group.querySelector('input:checked'));
+      const extra = menuChoices.filter(input => input.checked).reduce((sum, input) => sum + (cents(input.dataset.extra) ?? 0n), 0n);
+      return {complete, extra};
+    }
     const currency = root.dataset.currency;
     const getValues = key => Array.from(new Set(variants.map(v => v.dataset[key])));
     const sizeValues = getValues('size'), colorValues = getValues('color');
@@ -98,24 +107,30 @@
       }
     }
     function refreshQuantity() {
+      const data = select.selectedOptions[0].dataset;
+      const config = menuState();
+      const base = cents(data.price), regular = cents(data.retail);
+      const price = base === null ? null : base + config.extra;
+      priceText.textContent = price === null ? 'Price on request' : money(currency, price);
+      priceLabel.textContent = (price === null ? '' : (config.complete ? data.priceLabel : 'Base price + selected options') + ' · ') + 'Per ' + data.unit;
+      retail.hidden = !data.trade || regular === null;
+      retail.textContent = retail.hidden ? '' : 'Retail ' + money(currency, regular + config.extra);
+      if (menuFeedback) {
+        menuFeedback.hidden = config.complete;
+        menuFeedback.textContent = 'Choose all required options.';
+      }
       if (!quantity) return;
       const value = scaled(quantity.value);
-      const step = select.selectedOptions[0].dataset.step === '1' ? 1000 : 1;
+      const step = data.step === '1' ? 1000 : 1;
       const valid = value !== null && value >= step && value % step === 0;
-      const price = cents(select.selectedOptions[0].dataset.price);
-      total.textContent = !valid ? '—' : price === null ? 'To be quoted' : money(currency, subtotal(price, value));
+      total.textContent = !valid || !config.complete ? '—' : price === null ? 'To be quoted' : money(currency, subtotal(price, value));
       minus.disabled = pending || !valid || value - 1000 < step;
       plus.disabled = pending || !valid || value + 1000 > MAX;
-      button.disabled = pending || uncertain || !valid;
+      button.disabled = pending || uncertain || !valid || !config.complete;
     }
     function refresh() {
       const selected = select.selectedOptions[0];
       const data = selected.dataset;
-      const price = cents(data.price), regular = cents(data.retail);
-      priceText.textContent = price === null ? 'Price on request' : money(currency, price);
-      priceLabel.textContent = (price === null ? '' : data.priceLabel + ' · ') + 'Per ' + data.unit;
-      retail.hidden = !data.trade || regular === null;
-      retail.textContent = retail.hidden ? '' : 'Retail ' + money(currency, regular);
       const image = data.photo;
       photo.hidden = !image;
       photo.parentElement.classList.toggle('has-photo', !!image);
@@ -138,7 +153,7 @@
         option.disabled = option.hidden;
       }
       if (!matching.includes(select.selectedOptions[0])) select.value = matching[0].value;
-      wrap.hidden = matching.length <= 1 && (hasSize || hasColor || variants.length === 1 && variants[0].dataset.name.toLowerCase() === 'standard');
+      wrap.hidden = !!menuPanel || matching.length <= 1 && (hasSize || hasColor || variants.length === 1 && variants[0].dataset.name.toLowerCase() === 'standard');
       refresh();
     }
     root.addEventListener('click', event => {
@@ -159,6 +174,10 @@
       if (feedback && !uncertain) feedback.textContent = '';
       filter();
     });
+    menuChoices.forEach(input => input.addEventListener('change', () => {
+      if (feedback && !uncertain) feedback.textContent = '';
+      refreshQuantity();
+    }));
     photo.addEventListener('error', () => { photo.hidden = true; photo.parentElement.classList.remove('has-photo'); });
     if (quantity) {
       quantity.addEventListener('input', refreshQuantity);
@@ -181,6 +200,7 @@
         pending = true;
         root.dataset.pending = '1';
         select.disabled = quantity.disabled = true;
+        menuChoices.forEach(input => input.disabled = true);
         refreshQuantity(); syncChips();
         feedback.textContent = 'Adding to cart…';
         try {
@@ -204,6 +224,7 @@
           pending = false;
           delete root.dataset.pending;
           select.disabled = quantity.disabled = false;
+          menuChoices.forEach(input => input.disabled = false);
           syncChips(); refreshQuantity();
         }
       });

@@ -168,3 +168,11 @@
 .product-video-details[open] .product-video-chevron { transform:rotate(180deg); }
 .product-video-details video { display:block; width:100%; aspect-ratio:16/10; max-height:420px; background:#111; object-fit:contain; }
 .product-video-details [data-video-error] { padding:.65rem .85rem; }
+
+/* Shared made-to-order choice groups, visually distinct from inventory variant chips. */
+.product-menu-choices { display:grid; gap:.35rem; }
+.product-menu-choice { display:flex; align-items:center; gap:.55rem; min-height:42px; padding:.5rem .65rem; border:1px solid var(--catalog-line); border-radius:9px; background:var(--catalog-surface); color:var(--catalog-ink); cursor:pointer; overflow-wrap:anywhere; }
+.product-menu-choice:has(input:checked) { border-color:var(--catalog-brand); background:var(--buyer-tint,var(--bs-tertiary-bg)); }
+.product-menu-choice .form-check-input { flex-shrink:0; margin:0; }
+.product-menu-choice small { flex-shrink:0; }
+.product-menu-choice:has(input:disabled) { opacity:.6; cursor:default; }

@@ -1841,7 +1841,11 @@ class StorePosTests(TestCase):
             {"name": "Extras", "mode": "many", "choices": [{"name": "Shot", "price": "2.50"}]},
         ]
         product.save()
+        from apps.catalog.models import ProductVariant
+        duplicate = ProductVariant.objects.create(product=product, name="Large", sku="DUPLICATE-LARGE", selling_price=10)
         menu = self.client.get(reverse("sales:api_search"), {"menu": "1"}).json()
+        self.assertEqual([row["id"] for row in menu["results"]], [self.variant.pk])
+        self.assertFalse(duplicate.is_default)
         revision = menu["results"][0]["menu_revision"]
         line = self.data["items"][0]
         for picks in ([[], []], [[0, 1], []], [[0], [0, 0]], [[-1], []]):

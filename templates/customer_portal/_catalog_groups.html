@@ -10,17 +10,17 @@
           <div class="catalog-placeholder" aria-hidden="true"><i class="fa-solid fa-box-open"></i><span>No photo</span></div>
           {% if item.image_url %}<img src="{{ item.image_url }}" alt="" loading="lazy" decoding="async" width="640" height="480">{% endif %}
           {% if item.has_video %}<span class="catalog-video-badge"><i class="fa-solid fa-circle-play" aria-hidden="true"></i> Video</span>{% endif %}
-          {% if item.option_count > 1 %}<span class="catalog-option-badge">{{ item.option_count }} options</span>{% endif %}
+          {% if item.has_menu_options %}<span class="catalog-option-badge">Customizable</span>{% elif item.option_count > 1 %}<span class="catalog-option-badge">{{ item.option_count }} options</span>{% endif %}
         </div>
         <div class="catalog-product-body">
           <h4>{{ item.name }}</h4>
-          <p class="catalog-unit">{% if item.single_option.size %}{{ item.single_option.size }} · {% endif %}{% if item.single_option.color %}{{ item.single_option.color }} · {% endif %}Per {{ item.unit }}</p>
+          <p class="catalog-unit">{% if item.single_option.size and not item.has_menu_options %}{{ item.single_option.size }} · {% endif %}{% if item.single_option.color and not item.has_menu_options %}{{ item.single_option.color }} · {% endif %}Per {{ item.unit }}</p>
           <div class="catalog-prices">
             {% if item.retail != None %}<div class="catalog-price"><span>Retail</span><strong>{% if item.retail_varies %}<small>From </small>{% endif %}{{ currency }}{{ item.retail|floatformat:"2g" }}</strong></div>{% endif %}
             {% if item.trade != None %}<div class="catalog-price catalog-trade"><span>Wholesale</span><strong>{% if item.trade_varies %}<small>From </small>{% endif %}{{ currency }}{{ item.trade|floatformat:"2g" }}</strong></div>{% endif %}
             {% if item.retail == None and item.trade == None %}<span class="catalog-quote"><i class="fa-regular fa-message" aria-hidden="true"></i> Price on request</span>{% elif item.some_unpriced %}<small class="text-body-secondary">Some options on request</small>{% endif %}
           </div>
-          <span class="catalog-open-action {% if can_order %}catalog-open-primary{% endif %}"><span>{% if item.option_count > 1 %}Choose options{% elif can_order %}Add to cart{% else %}View product{% endif %}</span><i class="fa-solid {% if can_order %}fa-cart-plus{% else %}fa-chevron-right{% endif %}" aria-hidden="true"></i></span>
+          <span class="catalog-open-action {% if can_order %}catalog-open-primary{% endif %}"><span>{% if item.has_menu_options or item.option_count > 1 %}Choose options{% elif can_order %}Add to cart{% else %}View product{% endif %}</span><i class="fa-solid {% if can_order %}fa-cart-plus{% else %}fa-chevron-right{% endif %}" aria-hidden="true"></i></span>
         </div>
       </a>
     </article>

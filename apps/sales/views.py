@@ -24,7 +24,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from apps.catalog.models import ProductVariant
-from apps.catalog.menu import revision as menu_revision
+from apps.catalog.menu import configurable_variants, revision as menu_revision
 from apps.catalog.business_scope import business_variants
 from apps.catalog.services import ConversionError, conversion_factor, find_variant_by_code, search_variants
 from apps.core.crud import render_list
@@ -375,6 +375,7 @@ def api_search(request):
             Q(product__made_to_order=True) | Q(stock_levels__warehouse=warehouse),
             is_active=True, product__is_active=True, product__featured=True,
         ).distinct()
+        menu = configurable_variants(menu)
         categories = list(menu.order_by("product__category__name", "product__category_id").values_list(
             "product__category_id", "product__category__name").annotate(items=Count("pk", distinct=True)))
         requested = {value for field in request.GET.getlist("category") for value in field.split(",") if value}

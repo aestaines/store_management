@@ -364,7 +364,8 @@ def screen(request):
     if request.method == "GET":
         KioskDevice.objects.filter(pk=device.pk).update(seen=now)
         menu = []
-        for v in featured(warehouse).select_related("product__category").order_by("product__name", "pk"):
+        from apps.catalog.menu import configurable_variants
+        for v in configurable_variants(featured(warehouse)).select_related("product__category").order_by("product__name", "pk"):
             photo = v.image or v.product.image
             menu.append(dict(id=v.pk, name=v.display_name, price=str(v.selling_price),
                              category=v.product.category.name, image=photo.url if photo else "",

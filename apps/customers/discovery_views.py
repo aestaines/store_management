@@ -207,18 +207,19 @@ def catalog(request, pk):
         options = grouped[product_id]
         if not options:  # Publication may change while a catalog is loading.
             continue
-        retail = [item["retail"] for item in options if item["retail"] is not None]
-        wholesale = [item["trade"] for item in options if item["trade"] is not None]
+        retail = [item["retail"] + item["minimum_menu_extra"] for item in options if item["retail"] is not None]
+        wholesale = [item["trade"] + item["minimum_menu_extra"] for item in options if item["trade"] is not None]
         cover = next((item["image_url"] for item in options if item["image_url"]), "")
         products.append({
             "id": product_id, "name": parent["variant__product__name"],
             "category_id": parent["variant__product__category_id"],
             "category": parent["variant__product__category__name"],
             "unit": options[0]["unit"], "image_url": cover, "has_video": options[0]["has_video"],
-            "option_count": len(options),
+            "option_count": len(options), "has_menu_options": options[0]["has_menu_options"],
             "single_option": options[0] if len(options) == 1 else None,
             "retail": min(retail) if retail else None, "trade": min(wholesale) if wholesale else None,
-            "retail_varies": len(set(retail)) > 1, "trade_varies": len(set(wholesale)) > 1,
+            "retail_varies": len(set(retail)) > 1 or options[0]["has_menu_options"],
+            "trade_varies": len(set(wholesale)) > 1 or options[0]["has_menu_options"],
             "some_unpriced": any(item["retail"] is None and item["trade"] is None for item in options),
             "url": reverse("customer_portal:catalog_product", args=[row.pk, product_id]),
         })
@@ -281,7 +282,20 @@ def catalog_product(request, pk, product_id):
         price, kind = commerce_services.reference_price(option, "order")
         option.update(applied_price=price, price_label=kind.label, quantity_step="0.001" if product.unit_for_sale.allow_decimal else "1")
         options.append(option)
+    menu_groups = []
+    menu_version = ""
+    if product.made_to_order and product.menu_groups:
+        from apps.catalog.menu import revision
+        from decimal import Decimal
+        menu_version = revision(product.menu_groups)
+        show_prices = options[0]["applied_price"] is not None
+        menu_groups = [{"name": group["name"], "mode": group["mode"],
+                        "choices": [{"name": choice["name"], "token": f"{g}:{i}",
+                                     "price": Decimal(choice["price"]) if show_prices else None}
+                                    for i, choice in enumerate(group["choices"])]}
+                       for g, group in enumerate(product.menu_groups)]
     context = {
+        "menu_groups": menu_groups, "menu_revision": menu_version,
         "storefront": row, "product_name": product.name, "product_category": product.category.name,
         "variants": options, "initial_option": options[0], "currency": row.branch.currency_symbol,
         "video_url": reverse("customer_portal:catalog_product", args=[row.pk, product.pk]) + "?video=1"
@@ -371,6 +385,7 @@ def product_publication(request, scope, product, variants):
                   if variant.pk in listings else ""}
              for variant in variants]
     return {"storefront": row, "version": version(scope, row), "items": items,
+            "configured_menu": bool(product.made_to_order and product.menu_groups),
             "published_count": sum(item["eligible"] and item["listed"] for item in items),
             "visible": policy.eligible(row), "modes": CustomerCatalogListing.PriceMode.choices}
 

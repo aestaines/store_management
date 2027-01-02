@@ -83,33 +83,11 @@ def _lock_customer(store, customer):
 
 
 def menu_selection(product, selection):
-    from apps.catalog.menu import revision
-    groups = product.menu_groups
-    if not groups and selection is None:
-        return (), Decimal("0"), ""
-    if (not groups or not product.made_to_order or not isinstance(selection, dict)
-            or selection.get("revision") != revision(groups)):
-        raise SaleError(f"Remove and re-add {product.name} to review current choices.")
-    picks = selection.get("picks")
-    note = selection.get("note", "")
-    if (not isinstance(picks, list) or len(picks) != len(groups)
-            or not isinstance(note, str) or len(note) > 120 or not note.isprintable()):
-        raise SaleError("Invalid product choices or instructions.")
-    extra = Decimal("0")
-    labels = []
-    for group, indexes in zip(groups, picks):
-        choices = group["choices"]
-        if (not isinstance(indexes, list) or len(indexes) > len(choices)
-                or any(type(i) is not int or not 0 <= i < len(choices) for i in indexes)
-                or sorted(set(indexes)) != indexes
-                or (group["mode"] == "one" and len(indexes) != 1)):
-            raise SaleError(f"Review your choices for {group['name']}.")
-        if indexes:
-            labels.append(group["name"] + ": " + ", ".join(choices[i]["name"] for i in indexes))
-            extra += sum(Decimal(choices[i]["price"]) for i in indexes)
-    if note.strip():
-        labels.append("Note: " + note.strip())
-    return (tuple(map(tuple, picks)), note.strip()), extra, " · ".join(labels)
+    from apps.catalog.menu import validate_selection
+    try:
+        return validate_selection(product, selection)
+    except ValueError as exc:
+        raise SaleError(str(exc)) from exc
 
 
 def merge_lines(lines):

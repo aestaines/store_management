@@ -388,3 +388,33 @@ viewer can preview the existing clip. Create a product before attaching media.
   and branch visibility checks apply to both each tab and its content. Variant,
   barcode, POS settings, conversion, video and publication actions return to the
   relevant tab; the existing recipe, video and publication deep links still work.
+
+### Shared made-to-order product options (POS and online ordering)
+
+- For café/restaurant products, enable Made to order in Product details →
+  POS & fulfillment and configure the same menu option groups used by POS (Pick
+  one for Size, Sugar, etc.; Optional for extras). The default SKU's retail/
+  approved wholesale price is the base; every selected option's nonnegative
+  surcharge applies per selling unit. Set the base SKU's price and option
+  surcharges intentionally (e.g. 150 + 60 = 210); existing SKU prices do not
+  override menu charges.
+- When menu choices are configured, the featured POS/kiosk menu and buyer
+  storefront show only the active default variant. Publish that variant
+  explicitly in Storefront. Previously published alternate SKUs are not offered
+  to online buyers; existing historical records, stock, barcodes and variants
+  are not deleted, repriced or archived. Explicit POS SKU lookup and existing
+  parked kiosk orders remain supported. Ordinary stock variants and products
+  without configured choices continue to use individual SKUs.
+- The online product picker enforces required groups and optional add-ons.
+  Orders with the same SKU but different choices are separate cart lines;
+  identical configurations merge. The server validates the menu revision and
+  picks, calculates surcharges from product configuration, honors published
+  price visibility (including quotations and approved trade prices), and stores
+  choice labels and reviewed prices in the immutable request. Stale or now
+  unavailable cart configurations must be removed and re-added. No sale,
+  ingredient deduction, inventory reservation or kitchen ticket is created by
+  an online request.
+- Apply commerce migration `0005_menu_options` before using the new cart.
+  Existing ordinary cart/request lines receive empty configuration fields;
+  historical prices are unchanged. After configured lines are created, reversing
+  the migration requires resolving duplicate SKU configurations first.

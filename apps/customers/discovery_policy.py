@@ -1,10 +1,13 @@
 """Separate buyer-facing projections, never return raw ERP catalog data."""
+from decimal import Decimal
+
 from django.conf import settings
 from django.db.models import F, Q
 from django.urls import reverse
 
 from apps.catalog.business_scope import business_variants
 from apps.catalog.models import ProductVariant
+from apps.catalog.menu import configurable_variants
 from apps.catalog.secure_products import products_visible, _synchronized, LIST
 from apps.core.action_registry import CATALOG, CUSTOMERS
 from apps.core.entitlements import module_status, subscription_snapshot
@@ -58,10 +61,10 @@ def requests_open(row):
 
 
 def variants(business_id):
-    return business_variants(ProductVariant.objects.filter(
+    return configurable_variants(business_variants(ProductVariant.objects.filter(
         is_active=True, product__is_active=True, product__category__is_active=True,
         product__base_unit__is_active=True,
-    ), business_id).filter(
+    ), business_id)).filter(
         Q(product__selling_unit__isnull=True) | Q(product__selling_unit__is_active=True)
     ).select_related("product__base_unit", "product__selling_unit")
 
@@ -84,17 +87,23 @@ def approved_trade(actor, row):
 def project(listing, trade):
     variant = listing.variant
     mode = listing.price_mode
+    groups = variant.product.menu_groups if variant.product.made_to_order else []
+    # Lowest permitted configuration for the catalog card; quick view starts at base price.
+    minimum_extra = sum((min(Decimal(choice["price"]) for choice in group["choices"])
+                         for group in groups if group["mode"] == "one"), Decimal("0"))
     return {
         "id": listing.pk,
         "name": variant.display_name,
         "variant_name": variant.name,
-        "size": variant.size,
-        "color": variant.color,
+        "size": "" if groups else variant.size,
+        "color": "" if groups else variant.color,
         "category_id": variant.product.category_id,
         "category": variant.product.category.name,
         "image_url": reverse("customer_portal:catalog_image", args=[listing.storefront_id, listing.pk])
             if variant.image or variant.product.image else "",
         "has_video": bool(variant.product.marketing_video_key),
+        "has_menu_options": bool(groups),
+        "minimum_menu_extra": minimum_extra,
         "unit": variant.product.unit_for_sale.abbreviation,
         "retail": variant.selling_price if mode in {"retail", "both"} else None,
         "trade": variant.wholesale_price if trade and mode in {"trade", "both"} and variant.wholesale_price > 0 else None,

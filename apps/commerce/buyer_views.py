@@ -1,4 +1,5 @@
 """Customer-only cart and request history."""
+import re
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
@@ -47,23 +48,47 @@ def cart(request, pk):
 @require_POST
 def cart_change(request, pk):
     policy.buyer(request.user)
-    fields(request, ("listing", "operation", "quantity", "revision", "selected"))
-    operation = request.POST.get("operation")
-    raw = request.POST.get("listing", "")
-    listing_id = None
-    if operation == "select_all":
-        if "listing" in request.POST:
+    group_fields = {key for key in request.POST if re.fullmatch(r"menu_group_[0-9]{1,2}", key)}
+    fields(request, ("listing", "line", "operation", "quantity", "revision", "selected", "menu_revision", "menu_choice", *group_fields),
+           repeated={"menu_choice", *group_fields})
+    menu_choices = request.POST.getlist("menu_choice")
+    if group_fields:
+        if "menu_choice" in request.POST or len(group_fields) > 60:
             raise Http404
-    else:
+        for field in group_fields:
+            group = field.removeprefix("menu_group_")
+            values = request.POST.getlist(field)
+            if any(not value.startswith(group + ":") for value in values):
+                raise Http404
+            menu_choices.extend(values)
+    operation = request.POST.get("operation")
+    def identifier(key):
+        raw = request.POST.get(key, "")
         if not raw.isascii() or not raw.isdecimal() or len(raw) > 19 or not valid_scope_id(int(raw)):
             raise Http404
-        listing_id = int(raw)
+        return int(raw)
+    listing_id = line_id = None
+    if operation == "select_all":
+        if "listing" in request.POST or "line" in request.POST:
+            raise Http404
+    elif operation == "add":
+        if "line" in request.POST:
+            raise Http404
+        listing_id = identifier("listing")
+    elif "line" in request.POST:
+        if "listing" in request.POST:
+            raise Http404
+        line_id = identifier("line")
+    else:
+        listing_id = identifier("listing")
     is_json = request.headers.get("Accept") == "application/json"
     try:
         count = services.change_cart(request.user, pk, listing_id=listing_id,
                                      operation=operation,
                                      raw_quantity=request.POST.get("quantity"),
-                                     revision=request.POST.get("revision"), selected=request.POST.get("selected"))
+                                     revision=request.POST.get("revision"), selected=request.POST.get("selected"),
+                                     line_id=line_id, menu_revision=request.POST.get("menu_revision"),
+                                     menu_choices=menu_choices)
     except ValidationError as exc:
         error = " ".join(exc.messages)
         if is_json:

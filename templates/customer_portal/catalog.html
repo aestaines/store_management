@@ -2,7 +2,7 @@
 {% load static humanize %}
 {% block title %}{{ storefront.display_name }} catalog{% endblock %}
 {% block main_class %}catalog-shell container-xxl py-3 py-md-4{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/customer-catalog.css' %}?v=3">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/customer-catalog.css' %}?v=4">{% endblock %}
 {% block content %}
 <a class="catalog-back" href="{% url 'customer_portal:discover' %}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Discover businesses</a>
 <section class="catalog-storefront" aria-labelledby="catalog-storefront-name">
@@ -74,4 +74,4 @@
 </div>
 <dialog class="product-dialog" id="product-dialog" aria-label="Product details"><div class="product-dialog-bar"><button class="product-dialog-close" type="button" aria-label="Close product details"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div><div class="product-dialog-content" id="product-dialog-content"></div></dialog>
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/customer-product.js' %}?v=1" defer></script><script src="{% static 'js/customer-catalog.js' %}?v=3" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/customer-product.js' %}?v=2" defer></script><script src="{% static 'js/customer-catalog.js' %}?v=3" defer></script>{% endblock %}

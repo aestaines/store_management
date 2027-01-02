@@ -21,6 +21,7 @@
     <div class="cart-item-info">
       {% if row.item %}
         <h2>{{ row.item.name }}</h2><p class="cart-item-unit">{% if row.item.size %}Size: {{ row.item.size }} · {% endif %}{% if row.item.color %}Color: {{ row.item.color }} · {% endif %}Per {{ row.item.unit }}</p>
+        {% if row.item.menu_label %}<p class="cart-item-unit">{{ row.item.menu_label }}</p>{% endif %}
         {% for price in row.prices %}
         <div class="cart-item-price" data-cart-kind="{{ price.kind }}" {% if price.kind != initial_kind %}hidden{% endif %}>
           {% if price.invalid %}<span class="text-danger">Price unavailable</span>
@@ -29,33 +30,33 @@
         </div>
         {% endfor %}
       {% else %}
-        <h2>Unavailable item</h2><p class="cart-item-unit text-danger">Switch off or remove to continue.</p>
+        <h2>Unavailable item</h2><p class="cart-item-unit text-danger">Product or options changed. Switch off or remove to continue.</p>
       {% endif %}
     </div>
     <div class="cart-item-actions">
       <form method="post" action="{% url 'customer_portal:cart_change' storefront.pk %}" data-cart-mutation>
-        {% csrf_token %}<input type="hidden" name="listing" value="{{ row.line.listing_id }}"><input type="hidden" name="revision" value="{{ basket.revision }}"><input type="hidden" name="operation" value="select"><input type="hidden" name="selected" value="{% if row.line.selected %}0{% else %}1{% endif %}">
-        <button type="submit" class="cart-switch-control" role="switch" aria-checked="{% if row.line.selected %}true{% else %}false{% endif %}" aria-label="Include {{ row.item.name|default:'unavailable item' }} in request" data-cart-focus="select-{{ row.line.listing_id }}" {% if not row.item and not row.line.selected %}disabled{% endif %}>
+        {% csrf_token %}<input type="hidden" name="line" value="{{ row.line.pk }}"><input type="hidden" name="revision" value="{{ basket.revision }}"><input type="hidden" name="operation" value="select"><input type="hidden" name="selected" value="{% if row.line.selected %}0{% else %}1{% endif %}">
+        <button type="submit" class="cart-switch-control" role="switch" aria-checked="{% if row.line.selected %}true{% else %}false{% endif %}" aria-label="Include {{ row.item.name|default:'unavailable item' }} in request" data-cart-focus="select-{{ row.line.pk }}" {% if not row.item and not row.line.selected %}disabled{% endif %}>
           <span class="cart-switch" aria-hidden="true"></span><span>{% if row.line.selected %}On{% else %}Off{% endif %}</span>
         </button>
       </form>
       <form method="post" action="{% url 'customer_portal:cart_change' storefront.pk %}" data-cart-mutation>
-        {% csrf_token %}<input type="hidden" name="listing" value="{{ row.line.listing_id }}"><input type="hidden" name="revision" value="{{ basket.revision }}"><input type="hidden" name="operation" value="remove">
-        <button class="cart-remove" type="submit" title="Remove item" aria-label="Remove {{ row.item.name|default:'unavailable item' }}" data-cart-focus="remove-{{ row.line.listing_id }}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i><span>Remove</span></button>
+        {% csrf_token %}<input type="hidden" name="line" value="{{ row.line.pk }}"><input type="hidden" name="revision" value="{{ basket.revision }}"><input type="hidden" name="operation" value="remove">
+        <button class="cart-remove" type="submit" title="Remove item" aria-label="Remove {{ row.item.name|default:'unavailable item' }}" data-cart-focus="remove-{{ row.line.pk }}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i><span>Remove</span></button>
       </form>
     </div>
   </div>
   {% if row.item %}
   <div class="cart-item-footer">
     <form class="cart-quantity-form" method="post" action="{% url 'customer_portal:cart_change' storefront.pk %}" data-cart-mutation data-cart-quantity>
-      {% csrf_token %}<input type="hidden" name="listing" value="{{ row.line.listing_id }}"><input type="hidden" name="revision" value="{{ basket.revision }}">
-      <label class="cart-field-label" for="quantity-{{ row.line.listing_id }}">Quantity</label>
+      {% csrf_token %}<input type="hidden" name="line" value="{{ row.line.pk }}"><input type="hidden" name="revision" value="{{ basket.revision }}">
+      <label class="cart-field-label" for="quantity-{{ row.line.pk }}">Quantity</label>
       <div class="cart-quantity-controls">
-        <button type="submit" class="cart-quantity-update btn btn-outline-secondary btn-sm" name="operation" value="set" data-cart-focus="set-{{ row.line.listing_id }}">Update</button>
+        <button type="submit" class="cart-quantity-update btn btn-outline-secondary btn-sm" name="operation" value="set" data-cart-focus="set-{{ row.line.pk }}">Update</button>
         <div class="cart-stepper">
-          <button class="cart-stepper-btn" name="operation" value="decrement" type="submit" formnovalidate title="Decrease by one unit" aria-label="Decrease {{ row.item.name }} quantity by one" data-cart-focus="minus-{{ row.line.listing_id }}" {% if not row.can_decrease %}disabled{% endif %}><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
-          <input class="form-control" id="quantity-{{ row.line.listing_id }}" aria-label="Quantity of {{ row.item.name }}" type="number" name="quantity" min="{{ row.item.step }}" max="1000000" step="{{ row.item.step }}" value="{{ row.line.quantity|floatformat:'-3u' }}" required>
-          <button class="cart-stepper-btn" name="operation" value="increment" type="submit" formnovalidate title="Increase by one unit" aria-label="Increase {{ row.item.name }} quantity by one" data-cart-focus="plus-{{ row.line.listing_id }}" {% if not row.can_increase %}disabled{% endif %}><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
+          <button class="cart-stepper-btn" name="operation" value="decrement" type="submit" formnovalidate title="Decrease by one unit" aria-label="Decrease {{ row.item.name }} quantity by one" data-cart-focus="minus-{{ row.line.pk }}" {% if not row.can_decrease %}disabled{% endif %}><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
+          <input class="form-control" id="quantity-{{ row.line.pk }}" aria-label="Quantity of {{ row.item.name }}" type="number" name="quantity" min="{{ row.item.step }}" max="1000000" step="{{ row.item.step }}" value="{{ row.line.quantity|floatformat:'-3u' }}" required>
+          <button class="cart-stepper-btn" name="operation" value="increment" type="submit" formnovalidate title="Increase by one unit" aria-label="Increase {{ row.item.name }} quantity by one" data-cart-focus="plus-{{ row.line.pk }}" {% if not row.can_increase %}disabled{% endif %}><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
         </div>
       </div>
     </form>

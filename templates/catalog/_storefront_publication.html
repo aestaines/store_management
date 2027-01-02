@@ -13,6 +13,7 @@
       <span class="badge text-bg-{% if publication.visible %}success{% else %}secondary{% endif %}">{% if publication.visible %}Storefront visible{% else %}Storefront not visible{% endif %}</span>
       <span class="text-body-secondary small">{{ publication.published_count }} eligible published variants</span>
     </div>
+    {% if publication.configured_menu %}<p class="small text-body-secondary">Publish the default SKU only. Sizes and extras come from POS &amp; fulfillment menu choices; other SKUs are not shown online.</p>{% endif %}
     <form method="post" action="{% url 'customer_portal:storefront_publish' %}" id="product-publication-form">
       {% csrf_token %}
       <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">

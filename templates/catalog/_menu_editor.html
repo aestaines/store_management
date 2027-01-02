@@ -1,7 +1,8 @@
 <input type="hidden" name="menu_editor" value="1">
 <details class="mt-3" id="menuEditor" {% if product.menu_groups %}open{% endif %}>
-  <summary class="fw-semibold">POS choices &amp; add-ons</summary>
-  <p class="small text-body-secondary my-2">For made-to-order items, repeat the group name for each choice. Enter the extra charge above the base price. Use 0 for included choices.</p>
+  <summary class="fw-semibold">Menu options &amp; add-ons</summary>
+  <p class="small text-body-secondary mt-2 mb-2">For made-to-order products, configure sizes, sweetness and extras here once for POS and online ordering. Use the default SKU as the base price; do not create duplicate size SKUs for these menu choices.</p>
+  <p class="small text-body-secondary my-2">Repeat the group name for each choice. Enter the extra charge above the base price; use 0 for included choices.</p>
   <div id="choiceRows">
     {% for group in product.menu_groups %}{% for choice in group.choices %}
       {% include "catalog/_menu_choice.html" %}
