@@ -140,6 +140,8 @@ class OrderLine(models.Model):
     order = models.ForeignKey(OrderRequest, on_delete=models.PROTECT, related_name="lines")
     variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT)
     name = models.CharField(max_length=310)
+    size = models.CharField(max_length=40, blank=True, default="")
+    color = models.CharField(max_length=40, blank=True, default="")
     unit = models.CharField(max_length=10)
     quantity = models.DecimalField(max_digits=12, decimal_places=3)
     reference_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)

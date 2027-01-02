@@ -471,14 +471,40 @@ class CatalogProductsPilotTests(TestCase):
         grant = self.variant_grant("variants", "update")
         self.assertEqual(self.client.get(self.url("variant_edit", self.foreign.default_variant)).status_code, 404)
         self.assertEqual(self.client.get(self.url("variant_edit", self.product.default_variant)).status_code, 403)
-        data = dict(self.variant_tokens(url), name="Ocean blue", sku=v.sku, selling_price="25", wholesale_price="19")
+        data = dict(self.variant_tokens(url), name="Ocean blue", size="M", color="Blue", sku=v.sku, selling_price="25", wholesale_price="19")
         self.assertEqual(self.client.post(url, dict(data, cost_price="5")).status_code, 403)
         self.assertEqual(self.client.post(url, data).status_code, 302)
         self.assertEqual(self.client.post(url, data).status_code, 403)
         v.refresh_from_db()
         self.assertEqual((v.name, v.selling_price, v.cost_price), ("Ocean blue", 25, 9))
+        self.assertEqual((v.size, v.color), ("M", "Blue"))
         grant.delete()
         self.assertEqual(self.client.get(url).status_code, 403)
+
+    @override_settings(ERP_CATALOG_CONFIG_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True)
+    def test_variant_image_uses_reviewed_upload_validation(self):
+        from io import BytesIO
+        from tempfile import TemporaryDirectory
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        v = self.variant_workspace()
+        self.variant_grant("variants", "update")
+        url = self.url("variant_edit", v)
+        with TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            data = dict(self.variant_tokens(url), name=v.name, size="36", color="Blue", sku=v.sku,
+                        selling_price="25", wholesale_price="19")
+            invalid = SimpleUploadedFile("bad.jpg", b"not a photograph", content_type="image/jpeg")
+            self.assertEqual(self.client.post(url, dict(data, image=invalid)).status_code, 200)
+            v.refresh_from_db()
+            self.assertFalse(v.image)
+            buffer = BytesIO()
+            Image.new("RGB", (30, 30), "blue").save(buffer, "PNG")
+            image = SimpleUploadedFile("blue.png", buffer.getvalue(), content_type="image/png")
+            self.assertEqual(self.client.post(url, dict(data, image=image)).status_code, 302)
+            v.refresh_from_db()
+            self.assertTrue(v.image.name.endswith(".webp"))
+            self.assertEqual((v.size, v.color), ("36", "Blue"))
+            self.assertTrue(v.image.storage.exists(v.image.name))
 
     @override_settings(ERP_CATALOG_CONFIG_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True)
     def test_variant_status_requires_direction_and_clear_stock(self):

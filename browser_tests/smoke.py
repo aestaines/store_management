@@ -1591,3 +1591,66 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                 expect(cards.locator("button.btn-outline-success")).to_contain_text("Accept handover")
                 expect(cards.locator("button.btn-outline-success")).to_be_enabled()
             browser.close()
+
+    def test_customer_product_picker_desktop_and_mobile(self):
+        import json
+        from decimal import Decimal
+        from types import SimpleNamespace
+        from django.template.loader import render_to_string
+
+        def option(pk, size, color, price):
+            return {"id": pk, "variant_name": f"{size} {color}", "size": size, "color": color,
+                    "unit": "pc", "quantity_step": "1", "applied_price": Decimal(price),
+                    "retail": Decimal(price), "trade": None, "price_label": "Retail price", "image_url": ""}
+        options = [option(11, "34", "Black", "50"), option(12, "36", "White", "75")]
+        fragment = render_to_string("customer_portal/_product_quick_view.html", {
+            "storefront": SimpleNamespace(pk=1), "product_name": "Demo shoes", "product_category": "Shoes",
+            "currency": "₱", "variants": options, "initial_option": options[0], "can_order": True,
+        })
+        fixture = """<div class="catalog-shell"><div id="catalog-groups"><article data-product="1">
+          <a data-product-open href="/customer-portal/business/1/product/1/">Demo shoes</a></article></div>
+          <span id="catalog-cart-count">0</span><dialog id="product-dialog" class="product-dialog">
+          <button type="button" class="product-dialog-close">Close</button>
+          <div id="product-dialog-content"></div></dialog></div>"""
+        root = Path(settings.BASE_DIR)
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                for width in (1280, 390):
+                    with self.traced_page(browser, "customer-product-picker", width, 820) as page:
+                        page.route("**/picker-fixture/", lambda route: route.fulfill(
+                            status=200, content_type="text/html", body=fixture))
+                        page.route("**/customer-portal/business/1/product/1/?fragment=1",
+                                   lambda route: route.fulfill(status=200, content_type="application/json",
+                                                               body=json.dumps({"html": fragment})))
+                        sent = []
+                        def add(route):
+                            sent.append(route.request.post_data)
+                            route.fulfill(status=200, content_type="application/json",
+                                          body=json.dumps({"count": 1, "message": "Cart updated."}))
+                        page.route("**/customer-portal/business/1/cart/change/", add)
+                        page.goto(self.live_server_url + "/picker-fixture/")
+                        page.add_style_tag(path=root / "static/css/customer-catalog.css")
+                        page.add_script_tag(path=root / "static/js/customer-product.js")
+                        page.add_script_tag(path=root / "static/js/customer-catalog.js")
+                        page.get_by_text("Demo shoes").click()
+                        expect(page.locator("#product-dialog")).to_be_visible()
+                        expect(page.locator('[data-option-key="color"][data-option-value="White"]')).to_be_disabled()
+                        page.locator('[data-option-key="size"][data-option-value="36"]').click()
+                        expect(page.locator('[data-option-key="color"][data-option-value="Black"]')).to_be_disabled()
+                        expect(page.locator('[data-picker-variant]')).to_have_value("12")
+                        expect(page.locator('[data-picker-price]')).to_have_text("₱75.00")
+                        page.locator("#product-quantity").fill("19")
+                        page.locator("[data-picker-plus]").click()
+                        expect(page.locator("#product-quantity")).to_have_value("20")
+                        expect(page.locator("[data-picker-subtotal]")).to_have_text("₱1,500.00")
+                        page.get_by_role("button", name="Add to cart").click()
+                        expect(page.locator("[data-cart-status]")).to_have_text("20 added to cart.")
+                        expect(page.locator("#catalog-cart-count")).to_have_text("1")
+                        self.assertEqual(len(sent), 1)
+                        self.assertIn('name="listing"\r\n\r\n12', sent[0])
+                        self.assertIn('name="quantity"\r\n\r\n20', sent[0])
+                        page.get_by_role("button", name="Close", exact=True).click()
+                        expect(page.locator("#product-dialog")).not_to_be_visible()
+            finally:
+                browser.close()

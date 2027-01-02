@@ -1,0 +1,44 @@
+<section class="product-quick-view" data-product-picker data-currency="{{ currency }}" aria-label="{{ product_name }}">
+  <div class="product-quick-photo-panel">
+    <div class="product-quick-photo{% if initial_option.image_url %} has-photo{% endif %}">
+      <div class="catalog-placeholder" aria-hidden="true"><i class="fa-solid fa-box-open"></i><span>No photo</span></div>
+      <img data-picker-photo src="{% if initial_option.image_url %}{{ initial_option.image_url }}{% else %}data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7{% endif %}" alt="{{ product_name }}" {% if not initial_option.image_url %}hidden{% endif %} decoding="async" width="640" height="480">
+    </div>
+  </div>
+  <div class="product-quick-content">
+    <p class="product-quick-category">{{ product_category }}</p>
+    <h2 class="product-quick-name">{{ product_name }}</h2>
+    <div class="product-quick-price" aria-live="polite">
+      <div class="product-quick-current"><strong data-picker-price>{% if initial_option.applied_price != None %}{{ currency }}{{ initial_option.applied_price|floatformat:"2g" }}{% else %}Price on request{% endif %}</strong><span data-picker-price-label>{% if initial_option.applied_price != None %}{{ initial_option.price_label }} · per {{ initial_option.unit }}{% else %}Per {{ initial_option.unit }}{% endif %}</span></div>
+      <div class="product-quick-retail" data-picker-retail {% if initial_option.trade == None or initial_option.retail == None %}hidden{% endif %}>{% if initial_option.trade != None and initial_option.retail != None %}Retail {{ currency }}{{ initial_option.retail|floatformat:"2g" }}{% endif %}</div>
+    </div>
+    <form method="post" action="{% url 'customer_portal:cart_change' storefront.pk %}" data-cart-add data-picker-form data-no-loading>
+      {% csrf_token %}<input type="hidden" name="operation" value="add">
+      <div data-picker-attributes hidden>
+        <fieldset class="product-option-group" data-picker-size hidden><legend>Size</legend><div class="product-option-buttons"></div></fieldset>
+        <fieldset class="product-option-group" data-picker-color hidden><legend>Color</legend><div class="product-option-buttons"></div></fieldset>
+      </div>
+      <div class="product-option-group" data-picker-variant-wrap {% if variants|length == 1 and initial_option.variant_name == "Standard" and not initial_option.size and not initial_option.color %}hidden{% endif %}>
+        <label for="product-variant-choice" class="product-option-label">Variant</label>
+        <select class="form-select" id="product-variant-choice" name="listing" data-picker-variant required>
+          {% for item in variants %}
+          <option value="{{ item.id }}" data-size="{{ item.size }}" data-color="{{ item.color }}" data-name="{{ item.variant_name }}" data-photo="{{ item.image_url }}" data-price="{% if item.applied_price != None %}{{ item.applied_price|floatformat:'2u' }}{% endif %}" data-retail="{% if item.retail != None %}{{ item.retail|floatformat:'2u' }}{% endif %}" data-trade="{% if item.trade != None %}{{ item.trade|floatformat:'2u' }}{% endif %}" data-price-label="{{ item.price_label }}" data-unit="{{ item.unit }}" data-step="{{ item.quantity_step }}">{{ item.variant_name }}{% if item.size %} · Size: {{ item.size }}{% endif %}{% if item.color %} · Color: {{ item.color }}{% endif %} · {% if item.applied_price != None %}{{ currency }}{{ item.applied_price|floatformat:"2g" }}{% else %}Price on request{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% if can_order %}
+      <div class="product-quick-quantity-row">
+        <div><label for="product-quantity" class="product-option-label">Quantity <span data-picker-unit>({{ initial_option.unit }})</span></label>
+          <div class="product-quick-stepper"><button type="button" data-picker-minus aria-label="Decrease quantity"><i class="fa-solid fa-minus" aria-hidden="true"></i></button><input class="form-control" id="product-quantity" name="quantity" type="number" min="{{ initial_option.quantity_step }}" step="{{ initial_option.quantity_step }}" max="1000000" value="1" required><button type="button" data-picker-plus aria-label="Increase quantity"><i class="fa-solid fa-plus" aria-hidden="true"></i></button></div>
+        </div>
+        <div class="product-quick-subtotal"><span>Item subtotal</span><strong data-picker-subtotal>{% if initial_option.applied_price != None %}{{ currency }}{{ initial_option.applied_price|floatformat:"2g" }}{% else %}To be quoted{% endif %}</strong></div>
+      </div>
+      <button class="btn btn-primary product-quick-add" type="submit"><i class="fa-solid fa-cart-plus" aria-hidden="true"></i> Add to cart</button>
+      <div class="product-quick-footer"><span role="status" aria-live="polite" data-cart-status></span><a href="{% url 'customer_portal:cart' storefront.pk %}">View cart <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></div>
+      <p class="small text-body-secondary mb-0">Availability and delivery are confirmed by the seller.</p>
+      {% else %}
+      <p class="product-quick-unavailable text-body-secondary mb-0">{% if ordering_available %}Connect with this business and receive approval to place an order.{% else %}Online ordering is not enabled for this storefront.{% endif %}</p>
+      {% endif %}
+    </form>
+  </div>
+</section>

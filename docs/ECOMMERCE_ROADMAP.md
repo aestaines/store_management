@@ -300,3 +300,31 @@ Regular orders snapshot agreed product prices; RFQs retain reference amounts. Ne
   and accounts receivable integration remain separate subsequent phases.
 - Apply the commerce migration with `python manage.py migrate` after pulling
   develop. No new seller route/action registry identity is introduced.
+
+### Product variants and quick-view shopping
+
+- The customer catalog now counts and pages **parent products**, not SKUs.
+  A product with multiple published variants has one card with an option count
+  and a starting price where prices differ. Searches include variant name, size,
+  color and category. Infinite scrolling and filters are preserved.
+- Click a card to open the responsive quick-view dialog. Its standalone product
+  page is also available when JavaScript is unavailable or the link is opened
+  in a new tab. The picker shows the published variant's image (or parent photo
+  or placeholder), authorized unit price, quantity controls and item subtotal.
+- In Catalog → Products → product details → Variants & barcodes, create or edit
+  each actual sellable SKU with its own unique variant name, optional size and
+  color, prices and optional variant photo. For example, a dress can have
+  Small / Red, Medium / Red, Medium / Blue, with the combination stored against
+  each SKU. A shoe size is text (e.g. 34, 35, 36), just like clothing sizes.
+  Only real published combinations are offered. If multiple variants share a
+  size/color combination, the variant dropdown distinguishes them by name.
+- Size and color are optional, not inferred from historical names. Grocery and
+  other simple products need no changes. Named variants without attributes
+  remain selectable by their existing names, and variants with no options do
+  not require an unnecessary selection. Existing listings are unchanged.
+- The product dialog adds the selected listing ID and selling-unit quantity to
+  the existing cart, with server-side buyer, storefront, listing, quantity and
+  price validation. Size/color are rendered in cart and snapshotted on order
+  lines so later variant edits do not change order history. No inventory is
+  reserved or posted during cart selection.
+- Apply the Catalog and Commerce migrations after pulling develop.

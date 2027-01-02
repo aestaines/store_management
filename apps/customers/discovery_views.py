@@ -174,11 +174,14 @@ def catalog(request, pk):
     rows = published
     if query:
         rows = rows.filter(Q(variant__product__name__icontains=query) | Q(variant__name__icontains=query)
-                           | Q(variant__product__category__name__icontains=query))
+                           | Q(variant__product__category__name__icontains=query) | Q(variant__size__icontains=query) | Q(variant__color__icontains=query))
     if category_id:
         rows = rows.filter(variant__product__category_id=category_id)
-    pager = Paginator(rows.order_by("variant__product__category__name", "variant__product__category_id",
-                                   "variant__product__name", "variant__name", "pk"), CATALOG_BATCH)
+    product_rows = rows.order_by("variant__product__category__name", "variant__product__category_id",
+                                 "variant__product__name", "variant__product_id").values(
+        "variant__product_id", "variant__product__name", "variant__product__category_id",
+        "variant__product__category__name").distinct()
+    pager = Paginator(product_rows, CATALOG_BATCH)
     fragment = request.GET.get("fragment") == "1"
     raw_page = request.GET.get("page", "1")
     if fragment:
@@ -192,7 +195,33 @@ def catalog(request, pk):
     from apps.commerce import policy as commerce_policy, services as commerce_services
     ordering, connection = commerce_policy.ordering(request.user, row)
     can_order = bool(ordering and connection)
-    products = [dict(policy.project(item, trade), quantity_step="0.001" if item.variant.product.unit_for_sale.allow_decimal else "1") for item in page]
+    # Render one card per product, aggregating only eligible published siblings.
+    parents = list(page)
+    grouped = {parent["variant__product_id"]: [] for parent in parents}
+    for listing in published.filter(variant__product_id__in=grouped).order_by(
+            "variant__product_id", "-variant__is_default", "variant__name", "pk"):
+        grouped[listing.variant.product_id].append(policy.project(listing, trade))
+    products = []
+    for parent in parents:
+        product_id = parent["variant__product_id"]
+        options = grouped[product_id]
+        if not options:  # Publication may change while a catalog is loading.
+            continue
+        retail = [item["retail"] for item in options if item["retail"] is not None]
+        wholesale = [item["trade"] for item in options if item["trade"] is not None]
+        cover = next((item["image_url"] for item in options if item["image_url"]), "")
+        products.append({
+            "id": product_id, "name": parent["variant__product__name"],
+            "category_id": parent["variant__product__category_id"],
+            "category": parent["variant__product__category__name"],
+            "unit": options[0]["unit"], "image_url": cover,
+            "option_count": len(options),
+            "single_option": options[0] if len(options) == 1 else None,
+            "retail": min(retail) if retail else None, "trade": min(wholesale) if wholesale else None,
+            "retail_varies": len(set(retail)) > 1, "trade_varies": len(set(wholesale)) > 1,
+            "some_unpriced": any(item["retail"] is None and item["trade"] is None for item in options),
+            "url": reverse("customer_portal:catalog_product", args=[row.pk, product_id]),
+        })
     next_url = catalog_url(row, query, category_id, page.next_page_number()) if page.has_next() else None
     content = {"products": products, "currency": row.branch.currency_symbol, "storefront": row, "can_order": can_order}
     if fragment:
@@ -205,7 +234,7 @@ def catalog(request, pk):
          "count": item["count"],
          "url": catalog_url(row, query, item["variant__product__category_id"])}
         for item in published.values("variant__product__category_id", "variant__product__category__name")
-            .annotate(count=Count("pk")).order_by("variant__product__category__name", "variant__product__category_id")
+            .annotate(count=Count("variant__product_id", distinct=True)).order_by("variant__product__category__name", "variant__product__category_id")
     ]
     relationship = CustomerRelationship.objects.filter(profile__user=request.user, business_id=row.business_id).first()
     # A seller may use the storefront name again as its description. Display real
@@ -223,6 +252,42 @@ def catalog(request, pk):
         "default_name": request.user.display_name,
         "ordering_available": bool(ordering), "cart_count": commerce_services.cart_count(request.user, row) if can_order else 0,
     })
+
+
+@login_required
+@never_cache
+@require_GET
+def catalog_product(request, pk, product_id):
+    """Quick view and accessible standalone page; only published sellable variants."""
+    buyer(request)
+    row = seller(request, pk)
+    if not valid_scope_id(product_id):
+        raise Http404
+    listings = list(policy.listings(row).filter(variant__product_id=product_id).order_by(
+        "-variant__is_default", "variant__name", "pk"))
+    if not listings:
+        raise Http404
+    trade = policy.approved_trade(request.user, row)
+    from apps.commerce import policy as commerce_policy, services as commerce_services
+    ordering, connection = commerce_policy.ordering(request.user, row)
+    can_order = bool(ordering and connection)
+    product = listings[0].variant.product
+    options = []
+    for listing in listings:
+        option = policy.project(listing, trade)
+        price, kind = commerce_services.reference_price(option, "order")
+        option.update(applied_price=price, price_label=kind.label, quantity_step="0.001" if product.unit_for_sale.allow_decimal else "1")
+        options.append(option)
+    context = {
+        "storefront": row, "product_name": product.name, "product_category": product.category.name,
+        "variants": options, "initial_option": options[0], "currency": row.branch.currency_symbol,
+        "can_order": can_order, "ordering_available": bool(ordering),
+        "discovery": True, "portal_only": portal_policy.portal_only(request.user),
+        "cart_count": commerce_services.cart_count(request.user, row) if can_order else 0,
+    }
+    if request.GET.get("fragment") == "1":
+        return JsonResponse({"html": render_to_string("customer_portal/_product_quick_view.html", context, request=request)})
+    return render(request, "customer_portal/product.html", context)
 
 
 @login_required

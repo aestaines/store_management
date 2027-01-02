@@ -16,38 +16,61 @@
   groups.querySelectorAll('img').forEach(img => {
     if (img.complete && !img.naturalWidth) showPlaceholder(img);
   });
-  let adding = false;
-  if (window.fetch) groups.addEventListener('submit', async event => {
-    const form = event.target;
-    if (!form.matches('[data-cart-add]')) return;
-    event.preventDefault();
-    const feedback = form.querySelector('[data-cart-status]');
-    if (adding) { feedback.textContent = 'Please wait for the previous item.'; return; }
-    const button = form.querySelector('button');
-    adding = true;
-    button.disabled = true;
-    feedback.textContent = 'Adding…';
-    try {
-      const response = await fetch(form.action, {
-        method: 'POST', body: new FormData(form), credentials: 'same-origin',
-        headers: {Accept: 'application/json'}
-      });
-      if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('Cart unavailable. Check your cart or refresh the catalog.');
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Item unavailable. Refresh the catalog.');
-      const cartCount = document.getElementById('catalog-cart-count');
-      if (cartCount) cartCount.textContent = result.count;
-      feedback.textContent = result.message;
-    } catch (error) {
-      feedback.textContent = error.message || 'Could not update cart. Check your cart before retrying.';
-    } finally {
-      adding = false;
-      button.disabled = false;
-    }
-  });
+  const dialog = document.getElementById('product-dialog');
+  const detail = document.getElementById('product-dialog-content');
+  let opener, productRequest;
+  if (dialog && detail && typeof dialog.showModal === 'function' && window.fetch && window.initializeCustomerProduct) {
+    const closeButton = dialog.querySelector('.product-dialog-close');
+    const isPending = () => !!detail.querySelector('[data-product-picker][data-pending]');
+    const close = () => { if (!isPending() && dialog.open) dialog.close(); };
+    closeButton.addEventListener('click', close);
+    dialog.addEventListener('cancel', event => { if (isPending()) event.preventDefault(); });
+    dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
+    dialog.addEventListener('close', () => {
+      productRequest?.abort();
+      detail.replaceChildren();
+      opener?.focus({preventScroll:true});
+    });
+    groups.addEventListener('click', async event => {
+      const link = event.target.closest('[data-product-open]');
+      if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      if (dialog.open) return;
+      event.preventDefault();
+      opener = link;
+      const target = new URL(link.href, location.href);
+      if (target.origin !== location.origin) { location.href = link.href; return; }
+      const message = document.createElement('div');
+      message.className = 'product-dialog-message';
+      message.setAttribute('role', 'status');
+      message.textContent = 'Loading product…';
+      detail.replaceChildren(message);
+      dialog.showModal();
+      closeButton.focus();
+      const request = new AbortController();
+      productRequest = request;
+      target.searchParams.set('fragment', '1');
+      try {
+        const response = await fetch(target, {credentials:'same-origin', headers:{Accept:'application/json'}, cache:'no-store', signal:request.signal});
+        if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('Product unavailable');
+        const data = await response.json();
+        if (typeof data.html !== 'string') throw new Error('Invalid response');
+        if (!dialog.open || productRequest !== request) return;
+        detail.innerHTML = data.html; // Server-rendered and escaped published buyer projection.
+        window.initializeCustomerProduct(detail.querySelector('[data-product-picker]'));
+      } catch (error) {
+        if (!dialog.open || productRequest !== request || error.name === 'AbortError') return;
+        message.textContent = 'Could not load this product.';
+        const fallback = document.createElement('a');
+        fallback.href = link.href;
+        fallback.textContent = 'Open product page';
+        message.append(fallback);
+        detail.replaceChildren(message);
+      }
+    });
+  }
   if (!more || !status || !window.fetch) return;
 
-  const known = new Set(Array.from(groups.querySelectorAll('[data-listing]'), card => card.dataset.listing));
+  const known = new Set(Array.from(groups.querySelectorAll('[data-product]'), card => card.dataset.product));
   const sections = new Map(Array.from(groups.querySelectorAll('[data-category]'),
     section => [section.dataset.category, section.querySelector('.catalog-grid')]));
   let loading = false;
@@ -61,8 +84,8 @@
       const grid = section.querySelector('.catalog-grid');
       if (!grid) return;
       Array.from(grid.children).forEach(card => {
-        if (!card.dataset.listing || known.has(card.dataset.listing)) card.remove();
-        else known.add(card.dataset.listing);
+        if (!card.dataset.product || known.has(card.dataset.product)) card.remove();
+        else known.add(card.dataset.product);
       });
       if (!grid.children.length) return;
       const existing = sections.get(section.dataset.category);

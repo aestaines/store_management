@@ -661,8 +661,10 @@ def product_toggle(request, workspace, pk):
 class VariantForm(ScaleFormMixin, BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = ProductVariant
-        fields = ("name", "sku", "measure_mode", "pack_mode", "order_minutes", "pack_pricing", "prevent_repack",
-                  "scale_prefix", "scale_plu", "scale_value", "selling_price", "wholesale_price", "cost_price")
+        fields = ("name", "size", "color", "sku", "measure_mode", "pack_mode", "order_minutes", "pack_pricing", "prevent_repack",
+                  "scale_prefix", "scale_plu", "scale_value", "selling_price", "wholesale_price", "cost_price", "image")
+
+    clean_image = SecureProductForm.clean_image
 
     def clean_sku(self):
         sku = self.cleaned_data["sku"].strip().upper()
@@ -705,20 +707,22 @@ def variant_edit(request, workspace, pk):
 def _variant_form(request, workspace, variant):
     editing = bool(variant.pk)
     product = variant.product
-    form = VariantForm(request.POST if request.method == "POST" else None, instance=variant)
+    form = VariantForm(request.POST if request.method == "POST" else None, files=request.FILES or None, instance=variant)
     if not _allowed(request.user, workspace, _contract("view_cost"), _contract("update_cost")):
         form.fields.pop("cost_price")
     if request.method == "POST":
-        if set(request.POST) - set(form.fields) - {"workspace_revision", "version", "csrfmiddlewaretoken"}:
+        if (set(request.POST) - set(form.fields) - {"workspace_revision", "version", "csrfmiddlewaretoken", "image-clear"}
+                or set(request.FILES) - {"image"} or len(request.FILES.getlist("image")) > 1):
             raise PermissionDenied
-        old = audit.snapshot(variant, list(form.fields)) if editing else {}
+        fields = [key for key in form.fields if key != "image"]
+        old = {**audit.snapshot(variant, fields), "image": str(variant.image)} if editing else {}
         if form.is_valid():
             try:
                 with transaction.atomic():
                     variant = form.save()
                     audit.record(audit.Action.UPDATE if editing else audit.Action.CREATE, "catalog",
                                  request=request, instance=variant, old=old,
-                                 new=audit.snapshot(variant, list(form.fields)), message="Product variant saved")
+                                 new={**audit.snapshot(variant, fields), "image": str(variant.image)}, message="Product variant saved")
             except IntegrityError:
                 form.add_error(None, "This variant name or SKU is already in use.")
             else:

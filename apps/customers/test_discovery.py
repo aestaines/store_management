@@ -262,16 +262,15 @@ class CustomerDiscoveryTests(TestCase):
         Product.objects.filter(pk=self.unlisted.product_id).update(category=private_category)
         snack = self.product(self.business, "Crackers")
         Product.objects.filter(pk=snack.product_id).update(category=category)
-        ProductVariant._base_manager.bulk_create([
-            ProductVariant(product=self.variant.product, business_key=self.business.pk,
-                           name=f"Bulk {index:02}", sku=f"SCROLL-{index:02}",
-                           selling_price=Decimal("50.00"), wholesale_price=Decimal("40.00"))
-            for index in range(26)
-        ])
-        variants = ProductVariant.objects.filter(product=self.variant.product).exclude(pk=self.variant.pk)
+        # 27 distinct products share one category; two additional variants
+        # must appear inside their parent card rather than duplicate the card.
+        extra = [self.product(self.business, f"Bulk {index:02}") for index in range(26)]
+        sizes = [ProductVariant.objects.create(product=self.variant.product, name=f"Size {size}",
+            size=size, color="Blue", sku=f"SCROLL-{size}", selling_price=Decimal("50.00"),
+            wholesale_price=Decimal("40.00")) for size in ("M", "L")]
         CustomerCatalogListing.objects.bulk_create([
             CustomerCatalogListing(storefront=shop, variant=variant, published=True, price_mode="both")
-            for variant in variants
+            for variant in extra + sizes
         ] + [CustomerCatalogListing(storefront=shop, variant=snack, published=True, price_mode="retail")])
         self.client.force_login(self.buyer)
         url = self.url("catalog", shop.pk)
@@ -293,7 +292,7 @@ class CustomerDiscoveryTests(TestCase):
         data = fragment.json()
         self.assertEqual(data["total"], 28)
         self.assertIsNone(data["next_url"])
-        self.assertEqual(data["html"].count('data-listing='), 4)
+        self.assertEqual(data["html"].count('data-product='), 4)
         self.assertIn(snack.product.name, data["html"])
         self.assertIn('data-category=', data["html"])
         for private in ("40.00", "SCROLL-", self.unlisted.product.name, private_category.name, self.foreign.product.name):
@@ -440,3 +439,45 @@ class CustomerDiscoveryTests(TestCase):
         response = self.client.get(url)
         self.assertContains(response, "catalog-status-approved")
         self.assertContains(response, shop.description)
+
+
+    def test_product_picker_shows_only_published_variant_combinations(self):
+        shop = self.shop()
+        product = self.variant.product
+        self.variant.size, self.variant.color = "S", "Red"
+        self.variant.save(update_fields=["size", "color"])
+        blue = ProductVariant.objects.create(product=product, name="Medium Blue", size="M", color="Blue",
+            sku="PRIVATE-BLUE-SKU", selling_price=Decimal("60"), wholesale_price=Decimal("45"))
+        hidden = ProductVariant.objects.create(product=product, name="Hidden Green", size="XL", color="Green",
+            sku="PRIVATE-GREEN", selling_price=Decimal("65"))
+        disabled = ProductVariant.objects.create(product=product, name="Inactive Pink", size="XS", color="Pink",
+            sku="PRIVATE-PINK", selling_price=Decimal("55"), is_active=False)
+        CustomerCatalogListing.objects.create(storefront=shop, variant=blue, published=True, price_mode="both")
+        CustomerCatalogListing.objects.create(storefront=shop, variant=hidden, published=False, price_mode="retail")
+        CustomerCatalogListing.objects.create(storefront=shop, variant=disabled, published=True, price_mode="retail")
+        self.client.force_login(self.buyer)
+        catalog = self.client.get(self.url("catalog", shop.pk))
+        self.assertEqual(catalog.context["all_count"], 1)
+        self.assertEqual(catalog.context["products"][0]["option_count"], 2)
+        self.assertContains(catalog, "From")
+        self.assertContains(catalog, "Choose options")
+        self.assertEqual(self.client.get(self.url("catalog", shop.pk), {"q": "Blue"}).context["all_count"], 1)
+        self.assertEqual(self.client.get(self.url("catalog", shop.pk), {"q": "Green"}).context["page"].paginator.count, 0)
+        url = self.url("catalog_product", shop.pk, product.pk)
+        page = self.client.get(url)
+        self.assertContains(page, "data-picker-variant")
+        self.assertContains(page, 'data-size="S"')
+        self.assertContains(page, 'data-color="Blue"')
+        self.assertContains(page, "60.00")
+        self.assertNotContains(page, "45.00")
+        self.assertNotContains(page, "PRIVATE-BLUE-SKU")
+        self.assertNotContains(page, "PRIVATE SUPPLIER INSTRUCTIONS")
+        self.assertNotContains(page, "Hidden Green")
+        self.assertNotContains(page, "Inactive Pink")
+        fragment = self.client.get(url, {"fragment": 1})
+        self.assertIn("no-store", fragment["Cache-Control"])
+        self.assertIn('data-color="Blue"', fragment.json()["html"])
+        self.assertEqual(self.client.get(self.url("catalog_product", shop.pk, self.foreign.product_id)).status_code, 404)
+        self.assertEqual(self.client.get(self.url("catalog_product", shop.pk, self.unlisted.product_id)).status_code, 404)
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code, 302)

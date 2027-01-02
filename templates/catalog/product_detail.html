@@ -84,7 +84,7 @@
   <div class="table-responsive"><table class="table mb-0 align-middle">
     <thead><tr><th>Variant</th><th>SKU</th><th>Barcodes</th><th class="text-end">Price</th><th class="text-end">Wholesale</th>{% if can_cost %}<th class="text-end">Cost / {{ product.base_unit.abbreviation }}</th>{% endif %}<th></th></tr></thead>
     {% for v in variants %}<tr class="{% if not v.is_active %}text-muted{% endif %}">
-      <td>{{ v.name }} {% if v.is_default %}<span class="badge text-bg-primary">Default</span>{% endif %}{% if not v.is_active %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
+      <td>{{ v.name }}{% if v.size or v.color %}<div class="small text-body-secondary">{% if v.size %}Size: {{ v.size }}{% endif %}{% if v.size and v.color %} · {% endif %}{% if v.color %}Color: {{ v.color }}{% endif %}</div>{% endif %} {% if v.is_default %}<span class="badge text-bg-primary">Default</span>{% endif %}{% if not v.is_active %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</td>
       <td><span class="badge text-bg-light border">{{ v.sku }}</span>
         {% if v.measure_mode %}<div class="small mt-1">{{ v.get_measure_mode_display }}{% if v.scale_plu %} · Prefix {{ v.scale_prefix }} · PLU {{ v.scale_plu }}{% endif %}</div>{% endif %}
       </td>

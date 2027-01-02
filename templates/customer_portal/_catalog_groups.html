@@ -4,27 +4,24 @@
   <h3 class="catalog-group-title">{{ group.list.0.category }}</h3>
   <div class="catalog-grid">
     {% for item in group.list %}
-    <article class="catalog-product" data-listing="{{ item.id }}">
-      <div class="catalog-photo{% if item.image_url %} has-photo{% endif %}">
-        <div class="catalog-placeholder" aria-hidden="true"><i class="fa-solid fa-box-open"></i><span>No photo</span></div>
-        {% if item.image_url %}<img src="{{ item.image_url }}" alt="{{ item.name }}" loading="lazy" decoding="async" width="640" height="480">{% endif %}
-      </div>
-      <div class="catalog-product-body">
-        <h4>{{ item.name }}</h4>
-        <p class="catalog-unit">Per {{ item.unit }}</p>
-        <div class="catalog-prices">
-          {% if item.retail != None %}<div class="catalog-price"><span>Retail</span><strong>{{ currency }}{{ item.retail|floatformat:"2g" }}</strong></div>{% endif %}
-          {% if item.trade != None %}<div class="catalog-price catalog-trade"><span>Wholesale</span><strong>{{ currency }}{{ item.trade|floatformat:"2g" }}</strong></div>{% endif %}
-          {% if item.retail == None and item.trade == None %}<span class="catalog-quote"><i class="fa-regular fa-message" aria-hidden="true"></i> Price on request</span>{% endif %}
+    <article class="catalog-product" data-product="{{ item.id }}">
+      <a class="catalog-product-link" href="{{ item.url }}" data-product-open aria-label="View {{ item.name }}">
+        <div class="catalog-photo{% if item.image_url %} has-photo{% endif %}">
+          <div class="catalog-placeholder" aria-hidden="true"><i class="fa-solid fa-box-open"></i><span>No photo</span></div>
+          {% if item.image_url %}<img src="{{ item.image_url }}" alt="" loading="lazy" decoding="async" width="640" height="480">{% endif %}
+          {% if item.option_count > 1 %}<span class="catalog-option-badge">{{ item.option_count }} options</span>{% endif %}
         </div>
-        {% if can_order %}
-        <form class="catalog-add-form mt-3" method="post" action="{% url 'customer_portal:cart_change' storefront.pk %}" data-cart-add>
-          {% csrf_token %}<input type="hidden" name="listing" value="{{ item.id }}"><input type="hidden" name="operation" value="add">
-          <div class="d-flex gap-2 align-items-center"><label class="visually-hidden" for="qty-{{ item.id }}">Quantity of {{ item.name }}</label><input class="form-control" id="qty-{{ item.id }}" name="quantity" type="number" min="{{ item.quantity_step }}" step="{{ item.quantity_step }}" max="1000000" value="1" required><button class="btn btn-primary flex-shrink-0"><i class="fa-solid fa-cart-plus" aria-hidden="true"></i> Add</button></div>
-          <small role="status" class="d-block mt-1 text-body-secondary" data-cart-status></small>
-        </form>
-        {% endif %}
-      </div>
+        <div class="catalog-product-body">
+          <h4>{{ item.name }}</h4>
+          <p class="catalog-unit">{% if item.single_option.size %}{{ item.single_option.size }} · {% endif %}{% if item.single_option.color %}{{ item.single_option.color }} · {% endif %}Per {{ item.unit }}</p>
+          <div class="catalog-prices">
+            {% if item.retail != None %}<div class="catalog-price"><span>Retail</span><strong>{% if item.retail_varies %}<small>From </small>{% endif %}{{ currency }}{{ item.retail|floatformat:"2g" }}</strong></div>{% endif %}
+            {% if item.trade != None %}<div class="catalog-price catalog-trade"><span>Wholesale</span><strong>{% if item.trade_varies %}<small>From </small>{% endif %}{{ currency }}{{ item.trade|floatformat:"2g" }}</strong></div>{% endif %}
+            {% if item.retail == None and item.trade == None %}<span class="catalog-quote"><i class="fa-regular fa-message" aria-hidden="true"></i> Price on request</span>{% elif item.some_unpriced %}<small class="text-body-secondary">Some options on request</small>{% endif %}
+          </div>
+          <span class="catalog-open-action {% if can_order %}catalog-open-primary{% endif %}"><span>{% if item.option_count > 1 %}Choose options{% elif can_order %}Add to cart{% else %}View product{% endif %}</span><i class="fa-solid {% if can_order %}fa-cart-plus{% else %}fa-chevron-right{% endif %}" aria-hidden="true"></i></span>
+        </div>
+      </a>
     </article>
     {% endfor %}
   </div>

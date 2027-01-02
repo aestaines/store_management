@@ -87,6 +87,9 @@ def project(listing, trade):
     return {
         "id": listing.pk,
         "name": variant.display_name,
+        "variant_name": variant.name,
+        "size": variant.size,
+        "color": variant.color,
         "category_id": variant.product.category_id,
         "category": variant.product.category.name,
         "image_url": reverse("customer_portal:catalog_image", args=[listing.storefront_id, listing.pk])

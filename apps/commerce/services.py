@@ -155,6 +155,7 @@ def order_price_token(actor, storefront, cart, rows):
         price, kind = reference_price(item, OrderRequest.Kind.ORDER) if item else (None, None)
         values.append([row["line"].listing_id, str(row["line"].quantity), row["line"].selling_unit_id,
                        item["name"] if item else None, item["unit"] if item else None,
+                       item["size"] if item else None, item["color"] if item else None,
                        str(price) if price is not None else None, kind])
     payload = [actor.pk, storefront.pk, storefront.branch_id, storefront.branch.currency_symbol,
                str(cart.revision), values]
@@ -265,7 +266,7 @@ def submit(actor, storefront_id, data, request=None):
                 raise ValidationError("Selected price-on-request products require a quotation. Switch them off for a regular order.")
             if price is not None and price < 0:
                 raise ValidationError("An item has an invalid price. Contact the seller.")
-            snapshots.append(dict(variant=listing.variant, name=item["name"], unit=item["unit"], quantity=line.quantity,
+            snapshots.append(dict(variant=listing.variant, name=item["name"], size=item["size"], color=item["color"], unit=item["unit"], quantity=line.quantity,
                                   reference_price=price, price_kind=kind))
         if values["kind"] == OrderRequest.Kind.ORDER and not constant_time_compare(
                 values["price_token"], order_price_token(actor, storefront, cart, rows)):

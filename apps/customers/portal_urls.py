@@ -9,6 +9,7 @@ urlpatterns = [
     path("apply/", views.apply, name="apply"),
     path("discover/", discovery.discover, name="discover"),
     path("business/<int:pk>/", discovery.catalog, name="catalog"),
+    path("business/<int:pk>/product/<int:product_id>/", discovery.catalog_product, name="catalog_product"),
     path("business/<int:pk>/image/<int:listing_id>/", discovery.catalog_image, name="catalog_image"),
     path("business/<int:pk>/connect/", discovery.connect, name="connect"),
     path("business/<int:pk>/cart/", commerce.cart, name="cart"),

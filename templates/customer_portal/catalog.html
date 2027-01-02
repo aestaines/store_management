@@ -2,7 +2,7 @@
 {% load static humanize %}
 {% block title %}{{ storefront.display_name }} catalog{% endblock %}
 {% block main_class %}catalog-shell container-xxl py-3 py-md-4{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/customer-catalog.css' %}?v=2">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/customer-catalog.css' %}?v=3">{% endblock %}
 {% block content %}
 <a class="catalog-back" href="{% url 'customer_portal:discover' %}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Discover businesses</a>
 <section class="catalog-storefront" aria-labelledby="catalog-storefront-name">
@@ -35,7 +35,7 @@
     <p class="catalog-connection-closed">New connections are not currently available.</p>
   {% endif %}
 </section>
-<p class="catalog-notice"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> <span>Reference prices are per selling unit. Availability, final pricing and fulfillment require seller confirmation. {% if can_order %}Select quantities to send an order or quotation request.{% elif ordering_available %}An approved customer connection is required to order.{% else %}Online ordering is not enabled for this storefront.{% endif %}</span></p>
+<p class="catalog-notice"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> <span>Prices are per selling unit. Availability and fulfillment require seller confirmation. {% if can_order %}Open a product to choose its options and quantity.{% elif ordering_available %}An approved customer connection is required to order.{% else %}Online ordering is not enabled for this storefront.{% endif %}</span></p>
 
 <div class="catalog-layout">
   <aside class="catalog-categories">
@@ -51,7 +51,7 @@
     <div class="catalog-toolbar">
       <form method="get" action="{% url 'customer_portal:catalog' storefront.pk %}" class="catalog-search" role="search">
         {% if category_id %}<input type="hidden" name="category" value="{{ category_id }}">{% endif %}
-        <div class="catalog-search-field"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" class="form-control" name="q" value="{{ q }}" maxlength="100" placeholder="Search products, variants or categories" aria-label="Search products, variants or categories"></div>
+        <div class="catalog-search-field"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" class="form-control" name="q" value="{{ q }}" maxlength="100" placeholder="Search products, size, color or category" aria-label="Search products, size, color or category"></div>
         <button class="btn btn-primary">Search</button>
       </form>
       <div class="catalog-results">
@@ -72,5 +72,6 @@
     </div>
   </section>
 </div>
+<dialog class="product-dialog" id="product-dialog" aria-label="Product details"><div class="product-dialog-bar"><button class="product-dialog-close" type="button" aria-label="Close product details"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div><div class="product-dialog-content" id="product-dialog-content"></div></dialog>
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/customer-catalog.js' %}?v=2" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/customer-product.js' %}?v=1" defer></script><script src="{% static 'js/customer-catalog.js' %}?v=3" defer></script>{% endblock %}

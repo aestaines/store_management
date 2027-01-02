@@ -279,7 +279,9 @@ class ProductVariant(TimeStampedModel):
     scale_value = models.CharField("Scale label value", max_length=6, blank=True, default="",
         choices=[("", "No scale"), ("weight", "Weight in grams"), ("price", "Retail price in centavos")])
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="variants")
-    name = models.CharField(max_length=100, default="Standard", help_text="For example 500ml, Large, Red.")
+    name = models.CharField(max_length=100, default="Standard", help_text="For example 500ml, Large Red, or a unique variant name.")
+    size = models.CharField(max_length=40, blank=True, default="", help_text="Optional customer-facing size, e.g. S, Medium, 36, 500 ml.")
+    color = models.CharField(max_length=40, blank=True, default="", help_text="Optional customer-facing color, e.g. Red, Black, White.")
     objects = IdentifierQuerySet.as_manager()
     business_key = models.PositiveBigIntegerField(editable=False)
     sku = models.CharField("SKU", max_length=40)

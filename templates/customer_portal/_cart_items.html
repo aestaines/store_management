@@ -20,7 +20,7 @@
     </div>
     <div class="cart-item-info">
       {% if row.item %}
-        <h2>{{ row.item.name }}</h2><p class="cart-item-unit">Per {{ row.item.unit }}</p>
+        <h2>{{ row.item.name }}</h2><p class="cart-item-unit">{% if row.item.size %}Size: {{ row.item.size }} · {% endif %}{% if row.item.color %}Color: {{ row.item.color }} · {% endif %}Per {{ row.item.unit }}</p>
         {% for price in row.prices %}
         <div class="cart-item-price" data-cart-kind="{{ price.kind }}" {% if price.kind != initial_kind %}hidden{% endif %}>
           {% if price.invalid %}<span class="text-danger">Price unavailable</span>

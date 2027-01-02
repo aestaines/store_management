@@ -79,7 +79,8 @@ class CommerceTests(TestCase):
     def test_cart_request_review_history_and_no_posting(self):
         self.buyer_login()
         sales, movements = Sale.objects.count(), StockMovement.objects.count()
-        self.assertContains(self.client.get(self.url("catalog", self.shop.pk)), "data-cart-add")
+        self.assertContains(self.client.get(self.url("catalog", self.shop.pk)), "data-product-open")
+        self.assertContains(self.client.get(self.url("catalog_product", self.shop.pk, self.listing.variant.product_id)), "data-cart-add")
         self.assertEqual(self.add().json()["count"], 1)
         self.assertContains(self.client.get(self.url("cart", self.shop.pk)), "Rice")
         token = Cart.objects.get().revision
@@ -523,3 +524,42 @@ class CommerceTests(TestCase):
         self.buyer_login()
         self.assertContains(self.client.get(self.url("notifications")), "Rejected")
         self.assertContains(self.client.get(self.url("order_detail", order.reference)), "Unavailable")
+
+
+    def test_variant_picker_adds_exact_listing_and_snapshots_size_color(self):
+        product = self.listing.variant.product
+        self.listing.variant.size = "34"
+        self.listing.variant.color = "Black"
+        self.listing.variant.save(update_fields=["size", "color"])
+        variant = ProductVariant.objects.create(product=product, name="36 White", size="36", color="White",
+            sku="WHITE36", selling_price=Decimal("75"), wholesale_price=Decimal("65"))
+        listing = CustomerCatalogListing.objects.create(storefront=self.shop, variant=variant, published=True, price_mode="both")
+        self.buyer_login()
+        detail = self.client.get(self.url("catalog_product", self.shop.pk, product.pk))
+        self.assertContains(detail, 'data-size="36"')
+        self.assertContains(detail, 'data-color="White"')
+        self.assertContains(detail, 'data-price="75.00"')
+        self.assertContains(detail, "data-picker-plus")
+        self.assertContains(detail, "data-picker-minus")
+        self.assertTrue(detail.context["can_order"])
+        self.assertEqual(self.add(listing, qty="20").status_code, 200)
+        self.assertEqual(self.add(self.listing, qty="2").status_code, 200)
+        self.assertEqual(CartLine.objects.filter(listing=listing, quantity=20).count(), 1)
+        page = self.client.get(self.url("cart", self.shop.pk))
+        self.assertContains(page, "Size: 36")
+        self.assertContains(page, "Color: White")
+        self.assertEqual(page.context["selection"]["summaries"][1]["known_total"], Decimal("1600"))
+        token = page.context["form"].initial["price_token"]
+        variant.color = "Ivory"
+        variant.save(update_fields=["color"])
+        self.submit(kind="order", price_token=token)
+        self.assertFalse(OrderRequest.objects.exists())
+        self.submit(kind="order")
+        order = OrderRequest.objects.get()
+        line = order.lines.get(variant=variant)
+        self.assertEqual((line.size, line.color, line.quantity, line.reference_price), ("36", "Ivory", Decimal("20"), Decimal("75")))
+        variant.size = "37"
+        variant.color = "White"
+        variant.save(update_fields=["size", "color"])
+        self.assertContains(self.client.get(self.url("order_detail", order.reference)), "Color: Ivory")
+        self.assertEqual(line.size, "36")
