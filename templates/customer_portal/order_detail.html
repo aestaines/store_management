@@ -1,8 +1,11 @@
 {% extends "customer_portal/base.html" %}
+{% load static %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/order-progress.css' %}">{% endblock %}
 {% block title %}{{ order.number }}{% endblock %}
 {% block content %}
 <a href="{% url 'customer_portal:order_history' %}">← My orders</a>
 <h1 class="h3 mt-3">Order details</h1>
+{% include "commerce/_order_progress.html" %}
 {% include "commerce/_request_details.html" %}
 {% include "commerce/_payment_details.html" %}
 {% include "commerce/_timeline.html" %}

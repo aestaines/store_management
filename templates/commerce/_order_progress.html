@@ -1,0 +1,23 @@
+<section class="card rounded-3 mb-3 order-progress" aria-labelledby="order-progress-heading">
+  <div class="card-body p-3 p-md-4">
+    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-4">
+      <div><h2 class="h5 mb-1" id="order-progress-heading">{% if order.kind == 'rfq' %}Quotation progress{% else %}Order progress{% endif %}</h2><div class="text-body-secondary small">{{ order.number }} · {{ order.get_method_display }}</div></div>
+      <span class="badge rounded-pill {% if progress.stopped %}text-bg-danger{% elif progress.complete %}text-bg-success{% else %}text-bg-primary{% endif %}">{{ progress.status }}</span>
+    </div>
+    <ol class="order-progress-steps list-unstyled mb-0">
+      {% for step in progress.steps %}
+      <li class="order-progress-step is-{{ step.state }}" {% if step.state == 'current' %}aria-current="step"{% endif %}>
+        <span class="order-progress-marker" aria-hidden="true">{% if step.state == 'done' %}<i class="fa-solid fa-check"></i>{% elif step.state == 'unrecorded' %}<i class="fa-solid fa-minus"></i>{% else %}{{ forloop.counter }}{% endif %}</span>
+        <div class="order-progress-copy"><div class="order-progress-label">{{ step.label }}</div>
+          {% if step.timestamp %}<time class="small text-body-secondary" datetime="{{ step.timestamp|date:'c' }}">{{ step.timestamp|date:"M d, H:i" }}</time>{% elif step.state == 'unrecorded' %}<div class="small text-body-secondary">Not recorded</div>{% endif %}
+          <span class="visually-hidden">{{ step.state }}</span>
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    <div class="order-progress-next mt-4">
+      <i class="fa-solid {% if progress.stopped %}fa-circle-info{% elif progress.complete %}fa-circle-check{% else %}fa-arrow-right{% endif %} mt-1" aria-hidden="true"></i>
+      <div>{% if progress.description %}<div class="fw-semibold mb-1">{{ progress.description }}</div>{% endif %}<div class="small text-body-secondary">{% if not progress.complete and not progress.stopped %}<strong>What’s next:</strong> {% endif %}{{ progress.next }}</div></div>
+    </div>
+  </div>
+</section>

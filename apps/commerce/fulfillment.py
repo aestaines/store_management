@@ -6,19 +6,40 @@ from apps.core import store_fulfillment
 from apps.accounts.models import User, UserStoreAssignment
 from . import payments
 
-def change_preparation(order, actor, expected, operation, request):
+def change_preparation(order, actor, expected, operation, request, *, can_override=False, note=""):
+    """Called inside the authorized transaction with the order row locked."""
     if order.status != "confirmed" or order.preparation != expected:
         raise ValidationError("Order preparation changed. Refresh the queue.")
-    transition = {"start": ("queued", "preparing"), "prepared": ("preparing", "prepared")}
-    if operation not in transition or transition[operation][0] != order.preparation:
-        raise ValidationError("This preparation action is unavailable.")
-    order.preparation = transition[operation][1]
-    if order.preparation == "prepared":
+    previous = {"preparation": order.preparation, "preparing_by": order.preparing_by_id}
+    note = note.strip()
+    if len(note) > 500:
+        raise ValidationError("Keep the release reason within 500 characters.")
+    if operation == "start" and (order.preparation == "queued" or
+            (order.preparation == "preparing" and not order.preparing_by_id)):
+        order.preparation = "preparing"
+        order.preparing_by, order.preparing_at = actor, timezone.now()
+    elif operation == "prepared" and order.preparation == "preparing":
+        if order.preparing_by_id != actor.pk:
+            raise ValidationError("Only the personnel assigned to this order can mark it prepared.")
+        order.preparation = "prepared"
         order.prepared_by, order.prepared_at = actor, timezone.now()
-    order.save(update_fields=["preparation", "prepared_at", "prepared_by", "updated_at"])
-    payments.event(order, order.preparation)
+    elif operation == "release" and order.preparation == "preparing":
+        if order.preparing_by_id != actor.pk:
+            if not can_override:
+                raise ValidationError("Only the assigned personnel or business owner can release this order.")
+            if not note:
+                raise ValidationError("Enter a reason to release another worker's order.")
+        order.preparation = "queued"
+        order.preparing_by, order.preparing_at = None, None
+    else:
+        raise ValidationError("This preparation action is unavailable. Refresh the queue.")
+    order.save(update_fields=["preparation", "preparing_by", "preparing_at", "prepared_at", "prepared_by", "updated_at"])
+    if order.preparation in ("preparing", "prepared"):
+        payments.event(order, order.preparation)
     audit.record(audit.Action.UPDATE, "commerce", request=request, instance=order,
-                 new={"preparation": order.preparation}, message="Online preparation updated")
+                 old=previous, new={"preparation": order.preparation, "preparing_by": order.preparing_by_id,
+                                    "reason": note}, message="Online preparation " + operation)
+
 
 def handover(order, actor, note, request):
     if order.status != ("dispatched" if order.method == "delivery" else "ready") or order.handed_over_at:

@@ -1322,3 +1322,130 @@ class CommerceTests(TestCase):
         assigned.refresh_from_db()
         self.assertIsNotNone(assigned.handed_over_at)
         self.assertEqual(assigned.payment_arrangement.status, "due")
+
+    def test_order_reference_search_matches_displayed_number_and_uuid(self):
+        self.buyer_login()
+        self.add()
+        self.submit()
+        order = OrderRequest.objects.get()
+        self.add()
+        self.submit(note="Separate request")
+        other = OrderRequest.objects.exclude(pk=order.pk).get()
+        self.owner_login()
+        url = reverse("commerce:queue")
+        for query in (order.number, order.number.lower(), order.number[4:], str(order.reference),
+                      order.reference.hex, order.number[4:12]):
+            with self.subTest(query=query):
+                page = self.client.get(url, {"q": query})
+                self.assertEqual(page.status_code, 200)
+                self.assertEqual(list(page.context["page"].object_list), [order])
+        self.assertIn(order, self.client.get(url, {"q": "Demo Ana"}).context["page"].object_list)
+        self.assertEqual(list(self.client.get(url, {"q": "invalid-ref"}).context["page"].object_list), [])
+        self.assertEqual(list(self.client.get(url, {"q": order.number, "status": "completed"}).context["page"].object_list), [])
+
+    @override_settings(ERP_UNIFIED_PERMISSIONS_ENABLED=True)
+    def test_preparation_claims_are_exclusive_and_workers_can_prepare_in_parallel(self):
+        from apps.accounts.models import BusinessEntityStaffMembership, UserStoreAssignment
+        from apps.organization.models import JobPosition, PersonnelPositionAssignment, JobPositionPageAccess, JobPositionCapability
+        from apps.core.models import ResourceCapability
+        from apps.core.action_registry import PREPARATION_ACTIONS
+        position = JobPosition.objects.create(business_entity=self.business, code="prep", title="Preparation")
+        JobPositionPageAccess.objects.create(position=position, page_id="commerce.preparation", is_allowed=True)
+        for cap in ResourceCapability.objects.filter(resource__module_id=PREPARATION_ACTIONS[0].module,
+                resource__code="preparation", action__code__in=["view", "prepare"]):
+            JobPositionCapability.objects.create(position=position, capability=cap)
+        workers = []
+        for username in ("worker_a", "worker_b"):
+            user = User.objects.create_user(username=username, email=f"{username}@example.test", store=self.branch)
+            member = BusinessEntityStaffMembership.objects.create(business_entity=self.business, user=user,
+                                                                created_by=self.owner, restricted_login=True)
+            UserStoreAssignment.objects.create(user=user, store=self.branch)
+            PersonnelPositionAssignment.objects.create(membership=member, position=position)
+            workers.append(user)
+        self.buyer_login()
+        for _ in range(2):
+            self.add()
+            self.submit(kind="order")
+        first, second = OrderRequest.objects.order_by("pk")
+        rev = self.owner_login()
+        for order in (first, second):
+            self.client.post(reverse("commerce:review", args=[order.reference]),
+                {"workspace_revision": rev, "operation": "confirm", "expected": "submitted"})
+
+        def login(worker):
+            self.client.force_login(worker)
+            self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+            self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
+            return self.client.session[KEY]["revision"]
+
+        def action(order, expected, operation, **extra):
+            result = self.client.post(reverse("commerce:prepare", args=[order.reference]),
+                                      {"workspace_revision": rev, "expected": expected, "operation": operation, **extra})
+            self.assertEqual(result.status_code, 302)
+            order.refresh_from_db()
+
+        rev = login(workers[0])
+        action(first, "queued", "start")
+        self.assertEqual(first.preparing_by_id, workers[0].pk)
+        self.assertIsNotNone(first.preparing_at)
+        queue = reverse("commerce:preparation")
+        self.assertContains(self.client.get(queue, {"tab": "mine"}), first.number)
+        self.assertNotContains(self.client.get(queue, {"tab": "mine"}), second.number)
+        rev = login(workers[1])
+        action(first, "queued", "start")
+        action(first, "preparing", "prepared")
+        action(first, "preparing", "release")
+        self.assertEqual((first.preparation, first.preparing_by_id), ("preparing", workers[0].pk))
+        action(second, "queued", "start")
+        self.assertEqual(second.preparing_by_id, workers[1].pk)
+        self.assertContains(self.client.get(queue, {"tab": "preparing", "per_page": 100}), first.number)
+        self.assertContains(self.client.get(queue, {"tab": "mine"}), second.number)
+        action(second, "preparing", "prepared")
+        self.assertEqual((second.preparation, second.prepared_by_id), ("prepared", workers[1].pk))
+        self.assertEqual(second.payment_arrangement.status, "due")
+        rev = self.owner_login()
+        action(first, "preparing", "release")
+        self.assertEqual(first.preparation, "preparing")
+        action(first, "preparing", "release", note="Reassign after shift ended")
+        self.assertEqual((first.preparation, first.preparing_by_id), ("queued", None))
+        rev = login(workers[1])
+        action(first, "queued", "start")
+        action(first, "preparing", "prepared")
+        self.assertEqual(first.prepared_by_id, workers[1].pk)
+        self.assertEqual(OrderNotice.objects.filter(order=first, status="preparing").count(), 1)
+        self.buyer_login()
+        detail = self.client.get(self.url("order_detail", first.reference))
+        self.assertContains(detail, "Order progress")
+        self.assertContains(detail, "Ready for pickup")
+        self.assertContains(detail, "What’s next:")
+        self.assertNotContains(detail, "worker_b")
+
+    def test_customer_progress_is_separate_from_payment_and_has_quotation_path(self):
+        from .progress import order_progress
+        self.buyer_login()
+        self.add()
+        self.submit(kind="order")
+        order = OrderRequest.objects.get()
+        stages = [
+            ("submitted", "", False, "Order placed"),
+            ("confirmed", "queued", False, "Confirmed"),
+            ("confirmed", "preparing", False, "Preparing"),
+            ("confirmed", "prepared", False, "Prepared"),
+            ("dispatched", "prepared", False, "Out for delivery"),
+            ("dispatched", "prepared", True, "Delivered"),
+        ]
+        order.method = "delivery"
+        for status, prep, handed, label in stages:
+            order.status, order.preparation = status, prep
+            order.handed_over_at = timezone.now() if handed else None
+            progress = order_progress(order, [])
+            self.assertEqual([step["label"] for step in progress["steps"] if step["state"] == "current"], [label])
+        order.status = "completed"
+        self.assertTrue(order_progress(order, [])["complete"])
+        order.status = "cancelled"
+        progress = order_progress(order, [])
+        self.assertTrue(progress["stopped"])
+        self.assertFalse(any(step["state"] == "current" for step in progress["steps"]))
+        order.status, order.kind = "review", "rfq"
+        progress = order_progress(order, [])
+        self.assertEqual([step["label"] for step in progress["steps"]], ["Request sent", "Seller review"])

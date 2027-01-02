@@ -8,6 +8,8 @@ from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.signing import Signer
+from django.db.models import CharField, Q, Value
+from django.db.models.functions import Cast, Lower, Replace
 from django.utils.crypto import constant_time_compare
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -452,6 +454,19 @@ def seller_orders(scope):
     return OrderRequest.objects.filter(business_id=scope.business_id, branch_id=scope.branch_id,
                                        storefront__business_id=scope.business_id,
                                        branch__business_entity_id=scope.business_id)
+
+
+def search_seller_orders(rows, query):
+    """Match displayed short REQ numbers and full UUIDs on native UUID and CHAR databases."""
+    query = query.strip()
+    if not query:
+        return rows
+    matches = Q(customer_name__icontains=query)
+    reference = re.sub(r"[-\s]", "", re.sub(r"^req(?:[-\s]+)?", "", query, flags=re.I)).lower()
+    if re.fullmatch(r"[0-9a-f]{1,32}", reference):
+        rows = rows.alias(reference_hex=Replace(Lower(Cast("reference", CharField())), Value("-"), Value("")))
+        matches |= Q(reference_hex__startswith=reference)
+    return rows.filter(matches)
 
 
 def review_actions(order):

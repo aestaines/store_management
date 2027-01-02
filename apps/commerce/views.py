@@ -5,7 +5,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.http import Http404
 from django.db import transaction
-from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
@@ -34,7 +33,7 @@ def queue(request):
         if status in OrderRequest.Status.values:
             rows = rows.filter(status=status)
         if query:
-            rows = rows.filter(Q(customer_name__icontains=query) | Q(reference__istartswith=query.removeprefix("REQ-")))
+            rows = services.search_seller_orders(rows, query)
         page = Paginator(rows, 25).get_page(request.GET.get("page"))
         storefront = storefront_for(scope)
         ordering = StorefrontOrdering.objects.filter(storefront=storefront, branch_id=scope.branch_id).first() if storefront else None

@@ -95,6 +95,8 @@ class OrderRequest(models.Model):
         PREPARED = "prepared", "Prepared"
 
     preparation = models.CharField(max_length=12, choices=Preparation.choices, blank=True, default="")
+    preparing_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    preparing_at = models.DateTimeField(null=True, blank=True)
     prepared_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     prepared_at = models.DateTimeField(null=True, blank=True)
     driver = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")

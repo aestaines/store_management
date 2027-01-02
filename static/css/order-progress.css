@@ -1,0 +1,21 @@
+.order-progress-steps { display: flex; align-items: flex-start; gap: 0; }
+.order-progress-step { flex: 1 1 0; min-width: 0; text-align: center; position: relative; }
+.order-progress-step:not(:last-child)::after { position: absolute; content: ""; height: 2px; background: var(--bs-border-color); top: 17px; left: calc(50% + 22px); width: calc(100% - 44px); }
+.order-progress-step.is-done:not(:last-child)::after { background: var(--bs-success); }
+.order-progress-marker { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid var(--bs-border-color); background: var(--bs-tertiary-bg); color: var(--bs-secondary-color); font-size: .85rem; font-weight: 700; }
+.order-progress-step.is-done .order-progress-marker { background: var(--bs-success); color: #fff; border-color: var(--bs-success); }
+.order-progress-step.is-current .order-progress-marker { background: var(--bs-primary); color: #fff; border-color: var(--bs-primary); outline: 3px solid rgba(var(--bs-primary-rgb), .22); outline-offset: 2px; }
+.order-progress-copy { padding: .55rem .25rem 0; }
+.order-progress-label { font-size: .85rem; font-weight: 600; overflow-wrap: anywhere; }
+.order-progress-step.is-upcoming .order-progress-label { color: var(--bs-secondary-color); }
+.order-progress-step.is-current .order-progress-label { color: var(--bs-primary-text-emphasis); }
+.order-progress-next { display: flex; gap: .85rem; align-items: flex-start; padding: .9rem 1rem; border: 1px solid var(--bs-border-color); background: var(--bs-tertiary-bg); border-radius: .75rem; }
+.order-progress-next > i { color: var(--bs-primary); }
+@media (max-width: 767.98px) {
+  .order-progress-steps { flex-direction: column; align-items: stretch; }
+  .order-progress-step { display: flex; gap: .85rem; align-items: flex-start; text-align: left; padding-bottom: 1rem; }
+  .order-progress-step:last-child { padding-bottom: 0; }
+  .order-progress-marker { flex: 0 0 36px; }
+  .order-progress-copy { padding: .2rem 0 0; }
+  .order-progress-step:not(:last-child)::after { top: 40px; bottom: 4px; left: 17px; width: 2px; height: auto; }
+}
