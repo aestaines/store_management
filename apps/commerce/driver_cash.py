@@ -55,7 +55,11 @@ def report(order, arrangement, actor, data, request, *, on_behalf=False):
     if data.get("actual_receipt") != "on":
         raise ValidationError("Confirm that the assigned driver actually collected the cash.")
     payments.verify_amount(data.get("received_amount"), arrangement.amount)
-    reference = payments.normalized_reference(data.get("collection_reference", ""))
+    from .documents import collection_reference
+    raw_reference = data.get("collection_reference", "")
+    if isinstance(raw_reference, str) and not raw_reference.strip():
+        raw_reference = collection_reference(order)
+    reference = payments.normalized_reference(raw_reference)
     previous = collection_for(order, lock=True)
     if previous:
         if (previous.driver_id == order.driver_id and previous.amount == arrangement.amount

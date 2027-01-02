@@ -94,7 +94,7 @@ def listing(own, actor_id, day, cash_only, page_size, page_number):
     pending = all_cash.filter(cash_reported__gt=F("cash_received"))
     # A remittance can be pending from an earlier day; do not date-limit it.
     rows = pending if cash_only else all_cash.filter(activity_on(day))
-    rows = rows.select_related("payment_arrangement").order_by(
+    rows = rows.select_related("payment_arrangement", "driver_cash").order_by(
         "-handed_over_at", "-driver_started_at", "-driver_assigned_at", "-created_at", "-pk")
     page = Paginator(rows, page_size).get_page(page_number)
 

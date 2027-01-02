@@ -14,7 +14,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 from apps.core import store_commerce, store_fulfillment
 from apps.customers.discovery_views import fields
-from . import driver_cash, driver_history, fulfillment, payments, services, tracking
+from . import documents, driver_cash, driver_history, fulfillment, payments, services, tracking
 
 @login_required
 @never_cache
@@ -22,6 +22,8 @@ from . import driver_cash, driver_history, fulfillment, payments, services, trac
 def queue(request):
     with store_fulfillment.access(request, "preparation", "view") as (scope, business):
         rows = services.seller_orders(scope).filter(status="confirmed", preparation__in=["queued", "preparing", "prepared"])
+        if "slip" in request.GET or "acknowledgment" in request.GET:
+            return documents.from_queue(request, rows, allow_ack=False)
         waiting = Q(preparation="queued") | Q(preparation="preparing", preparing_by__isnull=True)
         mine = Q(preparation="preparing", preparing_by=request.user)
         in_progress = Q(preparation="preparing", preparing_by__isnull=False)
@@ -39,8 +41,10 @@ def queue(request):
         per_page = request.GET.get("per_page", "25")
         if per_page not in ("25", "50", "100"):
             per_page = "25"
-        page = Paginator(rows.filter(filters[tab]).select_related("preparing_by", "prepared_by")
+        page = Paginator(rows.filter(filters[tab]).select_related("preparing_by", "prepared_by", "payment_arrangement", "driver_cash")
                          .prefetch_related("lines").order_by("created_at", "pk"), int(per_page)).get_page(request.GET.get("page"))
+        for order in page:
+            documents.set_availability(order)
         return render(request, "commerce/preparation.html", {
             "page": page, "tabs": tabs, "tab": tab, "query": query, "per_page": per_page,
             "page_sizes": ("25", "50", "100"), "actor_id": request.user.pk,
@@ -105,6 +109,8 @@ def delivery(request):
         rows = delivery_rows(scope).select_related("driver", "payment_arrangement", "driver_cash")
         if not manage:
             rows = rows.filter(driver=request.user)
+        if "slip" in request.GET or "acknowledgment" in request.GET:
+            return documents.from_queue(request, rows)
         if "proof" in request.GET or "tracking" in request.GET:
             kind = "proof" if "proof" in request.GET else "tracking"
             if set(request.GET) != {kind} or len(request.GET.getlist(kind)) != 1:
@@ -141,6 +147,7 @@ def delivery(request):
             cash_only = request.GET.get("cash_due") == "1"
             context = driver_history.listing(own, request.user.pk, day, cash_only, int(per_page), request.GET.get("page"))
             for order in context["page"]:
+                documents.set_availability(order)
                 order.action_tab = delivery_stage(order) if order.status in ("confirmed", "dispatched", "completed") else ""
             return render(request, "commerce/delivery.html", {
                 **context, "tab": tab, "tabs": tabs, "query": query, "per_page": per_page,
@@ -161,6 +168,8 @@ def delivery(request):
             tab_rows = tab_rows.order_by("created_at", "pk")
         page = Paginator(tab_rows, int(per_page)).get_page(request.GET.get("page"))
         for order in page:
+            documents.set_availability(order)
+            order.default_collection_reference = documents.collection_reference(order)
             collection = getattr(order, "driver_cash", None)
             order.can_receive_driver_cash = bool(manage and collection and
                 driver_cash.eligible(order, getattr(order, "payment_arrangement", None)) and

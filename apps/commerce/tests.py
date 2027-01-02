@@ -1388,6 +1388,15 @@ class CommerceTests(TestCase):
         self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
         rev = self.client.session[KEY]["revision"]
         self.assertContains(self.client.get(reverse("commerce:delivery")), "Accept &amp; start delivery")
+        ready = self.client.get(reverse("commerce:delivery"), {"slip": assigned.reference})
+        self.assertContains(ready, "Delivery slip")
+        self.assertContains(ready, assigned.number)
+        self.assertContains(ready, "Cash to collect on delivery")
+        self.assertNotContains(ready, other.number)
+        self.assertEqual(self.client.get(reverse("commerce:delivery"), {"slip": other.reference}).status_code, 404)
+        self.assertEqual(self.client.get(reverse("commerce:delivery"), {"acknowledgment": assigned.reference}).status_code, 404)
+        self.assertEqual(self.client.get(reverse("commerce:delivery"), {"slip": assigned.reference, "proof": assigned.reference}).status_code, 404)
+        self.assertFalse(Sale.objects.exists())
         start_data = {"workspace_revision": rev, "operation": "start_delivery", "expected": "confirmed"}
         self.assertEqual(self.client.post(reverse("commerce:delivery_handover", args=[other.reference]), start_data).status_code, 403)
         self.assertRedirects(self.client.post(endpoint, start_data), reverse("commerce:delivery") + "?tab=dispatched",
@@ -1483,6 +1492,13 @@ class CommerceTests(TestCase):
         collection = DriverCashCollection.objects.get(order=assigned)
         self.assertEqual((collection.driver_id, collection.reported_by_id), (driver.pk, driver.pk))
         self.assertEqual(collection.outstanding, Decimal("100.00"))
+        acknowledgment = self.client.get(reverse("commerce:delivery"), {"acknowledgment": assigned.reference})
+        self.assertContains(acknowledgment, "Cash collection acknowledgment")
+        self.assertContains(acknowledgment, "DRIVER-TEST")
+        self.assertContains(acknowledgment, "100.00")
+        self.assertContains(self.client.get(reverse("commerce:delivery"), {"slip": assigned.reference}),
+                            "Driver cash already reported")
+        self.assertEqual(self.client.get(reverse("commerce:delivery"), {"acknowledgment": other.reference}).status_code, 404)
         summary = self.client.get(reverse("commerce:delivery"), {"tab": "delivered"}).context["cash_summary"]
         self.assertEqual(len(summary), 1)
         self.assertEqual(summary[0]["outstanding"], Decimal("100.00"))
@@ -1812,3 +1828,65 @@ class CommerceTests(TestCase):
         self.assertEqual(page.context["page"].paginator.count, 32)
         self.assertEqual(len(page.context["page"]), 7)
         self.assertEqual(page.context["mine_summary"][0]["outstanding"], Decimal("60"))
+
+    def test_delivery_document_available_at_preparation_before_dispatch(self):
+        from datetime import timedelta
+        from apps.commerce.models import DriverCashCollection
+        from apps.commerce.documents import collection_reference
+
+        self.settings.delivery = True
+        self.settings.save(update_fields=["delivery"])
+        self.buyer_login()
+        self.add()
+        self.submit(kind="order", method="delivery", address="Customer delivery location",
+                    requested_date=(timezone.localdate() + timedelta(days=1)).isoformat())
+        order = OrderRequest.objects.get()
+        detail = reverse("customer_portal:order_detail", args=[order.reference])
+        seller = reverse("commerce:detail", args=[order.reference])
+        prep = reverse("commerce:preparation")
+        delivery = reverse("commerce:delivery")
+        self.assertEqual(self.client.get(detail, {"document": "slip"}).status_code, 404)
+        rev = self.owner_login()
+        self.client.post(reverse("commerce:review", args=[order.reference]),
+                         {"workspace_revision": rev, "operation": "confirm", "expected": "submitted"})
+        self.assertEqual(self.client.get(prep, {"slip": order.reference}).status_code, 404)
+        self.assertEqual(self.client.get(seller, {"document": "slip"}).status_code, 404)
+        self.prepare_order(order, rev)
+        self.assertContains(self.client.get(prep, {"tab": "prepared"}), "Delivery slip")
+        slip = self.client.get(prep, {"slip": order.reference})
+        self.assertContains(slip, order.number)
+        self.assertContains(slip, "Cash to collect on delivery")
+        self.assertContains(slip, "Rice")
+        self.assertContains(slip, "Print / Save as PDF")
+        self.assertContains(self.client.get(seller), "Order documents")
+        self.assertEqual(self.client.get(seller, {"document": "slip"}).status_code, 200)
+        self.assertEqual(self.client.get(delivery, {"acknowledgment": order.reference}).status_code, 404)
+        self.assertEqual(self.client.get(prep, {"acknowledgment": order.reference}).status_code, 404)
+        self.assertEqual(order.payment_arrangement.status, "due")
+        self.assertFalse(Sale.objects.exists())
+        self.buyer_login()
+        self.assertContains(self.client.get(detail), "Delivery slip")
+        self.assertContains(self.client.get(detail, {"document": "slip"}), order.number)
+        self.assertEqual(self.client.get(detail, {"document": "acknowledgment"}).status_code, 404)
+        self.client.force_login(self.stranger)
+        self.assertEqual(self.client.get(detail, {"document": "slip"}).status_code, 404)
+
+        rev = self.owner_login()
+        self.client.post(reverse("commerce:delivery_manage", args=[order.reference]),
+            {"workspace_revision": rev, "expected": "confirmed", "operation": "assign", "driver": self.owner.pk})
+        endpoint = reverse("commerce:delivery_handover", args=[order.reference])
+        self.client.post(endpoint, {"workspace_revision": rev, "operation": "start_delivery", "expected": "confirmed"})
+        self.client.post(endpoint, {"workspace_revision": rev, "proof": self.delivery_photo()})
+        order.refresh_from_db()
+        self.assertIsNotNone(order.handed_over_at)
+        self.client.post(endpoint, {"workspace_revision": rev, "operation": "report_cash",
+            "received_amount": str(order.payment_arrangement.amount), "collection_reference": "", "actual_receipt": "on"})
+        collection = DriverCashCollection.objects.get(order=order)
+        self.assertEqual(collection.reference, collection_reference(order))
+        self.assertContains(self.client.get(delivery, {"tab": "mine"}), "Cash acknowledgment")
+        self.buyer_login()
+        ack = self.client.get(detail, {"document": "acknowledgment"})
+        self.assertContains(ack, collection.reference)
+        self.assertContains(ack, "Cash collection acknowledgment")
+        self.assertEqual(OrderRequest.objects.get(pk=order.pk).payment_arrangement.status, "due")
+        self.assertFalse(Sale.objects.exists())

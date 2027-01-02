@@ -1,0 +1,10 @@
+{% if order.slip_ready %}
+<section class="card card-body my-3">
+  <h2 class="h6">Order documents</h2>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-outline-primary btn-sm" href="?document=slip" target="_blank" rel="noopener"><i class="fa-solid fa-file-lines me-1"></i>Delivery slip</a>
+    {% if order.ack_ready %}<a class="btn btn-outline-success btn-sm" href="?document=acknowledgment" target="_blank" rel="noopener"><i class="fa-solid fa-receipt me-1"></i>Cash acknowledgment</a>{% endif %}
+  </div>
+  {% if order.sale_id %}<p class="small text-body-secondary mt-2 mb-0">Posted sale: {{ order.sale.number }}{% if can_open_receipt %} · <a href="{% url 'sales:receipt_copy' order.sale_id %}">View posted receipt</a>{% endif %}</p>{% endif %}
+</section>
+{% endif %}

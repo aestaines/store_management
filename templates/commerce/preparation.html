@@ -32,6 +32,7 @@
       <div class="card-body">
         <div class="small text-body-secondary mb-2">{{ order.get_method_display }} · {{ order.requested_date|default:"As soon as possible" }}</div>
         <div class="small mb-3"><i class="fa-regular fa-clock me-1"></i>{{ order.created_at|date:"M d, H:i" }} · {{ order.lines.all|length }} product line{{ order.lines.all|length|pluralize }}</div>
+        {% if order.slip_ready %}<a href="?slip={{ order.reference }}" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm mb-2"><i class="fa-solid fa-file-lines me-1"></i>Delivery slip</a>{% endif %}
         {% if order.preparation == 'prepared' %}<div class="small mb-2 text-success"><i class="fa-solid fa-check me-1"></i>Prepared by {{ order.prepared_by.get_full_name|default:order.prepared_by.username|default:"—" }}{% if order.prepared_at %} · {{ order.prepared_at|date:"M d, H:i" }}{% endif %}</div>
         {% elif order.preparing_by_id %}<div class="small mb-2"><i class="fa-solid fa-user me-1"></i>{% if order.preparing_by_id == actor_id %}<strong>Assigned to you</strong>{% else %}{{ order.preparing_by.get_full_name|default:order.preparing_by.username }}{% endif %}{% if order.preparing_at %} · {{ order.preparing_at|date:"M d, H:i" }}{% endif %}</div>
         {% else %}<div class="small text-body-secondary mb-2"><i class="fa-regular fa-user me-1"></i>Available to claim</div>{% endif %}

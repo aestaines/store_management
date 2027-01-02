@@ -58,7 +58,10 @@
               {% for receipt in order.cash_receipts %}<div class="mt-1"><strong>{{ receipt.reference }}</strong> · {{ order.currency }}{{ receipt.amount|floatformat:"2g" }}<div class="text-body-secondary">{{ receipt.received_at|date:"M d, H:i" }} · {{ receipt.received_by.get_full_name|default:receipt.received_by.username }}</div></div>{% endfor %}
             </details>{% endif %}
           </td>
-          <td>{% if order.action_tab %}<a class="btn btn-outline-primary btn-sm text-nowrap" href="?tab={{ order.action_tab }}&amp;q={{ order.number|urlencode }}&amp;per_page={{ per_page }}" title="Open {{ order.number }}">Open</a>{% endif %}</td>
+          <td><div class="d-flex flex-column align-items-start gap-1">
+            {% if order.slip_ready %}<a class="btn btn-outline-primary btn-sm text-nowrap" href="?slip={{ order.reference }}" target="_blank" rel="noopener">Delivery slip</a>{% endif %}
+            {% if order.ack_ready %}<a class="btn btn-outline-success btn-sm text-nowrap" href="?acknowledgment={{ order.reference }}" target="_blank" rel="noopener">Cash acknowledgment</a>{% endif %}
+            {% if order.action_tab %}<a class="btn btn-outline-primary btn-sm text-nowrap" href="?tab={{ order.action_tab }}&amp;q={{ order.number|urlencode }}&amp;per_page={{ per_page }}" title="Open {{ order.number }}">Open</a>{% endif %}</div></td>
         </tr>
       {% empty %}<tr><td colspan="9" class="text-center text-body-secondary py-4">{% if cash_only %}No reported cash remains to be surrendered for this search.{% else %}No personal deliveries match the selected date and search.{% endif %}</td></tr>{% endfor %}</tbody>
     </table>

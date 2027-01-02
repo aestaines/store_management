@@ -14,7 +14,7 @@ from apps.core import store_commerce, store_fulfillment
 from apps.customers import discovery_policy, portal_uploads
 from apps.customers.discovery_views import fields
 from apps.customers.models import CustomerStorefront
-from . import services, payments, capacity, tracking
+from . import services, payments, capacity, tracking, documents
 from .models import OrderRequest, StorefrontOrdering, TransferProof, default_payment_channels
 
 
@@ -135,6 +135,8 @@ def detail(request, reference):
         order = get_object_or_404(services.seller_orders(scope).prefetch_related("lines"), reference=reference)
         can_review = store_commerce.visible(request.user, scope, store_commerce.REVIEW)
         payment_owner = business.primary_owner_id == request.user.pk and can_review
+        if "document" in request.GET:
+            return documents.from_detail(request, order)
         if request.GET:
             if set(request.GET) != {"proof"} or len(request.GET.getlist("proof")) != 1 or not payment_owner:
                 raise PermissionDenied
@@ -149,7 +151,17 @@ def detail(request, reference):
         can_post = (payment_owner and not order.sale_id and payable(order, arrangement)
                     and store_pos.ready() and store_pos.synchronized()
                     and store_pos.permitted(request.user, scope, (store_pos.OPEN, store_pos.CHECKOUT)))
+        documents.set_availability(order)
+        can_open_receipt = False
+        if order.slip_ready and order.sale_id:
+            from apps.core import store_sales
+            from apps.sales import workspace_receipts
+            sale = order.sale
+            can_open_receipt = bool(store_sales.enabled() and sale.store_id == scope.branch_id
+                                    and sale.warehouse.store_id == scope.branch_id
+                                    and workspace_receipts.permitted(request.user, scope, sale))
         return render(request, "commerce/detail.html", {
+            "can_open_receipt": can_open_receipt,
             "can_post_order": can_post,
             "preparation_setup_needed": bool(order.preparation == "queued" and not store_fulfillment.synchronized("preparation")),
             "delivery_setup_needed": bool(order.method == "delivery" and store_fulfillment.delivery_enabled(order)
