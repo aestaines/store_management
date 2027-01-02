@@ -1,8 +1,8 @@
 {% extends "customer_portal/base.html" %}
-{% block title %}My businesses{% endblock %}
+{% block title %}My connections{% endblock %}
 {% block content %}
 <section class="buyer-page-heading">
-  <div><h1>My businesses</h1><p>Browse the catalogs of businesses you are connected with and check your connection status.</p></div>
+  <div><h1>My connections</h1><p>Browse the catalogs of businesses you are connected with and check your connection status.</p></div>
   {% if discovery %}<a class="btn btn-primary" href="{% url 'customer_portal:discover' %}"><i class="fa-solid fa-compass me-1" aria-hidden="true"></i> Discover businesses</a>{% endif %}
 </section>
 <div class="buyer-home-layout">
@@ -26,7 +26,7 @@
         <input id="connection-name" class="form-control mt-1" name="name" maxlength="150" required value="{{ default_name }}"></label>
       <button class="btn btn-primary">Request connection</button>
     </form>
-    <small class="buyer-connect-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> The business owner reviews and approves your connection. {% if commerce_portal_available %}Ordering is available from participating sellers after approval.{% else %}Ordering is not yet enabled.{% endif %}</small>
+    <small class="buyer-connect-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> The business owner reviews and approves your connection. {% if commerce_portal_available %}Regular ordering does not require a connection. Business account links may unlock approved trade prices.{% else %}Ordering is not yet enabled.{% endif %}</small>
   </aside>
 </div>
 {% endblock %}

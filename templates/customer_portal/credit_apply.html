@@ -1,0 +1,15 @@
+{% extends "customer_portal/base.html" %}
+{% block title %}Apply for credit{% endblock %}
+{% block content %}
+<a href="{% url 'customer_portal:catalog' storefront.pk %}" class="text-decoration-none">← {{ storefront.display_name }}</a>
+<section class="card card-body mt-3 mx-auto" style="max-width:660px">
+  <h1 class="h4">Apply for business credit</h1>
+  {% if storefront.credit_offer %}<p>{{ storefront.credit_offer }}</p>{% endif %}
+  <p class="text-body-secondary">Apply directly to {{ storefront.display_name }} for payment terms. Ordinary orders do not require credit. The seller reviews your documents and may approve different terms.</p>
+  <form method="post" enctype="multipart/form-data" class="d-grid gap-3">{% csrf_token %}{{ form.non_field_errors }}
+    {% for field in form %}<div><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.name == 'requested_limit' %} ({{ storefront.branch.currency_symbol }}){% endif %}</label>{{ field }}{{ field.errors }}{% if field.help_text %}<small class="text-body-secondary">{{ field.help_text }}</small>{% endif %}</div>{% endfor %}
+    <p class="small text-body-secondary mb-0">Your supporting document will be shared privately with this seller for credit assessment. Only submit information necessary for the application.</p>
+    <button class="btn btn-primary">Submit application</button>
+  </form>
+</section>
+{% endblock %}

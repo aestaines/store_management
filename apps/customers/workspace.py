@@ -31,6 +31,11 @@ def directory(request, scope, route, pk):
         from .portal_policy import owner_allowed
         toolbar = ([{"url": "customer_portal:manage", "icon": "fa-users", "label": "Customer connections"}]
                    if owner_allowed(request.user, scope) else [])
+        from .branding import allowed as branding_allowed
+        from .models import CustomerStorefront
+        if branding_allowed(request.user, scope) and CustomerStorefront.objects.filter(
+                business_id=scope.business_id, branch_id=scope.branch_id).exists():
+            toolbar.append({"url": "customer_portal:branding", "icon": "fa-image", "label": "Storefront branding"})
         rows = apply_search(rows, request.GET.get("q"), ["name", "phone", "email"])
         status = request.GET.get("status")
         if status in ("active", "inactive"):

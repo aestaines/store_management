@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Credit applications{% endblock %}
+{% block heading %}Credit applications{% endblock %}
+{% block content %}
+<a href="{% url 'customer_portal:manage' %}" class="btn btn-outline-secondary mb-3">Customer connections</a>
+{% if storefront %}<section class="card card-body mb-3">
+  <h2 class="h5">Online credit offer · {{ storefront.display_name }}</h2>
+  <form method="post">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}">
+    <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" name="enabled" id="credit-enabled" {% if storefront.accept_credit_applications %}checked{% endif %}><label class="form-check-label" for="credit-enabled">Accept documented online credit applications</label></div>
+    <label class="form-label" for="credit-offer">Offer / eligibility information (optional)</label><textarea id="credit-offer" class="form-control mb-3" name="offer" rows="2" maxlength="500">{{ storefront.credit_offer }}</textarea>
+    <button class="btn btn-primary">Save credit offer</button>
+  </form>
+</section>{% else %}<div class="alert alert-info">Select the storefront's branch to manage its credit offer.</div>{% endif %}
+<section class="card card-body">
+  <h2 class="h5">Received applications</h2>
+  <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Applicant</th><th>Requested credit</th><th>Terms</th><th>Submitted</th><th>Status</th><th></th></tr></thead><tbody>
+    {% for app in page %}<tr><td>{{ app.name }}</td><td>{{ app.currency }}{{ app.requested_limit|floatformat:"2g" }}</td><td>{{ app.requested_terms }} days</td><td>{{ app.created_at|date:"M d, Y" }}</td><td>{{ app.get_status_display }}</td><td><a class="btn btn-sm btn-outline-primary" href="{% url 'customer_portal:credit_review' app.pk %}">Review</a></td></tr>{% empty %}<tr><td colspan="6" class="text-center">No applications in this branch.</td></tr>{% endfor %}
+  </tbody></table></div>
+  <div class="d-flex gap-3">{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Previous</a>{% endif %}{% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next</a>{% endif %}</div>
+</section>
+{% endblock %}

@@ -59,11 +59,19 @@ def ordering(actor, storefront):
     settings_row = seller_settings(storefront)
     if not settings_row:
         return None, None
+    if storefront.business.primary_owner_id == actor.pk:
+        return None, None
+    # A rejected/pending legacy link is not a retail purchase restriction.
+    # Preserve explicit suspensions and inactive previously approved customers.
+    if CustomerRelationship.objects.filter(business_id=storefront.business_id, profile__user=actor).filter(
+        models.Q(status="suspended") | models.Q(status="approved", customer__is_active=False)
+    ).exists():
+        return None, None
     return settings_row, relationship(actor, storefront)
 
 
 def require_ordering(actor, storefront):
     settings_row, connection = ordering(actor, storefront)
-    if not settings_row or not connection:
-        raise PermissionDenied("An enabled seller and an approved customer connection are required.")
+    if not settings_row:
+        raise PermissionDenied("Online ordering is unavailable for this buyer or storefront.")
     return settings_row, connection

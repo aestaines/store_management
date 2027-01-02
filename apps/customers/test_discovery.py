@@ -430,16 +430,16 @@ class CustomerDiscoveryTests(TestCase):
         self.assertNotContains(discovery, self.hidden.display_name)
         connection = self.client.post(self.url("connect", shop.pk), {"name": "Demo Ana"})
         self.assertEqual(connection.status_code, 302)
-        home = self.client.get(self.url("home"))
+        home = self.client.get(self.url("home"), {"connections": "1"})
         self.assertContains(home, f'<a class="buyer-business-card" href="{url}"')
         self.assertContains(home, "Pending approval")
         self.assertContains(home, photo_url)
         listing.published = False
         listing.save(update_fields=["published"])
-        self.assertNotContains(self.client.get(self.url("home")), photo_url)
+        self.assertNotContains(self.client.get(self.url("home"), {"connections": "1"}), photo_url)
         shop.published = False
         shop.save(update_fields=["published"])
-        home = self.client.get(self.url("home"))
+        home = self.client.get(self.url("home"), {"connections": "1"})
         self.assertNotContains(home, url)
         self.assertContains(home, '<article class="buyer-business-card buyer-business-unavailable">')
         self.assertContains(home, "Pending approval")
@@ -478,7 +478,7 @@ class CustomerDiscoveryTests(TestCase):
         self.assertNotContains(response, 'class="catalog-description"')
         self.assertNotContains(response, 'class="catalog-hero"')
         self.assertContains(response, 'id="connection-name"')
-        self.assertContains(response, "Request connection")
+        self.assertContains(response, "Request trade link")
 
         shop.description = "Local groceries, supplies and bulk replenishment."
         shop.save(update_fields=["description"])

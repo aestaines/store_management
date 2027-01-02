@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Review credit application{% endblock %}
+{% block heading %}Review credit application{% endblock %}
+{% block content %}
+<a href="{% url 'customer_portal:credit_manage' %}" class="btn btn-outline-secondary mb-3">Credit applications</a>
+<div class="card card-body mx-auto" style="max-width:800px">
+  <h2 class="h4">{{ app.name }}</h2><p>{{ app.get_status_display }} · {{ app.currency }}{{ app.requested_limit|floatformat:"2g" }} · {{ app.requested_terms }} days</p>
+  <p>{{ app.purpose }}</p><a class="btn btn-outline-primary mb-3 align-self-start" href="{% url 'customer_portal:credit_document' app.pk %}"><i class="fa-solid fa-download me-1"></i> Download supporting document</a>
+  {% if app.status == 'pending' %}<form method="post" class="d-grid gap-3">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}">{{ form.non_field_errors }}
+    {% for field in form %}<div><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}</div>{% endfor %}
+    <small class="text-body-secondary">If the buyer already has an approved linked customer, leave the customer selector blank to use their account. Approval enables the specified credit limit; it does not create a sale or receivable. Review the document before approving.</small>
+    <div class="d-flex gap-2"><button class="btn btn-success" name="operation" value="approve">Approve credit</button><button class="btn btn-outline-danger" name="operation" value="reject" formnovalidate>Decline</button></div>
+  </form>{% else %}{% if app.status == 'approved' %}<p>Approved: {{ app.currency }}{{ app.approved_limit|floatformat:"2g" }} · {{ app.approved_terms }} days</p><a href="{% url 'customer_credit:policy' app.customer_id %}">Manage current credit policy</a>{% endif %}<p>{{ app.review_note }}</p>{% endif %}
+</div>
+{% endblock %}

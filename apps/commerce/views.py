@@ -36,7 +36,9 @@ def queue(request):
         page = Paginator(rows, 25).get_page(request.GET.get("page"))
         storefront = storefront_for(scope)
         ordering = StorefrontOrdering.objects.filter(storefront=storefront, branch_id=scope.branch_id).first() if storefront else None
+        from apps.customers.branding import allowed as branding_allowed
         return render(request, "commerce/queue.html", {
+            "can_brand": branding_allowed(request.user, scope),
             "page": page, "query": query, "status": status, "statuses": OrderRequest.Status.choices,
             "storefront": storefront, "ordering": ordering, "workspace_revision": scope.revision,
             "can_configure": store_commerce.visible(request.user, scope, store_commerce.CONFIGURE),

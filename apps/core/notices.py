@@ -20,6 +20,7 @@ from .utils import listing_pagination
 # Trusted destinations and delegated permissions. Never accept a URL from a notice.
 MODULES = {
     "commerce": (None, "commerce:queue"),
+    "customer_credit": (None, "customer_portal:credit_manage"),
     "personnel": ("personnel.manage", "accounts:personnel_list"),
     "subscription": (None, "core:my_subscription"),
 }

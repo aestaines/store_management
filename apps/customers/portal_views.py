@@ -6,6 +6,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Q, F
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
@@ -50,9 +51,11 @@ def _scope(request):
 @require_GET
 def home(request):
     _buyer(request)
+    from . import discovery_policy, discovery_views
+    if discovery_policy.enabled() and request.GET.get("connections") != "1":
+        return discovery_views.discover(request)
     rows = CustomerRelationship.objects.filter(profile__user=request.user).select_related("business")
     active = set(services.approved_customers(request.user).values_list("pk", flat=True))
-    from . import discovery_policy
     discovery = discovery_policy.enabled()
     storefronts = {}
     if discovery:
@@ -97,6 +100,9 @@ def apply(request):
             messages.error(request, exc.messages[0])
         else:
             messages.success(request, "Connection status: " + row.get_status_display())
+    from . import discovery_policy
+    if discovery_policy.enabled():
+        return redirect(reverse("customer_portal:home") + "?connections=1")
     return redirect("customer_portal:home")
 
 
@@ -110,8 +116,9 @@ def manage(request):
     status = request.GET.get("status", "")
     if status in CustomerRelationship.Status.values:
         rows = rows.filter(status=status)
-    from . import discovery_policy
+    from . import discovery_policy, credit
     return render(request, "customer_portal/manage.html", {
+        "can_manage_credit": credit.owner_allowed(request.user, scope),
         "can_manage_storefront": discovery_policy.owner_allowed(request.user, scope),
         "connection_settings": settings,
         "rows": Paginator(rows, 25).get_page(request.GET.get("page")),

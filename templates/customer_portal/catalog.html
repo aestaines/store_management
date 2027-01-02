@@ -7,35 +7,19 @@
 <a class="catalog-back" href="{% url 'customer_portal:discover' %}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Discover businesses</a>
 <section class="catalog-storefront" aria-labelledby="catalog-storefront-name">
   <div class="catalog-storefront-intro">
-    <div class="catalog-shop-icon"><i class="fa-solid fa-store" aria-hidden="true"></i></div>
+    <div class="catalog-shop-icon">{% if storefront.branding_key %}<img src="{% url 'customer_portal:branding_image' storefront.pk %}" alt="" style="width:100%;height:100%;object-fit:contain;border-radius:inherit">{% else %}<i class="fa-solid fa-store" aria-hidden="true"></i>{% endif %}</div>
     <div class="catalog-storefront-heading">
       <h1 id="catalog-storefront-name">{{ storefront.display_name }}</h1>
       {% if description %}<p class="catalog-description">{{ description }}</p>{% endif %}
       <p class="catalog-storefront-meta">{{ all_count|intcomma }} product{{ all_count|pluralize }} <span aria-hidden="true">·</span> {{ categories|length }} categor{{ categories|length|pluralize:"y,ies" }}</p>
     </div>
   </div>
-  {% if relationship %}
-    <div class="catalog-connection">
-      <span class="catalog-connection-label">Connection</span>
-      <span class="catalog-status catalog-status-{{ relationship.status }}">
-        {% if relationship.status == 'approved' %}<i class="fa-solid fa-circle-check" aria-hidden="true"></i>{% elif relationship.status == 'pending' %}<i class="fa-regular fa-clock" aria-hidden="true"></i>{% else %}<i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>{% endif %}
-        {{ relationship.get_status_display }}
-      </span>
-    </div>
-  {% elif can_connect %}
-    <form class="catalog-connect-form" method="post" action="{% url 'customer_portal:connect' storefront.pk %}">{% csrf_token %}
-      <label class="form-label" for="connection-name">Your name or business name</label>
-      <div class="catalog-connect-fields">
-        <input id="connection-name" class="form-control form-control-sm" name="name" value="{{ default_name }}" placeholder="Your name or business name" maxlength="150" required>
-        <button class="btn btn-primary btn-sm">Request connection</button>
-      </div>
-      <small>Business owner approval required.</small>
-    </form>
-  {% else %}
-    <p class="catalog-connection-closed">New connections are not currently available.</p>
-  {% endif %}
+  <div class="d-flex flex-wrap gap-2 align-items-center">
+    {% if credit_available %}<a class="btn btn-sm btn-outline-light" href="{% url 'customer_portal:credit_apply' storefront.pk %}"><i class="fa-solid fa-file-invoice-dollar me-1"></i> Apply for credit</a>{% endif %}
+    {% if relationship.status == 'approved' %}<span class="catalog-status catalog-status-approved">Linked account</span>{% elif relationship.status == 'suspended' %}<span class="catalog-status catalog-status-suspended">Account suspended</span>{% elif relationship.status == 'pending' %}<span class="catalog-status catalog-status-pending">Trade link pending</span>{% elif can_connect %}<details class="text-end"><summary class="btn btn-sm btn-outline-light">Link trade account</summary><form method="post" action="{% url 'customer_portal:connect' storefront.pk %}" class="mt-2 text-start">{% csrf_token %}<label for="connection-name" class="form-label small">Name or business name</label><input id="connection-name" class="form-control form-control-sm mb-2" name="name" value="{{ default_name }}" maxlength="150" required><button class="btn btn-sm btn-primary">Request trade link</button><small class="d-block mt-1">Optional. Not required to place regular orders.</small></form></details>{% endif %}
+  </div>
 </section>
-<p class="catalog-notice"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> <span>Prices are per selling unit. Availability and fulfillment require seller confirmation. {% if can_order %}Open a product to choose its options and quantity.{% elif ordering_available %}An approved customer connection is required to order.{% else %}Online ordering is not enabled for this storefront.{% endif %}</span></p>
+<p class="catalog-notice"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> <span>Prices are per selling unit. Availability and fulfillment require seller confirmation. {% if can_order %}Open a product to choose its options and quantity.{% elif ordering_available %}Ordering is unavailable for this account.{% else %}Online ordering is not enabled for this storefront.{% endif %}</span></p>
 
 <div class="catalog-layout">
   <aside class="catalog-categories">

@@ -8,7 +8,7 @@
     {% if visible %}<a href="{% url 'customer_portal:catalog' storefront.pk %}" class="btn btn-outline-primary">View buyer catalog</a>{% endif %}
   </div>
   <section class="card org-panel mb-3">
-    <div class="org-heading"><div><h2>Business storefront</h2><p>Only the name and description below are shared in discovery. Publish only products you intend buyers to see.</p></div>
+    <div class="org-heading"><div><h2>Business storefront</h2><p>Your published storefront name, description and business image appear in discovery. Publish only products you intend buyers to see.</p></div>
       {% if visible %}<span class="badge text-bg-success">Visible to buyers</span>{% elif storefront.published %}<span class="badge text-bg-warning">Unavailable</span>{% else %}<span class="badge text-bg-secondary">Unpublished</span>{% endif %}
     </div>
     <form method="post" action="{% url 'customer_portal:storefront_settings' %}" class="p-3 pt-0">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ revision }}"><input type="hidden" name="version" value="{{ version }}">
@@ -18,11 +18,13 @@
           {% else %}<label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% endif %}
         </div>{% endfor %}
       </div>
-      <p class="small text-body-secondary mt-3 mb-2">The catalog branch determines the displayed currency. Discovery requests also require customer connections to be enabled. Disabling discovery does not revoke existing approved relationships.</p>
+      <p class="small text-body-secondary mt-3 mb-2">The catalog branch determines the displayed currency. Regular online orders do not require a connection. Optional trade-account links require connection invitations to be enabled.</p>
       <button class="btn btn-primary">Save storefront</button>
+      {% if can_brand %}<a class="btn btn-outline-primary" href="{% url 'customer_portal:branding' %}">Business logo / image</a>{% endif %}
       {% if storefront.pk and storefront.accept_requests and not requests_open %}<a class="btn btn-outline-secondary" href="{% url 'customer_portal:manage' %}">Enable customer connections</a>{% endif %}
     </form>
   </section>
+  {% if can_manage_credit %}<a href="{% url 'customer_portal:credit_manage' %}" class="btn btn-outline-primary mb-3"><i class="fa-solid fa-file-invoice-dollar me-1"></i>Manage credit offers &amp; applications</a>{% endif %}
   {% include "commerce/_ordering_settings.html" %}
   {% if ordering_branch_mismatch %}<div class="alert alert-info">Select {{ storefront.branch.name }} in the workspace switcher to manage its online ordering settings.</div>{% endif %}
   {% if ordering_unavailable %}<div class="alert alert-info">Online ordering settings are unavailable. Verify the E-commerce subscription and module activation.</div>{% endif %}

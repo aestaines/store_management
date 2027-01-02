@@ -79,8 +79,8 @@ class OrderRequest(models.Model):
     storefront = models.ForeignKey("customers.CustomerStorefront", on_delete=models.PROTECT)
     business = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
     branch = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
-    relationship = models.ForeignKey("customers.CustomerRelationship", on_delete=models.PROTECT)
-    customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT)
+    relationship = models.ForeignKey("customers.CustomerRelationship", on_delete=models.PROTECT, null=True, blank=True)
+    customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT, null=True, blank=True)
     storefront_name = models.CharField(max_length=150)
     branch_name = models.CharField(max_length=150)
     customer_name = models.CharField(max_length=150)
@@ -107,6 +107,7 @@ class OrderRequest(models.Model):
             models.Index(fields=["buyer", "created_at"], name="commerce_buyer_history"),
         ]
         constraints = [
+            models.CheckConstraint(condition=Q(relationship__isnull=True, customer__isnull=True) | Q(relationship__isnull=False, customer__isnull=False), name="commerce_request_customer_pair"),
             models.CheckConstraint(condition=Q(kind__in=["order", "rfq"]), name="commerce_request_kind"),
             models.CheckConstraint(condition=Q(status__in=["submitted", "review", "confirmed", "ready", "dispatched", "completed", "rejected", "cancelled"]),
                                    name="commerce_request_status"),

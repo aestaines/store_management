@@ -91,7 +91,9 @@ class RestrictedPersonnelMiddleware:
         reports = store_reports.enabled() and name in {"reports:index", "reports:report"}
         treasury = store_treasury.enabled() and name in store_treasury.ROUTES
         obligations = store_obligations.enabled() and name in store_obligations.ROUTES
-        commerce = store_commerce.enabled() and name in store_commerce.ROUTES
+        from apps.customers.branding import ROUTES as BRANDING_ROUTES
+        commerce = (store_commerce.enabled() and name in store_commerce.ROUTES) or (
+            store_customers.enabled() and name in BRANDING_ROUTES)
         reviewed_route = commerce or obligations or treasury or reports or promotions or expense or customers or purchasing or pos_route or sales_read or reviewed_inventory_route or reviewed_catalog_route or (
             enabled() and name in {"stores:workspace_switch", "stores:workspace_search"}
         )

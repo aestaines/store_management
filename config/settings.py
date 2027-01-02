@@ -199,6 +199,7 @@ MEDIA_ROOT = BASE_DIR / "media"
 PRIVATE_PAYMENT_PROOF_ROOT = BASE_DIR / "private_uploads" / "payment_proofs"
 PRIVATE_REGISTRATION_DOCUMENT_ROOT = BASE_DIR / "private_uploads" / "registration_documents"
 PRIVATE_CHAT_ROOT = BASE_DIR / "private_uploads" / "chat"
+PRIVATE_CUSTOMER_UPLOAD_ROOT = BASE_DIR / "private_uploads" / "customer_portal"
 PRIVATE_PRODUCT_VIDEO_ROOT = BASE_DIR / "private_uploads" / "product_videos"
 PRIVATE_MAIL_ROOT = BASE_DIR / "private_uploads" / "mail"
 

@@ -5,7 +5,7 @@ from django.db import connection
 
 from .models import CustomerPortalProfile
 
-BUYER_ROUTES = frozenset({"customer_portal:home", "customer_portal:apply",
+BUYER_ROUTES = frozenset({"customer_portal:home", "customer_portal:apply", "customer_portal:branding_image", "customer_portal:credit_apply", "customer_portal:credit_history",
                           "customer_portal:discover", "customer_portal:catalog", "customer_portal:catalog_image", "customer_portal:catalog_product",
                           "customer_portal:connect", "customer_portal:cart", "customer_portal:cart_change",
                           "customer_portal:order_submit", "customer_portal:order_history",

@@ -1,7 +1,7 @@
 {% if card.url %}<a class="buyer-business-card" href="{{ card.url }}" aria-label="Browse {{ card.name }} catalog">{% else %}<article class="buyer-business-card buyer-business-unavailable">{% endif %}
   <div class="buyer-business-cover{% if card.image_url %} buyer-business-photo{% endif %}">
     <div class="buyer-business-mark" aria-hidden="true"><i class="fa-solid fa-store"></i></div>
-    {% if card.image_url %}<img src="{{ card.image_url }}" alt="" width="480" height="320" loading="lazy" decoding="async" data-business-photo>{% endif %}
+    {% if card.image_url %}<img src="{{ card.image_url }}" alt="" width="480" height="320" loading="lazy" decoding="async" data-business-photo{% if card.has_branding %} style="object-fit:contain"{% endif %}>{% endif %}
     {% if card.status %}<span class="buyer-connection-badge buyer-status-{{ card.tone }}">{{ card.status }}</span>{% endif %}
   </div>
   <div class="buyer-business-content">

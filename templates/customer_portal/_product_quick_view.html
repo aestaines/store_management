@@ -64,7 +64,7 @@
       <div class="product-quick-footer"><span role="status" aria-live="polite" data-cart-status></span><a href="{% url 'customer_portal:cart' storefront.pk %}">View cart <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></div>
       <p class="small text-body-secondary mb-0">Availability and delivery are confirmed by the seller.</p>
       {% else %}
-      <p class="product-quick-unavailable text-body-secondary mb-0">{% if ordering_available %}Connect with this business and receive approval to place an order.{% else %}Online ordering is not enabled for this storefront.{% endif %}</p>
+      <p class="product-quick-unavailable text-body-secondary mb-0">{% if ordering_available %}Ordering is unavailable for this account.{% else %}Online ordering is not enabled for this storefront.{% endif %}</p>
       {% endif %}
     </form>
   </div>

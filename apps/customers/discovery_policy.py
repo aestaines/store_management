@@ -111,12 +111,13 @@ def project(listing, trade):
 
 
 def storefront_card(row):
-    """Use only a currently published catalog photo, never an internal business image."""
-    photo_id = (listings(row).exclude(variant__image="", variant__product__image="")
+    """Prefer the explicit storefront image, otherwise a currently published catalog photo."""
+    photo_id = None if row.branding_key else (listings(row).exclude(variant__image="", variant__product__image="")
                 .order_by("pk").values_list("pk", flat=True).first())
     return {
         "name": row.display_name,
         "description": row.description,
         "url": reverse("customer_portal:catalog", args=[row.pk]),
-        "image_url": reverse("customer_portal:catalog_image", args=[row.pk, photo_id]) if photo_id else "",
+        "image_url": reverse("customer_portal:branding_image", args=[row.pk]) if row.branding_key else (reverse("customer_portal:catalog_image", args=[row.pk, photo_id]) if photo_id else ""),
+        "has_branding": bool(row.branding_key),
     }

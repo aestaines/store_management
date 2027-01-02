@@ -174,9 +174,7 @@ Develop and local-test on `develop`, then merge to `master` after acceptance.
 
 The independent module is `aes.commerce.orders` (E-commerce & Online Ordering).
 It requires Catalog, Customers, Inventory and Sales, an active storefront branch
-and default warehouse. Buyers use the existing customer portal and must have an
-approved connection to an active seller customer record. Browsing remains
-available independently of ordering. Only the primary business owner can
+and default warehouse. Registered buyers use the existing customer portal and may browse and submit regular orders without a customer-record connection. A linked approved account is required for approved trade pricing and credit. Explicit account suspension still blocks ordering. Only the primary business owner can
 enable the storefront's order requests; staff need explicit review capability
 and the correct branch. Platform administrators cannot access seller orders.
 
@@ -196,7 +194,7 @@ pilot required):
    Open E-commerce → Online order requests, enable ordering and choose permitted
    fulfillment methods. Moving a storefront to another branch pauses ordering.
 
-Demo Ana (approved customer connection) can browse products, add quantities,
+Demo Ana (with or without an approved customer connection) can browse products, add quantities,
 update or remove lines in a separate cart per seller/branch, select order request
 or RFQ, pickup/delivery, date and contact details, and submit. The immutable
 request snapshot contains the selling units, quantities, customer, branch and
@@ -418,3 +416,46 @@ viewer can preview the existing clip. Create a product before attaching media.
   Existing ordinary cart/request lines receive empty configuration fields;
   historical prices are unchanged. After configured lines are created, reversing
   the migration requires resolving duplicate SKU configurations first.
+
+### Open shopping, storefront branding and documented credit
+
+- The customer portal opens to Discover businesses by default. It shows all
+  explicitly published, active, entitled storefronts, even where the buyer has
+  never established a connection. My connections retains optional invitation and
+  trade-account linking. Regular priced order/RFQ carts need no relationship
+  approval; the request snapshots the buyer's display name and contact. Unlinked
+  orders have null customer/relationship fields, not synthetic ERP customers.
+  Existing linked order records and approved trade pricing are unchanged.
+  Owners cannot order from their own storefront; explicitly suspended or
+  inactive linked customers remain blocked. Publication and ordering opt-in,
+  live plan, branch and price checks still apply.
+- In Customers → Customer connections → Storefront & catalog → Business logo /
+  image, or Customers → Storefront branding, choose a photo or logo. Personnel
+  with Customers view and update permissions can use the branding tool for the
+  selected storefront branch; no credit or publication permissions are granted.
+  The image appears on discovery cards and the catalog header, replacing the
+  fallback product thumbnail. JPEG, PNG, WebP up to 10 MB are verified, resized
+  and re-encoded without metadata. Uploading does not publish a storefront.
+- For credit, configure Customers → Customer connections → Credit applications
+  in the storefront branch. Enable documented credit applications and optionally
+  enter the offer/eligibility description. Changing the storefront branch pauses
+  new credit applications until re-enabled in the new branch. This requires the existing credit
+  policy and Financial obligations features/entitlements. Customers can apply
+  directly with their requested limit, payment term, purpose and a PDF/image
+  supporting document. My credit displays their own applications and decisions.
+- The owner reviews the queued application and downloads the private document.
+  Decline with a reason, or explicitly approve a limit and terms, linking an
+  existing unlinked customer or creating a customer. Existing approved customer
+  links are retained. Approval enables the existing credit policy with overdue
+  blocking; no automatic trade classification or receivable is created. The
+  existing POS credit checks still apply. In-person credit arrangements may use
+  the existing credit-policy management flow; online order payment on credit,
+  quotation conversion and settlement are not part of this release.
+- Uploads are stored under private_uploads/customer_portal; include this in
+  backups and restrict filesystem access. Evidence is served only as an
+  attachment to the authorized seller owner in the original branch. PDF files
+  are checked for basic format and size, not malware-scanned; scan documents
+  before opening and establish a production retention/deletion policy.
+- Apply customers migration 0008 and commerce migration 0006. Rolling back the
+  latter after new unlinked orders exist requires data reconciliation first.
+  No page/capability registry expansion or automatic subscription changes.

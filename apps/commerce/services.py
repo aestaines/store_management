@@ -344,9 +344,9 @@ def submit(actor, storefront_id, data, request=None):
             raise ValidationError("Product prices or selection changed. Review the cart and agree to the current prices.")
         order = OrderRequest.objects.create(
             submission_key=token, buyer=actor, storefront=storefront, business_id=storefront.business_id,
-            branch_id=storefront.branch_id, relationship=connection, customer=connection.customer,
+            branch_id=storefront.branch_id, relationship=connection, customer=connection.customer if connection else None,
             storefront_name=storefront.display_name, branch_name=storefront.branch.name[:150],
-            customer_name=connection.customer.name[:150], currency=storefront.branch.currency_symbol,
+            customer_name=(connection.customer.name if connection else actor.display_name)[:150], currency=storefront.branch.currency_symbol,
             kind=values["kind"], method=values["method"], requested_date=values["requested_date"],
             price_agreed_at=timezone.now() if values["kind"] == OrderRequest.Kind.ORDER else None,
             contact=values["contact"], address=values["address"], note=values["note"],

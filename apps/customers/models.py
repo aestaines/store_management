@@ -162,6 +162,9 @@ class CustomerStorefront(TimeStampedModel):
     description = models.CharField(max_length=500, blank=True)
     published = models.BooleanField(default=False)
     accept_requests = models.BooleanField(default=False)
+    branding_key = models.CharField(max_length=150, blank=True, editable=False)
+    accept_credit_applications = models.BooleanField(default=False)
+    credit_offer = models.CharField(max_length=500, blank=True)
 
     class Meta:
         ordering = ["display_name", "pk"]
@@ -185,4 +188,44 @@ class CustomerCatalogListing(TimeStampedModel):
             models.UniqueConstraint(fields=["storefront", "variant"], name="customer_catalog_variant_unique"),
             models.CheckConstraint(condition=models.Q(price_mode__in=["quote", "retail", "trade", "both"]),
                                    name="customer_catalog_price_mode_valid"),
+        ]
+
+
+class CreditApplication(TimeStampedModel):
+    """Documented request for a seller-specific credit policy, never a receivable."""
+    class Status(models.TextChoices):
+        PENDING = "pending", "Under review"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Declined"
+
+    storefront = models.ForeignKey(CustomerStorefront, on_delete=models.PROTECT)
+    buyer = models.ForeignKey("accounts.User", on_delete=models.PROTECT, related_name="+")
+    branch = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
+    currency = models.CharField(max_length=5)
+    name = models.CharField(max_length=150)
+    requested_limit = models.DecimalField(max_digits=14, decimal_places=2)
+    requested_terms = models.PositiveSmallIntegerField()
+    purpose = models.CharField(max_length=500)
+    document_key = models.CharField(max_length=150, editable=False)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    reviewed_by = models.ForeignKey("accounts.User", null=True, on_delete=models.PROTECT, related_name="+")
+    reviewed_at = models.DateTimeField(null=True)
+    review_note = models.CharField(max_length=500, blank=True)
+    customer = models.ForeignKey(Customer, null=True, on_delete=models.PROTECT)
+    approved_limit = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    approved_terms = models.PositiveSmallIntegerField(null=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(requested_limit__gt=0, requested_terms__gte=1,
+                requested_terms__lte=365), name="customer_credit_request_terms"),
+            models.CheckConstraint(condition=(
+                models.Q(status="pending", reviewed_by__isnull=True, reviewed_at__isnull=True, customer__isnull=True,
+                         approved_limit__isnull=True, approved_terms__isnull=True) |
+                models.Q(status="rejected", reviewed_by__isnull=False, reviewed_at__isnull=False, customer__isnull=True,
+                         approved_limit__isnull=True, approved_terms__isnull=True) |
+                models.Q(status="approved", reviewed_by__isnull=False, reviewed_at__isnull=False, customer__isnull=False,
+                         approved_limit__isnull=False, approved_terms__isnull=False, approved_limit__gt=0, approved_terms__gte=1, approved_terms__lte=365)
+            ), name="customer_credit_request_state"),
         ]

@@ -108,9 +108,21 @@ class CommerceTests(TestCase):
         self.assertEqual(order.status, "cancelled")
         self.assertEqual((Sale.objects.count(), StockMovement.objects.count()), (sales, movements))
 
-    def test_opt_in_connection_and_entitlement(self):
+    def test_open_ordering_and_entitlement(self):
         self.client.force_login(self.stranger)
-        self.assertEqual(self.add().status_code, 403)
+        self.assertEqual(self.add().status_code, 200)
+        from .services import order_price_token, view_cart
+        basket, lines = view_cart(self.stranger, self.shop)
+        response = self.client.post(self.url("order_submit", self.shop.pk), {
+            "revision": str(basket.revision), "kind": "order", "method": "pickup", "contact": "Retail buyer",
+            "agree_price": "on", "price_token": order_price_token(self.stranger, self.shop, basket, lines)})
+        self.assertEqual(response.status_code, 302)
+        order = OrderRequest.objects.get(buyer=self.stranger)
+        self.assertIsNone(order.customer_id)
+        self.assertIsNone(order.relationship_id)
+        self.assertEqual(order.lines.get().reference_price, Decimal("50"))
+        self.assertFalse(CustomerRelationship.objects.filter(profile__user=self.stranger).exists())
+        basket.delete()
         self.buyer_login()
         self.settings.enabled = False
         self.settings.save()
@@ -250,6 +262,35 @@ class CommerceTests(TestCase):
         rev = self.client.session[KEY]["revision"]
         self.assertEqual(self.client.post(reverse("commerce:configure"), {
             "workspace_revision": rev, "enabled": "on", "pickup": "on"}).status_code, 403)
+        self.assertEqual(self.client.get(self.url("branding")).status_code, 403)
+        self.owner_login()
+        from apps.core import store_customers
+        response = self.client.get(url)
+        customer_page = next(row for row in response.context["payload"]["rows"] if row["key"] == store_customers.PAGE.key)
+        changes = {customer_page["key"]: {customer_page["key"]: "allow", **{
+            action["key"]: "allow" if action["key"] in {store_customers.VIEW.key, store_customers.UPDATE.key} else "deny"
+            for action in customer_page["actions"] if action["available"]}}}
+        self.assertEqual(self.client.post(url, {"snapshot": response.context["snapshot"],
+            "changes": json.dumps(changes), "confirm": "yes"}).status_code, 302)
+        self.client.force_login(staff)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
+        self.assertContains(self.client.get(reverse("customers:customer_list")), self.url("branding"))
+        response = self.client.get(self.url("branding"))
+        self.assertEqual(response.status_code, 200)
+        from tempfile import TemporaryDirectory
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        with TemporaryDirectory() as root, self.settings_context(PRIVATE_CUSTOMER_UPLOAD_ROOT=root):
+            buf = BytesIO()
+            Image.new("RGB", (60, 60), "blue").save(buf, "PNG")
+            self.assertEqual(self.client.post(self.url("branding"), {"workspace_revision": response.context["revision"],
+                "version": response.context["version"], "operation": "upload",
+                "image": SimpleUploadedFile("logo.png", buf.getvalue())}).status_code, 302)
+            self.shop.refresh_from_db()
+            self.assertTrue(self.shop.branding_key)
+        self.assertEqual(self.client.get(self.url("credit_manage")).status_code, 403)
 
     @override_settings(ERP_UNIFIED_PERMISSIONS_ENABLED=True)
     def test_permission_editor_stays_locked_with_deactivated_registry(self):
@@ -403,7 +444,7 @@ class CommerceTests(TestCase):
             "operation": "select_all", "selected": "0", "revision": str(revision), "listing": self.listing.pk},
             HTTP_ACCEPT="application/json").status_code, 404)
         self.client.force_login(self.stranger)
-        self.assertEqual(self.cart_mutation("select_all", revision=revision, selected="0").status_code, 403)
+        self.assertEqual(self.cart_mutation("select_all", revision=revision, selected="0").status_code, 400)
         self.assertTrue(CartLine.objects.get().selected)
 
 
@@ -675,7 +716,97 @@ class CommerceTests(TestCase):
         self.assertEqual(page.context["selection"]["summaries"][1]["known_total"], Decimal("95"))
         line = CartLine.objects.get()
         self.client.force_login(self.stranger)
+        self.assertEqual(self.add(qty="1", menu_revision=version, menu_choice=["0:1", "1:0", "2:0"]).status_code, 200)
+        stranger_cart = Cart.objects.get(buyer=self.stranger)
+        page = self.client.get(self.url("cart", self.shop.pk))
+        self.assertEqual(page.context["selection"]["summaries"][1]["known_total"], Decimal("205"))
         response = self.client.post(self.url("cart_change", self.shop.pk), {
-            "line": line.pk, "operation": "remove", "revision": str(line.cart.revision)}, HTTP_ACCEPT="application/json")
-        self.assertEqual(response.status_code, 403)
+            "line": line.pk, "operation": "remove", "revision": str(stranger_cart.revision)}, HTTP_ACCEPT="application/json")
+        self.assertEqual(response.status_code, 400)
         self.assertTrue(CartLine.objects.filter(pk=line.pk).exists())
+
+    @override_settings(ERP_CUSTOMER_CREDIT_POLICY_ENABLED=True, ERP_OBLIGATIONS_ENABLED=True)
+    def test_documented_credit_application_and_owner_review(self):
+        from tempfile import TemporaryDirectory
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.customers.models import CreditApplication
+        from apps.obligations.models import Receivable
+        with TemporaryDirectory() as root, self.settings_context(PRIVATE_CUSTOMER_UPLOAD_ROOT=root):
+            rev = self.owner_login()
+            self.assertEqual(self.client.post(self.url("credit_manage"), {"workspace_revision": rev,
+                "enabled": "on", "offer": "Apply for 30-day terms"}).status_code, 302)
+            self.client.force_login(self.stranger)
+            self.assertContains(self.client.get(self.url("catalog", self.shop.pk)), "Apply for credit")
+            url = self.url("credit_apply", self.shop.pk)
+            data = {"name": "New buyer", "requested_limit": "10000", "requested_terms": "30", "purpose": "Stock replenishment"}
+            self.assertEqual(self.client.post(url, data).status_code, 200)
+            self.assertFalse(CreditApplication.objects.exists())
+            self.assertEqual(self.client.post(url, {**data, "document": SimpleUploadedFile("bad.jpg", b"invalid")}).status_code, 200)
+            self.assertFalse(CreditApplication.objects.exists())
+            evidence = b"%PDF-1.4\nsynthetic evidence\n%%EOF"
+            self.assertEqual(self.client.post(url, {**data, "document": SimpleUploadedFile("support.pdf", evidence)}).status_code, 302)
+            app = CreditApplication.objects.get()
+            self.assertEqual(app.status, "pending")
+            self.assertFalse(CustomerCreditPolicy.objects.exists())
+            self.assertFalse(CustomerRelationship.objects.filter(profile__user=self.stranger).exists())
+            document = self.url("credit_document", app.pk)
+            self.assertEqual(self.client.get(document).status_code, 403)
+            self.assertContains(self.client.get(self.url("credit_history")), "Under review")
+            self.buyer_login()
+            self.assertNotContains(self.client.get(self.url("credit_history")), "10,000")
+            self.assertEqual(self.client.get(document).status_code, 403)
+            rev = self.owner_login()
+            response = self.client.get(document)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("attachment", response["Content-Disposition"])
+            self.assertEqual(b"".join(response.streaming_content), evidence)
+            endpoint = self.url("credit_review", app.pk)
+            payload = {"workspace_revision": rev, "operation": "approve", "approved_limit": "5000",
+                       "approved_terms": "15", "note": "Documents reviewed"}
+            self.assertEqual(self.client.post(endpoint, {**payload, "workspace_revision": "stale"}).status_code, 403)
+            self.assertEqual(self.client.post(endpoint, payload).status_code, 302)
+            app.refresh_from_db()
+            self.assertEqual(app.status, "approved")
+            policy = CustomerCreditPolicy.objects.get(customer=app.customer)
+            self.assertTrue(policy.credit_enabled)
+            self.assertEqual((policy.credit_limit, policy.payment_terms_days), (Decimal("5000"), 15))
+            self.assertEqual(policy.classification, "individual")
+            self.assertTrue(CustomerRelationship.objects.filter(profile__user=self.stranger, customer=app.customer,
+                                                                 status="approved").exists())
+            self.assertFalse(Receivable.objects.exists())
+            self.assertEqual(self.client.post(endpoint, payload).status_code, 302)
+            self.assertEqual(CustomerCreditPolicy.objects.count(), 1)
+            self.client.force_login(self.stranger)
+            self.assertContains(self.client.get(self.url("credit_history")), "5,000")
+
+    def settings_context(self, **kwargs):
+        from django.test import override_settings
+        return override_settings(**kwargs)
+
+    def test_storefront_branding_private_upload_and_discovery(self):
+        from tempfile import TemporaryDirectory
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        with TemporaryDirectory() as root, self.settings_context(PRIVATE_CUSTOMER_UPLOAD_ROOT=root):
+            self.client.force_login(self.stranger)
+            self.assertContains(self.client.get(self.url("home")), self.shop.display_name)
+            self.assertEqual(self.client.get(self.url("branding")).status_code, 403)
+            rev = self.owner_login()
+            endpoint = self.url("branding")
+            version = self.client.get(endpoint).context["version"]
+            buf = BytesIO()
+            Image.new("RGB", (140, 90), "green").save(buf, "PNG")
+            self.assertEqual(self.client.post(endpoint, {"workspace_revision": rev, "version": version,
+                "operation": "upload", "image": SimpleUploadedFile("logo.png", buf.getvalue())}).status_code, 302)
+            self.shop.refresh_from_db()
+            self.assertTrue(self.shop.branding_key)
+            self.assertEqual(self.client.get(self.url("branding_preview")).status_code, 200)
+            self.client.force_login(self.stranger)
+            url = self.url("branding_image", self.shop.pk)
+            self.assertContains(self.client.get(self.url("home")), url)
+            self.assertContains(self.client.get(self.url("catalog", self.shop.pk)), url)
+            self.assertEqual(self.client.get(url)["Content-Type"], "image/webp")
+            self.shop.published = False
+            self.shop.save()
+            self.assertEqual(self.client.get(url).status_code, 404)

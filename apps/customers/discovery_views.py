@@ -57,7 +57,7 @@ class StorefrontForm(forms.ModelForm):
         model = CustomerStorefront
         fields = FIELDS
         labels = {"branch": "Catalog branch", "published": "Publish storefront to registered buyers",
-                  "accept_requests": "Allow discovery connection requests"}
+                  "accept_requests": "Allow optional trade-account links"}
         widgets = {"description": forms.Textarea(attrs={"rows": 2})}
 
     def __init__(self, *args, business_id, **kwargs):
@@ -194,7 +194,7 @@ def catalog(request, pk):
     trade = policy.approved_trade(request.user, row)
     from apps.commerce import policy as commerce_policy, services as commerce_services
     ordering, connection = commerce_policy.ordering(request.user, row)
-    can_order = bool(ordering and connection)
+    can_order = bool(ordering)
     # Render one card per product, aggregating only eligible published siblings.
     parents = list(page)
     grouped = {parent["variant__product_id"]: [] for parent in parents}
@@ -243,7 +243,9 @@ def catalog(request, pk):
     description = row.description.strip()
     if " ".join(description.split()).casefold() == " ".join(row.display_name.split()).casefold():
         description = ""
+    from .credit_applications import open_for
     return render(request, "customer_portal/catalog.html", {
+        "credit_available": open_for(request.user, row),
         **content, "storefront": row, "description": description, "page": page, "q": query, "category_id": category_id,
         "categories": categories, "all_count": sum(item["count"] for item in categories),
         "all_url": catalog_url(row, query), "next_url": next_url,
@@ -275,7 +277,7 @@ def catalog_product(request, pk, product_id):
     trade = policy.approved_trade(request.user, row)
     from apps.commerce import policy as commerce_policy, services as commerce_services
     ordering, connection = commerce_policy.ordering(request.user, row)
-    can_order = bool(ordering and connection)
+    can_order = bool(ordering)
     options = []
     for listing in listings:
         option = policy.project(listing, trade)
@@ -434,7 +436,10 @@ def manage(request):
     else:
         page, count = None, 0
     initial_name = row.display_name or str(BusinessEntity.objects.get(pk=scope.business_id))[:150]
+    from . import branding, credit
     return render(request, "customer_portal/storefront_manage.html", {
+        "can_brand": bool(row.pk and row.branch_id == scope.branch_id and branding.allowed(request.user, scope)),
+        "can_manage_credit": credit.owner_allowed(request.user, scope),
         **ordering_controls(request, scope, row),
         "storefront": row, "form": StorefrontForm(instance=row, business_id=scope.business_id,
             initial={"display_name": initial_name}),
@@ -465,6 +470,8 @@ def settings_update(request):
         else:
             saved = form.save()
             if saved.branch_id != previous_branch:
+                saved.accept_credit_applications = False
+                saved.save(update_fields=["accept_credit_applications", "updated_at"])
                 from apps.commerce.models import StorefrontOrdering
                 StorefrontOrdering.objects.filter(storefront=saved, enabled=True).update(enabled=False, updated_at=timezone.now())
             audit.record(audit.Action.CONFIG, "customers", request=request, user=request.user, instance=saved,

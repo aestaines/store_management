@@ -1,5 +1,7 @@
 # Customer connections — local invitation pilot (Phase 1)
 
+Historical Phase 1 description; see the latest [open shopping, branding and credit workflow](ECOMMERCE_ROADMAP.md#open-shopping-storefront-branding-and-documented-credit) for current behavior.
+
 This additive milestone reuses the existing authenticated User and the
 business-scoped Customer directory. A portal profile is not a staff membership.
 One profile can apply to multiple businesses, each with one independent
