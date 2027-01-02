@@ -35,6 +35,16 @@
     const sizeGroup = form.querySelector('[data-picker-size]');
     const colorGroup = form.querySelector('[data-picker-color]');
     const photo = root.querySelector('[data-picker-photo]');
+    const videoDetails = root.querySelector('[data-product-video]');
+    if (videoDetails) {
+      const video = videoDetails.querySelector('video');
+      const message = videoDetails.querySelector('[data-video-error]');
+      videoDetails.addEventListener('toggle', () => {
+        photo.parentElement.hidden = videoDetails.open;
+        if (!videoDetails.open) video.pause();
+      });
+      video.addEventListener('error', () => { message.hidden = false; });
+    }
     const priceText = root.querySelector('[data-picker-price]');
     const priceLabel = root.querySelector('[data-picker-price-label]');
     const retail = root.querySelector('[data-picker-retail]');

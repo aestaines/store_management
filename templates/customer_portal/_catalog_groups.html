@@ -9,6 +9,7 @@
         <div class="catalog-photo{% if item.image_url %} has-photo{% endif %}">
           <div class="catalog-placeholder" aria-hidden="true"><i class="fa-solid fa-box-open"></i><span>No photo</span></div>
           {% if item.image_url %}<img src="{{ item.image_url }}" alt="" loading="lazy" decoding="async" width="640" height="480">{% endif %}
+          {% if item.has_video %}<span class="catalog-video-badge"><i class="fa-solid fa-circle-play" aria-hidden="true"></i> Video</span>{% endif %}
           {% if item.option_count > 1 %}<span class="catalog-option-badge">{{ item.option_count }} options</span>{% endif %}
         </div>
         <div class="catalog-product-body">

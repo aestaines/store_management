@@ -17,7 +17,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_POST, require_safe
 
 from apps.audit_logs import services as audit
 from apps.core import store_customers
@@ -214,7 +214,7 @@ def catalog(request, pk):
             "id": product_id, "name": parent["variant__product__name"],
             "category_id": parent["variant__product__category_id"],
             "category": parent["variant__product__category__name"],
-            "unit": options[0]["unit"], "image_url": cover,
+            "unit": options[0]["unit"], "image_url": cover, "has_video": options[0]["has_video"],
             "option_count": len(options),
             "single_option": options[0] if len(options) == 1 else None,
             "retail": min(retail) if retail else None, "trade": min(wholesale) if wholesale else None,
@@ -256,7 +256,7 @@ def catalog(request, pk):
 
 @login_required
 @never_cache
-@require_GET
+@require_safe
 def catalog_product(request, pk, product_id):
     """Quick view and accessible standalone page; only published sellable variants."""
     buyer(request)
@@ -267,11 +267,14 @@ def catalog_product(request, pk, product_id):
         "-variant__is_default", "variant__name", "pk"))
     if not listings:
         raise Http404
+    product = listings[0].variant.product
+    if request.GET.get("video") == "1":
+        from apps.catalog.marketing_video import serve
+        return serve(request, product.marketing_video_key)
     trade = policy.approved_trade(request.user, row)
     from apps.commerce import policy as commerce_policy, services as commerce_services
     ordering, connection = commerce_policy.ordering(request.user, row)
     can_order = bool(ordering and connection)
-    product = listings[0].variant.product
     options = []
     for listing in listings:
         option = policy.project(listing, trade)
@@ -281,6 +284,8 @@ def catalog_product(request, pk, product_id):
     context = {
         "storefront": row, "product_name": product.name, "product_category": product.category.name,
         "variants": options, "initial_option": options[0], "currency": row.branch.currency_symbol,
+        "video_url": reverse("customer_portal:catalog_product", args=[row.pk, product.pk]) + "?video=1"
+            if product.marketing_video_key else "",
         "can_order": can_order, "ordering_available": bool(ordering),
         "discovery": True, "portal_only": portal_policy.portal_only(request.user),
         "cart_count": commerce_services.cart_count(request.user, row) if can_order else 0,

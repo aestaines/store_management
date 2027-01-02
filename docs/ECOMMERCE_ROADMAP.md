@@ -328,3 +328,30 @@ Regular orders snapshot agreed product prices; RFQs retain reference amounts. Ne
   lines so later variant edits do not change order history. No inventory is
   reserved or posted during cart selection.
 - Apply the Catalog and Commerce migrations after pulling develop.
+
+### Product marketing videos
+
+A product may have one optional demonstration or promotional clip, shared by
+its published variants. In the operational workspace, go to **Catalog →
+Products → product details → Product marketing video**. An operator with
+product update permission can upload, replace or remove a clip; a product
+viewer can preview the existing clip. Create a product before attaching media.
+
+- Upload a nonempty **MP4, up to 25 MB**. Use H.264 video (and AAC audio, if
+  present) for broad browser compatibility. The server checks the container
+  and video track, but does not transcode or guarantee every codec will play.
+- Only a live, published storefront product shows the video badge and player to
+  authenticated eligible buyers. The clip is shared across size/color options;
+  uploading a clip never publishes an unlisted product or changes prices/stock.
+- The picker shows the product photo first. The customer opens the video player
+  on demand, with no autoplay. The same permissions are checked on each video
+  request (including byte ranges used for seeking). Revocation blocks new file
+  requests; it cannot recall content already viewed or buffered.
+- Video files live in `private_uploads/product_videos`, not under the public
+  media URL. Include this directory in the existing private-upload backup and
+  capacity monitoring; allow multipart uploads of at least 25 MB plus overhead
+  at the reverse proxy. Replacement/removal and product deletion clean up old
+  files after commit, preserving files still referenced by a product.
+- Deploy catalog migration `0015_product_marketing_video`. No registry or plan
+  changes are required. The existing secure Catalog and Customer Discovery
+  permissions continue to apply.

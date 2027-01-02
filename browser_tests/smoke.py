@@ -1597,6 +1597,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
         from decimal import Decimal
         from types import SimpleNamespace
         from django.template.loader import render_to_string
+        from apps.catalog.tests.video_fixtures import VIDEO_MP4
 
         def option(pk, size, color, price):
             return {"id": pk, "variant_name": f"{size} {color}", "size": size, "color": color,
@@ -1606,6 +1607,7 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
         fragment = render_to_string("customer_portal/_product_quick_view.html", {
             "storefront": SimpleNamespace(pk=1), "product_name": "Demo shoes", "product_category": "Shoes",
             "currency": "₱", "variants": options, "initial_option": options[0], "can_order": True,
+            "video_url": "/customer-portal/business/1/product/1/?video=1",
         })
         fixture = """<div class="catalog-shell"><div id="catalog-groups"><article data-product="1">
           <a data-product-open href="/customer-portal/business/1/product/1/">Demo shoes</a></article></div>
@@ -1623,6 +1625,8 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         page.route("**/customer-portal/business/1/product/1/?fragment=1",
                                    lambda route: route.fulfill(status=200, content_type="application/json",
                                                                body=json.dumps({"html": fragment})))
+                        page.route("**/customer-portal/business/1/product/1/?video=1",
+                                   lambda route: route.fulfill(status=200, content_type="video/mp4", body=VIDEO_MP4))
                         sent = []
                         def add(route):
                             sent.append(route.request.post_data)
@@ -1635,6 +1639,18 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         page.add_script_tag(path=root / "static/js/customer-catalog.js")
                         page.get_by_text("Demo shoes").click()
                         expect(page.locator("#product-dialog")).to_be_visible()
+                        player = page.locator("[data-product-video] video")
+                        photo = page.locator(".product-quick-photo")
+                        expect(player).not_to_be_visible()
+                        expect(player).to_have_attribute("preload", "none")
+                        expect(photo).to_be_visible()
+                        page.locator("[data-product-video] summary").click()
+                        expect(player).to_be_visible()
+                        expect(photo).not_to_be_visible()
+                        self.assertTrue(player.evaluate("(video) => video.paused && !video.autoplay"))
+                        page.locator("[data-product-video] summary").click()
+                        expect(player).not_to_be_visible()
+                        expect(photo).to_be_visible()
                         expect(page.locator('[data-option-key="color"][data-option-value="White"]')).to_be_disabled()
                         page.locator('[data-option-key="size"][data-option-value="36"]').click()
                         expect(page.locator('[data-option-key="color"][data-option-value="Black"]')).to_be_disabled()

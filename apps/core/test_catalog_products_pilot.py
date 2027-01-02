@@ -265,6 +265,87 @@ class CatalogProductsPilotTests(TestCase):
             self.assertFalse(product.image)
             self.assertTrue(product.made_to_order)
 
+    def test_marketing_video_upload_authorization_validation_and_cleanup(self):
+        from tempfile import TemporaryDirectory
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.catalog import marketing_video
+        from apps.catalog.tests.video_fixtures import VIDEO_MP4
+
+        def upload(name="demo.mp4", body=VIDEO_MP4):
+            return SimpleUploadedFile(name, body, "video/mp4")
+
+        self.choose()
+        detail = self.url("product_detail", self.product)
+        edit = self.url("product_edit", self.product)
+        video = detail + "?video=1"
+        data = dict(operation="marketing_video", workspace_revision=self.client.session[KEY]["revision"],
+                    version=self.client.get(detail).context["pos_version"])
+        with TemporaryDirectory() as root, self.settings(PRIVATE_PRODUCT_VIDEO_ROOT=root):
+            self.assertNotContains(self.client.get(detail), "product-video-upload")
+            self.assertEqual(self.client.post(edit, dict(data, video=upload())).status_code, 403)
+            self.assertEqual(self.client.get(video).status_code, 404)
+            self.grant_action("update")
+            self.assertContains(self.client.get(detail), "product-video-upload")
+            for bad in (upload("demo.html"), upload(body=b"<html>fake video</html>"),
+                        upload(body=b"")):
+                self.assertEqual(self.client.post(edit, dict(data, video=bad)).status_code, 302)
+                self.product.refresh_from_db()
+                self.assertFalse(self.product.marketing_video_key)
+            from unittest.mock import patch
+            with patch.object(marketing_video, "MAX_BYTES", 1):
+                self.assertEqual(self.client.post(edit, dict(data, video=upload())).status_code, 302)
+                self.product.refresh_from_db()
+                self.assertFalse(self.product.marketing_video_key)
+            self.assertEqual(self.client.post(edit, dict(data, video=upload(), remove="yes")).status_code, 302)
+            self.assertEqual(self.client.post(self.url("product_edit", self.foreign),
+                                              dict(data, video=upload())).status_code, 404)
+            self.assertEqual(self.client.post(edit, dict(data, video=upload())).status_code, 302)
+            self.product.refresh_from_db()
+            first = self.product.marketing_video_key
+            self.assertRegex(first, r"^[0-9a-f]{32}\.mp4$")
+            self.assertTrue(marketing_video.storage().exists(first))
+            self.assertContains(self.client.get(detail), "Video attached")
+            self.assertNotContains(self.client.get(detail), first)
+            self.assertEqual(self.client.get(self.url("product_detail", self.foreign) + "?video=1").status_code, 404)
+            response = self.client.get(video, HTTP_RANGE="bytes=0-31")
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response["Content-Type"], "video/mp4")
+            self.assertEqual(b"".join(response.streaming_content), VIDEO_MP4[:32])
+            self.assertEqual(self.client.post(edit, dict(data, video=upload())).status_code, 403)
+            data["version"] = self.client.get(detail).context["pos_version"]
+            with self.captureOnCommitCallbacks(execute=True):
+                self.assertEqual(self.client.post(edit, dict(data, video=upload())).status_code, 302)
+            self.product.refresh_from_db()
+            second = self.product.marketing_video_key
+            self.assertNotEqual(first, second)
+            self.assertFalse(marketing_video.storage().exists(first))
+            self.assertTrue(marketing_video.storage().exists(second))
+            data["version"] = self.client.get(detail).context["pos_version"]
+            with self.captureOnCommitCallbacks(execute=True):
+                self.assertEqual(self.client.post(edit, dict(data, remove="yes")).status_code, 302)
+            self.product.refresh_from_db()
+            self.assertFalse(self.product.marketing_video_key)
+            self.assertFalse(marketing_video.storage().exists(second))
+            self.assertEqual(self.client.get(video).status_code, 404)
+
+    def test_marketing_video_cleanup_waits_for_last_product_deletion(self):
+        from tempfile import TemporaryDirectory
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.catalog import marketing_video
+        from apps.catalog.tests.video_fixtures import VIDEO_MP4
+
+        with TemporaryDirectory() as root, self.settings(PRIVATE_PRODUCT_VIDEO_ROOT=root):
+            key = marketing_video.save_upload(SimpleUploadedFile("demo.mp4", VIDEO_MP4))
+            items = [Product.objects.create(
+                business_entity=self.business, name=f"Video sample {i}", category=self.category,
+                base_unit=self.unit, marketing_video_key=key,
+            ) for i in range(2)]
+            for index, item in enumerate(items):
+                with self.captureOnCommitCallbacks(execute=True):
+                    item.delete()
+                    self.assertTrue(marketing_video.storage().exists(key))
+                self.assertEqual(marketing_video.storage().exists(key), index == 0)
+
     @override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=True)
     def test_sole_assignment_auto_selects_and_clearing_blocks_catalog(self):
         self.client.force_login(self.staff)

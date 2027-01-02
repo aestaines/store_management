@@ -94,6 +94,7 @@ def project(listing, trade):
         "category": variant.product.category.name,
         "image_url": reverse("customer_portal:catalog_image", args=[listing.storefront_id, listing.pk])
             if variant.image or variant.product.image else "",
+        "has_video": bool(variant.product.marketing_video_key),
         "unit": variant.product.unit_for_sale.abbreviation,
         "retail": variant.selling_price if mode in {"retail", "both"} else None,
         "trade": variant.wholesale_price if trade and mode in {"trade", "both"} and variant.wholesale_price > 0 else None,

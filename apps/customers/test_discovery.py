@@ -122,6 +122,61 @@ class CustomerDiscoveryTests(TestCase):
         self.assertEqual(self.client.get(self.url("storefront")).status_code, 403)
         self.assertEqual(self.client.get(reverse("catalog:product_list")).status_code, 403)
 
+    def test_marketing_video_only_for_current_published_product(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.catalog import marketing_video
+        from apps.catalog.tests.video_fixtures import VIDEO_MP4
+
+        shop = self.shop()
+        product = self.variant.product
+        url = self.url("catalog_product", shop.pk, product.pk)
+        video = url + "?video=1"
+        with TemporaryDirectory() as directory, override_settings(PRIVATE_PRODUCT_VIDEO_ROOT=directory):
+            key = marketing_video.save_upload(SimpleUploadedFile("demo.mp4", VIDEO_MP4))
+            Product.objects.filter(pk__in=[product.pk, self.unlisted.product_id, self.foreign.product_id]).update(
+                marketing_video_key=key)
+            self.assertEqual(self.client.get(video).status_code, 302)
+            self.client.force_login(self.buyer)
+            page = self.client.get(self.url("catalog", shop.pk))
+            self.assertContains(page, "catalog-video-badge")
+            self.assertNotContains(page, "<video")
+            self.assertNotContains(page, key)
+            self.assertContains(self.client.get(url), "Product video")
+            fragment = self.client.get(url, {"fragment": "1"}).json()["html"]
+            self.assertIn(video, fragment)
+            self.assertIn('preload="none"', fragment)
+            self.assertNotIn("autoplay", fragment)
+            self.assertNotIn(key, fragment)
+            response = self.client.get(video, HTTP_RANGE="bytes=-12")
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response["Content-Type"], "video/mp4")
+            self.assertEqual(response["Accept-Ranges"], "bytes")
+            self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+            self.assertIn("no-store", response["Cache-Control"])
+            self.assertEqual(b"".join(response.streaming_content), VIDEO_MP4[-12:])
+            self.assertEqual(self.client.head(video)["Content-Length"], str(len(VIDEO_MP4)))
+            self.assertEqual(self.client.get(video, HTTP_RANGE="bytes=999999-").status_code, 416)
+            response = self.client.get(video)
+            self.assertEqual(b"".join(response.streaming_content), VIDEO_MP4)
+            for item in (self.unlisted, self.foreign):
+                self.assertEqual(self.client.get(self.url("catalog_product", shop.pk, item.product_id) + "?video=1").status_code, 404)
+            self.assertEqual(self.client.get(self.url("catalog_product", self.hidden.pk, self.foreign.product_id) + "?video=1").status_code, 404)
+            listing = CustomerCatalogListing.objects.get(storefront=shop, variant=self.variant)
+            listing.published = False
+            listing.save(update_fields=["published"])
+            self.assertEqual(self.client.get(video).status_code, 404)
+            listing.published = True
+            listing.save(update_fields=["published"])
+            ProductVariant.objects.filter(pk=self.variant.pk).update(is_active=False)
+            self.assertEqual(self.client.get(video).status_code, 404)
+            ProductVariant.objects.filter(pk=self.variant.pk).update(is_active=True)
+            self.plan.modules.remove("aes.retail.catalog")
+            self.assertEqual(self.client.get(video).status_code, 404)
+            self.plan.modules.add("aes.retail.catalog")
+            Product.objects.filter(pk=product.pk).update(marketing_video_key="")
+            self.assertNotContains(self.client.get(url), "Product video")
+            self.assertEqual(self.client.get(video).status_code, 404)
+
     def test_connection_requires_approval_and_trade_classification(self):
         shop = self.shop()
         self.client.force_login(self.buyer)

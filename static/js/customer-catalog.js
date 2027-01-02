@@ -28,6 +28,7 @@
     dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
     dialog.addEventListener('close', () => {
       productRequest?.abort();
+      detail.querySelectorAll('video').forEach(video => video.pause());
       detail.replaceChildren();
       opener?.focus({preventScroll:true});
     });

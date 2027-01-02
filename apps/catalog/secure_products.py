@@ -276,6 +276,9 @@ def product_list(request, workspace):
 
 def product_detail(request, workspace, pk):
     product = get_object_or_404(_products(workspace), pk=pk)
+    if request.GET.get("video") == "1":
+        from .marketing_video import serve
+        return serve(request, product.marketing_video_key)
     from apps.core import catalog_config
     rights = {}
     if catalog_config.enabled() and product.is_active:
@@ -552,10 +555,52 @@ def product_edit(request, workspace, pk):
     if request.method == "POST" and "operation" in request.POST:
         if request.POST.get("operation") == "recipe":
             return _save_recipe(request, workspace, product)
+        if request.POST.get("operation") == "marketing_video":
+            return _save_marketing_video(request, workspace, product)
         return _save_pos_settings(request, workspace, product)
     if request.method == "POST" and "version" in request.POST:
         _require_current(request, workspace, product)
     return _form(request, workspace, product)
+
+
+def _save_marketing_video(request, workspace, product):
+    from django.core.exceptions import ValidationError
+    from . import marketing_video
+
+    post = request.POST
+    allowed = {"csrfmiddlewaretoken", "operation", "version", "workspace_revision", "remove"}
+    if (set(post) - allowed or any(len(values) != 1 for _, values in post.lists())
+            or set(request.FILES) - {"video"} or len(request.FILES.getlist("video")) > 1
+            or post.get("remove", "yes") != "yes" or not product.is_active):
+        raise PermissionDenied("Invalid product video operation.")
+    destination = _product_destination(product.pk) + "#marketing-video"
+    _require_current(request, workspace, product)
+    remove = "remove" in post
+    upload = request.FILES.get("video")
+    if remove == (upload is not None):
+        messages.error(request, "Choose one MP4 video to upload or remove the current video.")
+        return redirect(destination)
+    previous = product.marketing_video_key
+    new_key = ""
+    try:
+        if upload is not None:
+            new_key = marketing_video.save_upload(upload)
+        with transaction.atomic():
+            product.marketing_video_key = new_key
+            product.save(update_fields=["marketing_video_key", "updated_at"])
+            audit.record(audit.Action.UPDATE, "catalog", request=request, instance=product,
+                         old={"marketing_video": bool(previous)}, new={"marketing_video": bool(new_key)},
+                         message="Removed product marketing video" if remove else (
+                             "Replaced product marketing video" if previous else "Uploaded product marketing video"))
+            marketing_video.remove_after_commit(previous, using=product._state.db)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+        return redirect(destination)
+    except Exception:
+        marketing_video.discard(new_key)
+        raise
+    messages.success(request, "Product video removed." if remove else "Product video saved.")
+    return redirect(destination)
 
 
 def _save_recipe(request, workspace, product):

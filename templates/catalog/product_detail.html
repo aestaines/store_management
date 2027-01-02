@@ -77,6 +77,48 @@
     {% if product.image %}<img src="{{ product.image.url }}" class="img-fluid rounded" style="max-height:170px" alt="{{ product.name }}">{% else %}<i class="fa-solid fa-image fa-4x text-secondary-emphasis opacity-25"></i><div class="text-muted small mt-2">No image</div>{% if can_product_edit %}<a class="btn btn-outline-primary mt-2" href="{% url 'catalog:product_edit' product.pk %}#id_image"><i class="fa-solid fa-camera"></i> Upload image</a>{% endif %}{% endif %}
   </div></div></div>
 </div>
+{% if secure_catalog and product.marketing_video_key or secure_catalog and can_product_edit and product.is_active %}
+<div class="card mb-3" id="marketing-video">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="fa-solid fa-video me-2" aria-hidden="true"></i>Product marketing video</span>
+    {% if product.marketing_video_key %}<span class="badge text-bg-success">Video attached</span>{% endif %}
+  </div>
+  <div class="card-body">
+    <div class="row g-3 align-items-start">
+      {% if product.marketing_video_key %}
+      <div class="col-md-5">
+        <video class="w-100 rounded bg-black" controls playsinline preload="none" src="{% url 'catalog:product_detail' product.pk %}?video=1"{% if product.image %} poster="{{ product.image.url }}"{% endif %} aria-label="{{ product.name }} marketing video">Your browser does not support MP4 playback.</video>
+      </div>
+      {% endif %}
+      <div class="col-md">
+        {% if can_product_edit and product.is_active %}
+        <p class="text-body-secondary small">Add a demonstration or promotional clip. Registered customers can watch it when this product is published in the storefront. MP4 up to 25 MB; H.264 video is recommended.</p>
+        <form method="post" enctype="multipart/form-data" action="{% url 'catalog:product_edit' product.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
+          <input type="hidden" name="version" value="{{ pos_version }}">
+          <input type="hidden" name="operation" value="marketing_video">
+          <label for="product-video-upload" class="form-label">Choose MP4 video</label>
+          <div class="input-group">
+            <input class="form-control" id="product-video-upload" type="file" name="video" accept=".mp4,video/mp4" required>
+            <button class="btn btn-primary" type="submit">{% if product.marketing_video_key %}Replace video{% else %}Upload video{% endif %}</button>
+          </div>
+        </form>
+        {% if product.marketing_video_key %}
+        <form class="mt-2" method="post" action="{% url 'catalog:product_edit' product.pk %}" data-confirm="Remove this marketing video from the product and storefront?">
+          {% csrf_token %}
+          <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
+          <input type="hidden" name="version" value="{{ pos_version }}">
+          <input type="hidden" name="operation" value="marketing_video">
+          <button class="btn btn-sm btn-outline-danger" type="submit" name="remove" value="yes"><i class="fa-solid fa-trash me-1" aria-hidden="true"></i>Remove video</button>
+        </form>
+        {% endif %}
+        {% else %}<p class="text-body-secondary small mb-0">Product marketing video is available only in the published customer catalog.</p>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
 {% if recipe_editor %}{% include "catalog/_recipe.html" %}{% endif %}
 
 <div class="card mb-3"><div class="card-header d-flex justify-content-between align-items-center"><span><i class="fa-solid fa-layer-group me-1"></i>Variants &amp; barcodes</span>

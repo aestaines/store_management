@@ -157,3 +157,14 @@
   .product-quick-photo { aspect-ratio:4/3; max-height:250px; }
   .product-quick-quantity-row { gap:.6rem; }
 }
+
+/* Promotional media is opt-in; no videos are fetched or played in catalog cards. */
+.catalog-video-badge { position:absolute; inset:.45rem auto auto .45rem; display:inline-flex; gap:.4rem; align-items:center; padding:.32rem .55rem; border-radius:8px; background:rgba(20,23,30,.92); color:white; font-size:.72rem; font-weight:650; }
+.product-video-details { margin-top:.7rem; border:1px solid var(--catalog-line); border-radius:12px; overflow:hidden; background:var(--catalog-surface); }
+.product-video-details summary { display:flex; align-items:center; gap:.55rem; padding:.7rem .85rem; color:var(--catalog-ink); font-weight:600; cursor:pointer; list-style:none; }
+.product-video-details summary::-webkit-details-marker { display:none; }
+.product-video-details summary i:first-child { color:var(--bs-primary); }
+.product-video-chevron { margin-left:auto; transition:transform .15s ease; }
+.product-video-details[open] .product-video-chevron { transform:rotate(180deg); }
+.product-video-details video { display:block; width:100%; aspect-ratio:16/10; max-height:420px; background:#111; object-fit:contain; }
+.product-video-details [data-video-error] { padding:.65rem .85rem; }

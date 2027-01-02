@@ -198,6 +198,7 @@ class Product(TimeStampedModel):
     )
 
     image = models.ImageField(upload_to="products/", blank=True)
+    marketing_video_key = models.CharField(max_length=36, blank=True, default="", editable=False)
     featured = models.BooleanField("Featured on POS menu", default=False)
     menu_groups = models.JSONField(default=list, blank=True, editable=False)
     made_to_order = models.BooleanField("Made to order", default=False, help_text=(
