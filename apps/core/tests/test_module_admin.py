@@ -9,7 +9,7 @@ from apps.audit_logs.models import AuditLog
 from apps.core.entitlements import deployment_catalog
 from apps.core.models import BusinessSubscription, RegisteredModule, SubscriptionPlan
 from apps.core.navigation import build_navigation
-from apps.core.registry import synchronize
+from apps.core.registry import PLUGINS, synchronize, validate
 from apps.stores.models import BusinessEntity
 
 
@@ -66,7 +66,12 @@ class ModuleAdminTests(TestCase):
         self.assertRedirects(self.client.post(self.refresh, {"confirm": "yes", "token": page.context["token"]}), self.index)
         self.assertContains(self.client.get(self.plans), self.pos)
         self.assertNotContains(self.client.get(self.plans), "aes.platform.users")
-        self.assertEqual(self.client.get(self.index).context["ready"], 17)
+        expected = {key for key, item in validate(PLUGINS).items()
+                    if item["deployable"] and key != "aes.platform.users"}
+        self.assertEqual(self.client.get(self.index).context["ready"], len(expected))
+        self.assertEqual(set(deployment_catalog()), expected)
+        for key in ("aes.platform.treasury", "aes.platform.obligations", "aes.commerce.orders"):
+            self.assertContains(self.client.get(self.plans), key)
 
     def test_disable_survives_sync_and_blocks_direct_requests(self):
         self.assertContains(self.submit(self.pos, confirm=""), "Confirm the platform-wide")
@@ -93,7 +98,14 @@ class ModuleAdminTests(TestCase):
         self.assertIn("Counters", labels)
         self.assertGreater(labels.index("Till"), labels.index("Counters"))
         self.assertNotIn("Till", [link["label"] for link in build_navigation(self.staff, "")])
-        self.submit(self.pos)
+        self.assertEqual(self.submit(self.pos).status_code, 302)
+        # Commerce is another installed dependent of Sales. Its protection
+        # must not be bypassed by disabling POS first.
+        self.assertContains(self.submit("aes.retail.sales"), "Required by E-commerce &amp; Online Ordering")
+        self.assertIn("aes.retail.sales", deployment_catalog())
+        # Simulate a deployment where the Commerce plugin is not available;
+        # Sales can then be disabled and POS cannot be re-enabled.
+        RegisteredModule.objects.filter(pk="aes.commerce.orders").update(available=False)
         self.assertEqual(self.submit("aes.retail.sales").status_code, 302)
         self.assertContains(self.submit(self.pos, True), "enable its dependencies first")
         self.assertNotIn(self.pos, deployment_catalog())

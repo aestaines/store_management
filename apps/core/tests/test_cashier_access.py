@@ -14,7 +14,7 @@ from apps.accounts.staff_onboarding import provision_staff_account
 from apps.accounts.staff_permissions import ELIGIBLE_CODES
 from apps.catalog.models import Category, Product, ProductVariant, UnitOfMeasurement
 from apps.core.models import BusinessSubscription, CashierApproval
-from apps.core.registry import synchronize
+from apps.core.registry import PLUGINS, synchronize, validate
 from apps.inventory.models import StockLevel
 from apps.organization.models import JobPosition, PersonnelPositionAssignment
 from apps.sales.models import Sale
@@ -213,8 +213,12 @@ class CashierAccessTests(TestCase):
         sub = self.platinum()
         url = reverse("organization:position_roles", args=[self.biz.pk, self.appointment.position_id])
         page = self.client.get(url)
-        self.assertEqual(page.context["module_count"], 17)
-        self.assertEqual(len(page.context["panels"]), 17)
+        expected = {key: definition["label"] for key, definition in validate(PLUGINS).items()
+                    if definition["deployable"] and key != "aes.platform.users"}
+        self.assertEqual(page.context["module_count"], len(expected))
+        self.assertCountEqual([panel["label"] for panel in page.context["panels"]], expected.values())
+        for label in ("Financial obligations", "Funds & Treasury", "E-commerce & Online Ordering"):
+            self.assertContains(page, label.replace("&", "&amp;"))
         self.assertNotContains(page, "Platform Users")
         self.assertContains(page, "Edit own expenses")
         self.assertContains(page, "Mail and chat")
