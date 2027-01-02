@@ -77,16 +77,32 @@ def create(request, business, data):
         return HttpResponse("The deposit slip amount must match the selected cash.", status=400)
     if not max(timezone.localdate(row.acknowledged_at) for row in rows) <= data["deposited_on"] <= timezone.localdate():
         return HttpResponse("Check the deposit date against the collection dates and today.", status=400)
+    from apps.treasury.models import FundAccount
+
     account, reference = data["account"], data["reference"]
+    banks = FundAccount.objects.select_for_update().filter(
+        store_id=rows[0].shift.store_id, store__business_entity=business,
+        is_active=True, kind=FundAccount.Kind.BANK,
+    )
+    matches = [bank for bank in banks if bank.name.casefold() == account.casefold()]
+    if len(matches) > 1:
+        return conflict("More than one registered bank account matches this label.")
+    bank = matches[0] if matches else None
+    if bank is None and banks:
+        return HttpResponse("Select an active registered bank account for the selected branch.", status=400)
+    if bank is not None:
+        account = bank.name
+        if len(account) > 80:
+            return HttpResponse("The registered bank account label exceeds the deposit label limit.", status=400)
     if CashDeposit.objects.filter(business=business, account__iexact=account, reference__iexact=reference).exists():
         return conflict("This deposit reference has already been recorded for this account.")
     deposit = CashDeposit.objects.create(
         business=business, store_id=rows[0].shift.store_id, recorded_by=request.user,
-        amount=total, account=account, reference=reference, deposited_on=data["deposited_on"])
+        amount=total, account=account, bank_account=bank, reference=reference, deposited_on=data["deposited_on"])
     DepositAllocation.objects.bulk_create([
         DepositAllocation(deposit=deposit, collection=row, amount=row.depositable) for row in rows])
     audit.record(audit.Action.OTHER, "pos_deposits", request=request, instance=deposit,
-                 message="Deposit slip recorded", new={"amount": str(total), "collections": ids})
+                 message="Deposit slip recorded", new={"amount": str(total), "collections": ids, "bank_account_id": bank.pk if bank else None})
     return success(request, "pending", "Deposit recorded. Verify it against your bank statement.")
 
 
