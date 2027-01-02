@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Replace product{% endblock %}
+{% block heading %}Change to purchased stock{% endblock %}
+{% block content %}
+<a class="small text-decoration-none" href="{% url 'catalog:product_detail' product.pk %}#pos-settings"><i class="fa-solid fa-arrow-left me-1"></i>Back to product</a>
+<div class="card mt-3 mb-3"><div class="card-body">
+  <h2 class="h5">{{ product.name }}</h2>
+  <div class="row g-3 my-2">
+    <div class="col-md-6"><div class="border rounded p-3 h-100">
+      <span class="badge text-bg-info mb-2">Current · made to order</span>
+      <div class="fw-semibold">Original product</div>
+      <div class="small text-body-secondary">Existing receipts, returns, recipes and sales history remain unchanged.</div>
+      <ul class="list-unstyled mt-3 mb-0">{% for variant in variants %}<li>{{ variant.name }} <span class="text-body-secondary small">· {{ variant.sku }}</span></li>{% endfor %}</ul>
+    </div></div>
+    <div class="col-md-6"><div class="border rounded p-3 h-100">
+      <span class="badge text-bg-secondary mb-2">{% if replacement %}Draft · inactive{% else %}New · purchased stock{% endif %}</span>
+      <div class="fw-semibold">{{ product.name }}</div>
+      <div class="small text-body-secondary">New SKUs and internal barcodes; same details, pictures and selling prices. Starting stock and cost are zero.</div>
+      {% if replacement %}<ul class="list-unstyled mt-3 mb-0">{% for variant in replacement.variants.all %}<li>{{ variant.name }} <span class="text-body-secondary small">· {{ variant.sku }}</span></li>{% endfor %}</ul>{% endif %}
+    </div></div>
+  </div>
+  <p class="text-body-secondary small mb-0">Applies to every branch of this business. Recipes, menu add-ons, supplier links, promotions and marketing video are not copied. After switching, receive inventory from a supplier, review costs and publish the replacement to the storefront when ready.</p>
+</div></div>
+{% if issues %}<div class="alert alert-warning"><strong>Before switching</strong><ul class="mb-0 mt-2">{% for issue in issues %}<li>{{ issue }}</li>{% endfor %}</ul></div>
+{% else %}<div class="alert alert-success">Ready to switch. The original will be archived and removed from online ordering. Its stock policy will not change.</div>{% endif %}
+<div class="card"><div class="card-body">
+  <form method="post" action="{% url 'catalog:product_edit' product.pk %}" class="d-flex flex-wrap gap-2 align-items-center">
+    {% csrf_token %}
+    <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
+    <input type="hidden" name="version" value="{{ version }}">
+    <input type="hidden" name="replacement_version" value="{{ replacement_version }}">
+    {% if not replacement %}<button type="submit" name="operation" value="replacement_prepare" class="btn btn-outline-primary">Prepare inactive replacement</button>{% endif %}
+    <button type="submit" name="operation" value="replacement_complete" class="btn btn-primary" {% if issues %}disabled{% endif %} data-confirm="Archive the original and activate the new supplier-stocked product?">{% if replacement %}Complete switch{% else %}Create and switch{% endif %}</button>
+    <a class="btn btn-link" href="{% url 'catalog:product_detail' product.pk %}">Cancel</a>
+  </form>
+</div></div>
+{% endblock %}

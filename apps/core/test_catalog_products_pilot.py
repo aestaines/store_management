@@ -1150,3 +1150,128 @@ class CatalogProductsPilotTests(TestCase):
         response = self.client.get(self.catalog_alias(), {"branch": self.branch.pk})
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "accounts/branch_records.html")
+
+    def test_stocked_replacement_with_sales_history(self):
+        from apps.sales.models import Sale, SaleItem
+        from apps.catalog.product_deletion import check_product_deletion
+        self.choose(self.owner)
+        self.product.made_to_order = self.product.featured = True
+        self.product.save()
+        original = self.product.default_variant
+        other = ProductVariant.objects.create(product=self.product, name="Large",
+                                              sku="LARGE-CPLT", size="L", selling_price=30)
+        sale = Sale.objects.create(store=self.branch, warehouse=self.warehouse, subtotal=25, total=25)
+        line = SaleItem.objects.create(sale=sale, variant=original, product_name=self.product.name,
+                                       sku=original.sku, quantity=1, unit="cpu", unit_price=25,
+                                       gross_amount=25, net_amount=25, line_total=25)
+        url = self.url("product_edit", self.product)
+        self.assertContains(self.client.get(self.url("product_detail", self.product)), "Change to purchased stock")
+        preview = self.client.get(url + "?replace=1")
+        self.assertContains(preview, "Create and switch")
+        self.assertEqual(preview.context["issues"], [])
+        data = {"operation": "replacement_complete", "version": preview.context["version"],
+                "workspace_revision": self.client.session[KEY]["revision"], "replacement_version": ""}
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.product.refresh_from_db()
+        replacement = Product.objects.get(replaces=self.product)
+        self.assertFalse(self.product.is_active)
+        self.assertTrue(self.product.made_to_order)
+        self.assertTrue(replacement.is_active and replacement.featured)
+        self.assertFalse(replacement.made_to_order)
+        self.assertIsNotNone(replacement.replacement_completed_at)
+        self.assertEqual(replacement.name, self.product.name)
+        self.assertEqual(replacement.variants.count(), 2)
+        self.assertEqual(replacement.variants.get(name="Large").size, other.size)
+        self.assertEqual(replacement.default_variant.selling_price, original.selling_price)
+        self.assertEqual(replacement.default_variant.cost_price, 0)
+        self.assertNotEqual(replacement.default_variant.sku, original.sku)
+        self.assertTrue(replacement.default_variant.primary_barcode)
+        self.assertFalse(StockLevel.objects.filter(variant__product=replacement).exists())
+        line.refresh_from_db()
+        self.assertEqual(line.variant_id, original.pk)
+        self.assertTrue(line.variant.product.made_to_order)
+        self.assertFalse(check_product_deletion(self.product).can_delete)
+        self.assertEqual(self.client.post(self.url("product_toggle", self.product), {
+            "target_status": "restore", "workspace_revision": data["workspace_revision"]}).status_code, 302)
+        self.product.refresh_from_db()
+        self.assertFalse(self.product.is_active)
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.assertEqual(Product.objects.filter(replaces=self.product).count(), 1)
+
+    def test_stocked_replacement_waits_for_held_sale(self):
+        from apps.sales.models import SuspendedSale
+        self.choose(self.owner)
+        self.product.made_to_order = True
+        self.product.save()
+        hold = SuspendedSale.objects.create(store=self.branch, warehouse=self.warehouse,
+            cart=[{"variant_id": self.product.default_variant.pk, "quantity": "1"}])
+        url = self.url("product_edit", self.product)
+        preview = self.client.get(url + "?replace=1")
+        self.assertContains(preview, "Complete or discard held sales.")
+        data = {"operation": "replacement_complete", "version": preview.context["version"],
+                "workspace_revision": self.client.session[KEY]["revision"], "replacement_version": ""}
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertFalse(Product.objects.filter(replaces=self.product).exists())
+        data["operation"] = "replacement_prepare"
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        draft = Product.objects.get(replaces=self.product)
+        self.assertFalse(draft.is_active)
+        self.assertFalse(draft.variants.filter(is_active=True).exists())
+        self.assertEqual(self.client.post(self.url("product_toggle", draft), {
+            "target_status": "restore", "workspace_revision": data["workspace_revision"]}).status_code, 302)
+        draft.refresh_from_db()
+        self.assertFalse(draft.is_active)
+        self.product.refresh_from_db()
+        self.assertTrue(self.product.is_active)
+        hold.delete()
+        preview = self.client.get(url + "?replace=1")
+        self.assertEqual(preview.context["issues"], [])
+        data.update(operation="replacement_complete", version=preview.context["version"],
+                    replacement_version=preview.context["replacement_version"])
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        draft.refresh_from_db()
+        self.assertTrue(draft.is_active)
+
+    def test_stocked_replacement_requires_owner_and_tenant(self):
+        self.product.made_to_order = True
+        self.product.save()
+        for action in ("update", "create", "activate", "deactivate"):
+            self.grant_action(action)
+        self.choose()
+        self.assertEqual(self.client.get(self.url("product_edit", self.product) + "?replace=1").status_code, 403)
+        self.choose(self.owner)
+        self.assertEqual(self.client.get(self.url("product_edit", self.foreign) + "?replace=1").status_code, 404)
+
+    def test_stocked_replacement_waits_for_online_order_and_unpublishes_original(self):
+        from uuid import uuid4
+        from apps.commerce.models import OrderRequest, OrderLine
+        from apps.customers.models import CustomerStorefront, CustomerCatalogListing
+        self.choose(self.owner)
+        self.product.made_to_order = True
+        self.product.save()
+        variant = self.product.default_variant
+        shop = CustomerStorefront.objects.create(business=self.business, branch=self.branch,
+                                                 display_name="Pilot storefront", published=True)
+        listing = CustomerCatalogListing.objects.create(storefront=shop, variant=variant,
+                                                        published=True, price_mode="retail")
+        order = OrderRequest.objects.create(submission_key=uuid4(), buyer=self.staff, storefront=shop,
+                                            business=self.business, branch=self.branch, kind="rfq", method="pickup")
+        order_line = OrderLine.objects.create(order=order, variant=variant, name=self.product.name,
+                                               unit="cpu", quantity=1, price_kind="quote")
+        url = self.url("product_edit", self.product)
+        preview = self.client.get(url + "?replace=1")
+        self.assertContains(preview, "Complete or cancel open online orders")
+        order.status = "cancelled"
+        order.save(update_fields=["status"])
+        preview = self.client.get(url + "?replace=1")
+        self.assertEqual(preview.context["issues"], [])
+        self.assertEqual(self.client.post(url, {
+            "operation": "replacement_complete", "version": preview.context["version"],
+            "workspace_revision": self.client.session[KEY]["revision"], "replacement_version": ""
+        }).status_code, 302)
+        listing.refresh_from_db()
+        self.assertFalse(listing.published)
+        replacement = Product.objects.get(replaces=self.product)
+        self.assertFalse(CustomerCatalogListing.objects.filter(variant__product=replacement).exists())
+        order_line.refresh_from_db()
+        self.assertEqual(order_line.variant_id, variant.pk)

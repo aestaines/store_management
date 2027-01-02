@@ -31,7 +31,7 @@ from .forms import SubcategoryChoice
 from .business_scope import business_products
 from .scales import ScaleFormMixin
 from .models import Product, ProductVariant, ProductBarcode, Subcategory, Category, Brand
-from . import ean, fulfillment
+from . import ean, fulfillment, replacement
 from .services import generate_sku, generate_internal_barcode
 
 PAGE = "catalog.products"
@@ -167,6 +167,11 @@ def protect_catalog_route(legacy, name):
             if contract not in contracts:
                 contracts.append(contract)
 
+        if name == "product_edit" and (request.GET.get("replace") == "1"
+                or request.POST.get("operation") in ("replacement_prepare", "replacement_complete")):
+            for action in ("update", "create", "activate", "deactivate"):
+                if _contract(action) not in contracts:
+                    contracts.append(_contract(action))
         if name == "product_import":
             contracts.append(_contract("create"))
         with authorized_runtime_transaction(
@@ -299,24 +304,34 @@ def product_detail(request, workspace, pk):
     toggle = "deactivate" if product.is_active else "activate"
     from apps.customers.discovery_views import product_publication
     publication = product_publication(request, workspace, product, variants)
+    successor = replacement.successor(product)
+    replacement_source = product if replacement.source_valid(product) else (
+        Product.objects.filter(pk=product.replaces_id, business_entity_id=workspace.business_id).first()
+        if product.replaces_id and not product.replacement_completed_at else None)
+    replacement_visible = bool(replacement_source and replacement.source_valid(replacement_source)
+                               and replacement.allowed(request.user, workspace))
     return render(request, "catalog/product_detail.html", {
         "product": product,
         "variants": variants, "variant_rights": rights,
         **detail_tools(request, workspace, product),
         "can_manage": False,
         "can_cost": can_cost,
-        "recipe_editor": recipes.editor(product, can_cost) if can_edit and product.made_to_order else None,
+        "recipe_editor": recipes.editor(product, can_cost) if can_edit and product.made_to_order and product.is_active else None,
         "secure_catalog": True,
         "can_variant_create": rights.get("create"),
         "can_bulk_variants": rights.get("create") and not product.made_to_order
             and not product.unit_for_sale.allow_decimal and not any(v.measure_mode for v in variants),
         "publication": publication,
         "can_product_edit": can_edit,
-        "mode_blocker": fulfillment.blocker(product) if can_edit else "",
+        "mode_blocker": ("Use the controlled replacement workflow." if replacement.linked(product)
+                         else fulfillment.blocker(product)) if can_edit else "",
         "pos_version": _version(product, workspace),
         "can_product_toggle": _button(request, workspace, "catalog:product_toggle", toggle),
         "workspace_revision": workspace.revision,
-        "catalog_blocker": reason(product),
+        "catalog_blocker": replacement.status_blocker(product, not product.is_active) or reason(product),
+        "replacement_successor": successor,
+        "replacement_source": replacement_source,
+        "replacement_visible": replacement_visible,
     })
 
 
@@ -562,6 +577,8 @@ def product_create(request, workspace):
 
 def product_edit(request, workspace, pk):
     product = get_object_or_404(_products(workspace).select_for_update(), pk=pk)
+    if request.GET.get("replace") == "1" or request.POST.get("operation") in ("replacement_prepare", "replacement_complete"):
+        return replacement.view(request, workspace, product)
     if request.method == "POST" and "operation" in request.POST:
         if request.POST.get("operation") == "recipe":
             return _save_recipe(request, workspace, product)
@@ -619,7 +636,7 @@ def _save_recipe(request, workspace, product):
     fields = ("variant_id", "quantity", "group", "choice", "measure_unit_id", "measure_amount")
     allowed = {"csrfmiddlewaretoken", "operation", "version", "workspace_revision",
                "ingredient", "amount", "measure", "condition", "clear_recipe"}
-    if not product.made_to_order or set(post) - allowed or post.getlist("operation") != ["recipe"]:
+    if not product.is_active or not product.made_to_order or set(post) - allowed or post.getlist("operation") != ["recipe"]:
         raise PermissionDenied
     destination = _product_destination(product.pk, "recipe")
     if post.getlist("version") != [_version(product, workspace)]:
@@ -653,6 +670,8 @@ def _save_pos_settings(request, workspace, product):
     if request.POST.get("version") != _version(product, workspace):
         messages.warning(request, "This product changed. Review its current settings before saving again.")
         return redirect(destination)
+    if not product.is_active:
+        raise PermissionDenied("Inactive product fulfillment settings are locked.")
     before = audit.snapshot(product, fields)
     desired = {key: key in request.POST for key in fields}
     before["menu_groups"] = product.menu_groups
@@ -674,7 +693,8 @@ def _save_pos_settings(request, workspace, product):
     updated = ["featured", "updated_at"]
     if desired["made_to_order"] != product.made_to_order:
         # product_edit locks the product inside the authorized transaction.
-        reason = fulfillment.blocker(product)
+        reason = ("Use the controlled replacement workflow." if replacement.linked(product)
+                  else fulfillment.blocker(product))
         if reason:
             messages.error(request, "Settings unchanged. " + reason)
             return redirect(destination)
@@ -699,6 +719,10 @@ def product_toggle(request, workspace, pk):
         raise PermissionDenied("Product status change is not authorized.")
     if request.POST.getlist("target_status") != ["archive" if old else "restore"]:
         raise PermissionDenied("Product status changed. Reopen its details.")
+    problem = replacement.status_blocker(product, not old)
+    if problem:
+        messages.error(request, problem)
+        return redirect(_product_destination(pk))
     variant = _default_variant(product)
     if old and blocked(request, product):
         return redirect(_product_destination(pk))

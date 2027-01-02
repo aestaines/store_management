@@ -621,7 +621,7 @@ def _lock_fulfillment(lines):
     expected = {line["variant"].product_id: (line["variant"].product.made_to_order, line["variant"].product.menu_groups)
                 for line in lines}
     current = {p.pk: (p.made_to_order, p.menu_groups) for p in
-               Product.objects.select_for_update().filter(pk__in=expected).order_by("pk").only("made_to_order", "menu_groups")}
+               Product.objects.select_for_update().filter(pk__in=expected, is_active=True).order_by("pk").only("made_to_order", "menu_groups")}
     if current != expected:
         raise SaleError("Product fulfillment changed. Refresh the cart and try again.")
 

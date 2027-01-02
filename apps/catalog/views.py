@@ -1002,6 +1002,11 @@ def product_edit(request, pk):
 def product_toggle(request, pk):
     product = get_object_or_404(_products(request), pk=pk)
     old = {"is_active": product.is_active}
+    from .replacement import status_blocker
+    problem = status_blocker(product, not product.is_active)
+    if problem:
+        messages.error(request, problem)
+        return redirect("catalog:product_detail", pk=pk)
     from apps.core.lifecycle import blocked
     if blocked(request, product):
         return redirect("catalog:product_detail", pk=pk)
@@ -1044,6 +1049,11 @@ def product_bulk_status(request):
         messages.warning(request, "No selected products were found.")
         return redirect(request.POST.get("next_url") or reverse("catalog:product_list"))
 
+    from .replacement import status_blocker
+    for product in products:
+        if product.is_active != target_status and status_blocker(product, target_status):
+            messages.error(request, status_blocker(product, target_status))
+            return redirect("catalog:product_list")
     changed = 0
     with transaction.atomic():
         for product in products:

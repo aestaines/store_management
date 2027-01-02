@@ -210,9 +210,18 @@ class Product(TimeStampedModel):
     track_expiry = models.BooleanField(default=False, help_text="Record an expiry date when receiving stock.")
     track_batches = models.BooleanField(default=False, help_text="Track stock by batch/lot number.")
     is_active = models.BooleanField(default=True, help_text="Untick to archive the product (hidden from the POS).")
+    replaces = models.OneToOneField("self", null=True, blank=True, editable=False,
+                                    on_delete=models.PROTECT, related_name="replacement_product")
+    replacement_completed_at = models.DateTimeField(null=True, blank=True, editable=False)
+
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(replaces__isnull=True) | Q(is_active=False) | Q(replacement_completed_at__isnull=False),
+                name="catalog_replacement_ready"),
+        ]
 
     def __str__(self):
         return self.name

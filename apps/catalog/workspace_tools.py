@@ -64,6 +64,11 @@ def bulk_status(request, scope):
     for product in rows:
         if product.is_active == active:
             continue
+        from .replacement import status_blocker
+        problem = status_blocker(product, active)
+        if problem:
+            messages.error(request, f"No changes made. {product.name} — {problem}")
+            return redirect(catalog.LIST)
         if not active:
             problem = reason(product)
             if problem:

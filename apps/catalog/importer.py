@@ -169,6 +169,11 @@ def _apply_row(row, errors, business_entity_id=None):
         variant = ProductVariant(product=product, name="Standard", is_default=True, sku=sku or generate_sku(category, business_entity_id=business_entity_id))
     else:
         product = variant.product
+        from .replacement import status_blocker
+        problem = status_blocker(product, active) if product.is_active != active else ""
+        if problem:
+            errors.append(problem)
+            return False
         if not active:
             from apps.core.lifecycle import reason
             blocker = reason(product)

@@ -54,6 +54,12 @@ def get_product_deletion_checks(products):
         checks[pk].reasons.append("The product belongs to a promotion.")
         checks[pk].can_delete = False
 
+    from django.db.models import Q
+    for pk in Product.objects.filter(pk__in=product_ids).filter(
+            Q(replaces__isnull=False) | Q(replacement_product__isnull=False)).values_list("pk", flat=True):
+        checks[pk].can_delete = False
+        checks[pk].reasons.append("Keep the linked product replacement history.")
+
     # Map every variant to its owning product.
     variants = ProductVariant.objects.filter(
         product_id__in=product_ids
