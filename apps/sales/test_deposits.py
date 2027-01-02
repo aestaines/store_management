@@ -198,6 +198,56 @@ class DepositTests(TestCase):
         self.assertFalse(CashDeposit.objects.exists())
 
 
+    def test_registered_bank_is_linked_and_wrong_label_rejected(self):
+        from apps.treasury.models import FundAccount
+        bank = FundAccount.objects.create(store=self.branch, name="Registered bank", kind="bank")
+        self.post(self.slip, 400)
+        self.post(dict(self.slip, account=bank.name), 302)
+        self.assertEqual(CashDeposit.objects.get().bank_account_id, bank.pk)
+
+    def test_legacy_correction_preserves_history_and_credits_only_once(self):
+        from types import SimpleNamespace
+        from uuid import uuid4
+        from apps.treasury.models import FundAccount, FundEntry
+        from apps.treasury import services
+
+        self.post(self.slip, 302)
+        deposit = CashDeposit.objects.get()
+        self.post(dict(action="check", revision="live", confirm="yes", deposit=deposit.pk,
+                       latest=0, posted_on=self.today, reference="STMT1", credited="91.25"), 302)
+        bank = FundAccount.objects.create(store=self.branch, name="Actual bank", kind="bank")
+        sibling = Store.objects.create(business_entity=self.business, code="S", name="South")
+        wrong = FundAccount.objects.create(store=sibling, name="Other bank", kind="bank")
+        payload = dict(action="correct_bank", revision="live", confirm="yes", deposit=deposit.pk,
+                       bank_account=bank.pk, note="Wrong original label", evidence="STMT1")
+        self.post(dict(payload, bank_account=wrong.pk), 400)
+        self.post(dict(payload, evidence=""), 400)
+        self.client.force_login(self.staff)
+        self.post(payload, 403)
+        self.client.force_login(self.owner)
+        self.assertContains(self.client.get(self.url, {"status": "matched"}), "Correct deposit destination")
+        self.post(payload, 302)
+        self.post(payload, 409)
+        deposit.refresh_from_db()
+        self.assertEqual(deposit.account, self.slip["account"])
+        self.assertEqual(deposit.bank_account_id, bank.pk)
+        self.assertEqual(deposit.amount, Decimal("91.25"))
+        self.assertEqual(deposit.allocations.get().collection_id, self.row.pk)
+        self.assertEqual(deposit.checks.get().reference, "STMT1")
+        self.assertEqual(bank.balance, 0)
+        self.assertFalse(FundEntry.objects.exists())
+        bank.name = "Renamed bank"
+        bank.save(update_fields=["name"])
+        scope = SimpleNamespace(business_id=self.business.pk, branch_id=self.branch.pk)
+        key = uuid4()
+        entry = services.import_deposit(scope, self.owner, deposit_id=deposit.pk, account_id=bank.pk, key=key)
+        self.assertEqual(services.import_deposit(scope, self.owner, deposit_id=deposit.pk, account_id=bank.pk, key=key), entry)
+        with self.assertRaises(services.TreasuryError):
+            services.import_deposit(scope, self.owner, deposit_id=deposit.pk, account_id=bank.pk, key=uuid4())
+        self.assertEqual(bank.balance, Decimal("91.25"))
+        self.assertEqual(FundEntry.objects.count(), 1)
+
+
 @skipUnlessDBFeature("has_select_for_update")
 @override_settings(ERP_BUSINESS_WORKSPACE_ENABLED=True, ERP_STORE_SALES_READ_ENABLED=True,
                    ERP_STORE_POS_ENABLED=True, OTP_LOGIN_INTEGRATION_ENABLED=False)
