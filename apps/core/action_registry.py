@@ -311,7 +311,7 @@ OBLIGATION_ACTIONS = tuple(
 COMMERCE = "aes.commerce.orders"
 COMMERCE_ACTIONS = (
     ActionContract(COMMERCE, "requests", "view", "View branch online order requests"),
-    ActionContract(COMMERCE, "requests", "review", "Review or reject online order requests"),
+    ActionContract(COMMERCE, "requests", "review", "Review, confirm, reject and update online order status"),
     ActionContract(COMMERCE, "requests", "configure", "Enable online order requests and fulfillment options"),
 )
 

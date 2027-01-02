@@ -80,6 +80,8 @@ def detail(request, reference):
         return render(request, "commerce/detail.html", {
             "order": order, "workspace_revision": scope.revision,
             "can_review": store_commerce.visible(request.user, scope, store_commerce.REVIEW),
+            "review_actions": services.review_actions(order),
+            "timeline": order.notices.order_by("created_at", "pk"),
         })
 
 

@@ -10,6 +10,9 @@
   const address = form.elements.address;
   const addressField = document.getElementById('cart-address-field');
   const send = document.getElementById('cart-send');
+  const agree = form.elements.agree_price;
+  const agreement = document.getElementById('cart-agreement');
+  const requestedDate = form.elements.requested_date;
   let pending = false;
   let uncertain = false;
 
@@ -18,14 +21,19 @@
       element.hidden = element.dataset.cartKind !== kind.value;
     });
     const block = summary.querySelector('[data-cart-kind="' + (kind.value === 'order' ? 'order' : 'rfq') + '"]');
-    send.disabled = pending || uncertain || !block || block.dataset.cartBlocked === 'true';
+    const isOrder = kind.value === 'order';
+    agreement.hidden = !isOrder;
+    agree.required = isOrder;
+    agree.disabled = !isOrder;
+    send.disabled = pending || uncertain || !block || block.dataset.cartBlocked === 'true' || (isOrder && !agree.checked);
     send.innerHTML = '<i class="fa-solid fa-paper-plane me-1" aria-hidden="true"></i> ' +
-      (kind.value === 'order' ? 'Send order request' : 'Request quotation');
+      (kind.value === 'order' ? 'Place order' : 'Request quotation');
   }
   function syncMethod() {
     if (!addressField || !address || !method) return;
     addressField.hidden = method.value !== 'delivery';
     address.required = method.value === 'delivery';
+    requestedDate.required = method.value === 'delivery';
   }
   function showMessage(message, error = false) {
     feedback.classList.toggle('is-error', error);
@@ -38,7 +46,8 @@
   const checkImages = () => items.querySelectorAll('img').forEach(img => {
     if (img.complete && !img.naturalWidth) showPlaceholder(img);
   });
-  kind.addEventListener('change', syncKind);
+  kind.addEventListener('change', () => { agree.checked = false; syncKind(); });
+  agree.addEventListener('change', syncKind);
   method.addEventListener('change', syncMethod);
   syncKind();
   syncMethod();
@@ -75,7 +84,7 @@
       if (!response.ok) throw new Error(result.error || 'Unable to update the cart. Refresh and try again.');
       if (result.empty) { uncertain = true; location.reload(); return; }
       if (typeof result.revision !== 'string' || typeof result.items_html !== 'string' ||
-          typeof result.summary_html !== 'string') {
+          typeof result.summary_html !== 'string' || typeof result.price_token !== 'string') {
         uncertain = true;
         throw new Error('The cart may have changed. Refresh before continuing.');
       }
@@ -83,6 +92,8 @@
       items.innerHTML = result.items_html;
       summary.innerHTML = result.summary_html;
       form.elements.revision.value = result.revision;
+      form.elements.price_token.value = result.price_token;
+      agree.checked = false;
       checkImages();
       showMessage('Cart updated.');
       if (focusKey) {

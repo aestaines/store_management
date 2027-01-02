@@ -2,9 +2,12 @@
 from contextlib import contextmanager
 from decimal import Decimal
 import re
+import json
 from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.signing import Signer
+from django.utils.crypto import constant_time_compare
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -14,7 +17,7 @@ from apps.core.runtime_module_security import coordinated_runtime_transaction
 from apps.core.notices import notify_business
 from apps.customers import discovery_policy
 from . import forms, policy
-from .models import Cart, CartLine, OrderRequest, OrderLine
+from .models import Cart, CartLine, OrderRequest, OrderLine, OrderNotice
 
 MAX_LINES = 100
 MAX_QUANTITY = Decimal("1000000")
@@ -62,7 +65,7 @@ def rotate(cart):
 
 def reference_price(item, request_kind):
     """Use exactly the same buyer-visible price policy in cart and request snapshots."""
-    if request_kind == OrderRequest.Kind.RFQ and item["trade"] is not None:
+    if item["trade"] is not None:
         return item["trade"], OrderLine.PriceKind.TRADE
     if item["retail"] is not None:
         return item["retail"], OrderLine.PriceKind.RETAIL
@@ -103,7 +106,7 @@ def cart_items(actor, storefront, cart):
                     item = discovery_policy.project(listing, trade)
                     item["step"] = "0.001" if unit.allow_decimal else "1"
         result.append({
-            "line": line, "item": item,
+            "line": line, "item": item, "listing": listing,
             "prices": price_options(item, line.quantity) if item else [],
             "can_decrease": line.quantity > 1,
             "can_increase": line.quantity + 1 <= MAX_QUANTITY,
@@ -136,7 +139,34 @@ def summarize_cart(lines):
         "selected_count": len(selected), "total_count": len(lines), "available_count": len(available),
         "all_selected": bool(available) and len(selected) == len(available) and not unavailable,
         "summaries": summaries, "rfq_blocked": summaries[0]["blocked"],
+        "order_blocked": summaries[1]["blocked"],
     }
+
+
+def order_price_token(actor, storefront, cart, rows):
+    """Bind agreement to exactly the displayed selected lines, prices and currency."""
+    if not cart:
+        return ""
+    values = []
+    for row in rows:
+        if not row["line"].selected:
+            continue
+        item = row["item"]
+        price, kind = reference_price(item, OrderRequest.Kind.ORDER) if item else (None, None)
+        values.append([row["line"].listing_id, str(row["line"].quantity), row["line"].selling_unit_id,
+                       item["name"] if item else None, item["unit"] if item else None,
+                       str(price) if price is not None else None, kind])
+    payload = [actor.pk, storefront.pk, storefront.branch_id, storefront.branch.currency_symbol,
+               str(cart.revision), values]
+    return Signer(salt="commerce-order-price-v1").signature(json.dumps(payload, separators=(",", ":")))
+
+
+def notice(order):
+    OrderNotice.objects.get_or_create(order=order, status=order.status)
+
+
+def buyer_notices(actor):
+    return OrderNotice.objects.filter(order__buyer_id=actor.pk)
 
 
 def change_cart(actor, storefront_id, *, listing_id, operation, raw_quantity, revision=None, selected=None):
@@ -221,41 +251,38 @@ def submit(actor, storefront_id, data, request=None):
         cart = cart_rows(actor, storefront).select_for_update().first()
         if not cart or cart.revision != token:
             raise ValidationError("Your cart changed. Reopen it before submitting.")
-        lines = list(cart.lines.filter(selected=True).order_by("pk"))
-        if not 1 <= len(lines) <= MAX_LINES:
+        rows = cart_items(actor, storefront, cart)
+        selected = [row for row in rows if row["line"].selected]
+        if not 1 <= len(selected) <= MAX_LINES:
             raise ValidationError("Select at least one product and at most 100 product lines.")
-        listings = {row.pk: row for row in discovery_policy.listings(storefront).filter(
-            pk__in=[line.listing_id for line in lines])}
-        trade = discovery_policy.approved_trade(actor, storefront)
         snapshots = []
-        for line in lines:
-            listing = listings.get(line.listing_id)
-            if not listing:
-                raise ValidationError("A selected item is no longer published. Switch it off or remove it before submitting.")
-            variant = listing.variant
-            unit = variant.product.unit_for_sale
-            if unit.pk != line.selling_unit_id:
-                raise ValidationError("A selected selling unit changed. Switch it off or remove the affected item and add it again.")
-            qty = valid_quantity(line.quantity, unit)
-            item = discovery_policy.project(listing, trade)
+        for row in selected:
+            line, item, listing = row["line"], row["item"], row["listing"]
+            if not item:
+                raise ValidationError("A selected item is no longer available or its selling unit changed. Switch it off or remove it before submitting.")
             price, kind = reference_price(item, values["kind"])
             if values["kind"] == OrderRequest.Kind.ORDER and price is None:
-                raise ValidationError("Selected price-on-request or trade-only items require a quotation request.")
+                raise ValidationError("Selected price-on-request products require a quotation. Switch them off for a regular order.")
             if price is not None and price < 0:
                 raise ValidationError("An item has an invalid price. Contact the seller.")
-            snapshots.append(dict(variant=variant, name=item["name"], unit=item["unit"], quantity=qty,
+            snapshots.append(dict(variant=listing.variant, name=item["name"], unit=item["unit"], quantity=line.quantity,
                                   reference_price=price, price_kind=kind))
+        if values["kind"] == OrderRequest.Kind.ORDER and not constant_time_compare(
+                values["price_token"], order_price_token(actor, storefront, cart, rows)):
+            raise ValidationError("Product prices or selection changed. Review the cart and agree to the current prices.")
         order = OrderRequest.objects.create(
             submission_key=token, buyer=actor, storefront=storefront, business_id=storefront.business_id,
             branch_id=storefront.branch_id, relationship=connection, customer=connection.customer,
             storefront_name=storefront.display_name, branch_name=storefront.branch.name[:150],
             customer_name=connection.customer.name[:150], currency=storefront.branch.currency_symbol,
             kind=values["kind"], method=values["method"], requested_date=values["requested_date"],
+            price_agreed_at=timezone.now() if values["kind"] == OrderRequest.Kind.ORDER else None,
             contact=values["contact"], address=values["address"], note=values["note"],
         )
         OrderLine.objects.bulk_create([OrderLine(order=order, **item) for item in snapshots])
-        cart.lines.filter(pk__in=[line.pk for line in lines]).delete()
+        cart.lines.filter(pk__in=[row["line"].pk for row in selected]).delete()
         rotate(cart)
+        notice(order)
         audit.record(audit.Action.CREATE, "commerce", request=request, user=actor, instance=order,
                      new={"kind": order.kind, "status": order.status, "lines": len(snapshots)},
                      message="Online order request submitted")
@@ -275,26 +302,57 @@ def seller_orders(scope):
                                        branch__business_entity_id=scope.business_id)
 
 
+def review_actions(order):
+    status = OrderRequest.Status
+    actions = []
+    if order.status == status.SUBMITTED:
+        actions.append(("review", "Start review"))
+    if order.status in (status.SUBMITTED, status.REVIEW):
+        if order.kind == OrderRequest.Kind.ORDER and order.price_agreed_at:
+            actions.append(("confirm", "Confirm order"))
+        actions.append(("reject", "Reject request"))
+    elif order.status == status.CONFIRMED:
+        if order.method == OrderRequest.Method.PICKUP:
+            actions.append(("ready", "Ready for pickup"))
+        else:
+            actions.append(("dispatch", "Out for delivery"))
+        actions.append(("cancel", "Cancel order"))
+    elif order.status == status.READY:
+        actions.extend((("complete", "Mark completed"), ("cancel", "Cancel order")))
+    elif order.status == status.DISPATCHED:
+        actions.append(("complete", "Mark completed"))
+    return actions
+
+
 def review(actor, scope, reference, *, operation, expected, note, request=None):
     if len(note) > 500:
         raise ValidationError("Keep the review note within 500 characters.")
     order = get_object_or_404(seller_orders(scope).select_for_update(), reference=reference)
-    if order.status != expected or order.status not in (OrderRequest.Status.SUBMITTED, OrderRequest.Status.REVIEW):
+    if order.status != expected:
         raise ValidationError("Request status changed. Reopen the request.")
-    if operation == "review" and order.status == OrderRequest.Status.SUBMITTED:
-        status = OrderRequest.Status.REVIEW
-    elif operation == "reject" and note.strip():
-        status = OrderRequest.Status.REJECTED
-    else:
-        raise ValidationError("Choose a valid review action; rejection requires a reason.")
+    if operation not in dict(review_actions(order)):
+        raise ValidationError("This action is not available for the current request.")
+    if operation in ("reject", "cancel") and not note.strip():
+        raise ValidationError("Enter a reason for rejection or cancellation.")
+    if operation == "confirm" and (
+            (order.method == OrderRequest.Method.DELIVERY and not order.requested_date)
+            or (order.requested_date and order.requested_date < timezone.localdate())):
+        raise ValidationError("The requested fulfillment date is missing or in the past. Ask the buyer to submit a new order.")
+    status = {
+        "review": OrderRequest.Status.REVIEW, "confirm": OrderRequest.Status.CONFIRMED,
+        "ready": OrderRequest.Status.READY, "dispatch": OrderRequest.Status.DISPATCHED,
+        "complete": OrderRequest.Status.COMPLETED, "reject": OrderRequest.Status.REJECTED,
+        "cancel": OrderRequest.Status.CANCELLED,
+    }[operation]
     old = order.status
     order.status = status
     order.review_note = note.strip()
     order.reviewed_by = actor
     order.reviewed_at = timezone.now()
     order.save(update_fields=["status", "review_note", "reviewed_by", "reviewed_at", "updated_at"])
+    notice(order)
     audit.record(audit.Action.UPDATE, "commerce", request=request, user=actor, instance=order,
-                 old={"status": old}, new={"status": status}, message="Online order request reviewed")
+                 old={"status": old}, new={"status": status}, message="Online order request updated")
     return order
 
 
@@ -311,6 +369,7 @@ def cancel(actor, reference, expected, request=None):
         old = order.status
         order.status = OrderRequest.Status.CANCELLED
         order.save(update_fields=["status", "updated_at"])
+        notice(order)
         audit.record(audit.Action.UPDATE, "commerce", request=request, user=actor, instance=order,
                      old={"status": old}, new={"status": order.status}, message="Buyer cancelled online order request")
         return order

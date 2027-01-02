@@ -13,7 +13,7 @@ from apps.customers.models import (Customer, CustomerCatalogListing, CustomerCre
 from apps.inventory.models import StockMovement
 from apps.sales.models import Sale
 from apps.stores.business_workspace_session import KEY
-from .models import Cart, CartLine, OrderRequest, StorefrontOrdering
+from .models import Cart, CartLine, OrderNotice, OrderRequest, StorefrontOrdering
 
 User = get_user_model()
 
@@ -68,6 +68,10 @@ class CommerceTests(TestCase):
             HTTP_ACCEPT="application/json")
 
     def submit(self, revision=None, kind="rfq", **extra):
+        if kind == "order":
+            from .services import order_price_token, view_cart
+            basket, lines = view_cart(self.buyer, self.shop)
+            extra = {"agree_price": "on", "price_token": order_price_token(self.buyer, self.shop, basket, lines), **extra}
         return self.client.post(self.url("order_submit", self.shop.pk), {
             "revision": str(revision or Cart.objects.get(buyer=self.buyer).revision),
             "kind": kind, "method": "pickup", "contact": "Demo contact", **extra})
@@ -380,7 +384,7 @@ class CommerceTests(TestCase):
         self.assertEqual(CartLine.objects.get().quantity, Decimal("2.5"))
         selection = self.client.get(self.url("cart", self.shop.pk)).context["selection"]
         self.assertEqual(selection["summaries"][0]["known_total"], Decimal("100"))
-        self.assertEqual(selection["summaries"][1]["known_total"], Decimal("125"))
+        self.assertEqual(selection["summaries"][1]["known_total"], Decimal("100"))
         self.assertEqual(self.cart_mutation("set", quantity="0.25").status_code, 200)
         self.assertEqual(self.cart_mutation("decrement").status_code, 400)
         self.assertEqual(CartLine.objects.get().quantity, Decimal("0.25"))
@@ -400,3 +404,122 @@ class CommerceTests(TestCase):
         self.client.force_login(self.stranger)
         self.assertEqual(self.cart_mutation("select_all", revision=revision, selected="0").status_code, 403)
         self.assertTrue(CartLine.objects.get().selected)
+
+
+    def test_priced_checkout_agreement_is_required_and_price_changes_require_new_consent(self):
+        self.buyer_login()
+        self.add()
+        response = self.client.get(self.url("cart", self.shop.pk))
+        self.assertEqual(response.context["form"].initial["kind"], "order")
+        self.assertContains(response, "I agree to the displayed product prices")
+        old_token = response.context["form"].initial["price_token"]
+        self.submit(kind="order", agree_price="")
+        self.submit(kind="order", price_token="forged")
+        self.assertFalse(OrderRequest.objects.exists())
+        self.listing.variant.selling_price = Decimal("70")
+        self.listing.variant.save(update_fields=["selling_price"])
+        self.submit(kind="order", price_token=old_token)
+        self.assertFalse(OrderRequest.objects.exists())
+        self.assertEqual(CartLine.objects.count(), 1)
+        response = self.client.get(self.url("cart", self.shop.pk))
+        self.assertContains(response, "140.00")
+        self.submit(kind="order", price_token=response.context["form"].initial["price_token"])
+        order = OrderRequest.objects.get()
+        self.assertIsNotNone(order.price_agreed_at)
+        self.assertEqual(order.product_subtotal, Decimal("140"))
+        self.assertEqual(order.lines.get().price_kind, "retail")
+
+    def test_wholesale_order_requires_trade_eligibility_and_published_mode(self):
+        self.buyer_login()
+        self.listing.price_mode = "trade"
+        self.listing.save(update_fields=["price_mode"])
+        self.add()
+        page = self.client.get(self.url("cart", self.shop.pk))
+        self.assertTrue(page.context["selection"]["order_blocked"])
+        self.assertNotContains(page, "40.00")
+        self.submit(kind="order")
+        self.assertFalse(OrderRequest.objects.exists())
+        CustomerCreditPolicy.objects.create(customer=self.customer, classification="reseller",
+                                           currency_symbol=self.branch.currency_symbol, updated_by=self.owner)
+        page = self.client.get(self.url("cart", self.shop.pk))
+        self.assertFalse(page.context["selection"]["order_blocked"])
+        self.assertContains(page, "80.00")
+        self.submit(kind="order")
+        order = OrderRequest.objects.get()
+        self.assertEqual(order.lines.get().reference_price, Decimal("40"))
+        self.assertEqual(order.lines.get().price_kind, "trade")
+        self.assertIsNotNone(order.price_agreed_at)
+
+    def test_delivery_order_status_notifications_and_no_stock_or_sale_effect(self):
+        from datetime import timedelta
+        self.settings.delivery = True
+        self.settings.save(update_fields=["delivery"])
+        self.buyer_login()
+        self.add()
+        date = (timezone.localdate() + timedelta(days=2)).isoformat()
+        self.submit(kind="order", method="delivery", address="Demo address")
+        self.assertFalse(OrderRequest.objects.exists())
+        self.submit(kind="order", method="delivery", requested_date=date)
+        self.assertFalse(OrderRequest.objects.exists())
+        self.submit(kind="order", method="delivery", address="Demo address", requested_date=date)
+        order = OrderRequest.objects.get()
+        self.assertEqual(order.status, "submitted")
+        self.assertEqual(order.requested_date.isoformat(), date)
+        self.assertEqual(OrderNotice.objects.filter(order=order).count(), 1)
+        sale_count, movement_count = Sale.objects.count(), StockMovement.objects.count()
+        seller_url = reverse("commerce:review", args=[order.reference])
+        rev = self.owner_login()
+        for operation, expected, target in [
+            ("complete", "submitted", "submitted"),
+            ("review", "submitted", "review"),
+            ("confirm", "review", "confirmed"),
+            ("confirm", "review", "confirmed"),
+            ("ready", "confirmed", "confirmed"),
+            ("dispatch", "confirmed", "dispatched"),
+            ("complete", "dispatched", "completed"),
+        ]:
+            self.client.post(seller_url, {"operation": operation, "expected": expected, "workspace_revision": rev,
+                                          "note": "Status update"})
+            order.refresh_from_db()
+            self.assertEqual(order.status, target)
+        self.assertEqual(list(order.notices.order_by("pk").values_list("status", flat=True)),
+                         ["submitted", "review", "confirmed", "dispatched", "completed"])
+        self.assertEqual((Sale.objects.count(), StockMovement.objects.count()), (sale_count, movement_count))
+        self.buyer_login()
+        page = self.client.get(self.url("notifications"))
+        self.assertContains(page, "Completed")
+        self.assertContains(page, order.number)
+        self.assertEqual(page.context["buyer_unread_orders"](), 5)
+        event = order.notices.get(status="completed")
+        self.assertRedirects(self.client.post(self.url("open_notification", event.pk)),
+                             self.url("order_detail", order.reference))
+        event.refresh_from_db()
+        self.assertIsNotNone(event.read_at)
+        self.assertEqual(self.client.get(self.url("open_notification", event.pk)).status_code, 405)
+        self.assertContains(self.client.get(self.url("order_detail", order.reference)), "Out for delivery")
+        self.client.force_login(self.stranger)
+        self.assertNotContains(self.client.get(self.url("notifications")), order.number)
+        self.assertEqual(self.client.post(self.url("open_notification", event.pk)).status_code, 404)
+        self.client.post(self.url("read_notifications"))
+        self.assertEqual(order.notices.filter(read_at=None).count(), 4)
+        self.buyer_login()
+        self.client.post(self.url("read_notifications"))
+        self.assertFalse(order.notices.filter(read_at=None).exists())
+
+    def test_unpriced_rfq_cannot_be_confirmed_and_rejection_notifies_buyer(self):
+        self.buyer_login()
+        self.add(self.quote)
+        self.submit(kind="rfq")
+        order = OrderRequest.objects.get()
+        rev = self.owner_login()
+        url = reverse("commerce:review", args=[order.reference])
+        self.client.post(url, {"operation": "confirm", "expected": "submitted", "workspace_revision": rev})
+        order.refresh_from_db()
+        self.assertEqual(order.status, "submitted")
+        self.client.post(url, {"operation": "reject", "expected": "submitted", "workspace_revision": rev, "note": "Unavailable"})
+        order.refresh_from_db()
+        self.assertEqual(order.status, "rejected")
+        self.assertTrue(order.notices.filter(status="rejected").exists())
+        self.buyer_login()
+        self.assertContains(self.client.get(self.url("notifications")), "Rejected")
+        self.assertContains(self.client.get(self.url("order_detail", order.reference)), "Unavailable")

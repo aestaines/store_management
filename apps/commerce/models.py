@@ -60,6 +60,10 @@ class OrderRequest(models.Model):
     class Status(models.TextChoices):
         SUBMITTED = "submitted", "Submitted"
         REVIEW = "review", "Under review"
+        CONFIRMED = "confirmed", "Confirmed"
+        READY = "ready", "Ready for pickup"
+        DISPATCHED = "dispatched", "Out for delivery"
+        COMPLETED = "completed", "Completed"
         REJECTED = "rejected", "Rejected"
         CANCELLED = "cancelled", "Cancelled"
 
@@ -83,6 +87,7 @@ class OrderRequest(models.Model):
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.SUBMITTED)
     method = models.CharField(max_length=8, choices=Method.choices)
     requested_date = models.DateField(null=True, blank=True)
+    price_agreed_at = models.DateTimeField(null=True, blank=True)
     contact = models.CharField(max_length=100)
     address = models.CharField(max_length=300, blank=True)
     note = models.CharField(max_length=500, blank=True)
@@ -101,7 +106,7 @@ class OrderRequest(models.Model):
         ]
         constraints = [
             models.CheckConstraint(condition=Q(kind__in=["order", "rfq"]), name="commerce_request_kind"),
-            models.CheckConstraint(condition=Q(status__in=["submitted", "review", "rejected", "cancelled"]),
+            models.CheckConstraint(condition=Q(status__in=["submitted", "review", "confirmed", "ready", "dispatched", "completed", "rejected", "cancelled"]),
                                    name="commerce_request_status"),
             models.CheckConstraint(condition=(Q(method="pickup", address="") |
                                               (Q(method="delivery") & ~Q(address=""))),
@@ -112,14 +117,24 @@ class OrderRequest(models.Model):
     def number(self):
         return "REQ-" + self.reference.hex[:12].upper()
 
+    @property
+    def product_subtotal(self):
+        prices = [line.subtotal for line in self.lines.all()]
+        known = [price for price in prices if price is not None]
+        return sum(known, Decimal("0.00")) if known else None
+
+    @property
+    def has_unpriced_lines(self):
+        return any(line.reference_price is None for line in self.lines.all())
+
     def __str__(self):
         return self.number
 
 
 class OrderLine(models.Model):
     class PriceKind(models.TextChoices):
-        RETAIL = "retail", "Retail reference"
-        TRADE = "trade", "Trade reference"
+        RETAIL = "retail", "Retail price"
+        TRADE = "trade", "Wholesale price"
         QUOTE = "quote", "Price on request"
 
     order = models.ForeignKey(OrderRequest, on_delete=models.PROTECT, related_name="lines")
@@ -145,3 +160,18 @@ class OrderLine(models.Model):
     @property
     def subtotal(self):
         return None if self.reference_price is None else (self.quantity * self.reference_price).quantize(Decimal("0.01"))
+
+
+class OrderNotice(models.Model):
+    """Buyer-only order activity; recipient identity is derived from the order."""
+    order = models.ForeignKey(OrderRequest, on_delete=models.PROTECT, related_name="notices")
+    status = models.CharField(max_length=12, choices=OrderRequest.Status.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["order", "status"], name="commerce_notice_order_status"),
+        ]

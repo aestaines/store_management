@@ -42,6 +42,9 @@ def app_context(request):
         current = ""
         if match and match.url_name:
             current = f"{match.namespace}:{match.url_name}" if match.namespace else match.url_name
+        if ctx["commerce_portal_available"] and current.startswith("customer_portal:"):
+            from apps.commerce.services import buyer_notices
+            ctx["buyer_unread_orders"] = cache(lambda: buyer_notices(user).filter(read_at__isnull=True).count())
         from .notices import unread, preview
         from apps.stores.workspace import selection_choices, current as workspace_branch
         from apps.stores.business_workspace_entry import applies_to

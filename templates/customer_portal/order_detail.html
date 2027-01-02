@@ -2,7 +2,8 @@
 {% block title %}{{ order.number }}{% endblock %}
 {% block content %}
 <a href="{% url 'customer_portal:order_history' %}">← My orders</a>
-<h1 class="mt-3">Order request</h1>
+<h1 class="h3 mt-3">Order details</h1>
 {% include "commerce/_request_details.html" %}
+{% include "commerce/_timeline.html" %}
 {% if order.status == 'submitted' or order.status == 'review' %}<form class="mt-3" method="post" action="{% url 'customer_portal:order_cancel' order.reference %}">{% csrf_token %}<input type="hidden" name="expected" value="{{ order.status }}"><button class="btn btn-outline-danger">Cancel request</button></form>{% endif %}
 {% endblock %}

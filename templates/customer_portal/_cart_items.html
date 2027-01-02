@@ -22,7 +22,7 @@
       {% if row.item %}
         <h2>{{ row.item.name }}</h2><p class="cart-item-unit">Per {{ row.item.unit }}</p>
         {% for price in row.prices %}
-        <div class="cart-item-price" data-cart-kind="{{ price.kind }}" {% if price.kind != 'rfq' %}hidden{% endif %}>
+        <div class="cart-item-price" data-cart-kind="{{ price.kind }}" {% if price.kind != initial_kind %}hidden{% endif %}>
           {% if price.invalid %}<span class="text-danger">Price unavailable</span>
           {% elif price.price != None %}<strong>{{ storefront.branch.currency_symbol }}{{ price.price|floatformat:"2g" }}</strong> <span>{{ price.label }}</span>
           {% else %}<span>Price on request</span>{% endif %}
@@ -60,9 +60,9 @@
       </div>
     </form>
     <div class="cart-line-total">
-      <span class="cart-field-label">Reference subtotal</span>
+      <span class="cart-field-label">Item subtotal</span>
       {% for price in row.prices %}
-      <div data-cart-kind="{{ price.kind }}" {% if price.kind != 'rfq' %}hidden{% endif %}>
+      <div data-cart-kind="{{ price.kind }}" {% if price.kind != initial_kind %}hidden{% endif %}>
         {% if price.subtotal != None %}<strong>{{ storefront.branch.currency_symbol }}{{ price.subtotal|floatformat:"2g" }}</strong>{% elif price.invalid %}<span class="text-danger">Unavailable</span>{% else %}<span class="cart-unpriced">To be quoted</span>{% endif %}
       </div>
       {% endfor %}

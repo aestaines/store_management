@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.template.loader import render_to_string
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
@@ -29,10 +30,15 @@ def cart(request, pk):
     storefront = policy.buyer_storefront(pk)
     settings_row, _ = policy.require_ordering(request.user, storefront)
     basket, lines = services.view_cart(request.user, storefront)
-    form = forms.SubmitForm(settings_row=settings_row, initial={"revision": basket.revision}) if lines else None
+    selection = services.summarize_cart(lines)
+    initial_kind = OrderRequest.Kind.ORDER
+    form = forms.SubmitForm(settings_row=settings_row, initial={
+        "revision": basket.revision, "kind": initial_kind,
+        "price_token": services.order_price_token(request.user, storefront, basket, lines),
+    }) if lines else None
     return render(request, "customer_portal/cart.html", {
         **context(request), "storefront": storefront, "basket": basket, "lines": lines, "form": form,
-        "selection": services.summarize_cart(lines),
+        "selection": selection, "initial_kind": initial_kind,
     })
 
 
@@ -71,9 +77,10 @@ def cart_change(request, pk):
                 policy.require_ordering(request.user, storefront)
                 basket, lines = services.view_cart(request.user, storefront)
                 data = {"storefront": storefront, "basket": basket, "lines": lines,
-                        "selection": services.summarize_cart(lines)}
+                        "selection": services.summarize_cart(lines), "initial_kind": OrderRequest.Kind.ORDER}
                 result.update(
                     count=len(lines), empty=not lines, revision=str(basket.revision) if basket else "",
+                    price_token=services.order_price_token(request.user, storefront, basket, lines),
                     items_html=render_to_string("customer_portal/_cart_items.html", data, request=request),
                     summary_html=render_to_string("customer_portal/_cart_summary.html", data, request=request),
                 )
@@ -87,7 +94,7 @@ def cart_change(request, pk):
 @require_POST
 def order_submit(request, pk):
     policy.buyer(request.user)
-    fields(request, ("revision", "kind", "method", "requested_date", "contact", "address", "note"))
+    fields(request, ("revision", "kind", "method", "requested_date", "contact", "address", "note", "price_token", "agree_price"))
     try:
         order, created = services.submit(request.user, pk, request.POST, request=request)
     except ValidationError as exc:
@@ -114,7 +121,7 @@ def order_history(request):
 def order_detail(request, reference):
     policy.buyer(request.user)
     order = get_object_or_404(services.buyer_orders(request.user).prefetch_related("lines"), reference=reference)
-    return render(request, "customer_portal/order_detail.html", {**context(request), "order": order})
+    return render(request, "customer_portal/order_detail.html", {**context(request), "order": order, "timeline": order.notices.order_by("created_at", "pk")})
 
 
 @login_required
@@ -130,3 +137,35 @@ def order_cancel(request, reference):
     else:
         messages.success(request, "Request cancelled.")
     return redirect("customer_portal:order_detail", reference=reference)
+
+
+@login_required
+@never_cache
+@require_GET
+def notifications(request):
+    policy.buyer(request.user)
+    rows = services.buyer_notices(request.user).select_related("order")
+    return render(request, "customer_portal/notifications.html", {
+        **context(request), "page": Paginator(rows, 25).get_page(request.GET.get("page")),
+    })
+
+
+@login_required
+@never_cache
+@require_POST
+def open_notification(request, pk):
+    policy.buyer(request.user)
+    fields(request, ())
+    notice = get_object_or_404(services.buyer_notices(request.user).select_related("order"), pk=pk)
+    services.buyer_notices(request.user).filter(pk=notice.pk, read_at__isnull=True).update(read_at=timezone.now())
+    return redirect("customer_portal:order_detail", reference=notice.order.reference)
+
+
+@login_required
+@never_cache
+@require_POST
+def read_notifications(request):
+    policy.buyer(request.user)
+    fields(request, ())
+    services.buyer_notices(request.user).filter(read_at__isnull=True).update(read_at=timezone.now())
+    return redirect("customer_portal:notifications")

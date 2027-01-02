@@ -1,0 +1,22 @@
+{% extends "customer_portal/base.html" %}
+{% block title %}Order notifications{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+  <div><h1 class="h3 mb-1">Order notifications</h1><p class="text-body-secondary mb-0">Updates from your connected businesses.</p></div>
+  {% if buyer_unread_orders %}<form method="post" action="{% url 'customer_portal:read_notifications' %}">{% csrf_token %}<button class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-check-double me-1" aria-hidden="true"></i> Mark all as read</button></form>{% endif %}
+</div>
+<div class="d-grid gap-2">
+  {% for notice in page %}
+  <form method="post" action="{% url 'customer_portal:open_notification' notice.pk %}">{% csrf_token %}
+    <button class="card text-start w-100 rounded-3 p-3 border{% if not notice.read_at %} border-primary{% endif %}" type="submit">
+      <span class="d-flex align-items-center gap-3 w-100">
+        <span class="rounded-3 bg-body-tertiary p-3 text-primary"><i class="fa-solid fa-bag-shopping" aria-hidden="true"></i></span>
+        <span class="flex-grow-1"><strong class="d-block">{{ notice.get_status_display }}{% if not notice.read_at %} <span class="badge text-bg-primary">New</span>{% endif %}</strong><span class="d-block">{{ notice.order.storefront_name }} · {{ notice.order.number }}</span><small class="text-body-secondary">{{ notice.created_at|date:"M d, Y H:i" }}</small></span>
+        <i class="fa-solid fa-chevron-right text-body-secondary" aria-hidden="true"></i>
+      </span>
+    </button>
+  </form>
+  {% empty %}<div class="card rounded-3 p-4 text-center text-body-secondary">No order notifications yet.</div>{% endfor %}
+</div>
+{% if page.has_other_pages %}<nav class="d-flex align-items-center gap-3 mt-4" aria-label="Notification pages">{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}" class="btn btn-outline-secondary btn-sm">Previous</a>{% endif %}Page {{ page.number }} of {{ page.paginator.num_pages }}{% if page.has_next %}<a href="?page={{ page.next_page_number }}" class="btn btn-outline-secondary btn-sm">Next</a>{% endif %}</nav>{% endif %}
+{% endblock %}

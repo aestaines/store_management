@@ -311,7 +311,10 @@ def manage(request):
         "storefront": row, "form": StorefrontForm(instance=row, business_id=scope.business_id,
             initial={"display_name": initial_name}),
         "revision": scope.revision, "version": version(scope, row), "page": page,
-        "q": query, "status": status, "count": count, "modes": CustomerCatalogListing.PriceMode.choices,
+        "q": query, "status": status, "count": count,
+        "modes": [("retail", "Retail price"), ("both", "Retail + approved wholesale prices"),
+                  ("trade", "Approved wholesale only"), ("quote", "Price on request")],
+        "quote_count": policy.listings(row).filter(price_mode="quote").count() if row.pk else 0,
         "per_page": navigation["per_page"], "page_sizes": PAGE_SIZES,
         "visible": bool(row.pk and policy.eligible(row)), "requests_open": bool(row.pk and policy.requests_open(row)),
     })

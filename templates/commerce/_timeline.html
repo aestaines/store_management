@@ -1,0 +1,7 @@
+{% if timeline %}
+<div class="card rounded-3 mt-3"><div class="card-body"><h2 class="h5 mb-3">Order activity</h2>
+  <ol class="list-unstyled mb-0">{% for event in timeline %}
+    <li class="d-flex align-items-start gap-3 {% if not forloop.last %}pb-3 mb-3 border-bottom{% endif %}"><i class="fa-solid fa-circle-check text-primary mt-1" aria-hidden="true"></i><div class="flex-grow-1"><strong>{{ event.get_status_display }}</strong><div class="small text-body-secondary">{{ event.created_at|date:"M d, Y H:i" }}</div></div></li>
+  {% endfor %}</ol>
+</div></div>
+{% endif %}

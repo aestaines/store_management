@@ -9,6 +9,7 @@
     <a class="buyer-brand" href="{% url 'customer_portal:home' %}"><span class="buyer-brand-icon"><i class="fa-solid fa-store" aria-hidden="true"></i></span><span><strong>AESBizNiz</strong><small>Customer portal</small></span></a>
     <div class="buyer-header-actions">
       <span class="buyer-user">{{ user.display_name }}</span>
+      {% if commerce_portal_available %}<a class="btn btn-outline-secondary buyer-icon-button position-relative" href="{% url 'customer_portal:notifications' %}" title="Order notifications" aria-label="Order notifications{% if buyer_unread_orders %}, {{ buyer_unread_orders }} unread{% endif %}"><i class="fa-regular fa-bell" aria-hidden="true"></i>{% if buyer_unread_orders %}<span class="position-absolute top-0 start-100 translate-middle badge rounded-pill text-bg-danger">{{ buyer_unread_orders }}</span>{% endif %}</a>{% endif %}
       {% if not portal_only %}<a class="btn btn-outline-secondary btn-sm" href="{% url 'stores:business_workspace_home' %}">Business workspace</a>{% endif %}
       <form id="appearanceToggle" action="{% url 'accounts:appearance' %}" method="post" data-no-loading>{% csrf_token %}
         <button type="button" class="btn btn-outline-secondary buyer-icon-button" title="Switch display mode" aria-label="Switch display mode"><i class="fa-solid fa-moon" aria-hidden="true"></i></button>

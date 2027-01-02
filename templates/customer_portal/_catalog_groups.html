@@ -14,7 +14,7 @@
         <p class="catalog-unit">Per {{ item.unit }}</p>
         <div class="catalog-prices">
           {% if item.retail != None %}<div class="catalog-price"><span>Retail</span><strong>{{ currency }}{{ item.retail|floatformat:"2g" }}</strong></div>{% endif %}
-          {% if item.trade != None %}<div class="catalog-price catalog-trade"><span>Trade price</span><strong>{{ currency }}{{ item.trade|floatformat:"2g" }}</strong></div>{% endif %}
+          {% if item.trade != None %}<div class="catalog-price catalog-trade"><span>Wholesale</span><strong>{{ currency }}{{ item.trade|floatformat:"2g" }}</strong></div>{% endif %}
           {% if item.retail == None and item.trade == None %}<span class="catalog-quote"><i class="fa-regular fa-message" aria-hidden="true"></i> Price on request</span>{% endif %}
         </div>
         {% if can_order %}

@@ -39,7 +39,7 @@ granted to a buyer.
 2. Add a sellable variant with a quantity in its selling unit; increase/decrease,
    edit or remove lines. Keep separate carts per seller/branch and display the
    number of distinct lines and total requested quantities (different units are
-   displayed separately). Reference prices are not binding. Validate quantity,
+   displayed separately). Regular order prices require explicit buyer agreement; RFQ prices are references. Validate quantity,
    unit, product scope, eligibility and current price again on the server.
 3. Choose regular order request or bulk quotation request. Provide requested
    pickup/delivery date, contact details and optional note; only offer
@@ -52,7 +52,7 @@ granted to a buyer.
 
 ## Seller workflow
 
-### Regular retail ordering (published retail price)
+### Regular ordering (published retail or approved wholesale price)
 
 The seller receives a **Pending review** order request. Staff with the explicit
 review capability checks the selected branch's default selling warehouse,
@@ -61,12 +61,12 @@ date and available payment methods. If everything matches the submitted request,
 send an order confirmation; if cost, quantity, substitutions, fees or date
 changes, send a revised offer which the buyer must accept. Confirm only when
 stock/fulfillment is feasible. A direct confirmation is sufficient for an
-unchanged retail request; no separate formal quotation is required by the
+unchanged priced order; no separate formal quotation is required by the
 application's workflow.
 
-### Bulk / wholesale / price-on-request
+### Negotiated bulk / price-on-request
 
-A request for quotation (RFQ) is mandatory where price is on request, where the
+An approved reseller, business or distributor may place a regular order at an explicitly published wholesale price. A request for quotation (RFQ) is required where price is on request, where the
 buyer requests negotiable bulk terms, or where stock, price or scheduled supply
 requires review. The seller prepares a versioned quotation with:
 - reference and customer identity/branch, item/variant ID and name snapshot;
@@ -83,7 +83,9 @@ availability and eligibility revalidation. If insufficient stock, request
 replenishment, offer partial fulfillment with explicit consent, or revise
 the quote. Do not silently substitute or over-sell.
 
-## Operational and financial posting boundary
+## Target operational and financial posting boundary
+
+The stock-reservation, payment and sale-posting steps below are future phases. The current development pilot records seller confirmation and fulfillment status only.
 
 - Request/RFQ: no invoice, cash, receivable or stock movement.
 - Quotation: time-limited offer; no sale; no automatic reservation.
@@ -151,7 +153,7 @@ Actual prices and availability come from Alexis Minimart, not the example.
    Browsing remains independent of ordering.
 2. Commerce order-request/RFQ pilot (implemented for local testing): independent app and module entitlement,
    per-seller cart, quantity validation, idempotent submission, buyer history,
-   seller review queue, audit/notifications. No stock or financial posting.
+   seller review queue, explicit price agreement, fulfillment status and buyer notification center. No stock or financial posting.
    Tests must cover cross-seller/branch IDs, invalid or inactive variants,
    relationship changes, direct route bypass, expiry of plan and duplicate
    requests. Only publish the reviewed capability to subscription plans.
@@ -162,7 +164,7 @@ Actual prices and availability come from Alexis Minimart, not the example.
    integration, picking/packing, scheduled pickup, cancellation/partial supply.
 5. Payment/invoicing/receivables: reviewed payment verification, deposit/COD and
    approved credit; idempotent posting, financial/inventory reconciliation.
-6. Delivery, buyer notifications, returns, and optional online payment gateway.
+6. Delivery operations, additional notification channels, returns, and optional online payment gateway.
    Integrate only reviewed providers; separate configurations and sandbox tests.
 
 Avoid moving the project to a second platform or duplicating the database.
@@ -198,9 +200,12 @@ Demo Ana (approved customer connection) can browse products, add quantities,
 update or remove lines in a separate cart per seller/branch, select order request
 or RFQ, pickup/delivery, date and contact details, and submit. The immutable
 request snapshot contains the selling units, quantities, customer, branch and
-permitted reference prices. The seller can start review or reject with a reason;
-the buyer can see history and cancel while submission/review is pending. A
-request is not an accepted order, invoice, reservation, receipt or payment.
+published buyer-authorized prices. Regular orders require agreement to the
+displayed product prices. The seller can review, confirm, reject, update the
+pickup/delivery status and mark completed; the buyer receives in-app notices
+and can cancel while submission/review is pending. Confirmation and completion
+are operational status updates only, not an invoice, reservation, receipt or
+financial posting.
 
 Remaining phases: formal versioned quotation and buyer acceptance, confirmed
 sales orders and inventory reservations, payment/invoicing/receivables, delivery
@@ -227,8 +232,7 @@ any records. Restart the local server after changing environment flags.
 
 Once the registry and pilot are ready, use **Organization Management → Position
 permissions → E-commerce & Online Ordering → Orders → Online order requests**
-to grant **View branch online order requests** and optionally **Review or reject
-online order requests** to the appropriate position. Configuration remains
+to grant **View branch online order requests** and optionally **Review, confirm, reject and update online order status** to the appropriate position. Configuration remains
 primary-owner-only; granting review never grants configuration. Employees need
 the selected branch assignment as well. The owner does not need position grants.
 
@@ -244,10 +248,55 @@ quantity or selection changes to reject stale submissions, and duplicate
 submission of an already consumed revision remains idempotent.
 
 Each card displays the buyer-authorized price reference and quantity subtotal
-for the chosen request type. Regular orders use published retail prices and
-require a price for all submitted items; RFQs use approved trade prices when
-available, otherwise retail or price on request. Unknown prices never count as
+for the chosen request type. Both order types use approved wholesale pricing
+when explicitly published and the buyer is eligible, otherwise published
+retail or price on request. Regular orders require a price for all selected
+items and the buyer's agreement; RFQs can include unpriced items. Unknown prices never count as
 zero. The summary shows the sum of known selected line subtotals and clearly
 identifies any pricing still required. Plus/minus adjusts one selling unit,
 and direct entry supports fractional quantities only for decimal selling units.
-These are reference amounts, not a binding quotation, payment or invoice.
+Regular orders snapshot agreed product prices; RFQs retain reference amounts. Neither is a payment or invoice.
+
+
+### Priced orders and customer notifications (current development pilot)
+
+- Why prices can be missing: the seller intentionally controls the publication
+  mode independently of ERP product prices. Previously, the first/default
+  choice was Price on request. Existing quote-only listings are not changed
+  automatically. The publication UI now defaults to Retail price, displays the
+  count using Price on request, and allows explicit bulk republishing.
+- Alexis Minimart owner: Customers → Customer connections → Storefront &
+  catalog, filter Published, choose a page size, select the desired products,
+  choose Retail price or Retail + approved wholesale prices, then Publish /
+  update selected. Repeat for all pages needed. Review real prices before
+  publication. No cost prices or unauthorized wholesale prices are exposed.
+- A normal order is the default in the cart. A buyer with approved trade
+  classification (reseller, business or distributor) receives the published
+  positive wholesale price when available; otherwise the published retail
+  price applies. Retail or wholesale prices used are shown on the cart cards.
+  No automatic quantity-tier discounts or credit are granted.
+- The buyer selects products, reviews subtotals, chooses pickup/delivery,
+  supplies contact information and agrees to actual displayed product prices.
+  Delivery needs an address and requested date. The date is a request, not a
+  confirmed slot until the seller confirms. The server signs the selected price,
+  quantity, unit, currency and cart revision; changes require renewed consent.
+  The signed price token is not a substitute for authorization or validation.
+- Sellers with the existing review permission can start review, confirm agreed
+  regular orders, mark ready for pickup or out for delivery as appropriate, and
+  mark completed; rejection/cancellation requires a reason. The seller must
+  check stock and the proposed date manually. A missing or past delivery date
+  cannot be confirmed. No silent changes to agreed price or quantity. Legacy
+  orders without an agreement and RFQs cannot be confirmed by this workflow;
+  formal seller quotes, revisions and acceptance are a subsequent phase.
+- The customer portal bell displays the number of unread order notifications.
+  Each successful order status transition creates a durable buyer-only event;
+  opening a notification marks it read and goes to the order, and Mark all as
+  read affects only the signed-in buyer. Order activity shows the status
+  chronology. Notifications are in-app, not push/SMS/email, and the badge
+  updates when a customer loads a portal page. Existing events are not
+  retroactively fabricated.
+- Confirmation and completion are status-only: inventory reservation, pick/pack,
+  delivery fee calculation and collection, payment, invoice, sale, treasury,
+  and accounts receivable integration remain separate subsequent phases.
+- Apply the commerce migration with `python manage.py migrate` after pulling
+  develop. No new seller route/action registry identity is introduced.

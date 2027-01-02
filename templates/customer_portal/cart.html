@@ -2,7 +2,7 @@
 {% load static %}
 {% block title %}Shopping cart · {{ storefront.display_name }}{% endblock %}
 {% block main_class %}cart-shell container-xxl py-3 py-md-4{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/customer-cart.css' %}?v=1">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/customer-cart.css' %}?v=2">{% endblock %}
 {% block content %}
 <a href="{% url 'customer_portal:catalog' storefront.pk %}" class="cart-back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Continue shopping</a>
 <div class="cart-heading"><div><h1>Your cart</h1><p>{{ storefront.display_name }} · {{ storefront.branch.name }}</p></div></div>
@@ -14,26 +14,29 @@
   </section>
   <aside class="cart-checkout">
     <form method="post" action="{% url 'customer_portal:order_submit' storefront.pk %}" id="cart-request-form">
-      {% csrf_token %}{{ form.revision }}
+      {% csrf_token %}{{ form.revision }}{{ form.price_token }}
       <div class="cart-checkout-header">
-        <h2>Request summary</h2>
-        <label class="cart-field-label" for="{{ form.kind.id_for_label }}">Request type</label>{{ form.kind }}
+        <h2>Order summary</h2>
+        <label class="cart-field-label" for="{{ form.kind.id_for_label }}">Order type</label>{{ form.kind }}
         <div id="cart-summary" class="cart-summary" aria-live="polite">{% include "customer_portal/_cart_summary.html" %}</div>
-        <p class="cart-checkout-note">Only selected products are submitted. Prices and stock are subject to seller confirmation; no payment is collected.</p>
-        <noscript><p class="cart-checkout-note">The displayed reference subtotal is for a quotation request. Your selected request type determines the actual price references.</p></noscript>
+        <p class="cart-checkout-note">Only selected products are submitted. Orders use the displayed published retail or eligible wholesale price; seller confirmation is required. Delivery fees, if any, are not included, and no payment is collected.</p>
+        <noscript><p class="cart-checkout-note">The seller must publish a price for every selected product to submit a regular order.</p></noscript>
       </div>
       <div class="cart-request-details">
         <h3>Fulfillment details</h3>
         <div class="cart-field"><label class="cart-field-label" for="{{ form.method.id_for_label }}">Method</label>{{ form.method }}</div>
-        <div class="cart-field"><label class="cart-field-label" for="{{ form.requested_date.id_for_label }}">Requested date <span>(optional)</span></label>{{ form.requested_date }}</div>
+        <div class="cart-field"><label class="cart-field-label" for="{{ form.requested_date.id_for_label }}">Requested pickup / delivery date <span>(required for delivery)</span></label>{{ form.requested_date }}</div>
         <div class="cart-field"><label class="cart-field-label" for="{{ form.contact.id_for_label }}">Contact</label>{{ form.contact }}</div>
         <div class="cart-field" id="cart-address-field"><label class="cart-field-label" for="{{ form.address.id_for_label }}">Delivery address</label>{{ form.address }}</div>
         <div class="cart-field"><label class="cart-field-label" for="{{ form.note.id_for_label }}">Note <span>(optional)</span></label>{{ form.note }}</div>
-        <button class="btn btn-primary w-100" type="submit" id="cart-send" {% if selection.rfq_blocked %}disabled{% endif %}><i class="fa-solid fa-paper-plane me-1" aria-hidden="true"></i> Send request</button>
+        <div class="form-check cart-field mb-3" id="cart-agreement">
+          {{ form.agree_price }}<label class="form-check-label small" for="{{ form.agree_price.id_for_label }}">I agree to the displayed product prices and quantities for this order.</label>
+        </div>
+        <button class="btn btn-primary w-100" type="submit" id="cart-send"><i class="fa-solid fa-paper-plane me-1" aria-hidden="true"></i> {% if initial_kind == 'order' %}Place order{% else %}Request quotation{% endif %}</button>
       </div>
     </form>
   </aside>
 </div>
 {% else %}{% include "customer_portal/_cart_items.html" %}{% endif %}
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/customer-cart.js' %}?v=1" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/customer-cart.js' %}?v=2" defer></script>{% endblock %}
