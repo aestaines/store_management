@@ -41,7 +41,10 @@
     <section class="col-lg-5"><div class="card card-body">
       <h2 class="h5">Record a deposit slip</h2>
       <output id="selectedTotal" class="fs-4 fw-semibold mb-3" aria-live="polite">No cash selected</output>
-      <label class="mb-2">Bank account label<input class="form-control" name="account" maxlength="80" placeholder="Bank name and last four digits" required></label>
+      <label class="mb-2">Destination bank account<input class="form-control" name="account" list="depositBankAccounts" maxlength="80" placeholder="Select or enter destination bank account" autocomplete="off" required></label>
+      <datalist id="depositBankAccounts"></datalist>
+      <template id="depositBankOptions">{% for account in bank_accounts %}<option data-branch="{{ account.store_id }}" value="{{ account.name }}"></option>{% endfor %}</template>
+      <small class="text-body-secondary mb-2">Choose a registered bank account for the selected branch when available. Verify the destination against the deposit slip.</small>
       <label class="mb-2">Deposit slip reference<input class="form-control" name="reference" maxlength="80" required></label>
       <label class="mb-2">Deposit date<input class="form-control" name="deposited_on" type="date" value="{{ today|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required></label>
       <label class="mb-3">Amount on slip<input class="form-control" name="amount" type="number" min="0.01" step="0.01" required></label>
@@ -108,9 +111,19 @@
 const slip = document.getElementById('deposit');
 if (slip) {
   const boxes = [...slip.querySelectorAll('[name=collection]')];
+  const bankList = document.getElementById('depositBankAccounts');
+  const bankOptions = [...document.getElementById('depositBankOptions').content.querySelectorAll('option')];
+  const bankInput = slip.elements.account;
+  let previousBranch = null;
   const refresh = () => {
     const selected = boxes.filter(box => box.checked);
     const first = selected[0]?.dataset;
+    const currentBranch = first?.branch || null;
+    if (currentBranch !== previousBranch) {
+      bankInput.value = '';
+      bankList.replaceChildren(...bankOptions.filter(option => option.dataset.branch === currentBranch).map(option => option.cloneNode(true)));
+      previousBranch = currentBranch;
+    }
     boxes.forEach(box => { box.disabled = !!first && box.dataset.branch !== first.branch; });
     const cents = selected.reduce((sum, box) => sum + BigInt(box.dataset.amount.replace('.', '')), 0n);
     const amount = (cents / 100n).toLocaleString('en-US') + '.' + String(cents % 100n).padStart(2,'0');
