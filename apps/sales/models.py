@@ -753,6 +753,8 @@ class CollectionReview(models.Model):
 
 
 class CashDeposit(models.Model):
+    bank_account = models.ForeignKey("treasury.FundAccount", null=True, blank=True,
+                                     on_delete=models.PROTECT, related_name="pos_deposits")
     business = models.ForeignKey("stores.BusinessEntity", on_delete=models.PROTECT)
     store = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
     recorded_by = models.ForeignKey(USER, on_delete=models.PROTECT, related_name="+")
