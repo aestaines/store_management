@@ -510,8 +510,12 @@ def review(actor, scope, reference, *, operation, expected, note, request=None, 
     order = get_object_or_404(seller_orders(scope).select_for_update(), reference=reference)
     if order.status != expected:
         raise ValidationError("Request status changed. Reopen the request.")
-    if not (delivery_dispatch and operation == "dispatch" and order.status == "confirmed"
-            and order.method == "delivery" and order.driver_id and order.preparation in ("", "prepared")) and operation not in dict(review_actions(order)):
+    if delivery_dispatch:
+        if (operation != "dispatch" or order.status != "confirmed" or order.method != "delivery"
+                or order.driver_id != actor.pk or order.preparation not in ("", "prepared")
+                or order.handed_over_at or order.driver_started_at):
+            raise ValidationError("Only the assigned driver can start a prepared delivery.")
+    elif operation not in dict(review_actions(order)):
         raise ValidationError("This action is not available for the current request.")
     if operation == "handover":
         from .fulfillment import handover
@@ -544,13 +548,15 @@ def review(actor, scope, reference, *, operation, expected, note, request=None, 
         order.preparation = OrderRequest.Preparation.QUEUED
     if operation == "dispatch" and delivery_dispatch:
         order.delivery_proof_required = True
+        order.driver_started_at = timezone.now()
     order.review_note = note.strip()
     order.reviewed_by = actor
     order.reviewed_at = timezone.now()
-    order.save(update_fields=["status", "preparation", "delivery_proof_required", "review_note", "reviewed_by", "reviewed_at", "updated_at"])
+    order.save(update_fields=["status", "preparation", "delivery_proof_required", "driver_started_at", "review_note", "reviewed_by", "reviewed_at", "updated_at"])
     notice(order)
     audit.record(audit.Action.UPDATE, "commerce", request=request, user=actor, instance=order,
-                 old={"status": old}, new={"status": status}, message="Online order request updated")
+                 old={"status": old}, new={"status": status},
+                 message="Assigned driver accepted and started delivery" if delivery_dispatch else "Online order request updated")
     return order
 
 

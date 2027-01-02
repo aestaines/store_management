@@ -137,3 +137,21 @@ def treasury_summary(scope):
     received = {r["collection__order__currency"]: r["total"] for r in remits}
     return [{"currency": r["order__currency"], "outstanding": r["total"] - received.get(r["order__currency"], Decimal("0.00")),
              "pending_pos": received.get(r["order__currency"], Decimal("0.00"))} for r in reports]
+
+
+def delivery_summary(scope, driver_id=None):
+    """Branch-scoped unposted driver cash, grouped by driver and currency."""
+    from .services import seller_orders
+    rows = DriverCashCollection.objects.filter(order__in=seller_orders(scope).filter(sale__isnull=True))
+    if driver_id is not None:
+        rows = rows.filter(driver_id=driver_id)
+    reports = rows.order_by().values("driver_id", "driver__first_name", "driver__last_name",
+                                    "driver__username", "order__currency").annotate(total=Sum("amount"))
+    remits = DriverCashRemittance.objects.filter(collection__in=rows).order_by().values(
+        "collection__driver_id", "collection__order__currency").annotate(total=Sum("amount"))
+    received = {(r["collection__driver_id"], r["collection__order__currency"]): r["total"] for r in remits}
+    return [{"driver": (" ".join((r["driver__first_name"], r["driver__last_name"])).strip()
+                         or r["driver__username"]), "currency": r["order__currency"],
+             "reported": r["total"], "received": received.get((r["driver_id"], r["order__currency"]), Decimal("0.00")),
+             "outstanding": r["total"] - received.get((r["driver_id"], r["order__currency"]), Decimal("0.00"))}
+            for r in reports]

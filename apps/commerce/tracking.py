@@ -4,6 +4,7 @@ Only the latest location is kept, not a route history. A stale GPS position is
 never presented as live. The delivery view authenticates branch and assignment.
 """
 from datetime import timedelta
+from math import asin, cos, radians, sin, sqrt
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
@@ -32,10 +33,27 @@ def active(order, now=None):
                 and order.driver_location_at >= now - timedelta(minutes=2))
 
 
+def movement(previous, point, accuracy):
+    """A GPS displacement estimate, not a guarantee that the driver is driving."""
+    try:
+        old_accuracy = float(previous["accuracy"])
+        if max(old_accuracy, float(accuracy)) > 50:
+            return "unknown"
+        lat1, lat2 = radians(float(previous["lat"])), radians(float(point["lat"]))
+        lng = radians(float(point["lng"]) - float(previous["lng"]))
+        a = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin(lng / 2) ** 2
+        distance = 12742000 * asin(min(1, sqrt(max(0, a))))
+        return "moving" if distance > max(10, old_accuracy + float(accuracy)) else "stationary"
+    except (KeyError, ValueError, TypeError, OverflowError):
+        return "unknown"
+
+
 def public_state(order):
     sharing = active(order)
     return {"active": sharing, "driver": order.driver_location if sharing else {},
             "updated": order.driver_location_at.isoformat() if sharing else None,
+            "motion": order.driver_location.get("motion", "unknown") if sharing else "offline",
+            "started": order.driver_started_at.isoformat() if order.driver_started_at else None,
             "origin": order.delivery_origin, "destination": order.delivery_destination}
 
 
@@ -69,7 +87,8 @@ def update(order, operation, data):
             return public_state(order)
         if operation == "track_start":
             order.driver_tracking_key = uuid4()
-        order.driver_location = {**point, "accuracy": str(accuracy.quantize(Decimal("1")))}
+        motion = movement(order.driver_location, point, accuracy) if operation == "track_update" else "unknown"
+        order.driver_location = {**point, "accuracy": str(accuracy.quantize(Decimal("1"))), "motion": motion}
         order.driver_location_at = now
     order.save(update_fields=["driver_location", "driver_location_at", "driver_tracking_key", "updated_at"])
     state = public_state(order)

@@ -33,6 +33,16 @@
     <a class="btn btn-sm {% if cod_only %}btn-outline-secondary{% else %}btn-primary{% endif %}" {% if not cod_only %}aria-current="page"{% endif %} href="?tab=delivered&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}">All delivered</a>
     <a class="btn btn-sm {% if cod_only %}btn-warning{% else %}btn-outline-warning{% endif %}" {% if cod_only %}aria-current="page"{% endif %} href="?tab=delivered&amp;cod_pending=1&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}">COD pending ({{ cod_pending_count }})</a>
   </div>
+  {% if cash_summary %}
+  <section class="card mb-3">
+    <div class="card-header fw-semibold">Cash for remittance <small class="fw-normal text-body-secondary">· Reported collections not yet posted in POS</small></div>
+    <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Driver</th><th class="text-end">Reported</th><th class="text-end">Surrendered</th><th class="text-end">Outstanding</th></tr></thead>
+      <tbody>{% for entry in cash_summary %}<tr><td>{{ entry.driver }}</td><td class="text-end">{{ entry.currency }}{{ entry.reported|floatformat:"2g" }}</td><td class="text-end">{{ entry.currency }}{{ entry.received|floatformat:"2g" }}</td><td class="text-end fw-semibold {% if entry.outstanding %}text-warning{% else %}text-success{% endif %}">{{ entry.currency }}{{ entry.outstanding|floatformat:"2g" }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <div class="card-body small text-body-secondary">Report each actual COD collection. When returning to the business, surrender the outstanding cash and let the receiver verify each remittance below.</div>
+  </section>
+  {% endif %}
   {% endif %}
   <div class="row g-3">{% for order in page %}<div class="col-lg-6"><section class="card h-100">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2"><strong>{{ order.number }}</strong>{% include "commerce/_status.html" %}</div>
@@ -41,10 +51,18 @@
       <dl class="row small mb-2"><dt class="col-5">Requested date</dt><dd class="col-7">{{ order.requested_date|default:"—" }}</dd>
       <dt class="col-5">Preparation</dt><dd class="col-7">{{ order.get_preparation_display }}</dd><dt class="col-5">Driver</dt><dd class="col-7">{% if order.driver_id %}{{ order.driver.get_full_name|default:order.driver.username }}{% else %}Unassigned{% endif %}</dd>
       {% with arrangement=order.payment_arrangement %}{% if arrangement %}<dt class="col-5">Payment</dt><dd class="col-7">{{ arrangement.get_method_display }} · {% include "commerce/_payment_status.html" %}<div>{{ order.currency }}{{ arrangement.amount|floatformat:"2g" }}</div></dd>{% endif %}{% endwith %}
+      {% if order.driver_started_at %}<dt class="col-5">Delivery started</dt><dd class="col-7">{{ order.driver_started_at|date:"M d, Y H:i:s" }}</dd>{% endif %}
       {% if order.handed_over_at %}<dt class="col-5">Delivered at</dt><dd class="col-7">{{ order.handed_over_at|date:"M d, Y H:i" }}</dd>{% endif %}</dl>
       {% if can_manage and order.status == 'confirmed' %}<form class="d-flex gap-2 align-items-end" method="post" action="{% url 'commerce:delivery_manage' order.reference %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ workspace_revision }}"><input type="hidden" name="expected" value="{{ order.status }}"><div class="flex-grow-1"><label class="form-label small" for="driver-{{ order.pk }}">Assign driver</label><select class="form-select" name="driver" id="driver-{{ order.pk }}" required><option value="">Choose driver</option>{% for driver in drivers %}<option value="{{ driver.pk }}" {% if order.driver_id == driver.pk %}selected{% endif %}>{{ driver.get_full_name|default:driver.username }}</option>{% endfor %}</select></div><button class="btn btn-outline-primary" name="operation" value="assign">Assign</button></form>
       {% if not drivers %}<small class="text-body-secondary">Give an active branch employee the Delivery Management view and deliver permissions.</small>{% endif %}
-      {% if order.driver_id and order.preparation == 'prepared' or order.driver_id and not order.preparation %}<form class="mt-3" method="post" action="{% url 'commerce:delivery_manage' order.reference %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ workspace_revision }}"><input type="hidden" name="expected" value="{{ order.status }}"><button class="btn btn-primary w-100" name="operation" value="dispatch">Dispatch order</button></form>{% endif %}{% endif %}
+      {% endif %}
+      {% if order.status == 'confirmed' and order.driver_id %}
+        {% if order.preparation == 'prepared' or not order.preparation %}
+          {% if can_deliver and order.driver_id == actor_id %}
+            <form class="mt-3" method="post" action="{% url 'commerce:delivery_handover' order.reference %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ workspace_revision }}"><input type="hidden" name="expected" value="confirmed"><button class="btn btn-primary w-100" name="operation" value="start_delivery"><i class="fa-solid fa-truck me-1"></i>Accept &amp; start delivery</button></form>
+          {% else %}<div class="small text-body-secondary mt-2"><i class="fa-regular fa-clock me-1"></i>Waiting for assigned driver to start</div>{% endif %}
+        {% else %}<div class="small text-body-secondary mt-2">Waiting for preparation to finish.</div>{% endif %}
+      {% endif %}
       {% if order.status == 'dispatched' and not order.handed_over_at %}
         {% include "commerce/_delivery_tracking.html" %}
       {% endif %}

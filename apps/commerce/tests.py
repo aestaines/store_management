@@ -589,10 +589,12 @@ class CommerceTests(TestCase):
         self.assertContains(self.client.get(reverse("commerce:delivery")), order.number)
         manage = reverse("commerce:delivery_manage", args=[order.reference])
         self.client.post(manage, {"workspace_revision": rev, "expected": "confirmed", "operation": "assign", "driver": self.owner.pk})
-        response = self.client.post(manage, {"workspace_revision": rev, "expected": "confirmed", "operation": "dispatch"})
+        response = self.client.post(reverse("commerce:delivery_handover", args=[order.reference]),
+                                    {"workspace_revision": rev, "expected": "confirmed", "operation": "start_delivery"})
         self.assertRedirects(response, reverse("commerce:delivery") + "?tab=dispatched", fetch_redirect_response=False)
         order.refresh_from_db()
         self.assertEqual((order.status, order.driver_id, order.payment_arrangement.status), ("dispatched", self.owner.pk, "due"))
+        self.assertIsNotNone(order.driver_started_at)
         action("payment_collect", "dispatched", expected_payment="due", received_amount="100.00", actual_receipt="on")
         self.assertEqual(OrderRequest.objects.get(pk=order.pk).payment_arrangement.status, "due")
         response = self.client.post(reverse("commerce:delivery_handover", args=[order.reference]), {"workspace_revision": rev, "note": "Received by customer", "proof": self.delivery_photo()})
@@ -1374,15 +1376,32 @@ class CommerceTests(TestCase):
         manage = reverse("commerce:delivery_manage", args=[assigned.reference])
         self.client.post(manage, {"workspace_revision": rev, "expected": "confirmed", "operation": "assign", "driver": driver.pk})
         self.client.post(manage, {"workspace_revision": rev, "expected": "confirmed", "operation": "dispatch"})
+        endpoint = reverse("commerce:delivery_handover", args=[assigned.reference])
+        self.assertEqual(self.client.post(endpoint, {"workspace_revision": rev, "operation": "start_delivery",
+                                                    "expected": "confirmed"}).status_code, 403)
         assigned.refresh_from_db()
-        self.assertEqual((assigned.driver_id, assigned.status), (driver.pk, "dispatched"))
-        self.assertTrue(assigned.delivery_proof_required)
-        self.assertEqual(assigned.delivery_origin, self.settings.delivery_origin)
-        self.assertEqual(assigned.delivery_destination, {"lat": "14.590000", "lng": "121.060000"})
+        self.assertEqual((assigned.driver_id, assigned.status, assigned.driver_started_at), (driver.pk, "confirmed", None))
+        self.assertContains(self.client.get(reverse("commerce:delivery"), {"tab": "prepared"}),
+                            "Waiting for assigned driver to start")
         self.client.force_login(driver)
         self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
         self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
         rev = self.client.session[KEY]["revision"]
+        self.assertContains(self.client.get(reverse("commerce:delivery")), "Accept &amp; start delivery")
+        start_data = {"workspace_revision": rev, "operation": "start_delivery", "expected": "confirmed"}
+        self.assertEqual(self.client.post(reverse("commerce:delivery_handover", args=[other.reference]), start_data).status_code, 403)
+        self.assertRedirects(self.client.post(endpoint, start_data), reverse("commerce:delivery") + "?tab=dispatched",
+                             fetch_redirect_response=False)
+        assigned.refresh_from_db()
+        started_at = assigned.driver_started_at
+        self.assertIsNotNone(started_at)
+        self.assertEqual((assigned.status, assigned.payment_arrangement.status), ("dispatched", "due"))
+        self.assertTrue(assigned.delivery_proof_required)
+        self.assertEqual(assigned.delivery_origin, self.settings.delivery_origin)
+        self.assertEqual(assigned.delivery_destination, {"lat": "14.590000", "lng": "121.060000"})
+        self.client.post(endpoint, start_data)
+        assigned.refresh_from_db()
+        self.assertEqual(assigned.driver_started_at, started_at)
         page = self.client.get(reverse("commerce:delivery"))
         self.assertContains(page, assigned.number)
         self.assertNotContains(page, other.number)
@@ -1405,7 +1424,30 @@ class CommerceTests(TestCase):
         read = self.client.get(reverse("commerce:delivery"), {"tracking": str(assigned.reference)})
         self.assertTrue(read.json()["active"])
         self.assertEqual(read.json()["driver"]["lat"], "14.585000")
+        self.assertEqual(read.json()["motion"], "unknown")
+        self.assertEqual(read.json()["started"], started_at.isoformat())
         self.assertNotIn("tracking_key", read.json())
+        # GPS movement is estimated from successive fresh reports, never from a stale location.
+        OrderRequest.objects.filter(pk=assigned.pk).update(driver_location_at=timezone.now() - timedelta(seconds=20))
+        moved = self.client.post(endpoint, {**tracking_data, "operation": "track_update", "tracking_key": key,
+                                           "latitude": "14.586000"})
+        self.assertEqual(moved.json()["motion"], "moving")
+        OrderRequest.objects.filter(pk=assigned.pk).update(driver_location_at=timezone.now() - timedelta(seconds=20))
+        stationary = self.client.post(endpoint, {**tracking_data, "operation": "track_update", "tracking_key": key,
+                                                "latitude": "14.586000"})
+        self.assertEqual(stationary.json()["motion"], "stationary")
+        OrderRequest.objects.filter(pk=assigned.pk).update(driver_location_at=timezone.now() - timedelta(minutes=3))
+        stale = self.client.get(reverse("commerce:delivery"), {"tracking": str(assigned.reference)})
+        self.assertEqual((stale.json()["active"], stale.json()["driver"], stale.json()["motion"]), (False, {}, "offline"))
+        self.owner_login()
+        monitor = self.client.get(reverse("commerce:delivery"), {"tab": "dispatched"})
+        self.assertContains(monitor, "data-live-map")
+        self.assertContains(monitor, "Delivery started")
+        self.client.force_login(driver)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
+        rev = self.client.session[KEY]["revision"]
+        tracking_data["workspace_revision"] = rev
         self.assertEqual(self.client.get(reverse("commerce:delivery"), {"tracking": str(other.reference)}).status_code, 404)
         # A nonexistent or invalid image cannot mark the parcel delivered.
         self.client.post(endpoint, {"workspace_revision": rev})
@@ -1441,6 +1483,9 @@ class CommerceTests(TestCase):
         collection = DriverCashCollection.objects.get(order=assigned)
         self.assertEqual((collection.driver_id, collection.reported_by_id), (driver.pk, driver.pk))
         self.assertEqual(collection.outstanding, Decimal("100.00"))
+        summary = self.client.get(reverse("commerce:delivery"), {"tab": "delivered"}).context["cash_summary"]
+        self.assertEqual(len(summary), 1)
+        self.assertEqual(summary[0]["outstanding"], Decimal("100.00"))
         self.assertEqual(OrderRequest.objects.get(pk=assigned.pk).payment_arrangement.status, "due")
         self.assertEqual(self.client.post(reverse("commerce:review", args=[assigned.reference]),
             {"workspace_revision": rev, "operation": "payment_remit", "expected": "dispatched",
@@ -1474,6 +1519,8 @@ class CommerceTests(TestCase):
         self.assertEqual(self.client.post(manage, cash).status_code, 302)
         collection.refresh_from_db()
         self.assertEqual(collection.outstanding, Decimal("60.00"))
+        summary = self.client.get(reverse("commerce:delivery"), {"tab": "delivered"}).context["cash_summary"]
+        self.assertEqual((summary[0]["received"], summary[0]["outstanding"]), (Decimal("40.00"), Decimal("60.00")))
         self.assertEqual(OrderRequest.objects.get(pk=assigned.pk).payment_arrangement.status, "due")
         self.assertEqual(self.client.post(manage, cash).status_code, 302)
         self.assertEqual(collection.remittances.count(), 1)

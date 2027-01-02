@@ -199,6 +199,12 @@ MEDIA_ROOT = BASE_DIR / "media"
 PRIVATE_PAYMENT_PROOF_ROOT = BASE_DIR / "private_uploads" / "payment_proofs"
 PRIVATE_REGISTRATION_DOCUMENT_ROOT = BASE_DIR / "private_uploads" / "registration_documents"
 PRIVATE_CHAT_ROOT = BASE_DIR / "private_uploads" / "chat"
+# Optional road-map background; the browser requests visible tiles only on demand.
+# Public OSM tiles are a low-volume development default, not a production SLA.
+DELIVERY_MAP_TILE_URL = os.environ.get(
+    "DELIVERY_MAP_TILE_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png" if DEBUG else ""
+).strip()
+DELIVERY_MAP_ATTRIBUTION = os.environ.get("DELIVERY_MAP_ATTRIBUTION", "© OpenStreetMap contributors")
 PRIVATE_CUSTOMER_UPLOAD_ROOT = BASE_DIR / "private_uploads" / "customer_portal"
 PRIVATE_PRODUCT_VIDEO_ROOT = BASE_DIR / "private_uploads" / "product_videos"
 PRIVATE_MAIL_ROOT = BASE_DIR / "private_uploads" / "mail"

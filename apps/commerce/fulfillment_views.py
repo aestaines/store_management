@@ -1,5 +1,6 @@
 """Preparation staff and drivers use independent, branch-scoped pages."""
 from django.contrib import messages
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
@@ -156,7 +157,11 @@ def delivery(request):
             "page_sizes": ("25", "50", "100"), "cod_pending_count": counts["cod_pending"], "cod_only": cod_only,
             "workspace_revision": scope.revision, "can_manage": manage, "can_deliver": deliver,
             "can_review_order": store_commerce.visible(request.user, scope, store_commerce.REVIEW),
-            "drivers": fulfillment.drivers(scope, business) if manage else [], "actor_id": request.user.pk})
+            "drivers": fulfillment.drivers(scope, business) if manage else [], "actor_id": request.user.pk,
+            "delivery_map_tiles": settings.DELIVERY_MAP_TILE_URL,
+            "delivery_map_attribution": settings.DELIVERY_MAP_ATTRIBUTION,
+            "cash_summary": driver_cash.delivery_summary(scope, driver_id=None if manage else request.user.pk)
+                            if tab == "delivered" else []})
 
 @login_required
 @never_cache
@@ -188,10 +193,7 @@ def manage(request, reference):
                     raise ValidationError("Select an active authorized branch driver.")
                 fulfillment.assign(order, request.user, driver, request)
             elif request.POST.get("operation") == "dispatch":
-                if str(order.driver_id) not in eligible:
-                    raise ValidationError("Assign an active authorized driver first.")
-                services.review(request.user, scope, reference, operation="dispatch", expected="confirmed",
-                                note="", request=request, delivery_dispatch=True)
+                raise ValidationError("The assigned driver must accept and start the delivery.")
             else:
                 raise PermissionDenied
         except ValidationError as exc:
@@ -217,6 +219,24 @@ def deliver(request, reference):
             except ValidationError as exc:
                 return JsonResponse({"error": " ".join(exc.messages)}, status=400)
             return JsonResponse(state)
+    if operation == "start_delivery":
+        fields(request, ("workspace_revision", "operation", "expected"))
+        with store_fulfillment.access(request, "delivery", "deliver") as (scope, business):
+            order = get_object_or_404(delivery_rows(scope).select_for_update(), reference=reference)
+            if order.driver_id != request.user.pk:
+                raise PermissionDenied
+            try:
+                # The same button may be submitted twice; do not reset the original start time.
+                if order.status == "dispatched" and order.driver_started_at and not order.handed_over_at:
+                    messages.info(request, "You have already started this delivery.")
+                else:
+                    order = services.review(request.user, scope, reference, operation="dispatch",
+                                            expected=request.POST.get("expected"), note="",
+                                            request=request, delivery_dispatch=True)
+                    messages.success(request, "Delivery started. Share your GPS location before leaving safely.")
+            except ValidationError as exc:
+                messages.error(request, " ".join(exc.messages))
+            return delivery_destination(order)
     if operation not in {"handover", "report_cash"}:
         raise PermissionDenied
     if operation == "handover":
