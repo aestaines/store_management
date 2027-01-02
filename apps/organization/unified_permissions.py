@@ -100,6 +100,15 @@ def reviewed_actions():
         keys.update(contract.key for contract in SALES_ACTIONS if contract not in HELD_ACTIONS)
     if store_pos.ready():
         keys.update(contract.key for contract in store_pos.POS_ACTIONS + HELD_ACTIONS)
+    from apps.core import store_treasury, store_obligations
+    # Finance actions already have reviewed runtime guards. Offer them for
+    # explicit assignment only when their feature and exact page routes are ready.
+    for provider, contracts in ((store_treasury, store_treasury.TREASURY_ACTIONS),
+                                (store_obligations, store_obligations.OBLIGATION_ACTIONS)):
+        if provider.enabled():
+            for page_key in provider.PAGES:
+                if provider.synchronized(page_key):
+                    keys.update(c.key for c in contracts if page_for_action(c.key) == page_key)
     from apps.core import store_commerce
     if store_commerce.enabled() and store_commerce.synchronized():
         keys.update(contract.key for contract in (store_commerce.VIEW, store_commerce.REVIEW))
