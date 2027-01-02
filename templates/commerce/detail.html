@@ -5,12 +5,14 @@
 <div class="org-workspace">
 <a class="btn btn-outline-secondary mb-3" href="{% url 'commerce:queue' %}">← Order requests</a>
 {% include "commerce/_request_details.html" %}
+{% include "commerce/_payment_details.html" %}
 {% include "commerce/_timeline.html" %}
 {% if can_review and review_actions %}
 <div class="card card-body mt-3"><h2 class="h5">Manage order</h2>
 {% if order.kind == 'order' and order.price_agreed_at %}<p class="text-body-secondary">Confirm only after checking availability and the requested date. Prices are the customer's agreed product prices. These status changes do not post a sale or reserve stock.</p>{% else %}<p class="text-body-secondary">Review this request. A quotation or legacy order without price agreement cannot be confirmed as a priced order.</p>{% endif %}
+{% if arrangement %}<p class="small text-body-secondary">Some actions may be unavailable until the payment is verified, recorded or linked. See the Payment panel.</p>{% endif %}
 <form method="post" action="{% url 'commerce:review' order.reference %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ workspace_revision }}"><input type="hidden" name="expected" value="{{ order.status }}"><label class="form-label" for="review-note">Response / reason (required for rejection or cancellation)</label><textarea class="form-control mb-3" id="review-note" rows="3" maxlength="500" name="note"></textarea>
-<div class="d-flex flex-wrap gap-2">{% for operation,label in review_actions %}<button class="btn {% if operation == 'reject' or operation == 'cancel' %}btn-outline-danger{% else %}btn-primary{% endif %}" name="operation" value="{{ operation }}">{{ label }}</button>{% endfor %}</div></form>
+<div class="d-flex flex-wrap gap-2">{% for operation,label in review_actions %}<button class="btn {% if operation == 'reject' or operation == 'cancel' %}btn-outline-danger{% else %}btn-primary{% endif %}" name="operation" value="{{ operation }}" {% if operation in payment_blocked_operations %}disabled title="Resolve payment in the Payment panel first."{% endif %}>{{ label }}</button>{% endfor %}</div></form>
 </div>
 {% endif %}
 </div>

@@ -1,4 +1,4 @@
-"""Order requests, not sales, reservations, invoices or payments."""
+"""Online requests and payment coordination, separate from financial posting."""
 import uuid
 from decimal import Decimal
 
@@ -7,12 +7,27 @@ from django.db import models
 from django.db.models import Q
 
 
+class PaymentMethod(models.TextChoices):
+    CASH_PICKUP = "cash_pickup", "Cash on pickup"
+    COD = "cod", "Cash on delivery"
+    GCASH = "gcash", "GCash"
+    MAYA = "maya", "Maya"
+    BANK = "bank_transfer", "Bank transfer"
+    CARD_PICKUP = "card_pickup", "Card at pickup"
+    CREDIT = "customer_credit", "Customer credit"
+
+
+def default_payment_channels():
+    return {PaymentMethod.CASH_PICKUP: "", PaymentMethod.COD: ""}
+
+
 class StorefrontOrdering(models.Model):
     storefront = models.OneToOneField("customers.CustomerStorefront", on_delete=models.CASCADE, related_name="ordering")
     branch = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
     enabled = models.BooleanField(default=False)
     pickup = models.BooleanField(default=True)
     delivery = models.BooleanField(default=False)
+    payment_channels = models.JSONField(default=default_payment_channels, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -170,10 +185,81 @@ class OrderLine(models.Model):
         return None if self.reference_price is None else (self.quantity * self.reference_price).quantize(Decimal("0.01"))
 
 
+class PaymentArrangement(models.Model):
+    """An order-specific settlement arrangement, not a fund entry or invoice."""
+    class Status(models.TextChoices):
+        CONFIRMATION = "confirmation", "Awaiting seller confirmation"
+        DUE = "due", "Awaiting payment"
+        REVIEW = "proof_review", "Payment proof under review"
+        VERIFIED = "verified", "Transfer verified"
+        DECLINED = "declined", "Payment proof declined"
+        COLLECTED = "collected", "Payment received at fulfillment"
+        CREDIT_PENDING = "credit_pending", "Credit sale recording required"
+        CREDIT_LINKED = "credit_linked", "Credit sale recorded"
+        NO_CHARGE = "no_charge", "No payment required"
+        CANCELLED = "cancelled", "Cancelled"
+
+    order = models.OneToOneField(OrderRequest, on_delete=models.PROTECT, related_name="payment_arrangement")
+    method = models.CharField(max_length=20, choices=PaymentMethod.choices)
+    amount = models.DecimalField(max_digits=24, decimal_places=2)
+    instructions = models.CharField(max_length=500, blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.CONFIRMATION)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    reviewed_at = models.DateTimeField(null=True)
+    collection_reference = models.CharField(max_length=100, blank=True)
+    credit_receivable = models.OneToOneField("obligations.Receivable", null=True, blank=True,
+                                            on_delete=models.PROTECT, related_name="online_order_payment")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gte=0), name="commerce_payment_nonnegative"),
+            models.CheckConstraint(condition=Q(method__in=PaymentMethod.values), name="commerce_payment_method"),
+            models.CheckConstraint(condition=Q(status="credit_linked", credit_receivable__isnull=False, method="customer_credit") |
+                                   (~Q(status="credit_linked") & Q(credit_receivable__isnull=True)),
+                                   name="commerce_payment_credit_link"),
+        ]
+
+
+class TransferProof(models.Model):
+    class Status(models.TextChoices):
+        REVIEW = "review", "Under review"
+        VERIFIED = "verified", "Verified"
+        DECLINED = "declined", "Declined"
+
+    arrangement = models.ForeignKey(PaymentArrangement, on_delete=models.PROTECT, related_name="proofs")
+    reference = models.CharField(max_length=100)
+    proof_key = models.CharField(max_length=150, editable=False)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.REVIEW)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    reviewed_at = models.DateTimeField(null=True)
+    note = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ["-pk"]
+        constraints = [
+            models.CheckConstraint(condition=Q(status="review", reviewed_by__isnull=True, reviewed_at__isnull=True) |
+                Q(status__in=["verified", "declined"], reviewed_by__isnull=False, reviewed_at__isnull=False),
+                name="commerce_proof_review_state"),
+        ]
+
+
 class OrderNotice(models.Model):
     """Buyer-only order activity; recipient identity is derived from the order."""
     order = models.ForeignKey(OrderRequest, on_delete=models.PROTECT, related_name="notices")
-    status = models.CharField(max_length=12, choices=OrderRequest.Status.choices)
+    PAYMENT_EVENTS = [
+        ("payment_review", "Payment proof submitted"),
+        ("payment_verified", "Transfer verified"),
+        ("payment_declined", "Payment proof declined"),
+        ("payment_collected", "Payment recorded at fulfillment"),
+        ("credit_linked", "Credit sale recorded"),
+    ]
+    status = models.CharField(max_length=24, choices=OrderRequest.Status.choices + PAYMENT_EVENTS)
+    occurrence = models.CharField(max_length=32, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     read_at = models.DateTimeField(null=True, blank=True)
 
@@ -181,5 +267,5 @@ class OrderNotice(models.Model):
         default_permissions = ()
         ordering = ["-created_at", "-pk"]
         constraints = [
-            models.UniqueConstraint(fields=["order", "status"], name="commerce_notice_order_status"),
+            models.UniqueConstraint(fields=["order", "status", "occurrence"], name="commerce_notice_event_unique"),
         ]

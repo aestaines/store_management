@@ -3,6 +3,8 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
+from django.http import Http404
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
@@ -10,11 +12,11 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.audit_logs import services as audit
 from apps.core import store_commerce
-from apps.customers import discovery_policy
+from apps.customers import discovery_policy, portal_uploads
 from apps.customers.discovery_views import fields
 from apps.customers.models import CustomerStorefront
-from . import services
-from .models import OrderRequest, StorefrontOrdering
+from . import services, payments
+from .models import OrderRequest, StorefrontOrdering, TransferProof, default_payment_channels
 
 
 def storefront_for(scope):
@@ -26,7 +28,7 @@ def storefront_for(scope):
 @require_GET
 def queue(request):
     with store_commerce.seller_access(request, store_commerce.VIEW) as (scope, business):
-        rows = services.seller_orders(scope)
+        rows = services.seller_orders(scope).select_related("payment_arrangement")
         status = request.GET.get("status", "")
         query = request.GET.get("q", "").strip()[:100]
         if status in OrderRequest.Status.values:
@@ -40,7 +42,7 @@ def queue(request):
         return render(request, "commerce/queue.html", {
             "can_brand": branding_allowed(request.user, scope),
             "page": page, "query": query, "status": status, "statuses": OrderRequest.Status.choices,
-            "storefront": storefront, "ordering": ordering, "workspace_revision": scope.revision,
+            "storefront": storefront, "ordering": ordering, "payment_rows": payments.config_rows(ordering), "workspace_revision": scope.revision,
             "can_configure": store_commerce.visible(request.user, scope, store_commerce.CONFIGURE),
         })
 
@@ -49,7 +51,11 @@ def queue(request):
 @never_cache
 @require_POST
 def configure(request):
-    fields(request, ("workspace_revision", "enabled", "pickup", "delivery", "return_to"))
+    section = request.POST.get("section", "")
+    if section not in ("", "payments"):
+        raise PermissionDenied
+    fields(request, ("workspace_revision", "return_to", "section", *payments.config_fields()) if section == "payments"
+           else ("workspace_revision", "enabled", "pickup", "delivery", "return_to", "section"))
     destination = request.POST.get("return_to", "queue")
     if destination not in {"queue", "storefront"}:
         raise PermissionDenied
@@ -59,6 +65,26 @@ def configure(request):
         storefront = storefront_for(scope)
         if not storefront:
             raise PermissionDenied("Assign the storefront to this branch first.")
+        if section == "payments":
+            row = StorefrontOrdering.objects.filter(storefront=storefront, branch_id=scope.branch_id).first()
+            try:
+                if not row:
+                    raise ValidationError("Save storefront ordering settings first.")
+                configured = payments.parse_config(request.POST)
+                if not configured:
+                    raise ValidationError("Select at least one payment method.")
+                for method in ("pickup", "delivery"):
+                    if row.enabled and getattr(row, method) and not any(payments.match_fulfillment(key, method) for key in configured):
+                        raise ValidationError(f"Select at least one payment method for {method}.")
+                row.payment_channels = configured
+                row.save(update_fields=["payment_channels", "updated_at"])
+                audit.record(audit.Action.UPDATE, "commerce", request=request, instance=row,
+                             new={"payment_methods": sorted(configured)}, message="Storefront payment channels updated")
+            except ValidationError as exc:
+                messages.error(request, " ".join(exc.messages))
+            else:
+                messages.success(request, "Payment channels saved.")
+            return redirect("customer_portal:storefront" if destination == "storefront" else "commerce:queue")
         keys = ("enabled", "pickup", "delivery")
         if any(request.POST.get(key, "") not in ("", "on") for key in keys):
             raise PermissionDenied
@@ -68,8 +94,16 @@ def configure(request):
         elif values["enabled"] and not discovery_policy.eligible(storefront):
             messages.error(request, "Publish an eligible storefront before enabling ordering.")
         else:
-            row, _ = StorefrontOrdering.objects.update_or_create(
-                storefront=storefront, defaults={"branch_id": scope.branch_id, **values})
+            previous = StorefrontOrdering.objects.filter(storefront=storefront).first()
+            defaults = {"branch_id": scope.branch_id, **values}
+            if previous and previous.branch_id != scope.branch_id:
+                defaults["payment_channels"] = default_payment_channels()
+            enabled_channels = payments.channels(previous) if previous and previous.branch_id == scope.branch_id else default_payment_channels()
+            if values["enabled"] and any(values[method] and not any(payments.match_fulfillment(key, method) for key in enabled_channels)
+                                         for method in ("pickup", "delivery")):
+                messages.error(request, "Configure payment methods for every enabled fulfillment method first.")
+                return redirect("customer_portal:storefront" if destination == "storefront" else "commerce:queue")
+            row, _ = StorefrontOrdering.objects.update_or_create(storefront=storefront, defaults=defaults)
             audit.record(audit.Action.UPDATE, "commerce", request=request, user=request.user, instance=row,
                          new=values, message="Storefront ordering settings updated")
             messages.success(request, "Ordering settings saved.")
@@ -82,9 +116,20 @@ def configure(request):
 def detail(request, reference):
     with store_commerce.seller_access(request, store_commerce.VIEW) as (scope, business):
         order = get_object_or_404(services.seller_orders(scope).prefetch_related("lines"), reference=reference)
+        can_review = store_commerce.visible(request.user, scope, store_commerce.REVIEW)
+        payment_owner = business.primary_owner_id == request.user.pk and can_review
+        if request.GET:
+            if set(request.GET) != {"proof"} or len(request.GET.getlist("proof")) != 1 or not payment_owner:
+                raise PermissionDenied
+            raw = request.GET["proof"]
+            if not raw.isascii() or not raw.isdecimal() or len(raw) > 18:
+                raise Http404
+            proof = get_object_or_404(TransferProof, pk=int(raw), arrangement__order=order)
+            return portal_uploads.serve(proof.proof_key, "order_payments", attachment=True)
         return render(request, "commerce/detail.html", {
             "order": order, "workspace_revision": scope.revision,
-            "can_review": store_commerce.visible(request.user, scope, store_commerce.REVIEW),
+            "can_review": can_review,
+            **payments.view_context(order, seller=True, owner=payment_owner),
             "review_actions": services.review_actions(order),
             "timeline": order.notices.order_by("created_at", "pk"),
         })
@@ -94,14 +139,22 @@ def detail(request, reference):
 @never_cache
 @require_POST
 def review(request, reference):
-    fields(request, ("workspace_revision", "operation", "expected", "note"))
+    payment_action = request.POST.get("operation", "").startswith("payment_")
+    fields(request, ("workspace_revision", "operation", "expected", "note", "expected_payment", "attempt",
+                     "received_amount", "collection_reference") if payment_action else
+           ("workspace_revision", "operation", "expected", "note"))
     with store_commerce.seller_access(request, store_commerce.REVIEW) as (scope, business):
         try:
             note = request.POST.get("note", "")
             if len(note) > 500:
                 raise ValidationError("Keep the review note within 500 characters.")
-            services.review(request.user, scope, reference, operation=request.POST.get("operation"),
-                            expected=request.POST.get("expected"), note=note, request=request)
+            with transaction.atomic():
+                if payment_action:
+                    order = get_object_or_404(services.seller_orders(scope).select_for_update(), reference=reference)
+                    payments.seller_payment(request.user, scope, order, request.POST, request)
+                else:
+                    services.review(request.user, scope, reference, operation=request.POST.get("operation"),
+                                    expected=request.POST.get("expected"), note=note, request=request)
         except ValidationError as exc:
             messages.error(request, " ".join(exc.messages))
         else:

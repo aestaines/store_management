@@ -2,7 +2,7 @@
 {% load static %}
 {% block title %}Shopping cart · {{ storefront.display_name }}{% endblock %}
 {% block main_class %}cart-shell container-xxl py-3 py-md-4{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/customer-cart.css' %}?v=2">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/customer-cart.css' %}?v=3">{% endblock %}
 {% block content %}
 <a href="{% url 'customer_portal:catalog' storefront.pk %}" class="cart-back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Continue shopping</a>
 <div class="cart-heading"><div><h1>Your cart</h1><p>{{ storefront.display_name }} · {{ storefront.branch.name }}</p></div></div>
@@ -19,7 +19,7 @@
         <h2>Order summary</h2>
         <label class="cart-field-label" for="{{ form.kind.id_for_label }}">Order type</label>{{ form.kind }}
         <div id="cart-summary" class="cart-summary" aria-live="polite">{% include "customer_portal/_cart_summary.html" %}</div>
-        <p class="cart-checkout-note">Only selected products are submitted. Orders use the displayed published retail or eligible wholesale price; seller confirmation is required. Delivery fees, if any, are not included, and no payment is collected.</p>
+        <p class="cart-checkout-note">Only selected products are submitted. Orders use the displayed published retail or eligible wholesale price; seller confirmation is required. Payment is arranged after confirmation. Delivery fees, if any, are not included.</p>
         <noscript><p class="cart-checkout-note">The seller must publish a price for every selected product to submit a regular order.</p></noscript>
       </div>
       <div class="cart-request-details">
@@ -29,6 +29,20 @@
         <div class="cart-field"><label class="cart-field-label" for="{{ form.contact.id_for_label }}">Contact</label>{{ form.contact }}</div>
         <div class="cart-field" id="cart-address-field"><label class="cart-field-label" for="{{ form.address.id_for_label }}">Delivery address</label>{{ form.address }}</div>
         <div class="cart-field"><label class="cart-field-label" for="{{ form.note.id_for_label }}">Note <span>(optional)</span></label>{{ form.note }}</div>
+        <fieldset id="cart-payment" class="cart-payment">
+          <legend>Payment method</legend>
+          <div class="cart-payment-options">
+            {% for choice in payment_choices %}
+            <label class="cart-payment-option" data-payment-fulfillment="{{ choice.fulfillment }}">
+              <input type="radio" name="payment_method" value="{{ choice.key }}" {% if forloop.first %}checked{% endif %}>
+              <i class="fa-solid {{ choice.icon }} cart-payment-icon" aria-hidden="true"></i>
+              <span><strong>{{ choice.label }}</strong><small>{{ choice.description }}</small></span>
+            </label>
+            {% endfor %}
+          </div>
+          <p id="cart-payment-empty" class="small text-warning mb-0" hidden>No payment method is available for this fulfillment option. Choose another option or request a quotation.</p>
+          <p class="cart-checkout-note mt-2 mb-0">No payment is collected at checkout. The seller must confirm your order first.</p>
+        </fieldset>
         <div class="form-check cart-field mb-3" id="cart-agreement">
           {{ form.agree_price }}<label class="form-check-label small" for="{{ form.agree_price.id_for_label }}">I agree to the displayed product prices and quantities for this order.</label>
         </div>
@@ -39,4 +53,4 @@
 </div>
 {% else %}{% include "customer_portal/_cart_items.html" %}{% endif %}
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/customer-cart.js' %}?v=2" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/customer-cart.js' %}?v=3" defer></script>{% endblock %}

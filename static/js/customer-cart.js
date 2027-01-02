@@ -13,6 +13,25 @@
   const agree = form.elements.agree_price;
   const agreement = document.getElementById('cart-agreement');
   const requestedDate = form.elements.requested_date;
+  const payment = document.getElementById('cart-payment');
+  const paymentEmpty = document.getElementById('cart-payment-empty');
+  const paymentOptions = Array.from(payment.querySelectorAll('[data-payment-fulfillment]'));
+  function syncPayment(isOrder) {
+    payment.hidden = !isOrder;
+    const available = [];
+    paymentOptions.forEach(option => {
+      const input = option.querySelector('input');
+      const enabled = isOrder && (!option.dataset.paymentFulfillment || option.dataset.paymentFulfillment === method.value);
+      option.hidden = !enabled;
+      input.disabled = !enabled;
+      input.required = enabled;
+      if (enabled) available.push(input);
+      else input.checked = false;
+    });
+    if (available.length && !available.some(input => input.checked)) available[0].checked = true;
+    paymentEmpty.hidden = !isOrder || available.length > 0;
+    return available.some(input => input.checked);
+  }
   let pending = false;
   let uncertain = false;
 
@@ -25,7 +44,8 @@
     agreement.hidden = !isOrder;
     agree.required = isOrder;
     agree.disabled = !isOrder;
-    send.disabled = pending || uncertain || !block || block.dataset.cartBlocked === 'true' || (isOrder && !agree.checked);
+    const hasPayment = syncPayment(isOrder);
+    send.disabled = pending || uncertain || !block || block.dataset.cartBlocked === 'true' || (isOrder && (!agree.checked || !hasPayment));
     send.innerHTML = '<i class="fa-solid fa-paper-plane me-1" aria-hidden="true"></i> ' +
       (kind.value === 'order' ? 'Place order' : 'Request quotation');
   }
@@ -48,7 +68,8 @@
   });
   kind.addEventListener('change', () => { agree.checked = false; syncKind(); });
   agree.addEventListener('change', syncKind);
-  method.addEventListener('change', syncMethod);
+  method.addEventListener('change', () => { syncMethod(); syncKind(); });
+  payment.addEventListener('change', syncKind);
   syncKind();
   syncMethod();
   checkImages();

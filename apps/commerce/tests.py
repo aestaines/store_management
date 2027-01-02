@@ -291,6 +291,22 @@ class CommerceTests(TestCase):
             self.shop.refresh_from_db()
             self.assertTrue(self.shop.branding_key)
         self.assertEqual(self.client.get(self.url("credit_manage")).status_code, 403)
+        self.buyer_login()
+        self.add()
+        self.submit(kind="order")
+        order = OrderRequest.objects.get()
+        rev = self.owner_login()
+        seller_url = reverse("commerce:review", args=[order.reference])
+        self.client.post(seller_url, {"workspace_revision": rev, "operation": "confirm", "expected": "submitted"})
+        self.client.post(seller_url, {"workspace_revision": rev, "operation": "ready", "expected": "confirmed"})
+        self.client.force_login(staff)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
+        rev = self.client.session[KEY]["revision"]
+        self.assertContains(self.client.get(reverse("commerce:detail", args=[order.reference])), "Cash on pickup")
+        self.assertEqual(self.client.post(seller_url, {"workspace_revision": rev, "operation": "payment_collect",
+            "expected": "ready", "expected_payment": "due", "received_amount": "100.00"}).status_code, 403)
+        self.assertEqual(order.payment_arrangement.status, "due")
 
     @override_settings(ERP_UNIFIED_PERMISSIONS_ENABLED=True)
     def test_permission_editor_stays_locked_with_deactivated_registry(self):
@@ -518,20 +534,24 @@ class CommerceTests(TestCase):
             ("confirm", "review", "confirmed"),
             ("ready", "confirmed", "confirmed"),
             ("dispatch", "confirmed", "dispatched"),
+            ("complete", "dispatched", "dispatched"),
+            ("payment_collect", "dispatched", "dispatched"),
             ("complete", "dispatched", "completed"),
         ]:
-            self.client.post(seller_url, {"operation": operation, "expected": expected, "workspace_revision": rev,
-                                          "note": "Status update"})
+            data = {"operation": operation, "expected": expected, "workspace_revision": rev, "note": "Status update"}
+            if operation == "payment_collect":
+                data.update(expected_payment="due", received_amount="100.00")
+            self.client.post(seller_url, data)
             order.refresh_from_db()
             self.assertEqual(order.status, target)
         self.assertEqual(list(order.notices.order_by("pk").values_list("status", flat=True)),
-                         ["submitted", "review", "confirmed", "dispatched", "completed"])
+                         ["submitted", "review", "confirmed", "dispatched", "payment_collected", "completed"])
         self.assertEqual((Sale.objects.count(), StockMovement.objects.count()), (sale_count, movement_count))
         self.buyer_login()
         page = self.client.get(self.url("notifications"))
         self.assertContains(page, "Completed")
         self.assertContains(page, order.number)
-        self.assertEqual(page.context["buyer_unread_orders"](), 5)
+        self.assertEqual(page.context["buyer_unread_orders"](), 6)
         event = order.notices.get(status="completed")
         self.assertRedirects(self.client.post(self.url("open_notification", event.pk)),
                              self.url("order_detail", order.reference))
@@ -543,7 +563,7 @@ class CommerceTests(TestCase):
         self.assertNotContains(self.client.get(self.url("notifications")), order.number)
         self.assertEqual(self.client.post(self.url("open_notification", event.pk)).status_code, 404)
         self.client.post(self.url("read_notifications"))
-        self.assertEqual(order.notices.filter(read_at=None).count(), 4)
+        self.assertEqual(order.notices.filter(read_at=None).count(), 5)
         self.buyer_login()
         self.client.post(self.url("read_notifications"))
         self.assertFalse(order.notices.filter(read_at=None).exists())
@@ -810,3 +830,176 @@ class CommerceTests(TestCase):
             self.shop.published = False
             self.shop.save()
             self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_payment_configuration_and_fulfillment_choices(self):
+        from .models import PaymentArrangement
+        rev = self.owner_login()
+        configure = reverse("commerce:configure")
+        payload = {"workspace_revision": rev, "section": "payments", "pay_cash_pickup": "on",
+                   "pay_cod": "on", "pay_gcash": "on", "pay_card_pickup": "on", "pay_customer_credit": "on"}
+        self.client.post(configure, payload)
+        self.settings.refresh_from_db()
+        self.assertNotIn("gcash", self.settings.payment_channels)
+        self.client.post(configure, {**payload, "instructions_gcash": "Demo receiving account"})
+        self.settings.refresh_from_db()
+        self.assertIn("gcash", self.settings.payment_channels)
+        self.assertEqual(self.settings.payment_channels["gcash"], "Demo receiving account")
+        self.client.post(configure, {"workspace_revision": rev, "enabled": "on", "pickup": "on", "delivery": "on"})
+        self.settings.refresh_from_db()
+        self.assertIn("gcash", self.settings.payment_channels)
+        self.buyer_login()
+        self.add()
+        cart = self.client.get(self.url("cart", self.shop.pk))
+        self.assertContains(cart, "GCash")
+        self.assertContains(cart, "Cash on delivery")
+        self.assertNotContains(cart, "Demo receiving account")
+        self.assertNotContains(cart, 'value="customer_credit"')
+        self.submit(kind="order", payment_method="cod")
+        self.assertFalse(OrderRequest.objects.exists())
+        self.submit(kind="order", payment_method="customer_credit")
+        self.assertFalse(OrderRequest.objects.exists())
+        self.submit(kind="order", payment_method="card_pickup")
+        row = PaymentArrangement.objects.get()
+        self.assertEqual((row.method, row.amount, row.status), ("card_pickup", Decimal("100"), "confirmation"))
+        self.assertContains(self.client.get(self.url("order_detail", row.order.reference)), "Wait for seller confirmation")
+
+    def test_digital_proof_verification_and_release(self):
+        from io import BytesIO
+        from tempfile import TemporaryDirectory
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        from .models import PaymentArrangement, TransferProof
+        self.settings.payment_channels = {"gcash": "Demo receiving account"}
+        self.settings.save(update_fields=["payment_channels"])
+        def proof():
+            stream = BytesIO()
+            Image.new("RGB", (40, 40), "blue").save(stream, format="PNG")
+            return SimpleUploadedFile("sample.png", stream.getvalue(), content_type="image/png")
+        self.buyer_login()
+        self.add()
+        self.submit(kind="order", payment_method="gcash")
+        order = OrderRequest.objects.get()
+        endpoint = self.url("order_payment_proof", order.reference)
+        detail = self.url("order_detail", order.reference)
+        with TemporaryDirectory() as root, self.settings_override_uploads(root):
+            self.client.post(endpoint, {"transfer_reference": "DEMO123", "proof": proof()})
+            self.assertFalse(TransferProof.objects.exists())
+            self.assertNotContains(self.client.get(detail), "Demo receiving account")
+            rev = self.owner_login()
+            seller = reverse("commerce:review", args=[order.reference])
+            def action(operation, expected="confirmed", **extra):
+                return self.client.post(seller, {"workspace_revision": rev, "operation": operation, "expected": expected, **extra})
+            action("confirm", "submitted")
+            order.refresh_from_db()
+            self.assertEqual(order.status, "confirmed")
+            action("ready")
+            order.refresh_from_db()
+            self.assertEqual(order.status, "confirmed")
+            self.buyer_login()
+            self.assertContains(self.client.get(detail), "Demo receiving account")
+            self.client.post(endpoint, {"transfer_reference": "DEMO123", "proof": SimpleUploadedFile("bad.png", b"not image")})
+            self.assertFalse(TransferProof.objects.exists())
+            self.client.force_login(self.stranger)
+            self.assertEqual(self.client.post(endpoint, {"transfer_reference": "DEMO123", "proof": proof()}).status_code, 404)
+            self.buyer_login()
+            self.client.post(endpoint, {"transfer_reference": "demo 123", "proof": proof()})
+            attempt = TransferProof.objects.get()
+            row = PaymentArrangement.objects.get()
+            self.assertEqual((attempt.status, attempt.reference, row.status), ("review", "DEMO123", "proof_review"))
+            self.assertNotContains(self.client.get(detail), "Demo receiving account")
+            self.client.post(endpoint, {"transfer_reference": "DUPLICATE", "proof": proof()})
+            self.assertEqual(TransferProof.objects.count(), 1)
+            rev = self.owner_login()
+            self.assertContains(self.client.get(reverse("commerce:detail", args=[order.reference])), "Verify actual receipt")
+            download = self.client.get(reverse("commerce:detail", args=[order.reference]) + "?proof=" + str(attempt.pk))
+            self.assertEqual(download.status_code, 200)
+            self.assertTrue(b"".join(download.streaming_content))
+            action("payment_verify", expected_payment="proof_review", attempt=attempt.pk, received_amount="99")
+            row.refresh_from_db()
+            self.assertEqual(row.status, "proof_review")
+            action("payment_decline", expected_payment="proof_review", attempt=attempt.pk, note="Reference not found")
+            row.refresh_from_db()
+            self.assertEqual(row.status, "declined")
+            self.buyer_login()
+            self.assertContains(self.client.get(detail), "Reference not found")
+            self.client.post(endpoint, {"transfer_reference": "DEMO456", "proof": proof()})
+            rev = self.owner_login()
+            attempt = TransferProof.objects.get(reference="DEMO456")
+            action("payment_verify", expected_payment="proof_review", attempt=attempt.pk, received_amount="100.00")
+            row.refresh_from_db()
+            self.assertEqual(row.status, "verified")
+            action("cancel", note="No refund flow")
+            order.refresh_from_db()
+            self.assertEqual(order.status, "confirmed")
+            action("ready")
+            action("complete", "ready")
+            order.refresh_from_db()
+            self.assertEqual(order.status, "completed")
+            self.assertEqual(order.notices.filter(status="payment_review").count(), 2)
+            self.assertEqual(order.notices.filter(status="payment_verified").count(), 1)
+            self.buyer_login()
+            self.assertContains(self.client.get(self.url("notifications")), "Transfer verified")
+            self.add()
+            self.submit(kind="order", payment_method="gcash")
+            second = OrderRequest.objects.exclude(pk=order.pk).get()
+            rev = self.owner_login()
+            self.client.post(reverse("commerce:review", args=[second.reference]), {"workspace_revision": rev, "operation": "confirm", "expected": "submitted"})
+            self.buyer_login()
+            self.client.post(self.url("order_payment_proof", second.reference), {"transfer_reference": "demo 456", "proof": proof()})
+            self.assertEqual(TransferProof.objects.count(), 2)
+
+    def settings_override_uploads(self, root):
+        return override_settings(PRIVATE_CUSTOMER_UPLOAD_ROOT=root)
+
+    @override_settings(ERP_OBLIGATIONS_ENABLED=True, ERP_CUSTOMER_CREDIT_POLICY_ENABLED=True)
+    def test_credit_checkout_and_existing_receivable_link(self):
+        from datetime import timedelta
+        from .models import PaymentArrangement
+        from apps.obligations.models import Receivable
+        from apps.sales.models import SaleItem
+        from apps.stores.models import Warehouse
+        self.settings.payment_channels = {"cash_pickup": "", "customer_credit": ""}
+        self.settings.save(update_fields=["payment_channels"])
+        CustomerCreditPolicy.objects.create(customer=self.customer, credit_enabled=True, credit_limit=150,
+            payment_terms_days=30, currency_symbol=self.branch.currency_symbol, updated_by=self.owner)
+        self.buyer_login()
+        self.add()
+        self.assertContains(self.client.get(self.url("cart", self.shop.pk)), 'value="customer_credit"')
+        self.submit(kind="order", payment_method="customer_credit")
+        order = OrderRequest.objects.get()
+        row = PaymentArrangement.objects.get()
+        self.add()
+        self.submit(kind="order", payment_method="customer_credit")
+        self.assertEqual(OrderRequest.objects.count(), 1)
+        rev = self.owner_login()
+        seller = reverse("commerce:review", args=[order.reference])
+        self.client.post(seller, {"workspace_revision": rev, "operation": "confirm", "expected": "submitted"})
+        row.refresh_from_db()
+        self.assertEqual(row.status, "credit_pending")
+        self.client.post(seller, {"workspace_revision": rev, "operation": "ready", "expected": "confirmed"})
+        order.refresh_from_db()
+        self.assertEqual(order.status, "confirmed")
+        sale = Sale.objects.create(store=self.branch, customer=self.customer, cashier=self.owner,
+            warehouse=Warehouse.objects.get(store=self.branch, is_default=True), number="DEMO-CREDIT", subtotal=100, total=100)
+        line = order.lines.get()
+        sale_item = SaleItem.objects.create(sale=sale, variant=line.variant, product_name=line.name,
+            sku=line.variant.sku, unit=line.unit, quantity=line.quantity,
+            unit_price=line.reference_price, gross_amount=100, net_amount=100, line_total=100)
+        receipt = Receivable.objects.create(sale=sale, store=self.branch, customer=self.customer, reference=sale.number,
+            issued_on=timezone.localdate(), due_on=timezone.localdate()+timedelta(days=30), amount=100, actor=self.owner)
+        payload = {"workspace_revision": rev, "operation": "payment_link_credit", "expected": "confirmed",
+                   "expected_payment": "credit_pending", "collection_reference": sale.number}
+        sale_item.unit_price = 99
+        sale_item.save(update_fields=["unit_price"])
+        self.client.post(seller, payload)
+        row.refresh_from_db()
+        self.assertIsNone(row.credit_receivable_id)
+        sale_item.unit_price = 50
+        sale_item.save(update_fields=["unit_price"])
+        self.client.post(seller, payload)
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.credit_receivable_id), ("credit_linked", receipt.pk))
+        self.assertEqual(Receivable.objects.count(), 1)
+        self.client.post(seller, {"workspace_revision": rev, "operation": "ready", "expected": "confirmed"})
+        order.refresh_from_db()
+        self.assertEqual(order.status, "ready")

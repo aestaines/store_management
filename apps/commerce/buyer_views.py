@@ -2,7 +2,7 @@
 import re
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -12,9 +12,11 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from apps.core.authorization_scope import valid_scope_id
-from apps.customers import portal_policy
+from apps.customers import portal_policy, portal_uploads
+from apps.core.action_registry import COMMERCE
+from apps.core.runtime_module_security import coordinated_runtime_transaction
 from apps.customers.discovery_views import fields
-from . import forms, policy, services
+from . import forms, policy, services, payments
 from .models import OrderRequest
 
 
@@ -29,17 +31,18 @@ def context(request):
 def cart(request, pk):
     policy.buyer(request.user)
     storefront = policy.buyer_storefront(pk)
-    settings_row, _ = policy.require_ordering(request.user, storefront)
+    settings_row, connection = policy.require_ordering(request.user, storefront)
     basket, lines = services.view_cart(request.user, storefront)
     selection = services.summarize_cart(lines)
     initial_kind = OrderRequest.Kind.ORDER
-    form = forms.SubmitForm(settings_row=settings_row, initial={
+    form = forms.SubmitForm(settings_row=settings_row, connection=connection, initial={
         "revision": basket.revision, "kind": initial_kind,
         "price_token": services.order_price_token(request.user, storefront, basket, lines),
     }) if lines else None
     return render(request, "customer_portal/cart.html", {
         **context(request), "storefront": storefront, "basket": basket, "lines": lines, "form": form,
         "selection": selection, "initial_kind": initial_kind,
+        "payment_choices": form.payment_choices if form else [],
     })
 
 
@@ -119,7 +122,7 @@ def cart_change(request, pk):
 @require_POST
 def order_submit(request, pk):
     policy.buyer(request.user)
-    fields(request, ("revision", "kind", "method", "requested_date", "contact", "address", "note", "price_token", "agree_price"))
+    fields(request, ("revision", "kind", "method", "requested_date", "contact", "address", "note", "price_token", "agree_price", "payment_method"))
     try:
         order, created = services.submit(request.user, pk, request.POST, request=request)
     except ValidationError as exc:
@@ -134,7 +137,7 @@ def order_submit(request, pk):
 @require_GET
 def order_history(request):
     policy.buyer(request.user)
-    rows = services.buyer_orders(request.user)
+    rows = services.buyer_orders(request.user).select_related("payment_arrangement")
     return render(request, "customer_portal/order_history.html", {
         **context(request), "page": Paginator(rows, 25).get_page(request.GET.get("page")),
     })
@@ -146,7 +149,39 @@ def order_history(request):
 def order_detail(request, reference):
     policy.buyer(request.user)
     order = get_object_or_404(services.buyer_orders(request.user).prefetch_related("lines"), reference=reference)
-    return render(request, "customer_portal/order_detail.html", {**context(request), "order": order, "timeline": order.notices.order_by("created_at", "pk")})
+    return render(request, "customer_portal/order_detail.html", {**context(request), "order": order, "timeline": order.notices.order_by("created_at", "pk"), **payments.view_context(order)})
+
+
+@login_required
+@never_cache
+@require_POST
+def order_payment_proof(request, reference):
+    policy.buyer(request.user)
+    if (request.GET or set(request.POST) - {"csrfmiddlewaretoken", "transfer_reference"}
+            or any(len(values) != 1 for _, values in request.POST.lists())
+            or set(request.FILES) != {"proof"} or len(request.FILES.getlist("proof")) != 1):
+        raise PermissionDenied
+    original = get_object_or_404(services.buyer_orders(request.user), reference=reference)
+    key = None
+    try:
+        with coordinated_runtime_transaction(original.business_id, (COMMERCE,)):
+            policy.buyer(request.user)
+            order = get_object_or_404(services.buyer_orders(request.user).select_for_update(), reference=reference)
+            row = payments.arrangement_for(order, lock=True)
+            if not row:
+                raise ValidationError("No payment arrangement exists for this order.")
+            key = payments.submit_proof(order, row, reference=request.POST.get("transfer_reference"), upload=request.FILES["proof"], request=request)
+    except ValidationError as exc:
+        if key:
+            portal_uploads.storage().delete(key)
+        messages.error(request, " ".join(exc.messages))
+    except Exception:
+        if key:
+            portal_uploads.storage().delete(key)
+        raise
+    else:
+        messages.success(request, "Payment proof submitted. Wait for seller verification.")
+    return redirect("customer_portal:order_detail", reference=reference)
 
 
 @login_required

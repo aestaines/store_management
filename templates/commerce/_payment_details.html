@@ -1,0 +1,64 @@
+{% if arrangement %}
+<section class="card card-body my-3" aria-labelledby="order-payment-heading">
+  <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+    <h2 class="h5 mb-0" id="order-payment-heading"><i class="fa-solid fa-wallet me-2 text-primary"></i>Payment</h2>
+    {% include "commerce/_payment_status.html" %}
+  </div>
+  <div class="row g-3">
+    <div class="col-sm"><small class="text-body-secondary d-block">Method</small><strong>{{ arrangement.get_method_display }}</strong></div>
+    <div class="col-sm"><small class="text-body-secondary d-block">Agreed product amount</small><strong class="fs-5">{{ order.currency }}{{ arrangement.amount|floatformat:"2g" }}</strong></div>
+    {% if arrangement.credit_receivable %}<div class="col-sm"><small class="text-body-secondary d-block">Credit sale · due date</small><strong>{{ arrangement.credit_receivable.reference }} · {{ arrangement.credit_receivable.due_on|date:"M d, Y" }}</strong></div>{% endif %}
+  </div>
+  {% if is_payment_owner or not is_seller %}{% if arrangement.collection_reference %}<small class="text-body-secondary mt-2">Collection reference: {{ arrangement.collection_reference }}</small>{% endif %}{% endif %}
+  {% if arrangement.reviewed_at %}<small class="text-body-secondary mt-2">Last payment update: {{ arrangement.reviewed_at|date:"M d, Y H:i" }}</small>{% endif %}
+  <p class="small text-body-secondary mt-2 mb-0">Delivery fees are excluded. Payment status is separate from order status.{% if is_seller %} Manual collection and transfer confirmation here do not post a financial transaction.{% endif %}</p>
+  {% if arrangement.status == 'confirmation' %}<p class="alert alert-info mt-3 mb-0">Wait for seller confirmation before making any payment.</p>{% endif %}
+  {% if show_instructions %}<div class="border rounded-3 p-3 mt-3"><strong>Seller's receiving instructions</strong><div class="mt-2" style="white-space: pre-wrap; overflow-wrap: anywhere;">{{ arrangement.instructions }}</div>{% if not is_seller %}<small class="text-body-secondary">Transfer the exact product amount only after confirming the receiving account. Do not transfer again if you already paid.</small>{% endif %}</div>{% endif %}
+  {% if instructions_changed %}<div class="alert alert-warning mt-3 mb-0">Receiving instructions are no longer current. Contact the seller before making a transfer. If you already transferred, you may submit your proof below.</div>{% endif %}
+  {% if can_submit_proof %}
+    <form method="post" enctype="multipart/form-data" action="{% url 'customer_portal:order_payment_proof' order.reference %}" class="mt-3 border rounded-3 p-3">
+      {% csrf_token %}<h3 class="h6">Submit transfer proof</h3>
+      <div class="mb-2"><label class="form-label" for="transfer-reference">Transaction reference</label><input class="form-control" id="transfer-reference" name="transfer_reference" required maxlength="100"></div>
+      <div class="mb-2"><label class="form-label" for="payment-proof">Payment screenshot or receipt</label><input class="form-control" type="file" id="payment-proof" name="proof" accept="image/jpeg,image/png,image/webp" required><small class="text-body-secondary">JPEG, PNG or WebP · max 10 MB. Only the seller's authorized owner can review it.</small></div>
+      <button class="btn btn-primary"><i class="fa-solid fa-upload me-1"></i> Submit proof</button>
+    </form>
+  {% endif %}
+  {% if proofs %}
+  <h3 class="h6 mt-3">Transfer history</h3>
+  {% for proof in proofs %}
+    <div class="border-top py-2"><div class="d-flex justify-content-between flex-wrap gap-2"><strong>{{ proof.reference }}</strong><span class="badge text-bg-secondary">{{ proof.get_status_display }}</span></div>
+    <small class="text-body-secondary">{{ proof.created_at|date:"M d, Y H:i" }}</small>
+    {% if proof.note %}<p class="small mb-1">{{ proof.note }}</p>{% endif %}
+    {% if is_payment_owner %}<a class="btn btn-sm btn-outline-primary mt-1" href="{% url 'commerce:detail' order.reference %}?proof={{ proof.pk }}">Download proof</a>{% endif %}</div>
+  {% endfor %}
+  {% endif %}
+  {% if can_review_payment %}
+    <form method="post" action="{% url 'commerce:review' order.reference %}" class="border rounded-3 p-3 mt-3">
+      {% include "commerce/_payment_review_fields.html" %}<input type="hidden" name="attempt" value="{{ pending_proof.pk }}">
+      <h3 class="h6">Verify actual receipt</h3><p class="small text-body-secondary">Check the receiving account independently. A screenshot alone does not prove funds arrived.</p>
+      <label class="form-label" for="received-amount">Exact amount received ({{ order.currency }})</label><input class="form-control mb-2" id="received-amount" name="received_amount" inputmode="decimal" required maxlength="25">
+      <label class="form-label" for="payment-note">Review note (required to decline)</label><textarea class="form-control mb-2" id="payment-note" name="note" maxlength="500" rows="2"></textarea>
+      <button class="btn btn-success" name="operation" value="payment_verify">Verify transfer</button>
+      <button class="btn btn-outline-danger" name="operation" value="payment_decline" formnovalidate>Decline proof</button>
+    </form>
+  {% endif %}
+  {% if can_collect_payment %}
+    <form method="post" action="{% url 'commerce:review' order.reference %}" class="border rounded-3 p-3 mt-3">
+      {% include "commerce/_payment_review_fields.html" %}<h3 class="h6">Record payment received</h3>
+      <label class="form-label" for="received-amount">Exact amount received ({{ order.currency }})</label><input class="form-control mb-2" id="received-amount" name="received_amount" inputmode="decimal" required maxlength="25">
+      <label class="form-label" for="collection-reference">Receipt / transaction reference {% if arrangement.method != 'card_pickup' %}(optional){% endif %}</label><input class="form-control mb-2" id="collection-reference" name="collection_reference" maxlength="100" {% if arrangement.method == 'card_pickup' %}required{% endif %}>
+      <button class="btn btn-success" name="operation" value="payment_collect">Record received payment</button>
+    </form>
+  {% elif arrangement.status == 'due' and arrangement.method == 'cod' %}<p class="small mt-3 mb-0">Cash payment is due on delivery.</p>
+  {% elif arrangement.status == 'due' and arrangement.method == 'cash_pickup' or arrangement.status == 'due' and arrangement.method == 'card_pickup' %}<p class="small mt-3 mb-0">Payment is due at pickup.</p>{% endif %}
+  {% if can_link_credit %}
+    <form method="post" action="{% url 'commerce:review' order.reference %}" class="border rounded-3 p-3 mt-3">
+      {% include "commerce/_payment_review_fields.html" %}<h3 class="h6">Link the posted POS credit sale</h3>
+      <p class="small text-body-secondary">Use Sell on customer credit in POS for the same customer, branch, products, options, quantities and agreed amount. Enter its sale number here to connect the existing receivable. This prevents duplicate accounting entries.</p>
+      <label class="form-label" for="credit-sale-number">POS sale number</label><input class="form-control mb-2" id="credit-sale-number" name="collection_reference" required maxlength="24">
+      <button class="btn btn-primary" name="operation" value="payment_link_credit">Link credit sale</button>
+    </form>
+  {% elif arrangement.status == 'credit_pending' %}<p class="alert alert-info mt-3 mb-0">The seller must record the approved credit sale before releasing the order.</p>{% endif %}
+  {% if is_seller and not is_payment_owner %}<p class="small text-body-secondary mt-3 mb-0">Payment verification and collection recording require the business owner.</p>{% endif %}
+</section>
+{% endif %}

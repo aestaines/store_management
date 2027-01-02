@@ -18,7 +18,7 @@ from apps.core.action_registry import COMMERCE
 from apps.core.runtime_module_security import coordinated_runtime_transaction
 from apps.core.notices import notify_business
 from apps.customers import discovery_policy
-from . import forms, policy
+from . import forms, policy, payments
 from .models import Cart, CartLine, OrderRequest, OrderLine, OrderNotice
 
 MAX_LINES = 100
@@ -315,7 +315,7 @@ def submit(actor, storefront_id, data, request=None):
                                                branch_id=storefront.branch_id).first()
         if previous:
             return previous, False
-        form = forms.SubmitForm(data, settings_row=settings_row)
+        form = forms.SubmitForm(data, settings_row=settings_row, connection=connection)
         if not form.is_valid():
             raise ValidationError(" ".join(str(error) for errors in form.errors.values() for error in errors))
         values = form.cleaned_data
@@ -351,6 +351,7 @@ def submit(actor, storefront_id, data, request=None):
             price_agreed_at=timezone.now() if values["kind"] == OrderRequest.Kind.ORDER else None,
             contact=values["contact"], address=values["address"], note=values["note"],
         )
+        payments.create_arrangement(order, settings_row, connection, values["payment_method"], snapshots)
         OrderLine.objects.bulk_create([OrderLine(order=order, **item) for item in snapshots])
         cart.lines.filter(pk__in=[row["line"].pk for row in selected]).delete()
         rotate(cart)
@@ -410,6 +411,7 @@ def review(actor, scope, reference, *, operation, expected, note, request=None):
             (order.method == OrderRequest.Method.DELIVERY and not order.requested_date)
             or (order.requested_date and order.requested_date < timezone.localdate())):
         raise ValidationError("The requested fulfillment date is missing or in the past. Ask the buyer to submit a new order.")
+    payments.guard_transition(order, operation)
     status = {
         "review": OrderRequest.Status.REVIEW, "confirm": OrderRequest.Status.CONFIRMED,
         "ready": OrderRequest.Status.READY, "dispatch": OrderRequest.Status.DISPATCHED,
@@ -438,6 +440,7 @@ def cancel(actor, reference, expected, request=None):
             return order
         if order.status != expected or order.status not in (OrderRequest.Status.SUBMITTED, OrderRequest.Status.REVIEW):
             raise ValidationError("This request can no longer be cancelled. Reopen it.")
+        payments.guard_transition(order, "cancel")
         old = order.status
         order.status = OrderRequest.Status.CANCELLED
         order.save(update_fields=["status", "updated_at"])

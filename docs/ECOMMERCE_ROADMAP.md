@@ -85,7 +85,7 @@ the quote. Do not silently substitute or over-sell.
 
 ## Target operational and financial posting boundary
 
-The stock-reservation, payment and sale-posting steps below are future phases. The current development pilot records seller confirmation and fulfillment status only.
+The stock-reservation, payment and sale-posting steps below are future phases. The initial pilot recorded seller confirmation and fulfillment status only; the payment coordination extension below now records manual verification and collection status and links existing credit sales.
 
 - Request/RFQ: no invoice, cash, receivable or stock movement.
 - Quotation: time-limited offer; no sale; no automatic reservation.
@@ -206,8 +206,8 @@ are operational status updates only, not an invoice, reservation, receipt or
 financial posting.
 
 Remaining phases: formal versioned quotation and buyer acceptance, confirmed
-sales orders and inventory reservations, payment/invoicing/receivables, delivery
-and returns. No live inventory or financial records are written by this pilot.
+sales orders and inventory reservations, automatic financial posting, delivery
+and returns. Payment coordination is described below; no live inventory or new financial records are written by order requests.
 
 ### Troubleshooting E-commerce visibility
 
@@ -294,8 +294,9 @@ Regular orders snapshot agreed product prices; RFQs retain reference amounts. Ne
   updates when a customer loads a portal page. Existing events are not
   retroactively fabricated.
 - Confirmation and completion are status-only: inventory reservation, pick/pack,
-  delivery fee calculation and collection, payment, invoice, sale, treasury,
-  and accounts receivable integration remain separate subsequent phases.
+  delivery fee calculation and collection, automatic invoice, sale and treasury
+  posting remain separate subsequent phases. The payment extension records
+  manual settlement and links a previously posted POS credit receivable.
 - Apply the commerce migration with `python manage.py migrate` after pulling
   develop. No new seller route/action registry identity is introduced.
 
@@ -449,8 +450,9 @@ viewer can preview the existing clip. Create a product before attaching media.
   links are retained. Approval enables the existing credit policy with overdue
   blocking; no automatic trade classification or receivable is created. The
   existing POS credit checks still apply. In-person credit arrangements may use
-  the existing credit-policy management flow; online order payment on credit,
-  quotation conversion and settlement are not part of this release.
+  the existing credit-policy management flow; the payment extension below now
+  lets approved customers choose credit and links the existing POS receivable.
+  Quotation conversion and automatic settlement remain future work.
 - Uploads are stored under private_uploads/customer_portal; include this in
   backups and restrict filesystem access. Evidence is served only as an
   attachment to the authorized seller owner in the original branch. PDF files
@@ -459,3 +461,61 @@ viewer can preview the existing clip. Create a product before attaching media.
 - Apply customers migration 0008 and commerce migration 0006. Rolling back the
   latter after new unlinked orders exist requires data reconciliation first.
   No page/capability registry expansion or automatic subscription changes.
+
+### Online checkout payment coordination
+
+After updating `develop`, run `python manage.py migrate` (commerce migration
+0007). Existing storefronts default to cash at pickup and COD; historic requests
+are not retroactively marked paid or assigned a payment method. Do not roll back
+the migration after payment events have been recorded without reconciling and
+backing up payment evidence and history. No new page
+registry identity or subscription revision is necessary.
+
+As the primary business owner in the storefront branch:
+
+1. Open **E-commerce → Online order requests → Payment methods** (also available
+   in Storefront management). Enable pickup and/or delivery in ordering settings.
+2. Enable the accepted channels: cash at pickup, cash on delivery, GCash, Maya,
+   bank transfer, card at pickup, or customer credit. For digital channels,
+   enter the receiving account details and payment instructions only; never
+   store provider secrets, passwords, PINs, or OTPs. No payment gateway is used.
+3. A regular order contains a snapshot of its selected method and agreed product
+   amount. Pickup-only methods cannot be used for delivery, and vice versa.
+   Quote requests do not collect payment. Delivery charges are not included.
+4. Confirm the order only after checking its availability and date. For digital
+   payment, the buyer sees the receiving instructions after confirmation, sends
+   the exact amount externally and uploads a reference and a JPEG/PNG/WebP
+   screenshot (up to 10 MB). If the configured instructions change, the buyer
+   sees a warning instead of the old account, but can submit proof of a payment
+   already sent. The owner verifies actual receipt in the receiving account,
+   enters the exact received amount, or declines with a reason. The buyer
+   receives payment-review/verified/declined events and may retry a declined
+   proof. Duplicate verified references are blocked per business/channel.
+5. For cash at pickup, COD, or card at pickup, the owner records the full received
+   amount after the order is ready/out for delivery. A card transaction reference
+   is required; no card number is collected. Completing the order requires
+   settlement. Digital orders require verification before pickup/dispatch.
+6. Credit is offered only to a buyer with an approved, active customer link and
+   enabled credit policy, matching currency and available limit, with Financial
+   obligations enabled and ready. The limit/overdue rules are checked at order
+   submission and confirmation. Unlinked credit requests count against other
+   online credit requests; POS enforces its actual exposure rules independently.
+   The owner posts the matching full-credit sale in POS using its existing
+   workflow, then links the sale number in the order's Payment panel. The link
+   must match the customer, business branch, product configurations, quantities,
+   units and agreed amount and cannot reuse a receivable. Accounts receivable
+   and its collections remain authoritative. Price, tax or discount differences
+   must be reconciled before linking.
+7. The owner alone configures channels and verifies/records payments. Authorized
+   order personnel can still manage operational status. Proofs are private,
+   re-encoded images served as attachments to the authorized seller owner.
+   Refunds are not implemented: cancellation is blocked while proof is under
+   review or a payment or credit sale has been recorded.
+
+The order payment panel is a coordination record, **not** a sales invoice or a
+treasury journal. Manual cash/digital collection does not create a sale,
+inventory movement, fund entry or invoice, and credit linkage does not create
+another receivable. The business must reconcile actual cash/digital receipts
+through its existing financial process to avoid double posting. A later
+idempotent order-to-sale conversion, delivery-fee agreement, refund and gateway
+integration are separate development phases.

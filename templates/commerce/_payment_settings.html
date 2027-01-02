@@ -1,0 +1,20 @@
+{% if can_configure and storefront %}
+<details class="card card-body mb-3">
+  <summary class="fw-semibold"><i class="fa-solid fa-wallet me-2"></i>Payment methods</summary>
+  {% if ordering %}
+  <p class="text-body-secondary small mt-3">Choose which payment methods customers can use. Digital transfers are manually verified; receiving details are shown only to the buyer of a confirmed order. Never enter passwords, PINs or OTPs.</p>
+  <form method="post" action="{% url 'commerce:configure' %}">
+    {% csrf_token %}<input type="hidden" name="section" value="payments"><input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">{% if ordering_return %}<input type="hidden" name="return_to" value="{{ ordering_return }}">{% endif %}
+    <div class="row g-2">
+      {% for channel in payment_rows %}
+      <div class="col-md-6 col-xl-4"><div class="border rounded-3 p-3 h-100">
+        <label class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" name="pay_{{ channel.key }}" {% if channel.checked %}checked{% endif %}><span class="fw-semibold">{{ channel.label }}</span></label>
+        {% if channel.digital %}<label class="form-label small mt-2" for="instructions-{{ channel.key }}">Receiving account / instructions</label><textarea class="form-control form-control-sm" id="instructions-{{ channel.key }}" name="instructions_{{ channel.key }}" rows="3" maxlength="500" placeholder="Account name, number and transfer instructions">{{ channel.instructions }}</textarea>{% elif channel.key == 'customer_credit' %}<small class="text-body-secondary d-block mt-2">Approved customer credit accounts only. Requires Accounts receivable.</small>{% elif channel.key == 'card_pickup' %}<small class="text-body-secondary d-block mt-2">Payment at the seller's card terminal, not online card processing.</small>{% endif %}
+      </div></div>
+      {% endfor %}
+    </div>
+    <button class="btn btn-primary mt-3">Save payment methods</button>
+  </form>
+  {% else %}<p class="text-body-secondary mb-0 mt-2">Save ordering settings first to configure payment channels.</p>{% endif %}
+</details>
+{% endif %}

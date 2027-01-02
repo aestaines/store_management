@@ -17,13 +17,13 @@ def storage():
     return FileSystemStorage(location=settings.PRIVATE_CUSTOMER_UPLOAD_ROOT)
 
 
-def validated(upload, *, branding=False):
+def validated(upload, *, branding=False, allow_pdf=True):
     if not upload or not 0 < upload.size <= MAX_BYTES:
         raise ValidationError("Choose a file no larger than 10 MB.")
     raw = upload.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValidationError("File is too large.")
-    if not branding and raw.startswith(b"%PDF-") and b"%%EOF" in raw[-2048:]:
+    if allow_pdf and not branding and raw.startswith(b"%PDF-") and b"%%EOF" in raw[-2048:]:
         # PDF is never rendered inline. Treat as untrusted supporting evidence.
         return raw, "pdf"
     try:
@@ -39,7 +39,7 @@ def validated(upload, *, branding=False):
             clean.save(out, format="WEBP", quality=90)
             return out.getvalue(), "webp"
     except (OSError, ValueError, Image.DecompressionBombError):
-        raise ValidationError("Use a valid JPEG, PNG or WebP image" + ("." if branding else ", or a PDF document."))
+        raise ValidationError("Use a valid JPEG, PNG or WebP image" + ("." if branding or not allow_pdf else ", or a PDF document."))
 
 
 def save(prefix, data, extension):
@@ -55,7 +55,7 @@ def serve(key, prefix, *, attachment=False):
         raise Http404
     suffix = key.rsplit(".", 1)[-1]
     response = FileResponse(file, content_type="application/pdf" if suffix == "pdf" else "image/webp",
-                            as_attachment=attachment, filename="credit-support." + suffix if attachment else "storefront.webp")
+                            as_attachment=attachment, filename=(("payment-proof" if prefix == "order_payments" else "credit-support") + "." + suffix) if attachment else "storefront.webp")
     response["X-Content-Type-Options"] = "nosniff"
     response["Cache-Control"] = "private, no-store"
     return response

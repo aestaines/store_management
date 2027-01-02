@@ -2,7 +2,7 @@
 {% block title %}Order notifications{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-  <div><h1 class="h3 mb-1">Order notifications</h1><p class="text-body-secondary mb-0">Updates from your connected businesses.</p></div>
+  <div><h1 class="h3 mb-1">Order notifications</h1><p class="text-body-secondary mb-0">Updates from businesses you order from.</p></div>
   {% if buyer_unread_orders %}<form method="post" action="{% url 'customer_portal:read_notifications' %}">{% csrf_token %}<button class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-check-double me-1" aria-hidden="true"></i> Mark all as read</button></form>{% endif %}
 </div>
 <div class="d-grid gap-2">

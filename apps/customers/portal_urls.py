@@ -20,6 +20,7 @@ urlpatterns = [
     path("notifications/read/", commerce.read_notifications, name="read_notifications"),
     path("notifications/<int:pk>/open/", commerce.open_notification, name="open_notification"),
     path("orders/<uuid:reference>/", commerce.order_detail, name="order_detail"),
+    path("orders/<uuid:reference>/payment-proof/", commerce.order_payment_proof, name="order_payment_proof"),
     path("orders/<uuid:reference>/cancel/", commerce.order_cancel, name="order_cancel"),
     path("business/<int:pk>/branding/", branding.image, name="branding_image"),
     path("business/<int:pk>/credit/", credit.apply, name="credit_apply"),

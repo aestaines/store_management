@@ -405,8 +405,9 @@ def ordering_controls(request, scope, row):
         return {"ordering_branch_mismatch": True}
     if not store_commerce.visible(request.user, scope, store_commerce.CONFIGURE):
         return {"ordering_unavailable": True}
-    return {"can_configure": True, "ordering": StorefrontOrdering.objects.filter(
-        storefront=row, branch_id=scope.branch_id).first(), "workspace_revision": scope.revision,
+    from apps.commerce.payments import config_rows
+    ordering = StorefrontOrdering.objects.filter(storefront=row, branch_id=scope.branch_id).first()
+    return {"can_configure": True, "ordering": ordering, "payment_rows": config_rows(ordering), "workspace_revision": scope.revision,
         "ordering_return": "storefront"}
 
 
