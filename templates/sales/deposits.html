@@ -63,6 +63,21 @@
     </div>
     <strong class="fs-4">{{ row.store.currency_symbol }}{{ row.amount|floatformat:"2g" }}</strong>
   </div>
+  {% if row.bank_account_id %}<p class="small">Registered destination: {{ row.bank_account.name }}</p>{% endif %}
+  {% if row.correction_accounts %}
+  <details class="mb-3 border-top pt-2"><summary class="fw-semibold">Correct deposit destination</summary>
+    <form method="post" action="{% url 'sales:cash_deposits' %}" class="row g-2 mt-2">{% csrf_token %}
+      <input type="hidden" name="revision" value="{{ revision }}"><input type="hidden" name="action" value="correct_bank">
+      <input type="hidden" name="deposit" value="{{ row.pk|unlocalize }}">
+      <label class="col-12">Original recorded account<input class="form-control" value="{{ row.account }}" readonly></label>
+      <label class="col-12">Verified destination bank account<select class="form-select" name="bank_account" required><option value="">Choose bank account</option>{% for bank in row.correction_accounts %}<option value="{{ bank.pk|unlocalize }}">{{ bank.name }}</option>{% endfor %}</select></label>
+      <label class="col-12">Bank statement or evidence reference<input class="form-control" name="evidence" maxlength="255" required></label>
+      <label class="col-12">Correction reason<textarea class="form-control" name="note" maxlength="500" required></textarea></label>
+      <label class="col-12"><input class="form-check-input me-2" type="checkbox" name="confirm" value="yes" required>I verified the destination against the bank statement.</label>
+      <div><button class="btn btn-primary">Confirm correction</button></div>
+    </form>
+  </details>
+  {% endif %}
   <details class="mb-2"><summary>Included collections</summary>
     {% for item in row.allocations.all %}<div>Collection #{{ item.collection_id }} · {{ item.amount|floatformat:"2g" }}</div>{% endfor %}
   </details>

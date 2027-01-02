@@ -57,6 +57,13 @@ class DecisionForm(forms.Form):
     note = forms.CharField(max_length=500, required=False)
 
 
+class CorrectionForm(forms.Form):
+    deposit = forms.IntegerField(min_value=1, max_value=2**63 - 1)
+    bank_account = forms.IntegerField(min_value=1, max_value=2**63 - 1)
+    note = forms.CharField(max_length=500)
+    evidence = forms.CharField(max_length=255)
+
+
 class CheckForm(DecisionForm):
     reference = forms.CharField(max_length=80)
     posted_on = forms.DateField()
@@ -180,7 +187,7 @@ def compare(request, business, data, action):
 
 def write(request, scope):
     action = request.POST.get("action")
-    kind = {"deposit": DepositForm, "check": CheckForm, "void": DecisionForm}.get(action)
+    kind = {"deposit": DepositForm, "check": CheckForm, "void": DecisionForm, "correct_bank": CorrectionForm}.get(action)
     if not kind or request.GET or request.FILES:
         raise PermissionDenied
     form = kind(request.POST)
@@ -197,6 +204,8 @@ def write(request, scope):
             raise PermissionDenied
         if action == "deposit":
             return create(request, business, form.cleaned_data)
+        if action == "correct_bank":
+            return correct_bank_account(request, business, form.cleaned_data)
         return compare(request, business, form.cleaned_data, action)
 
 
@@ -241,12 +250,19 @@ def index(request):
     page = Paginator(listing.order_by("-pk"), 50 if tab == "available" else 15).get_page(request.GET.get("page"))
     # Suggestions are branch-scoped; standalone POS still supports manual labels.
     bank_accounts = []
-    if tab == "available":
+    if tab in {"available", "matched"}:
         from apps.treasury.models import FundAccount
         bank_accounts = list(FundAccount.objects.filter(
             store__business_entity=business, store__is_active=True,
             is_active=True, kind=FundAccount.Kind.BANK,
-        ).order_by("store_id", "name", "pk").values("store_id", "name"))
+        ).order_by("store_id", "name", "pk").values("pk", "store_id", "name"))
+    can_correct = (business.primary_owner_id == request.user.pk
+                   and not request.user.is_staff and not request.user.is_superuser)
+    if tab == "matched" and can_correct:
+        from apps.treasury.models import FundEntry
+        imported = set(FundEntry.objects.filter(deposit_id__in=[row.pk for row in page]).values_list("deposit_id", flat=True))
+        for row in page:
+            row.correction_accounts = [bank for bank in bank_accounts if bank["store_id"] == row.store_id] if not row.bank_account_id and row.pk not in imported else []
     return render(request, "sales/deposits.html", {
         "title": "Cash deposits", "business": business, "revision": scope.revision, "page": page,
         "counts": {key: qs.count() for key, qs in groups.items()}, "tab": tab, "branch": branch,
