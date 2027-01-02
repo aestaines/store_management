@@ -1,3 +1,4 @@
+{% load l10n %}
 <div class="row g-3">
   <div class="col-lg-6">
     <section class="card card-body h-100">
@@ -20,8 +21,8 @@
       <p class="text-body-secondary">Credit a POS bank deposit that has been matched against the bank statement.</p>
       {% if bank_accounts and deposits %}
       <form method="post" action="{% url 'treasury:import_deposit' %}" class="d-grid gap-3">{% include "treasury/_revision.html" %}<input type="hidden" name="key" value="{{ deposit_key }}">
-        <label>Deposit<select class="form-select" name="origin" required><option value="">Choose matched deposit</option>{% for d in deposits %}<option value="{{ d.pk }}" data-bank-name="{{ d.account }}">#{{ d.pk }} · {{ d.account }} · {{ d.amount }}</option>{% endfor %}</select></label>
-        <label>Matching bank account<select class="form-select" name="account" required><option value="">Choose funding account</option>{% for a in bank_accounts %}<option value="{{ a.pk }}" data-bank-name="{{ a.name }}">{{ a.name }} · {{ a.get_kind_display }}</option>{% endfor %}</select></label>
+        <label>Deposit<select class="form-select" name="origin" required><option value="">Choose matched deposit</option>{% for d in deposits %}<option value="{{ d.pk }}" data-bank-name="{{ d.account }}" data-bank-id="{{ d.bank_account_id|default_if_none:''|unlocalize }}">#{{ d.pk }} · {{ d.account }} · {{ d.amount }}</option>{% endfor %}</select></label>
+        <label>Matching bank account<select class="form-select" name="account" required><option value="">Choose funding account</option>{% for a in bank_accounts %}<option value="{{ a.pk|unlocalize }}" data-bank-name="{{ a.name }}">{{ a.name }} · {{ a.get_kind_display }}</option>{% endfor %}</select></label>
         <small class="text-body-secondary" id="deposit-account-hint" aria-live="polite">Select a deposit to find its matching bank account.</small>
         <button class="btn btn-primary" id="deposit-credit-button">Credit bank funds</button>
       </form>
@@ -44,10 +45,11 @@
   function sync() {
     const selected = deposit.options[deposit.selectedIndex];
     const name = selected && selected.dataset.bankName;
+    const bankId = selected && selected.dataset.bankId;
     const matches = [];
     for (const option of account.options) {
       if (!option.value) continue;
-      const eligible = Boolean(name && normalize(option.dataset.bankName) === normalize(name));
+      const eligible = Boolean(bankId ? option.value === bankId : name && normalize(option.dataset.bankName) === normalize(name));
       option.hidden = !eligible;
       option.disabled = !eligible;
       if (eligible) matches.push(option);
@@ -57,6 +59,7 @@
     button.disabled = !matches.length;
     hint.textContent = !name ? "Select a deposit to find its matching bank account." :
       matches.length ? "Select the matching bank account." :
+      bankId ? "The linked bank account is unavailable. Verify its status before importing." :
       "No active bank account matches the recorded destination: " + name + ". Verify the deposit record before importing.";
   }
   deposit.addEventListener("change", sync);

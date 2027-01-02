@@ -172,7 +172,9 @@ def import_deposit(scope, actor, *, deposit_id, account_id, key):
                                                             store=store, voided_at__isnull=True).first()
     if not deposit or not deposit.checks.filter(credited=deposit.amount).exists():
         raise TreasuryError("A matched bank deposit is required.")
-    if row.name.casefold() != deposit.account.strip().casefold():
+    if deposit.bank_account_id and row.pk != deposit.bank_account_id:
+        raise TreasuryError("Choose the registered destination bank account linked to this deposit.")
+    if not deposit.bank_account_id and row.name.casefold() != deposit.account.strip().casefold():
         raise TreasuryError(
             f"Deposit #{deposit.pk} records bank account '{deposit.account}', but you selected "
             f"'{row.name}'. Verify the destination against the bank statement before importing."
