@@ -1,4 +1,4 @@
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.utils import timezone
 import json
 import time
@@ -230,6 +230,18 @@ def pos(request):
     store, warehouse = pos_location(request.user, getattr(request, "pos_store", None))
     if store is None or warehouse is None:
         return render(request, "sales/pos_unavailable.html", status=200)
+    online = {}
+    if "online_order" in request.GET:
+        if not hasattr(request, "pos_revision") or set(request.GET) != {"online_order"}:
+            raise PermissionDenied
+        from apps.commerce import posting
+        try:
+            online = posting.display(request, request.GET["online_order"])
+            if online["order"].fulfillment_warehouse_id != warehouse.pk:
+                raise ValidationError("Use the original online order sales location.")
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+            return redirect("commerce:queue")
     if request.GET.get("panel") == "holds":
         if not getattr(request, "pos_view_holds", False):
             raise PermissionDenied
@@ -318,7 +330,10 @@ def pos(request):
     if hasattr(request, "operational_access"):
         config["canHold"] = "hold_sale" in request.operational_access
         config["canResume"] = "resume_sale" in request.operational_access
+    if online:
+        config["onlineOrder"] = online["online_config"]
     return render(request, "sales/pos.html", {"store": store, "warehouse": warehouse, "config": config,
+                                              "online_order": online.get("order"), "online_arrangement": online.get("arrangement"),
                                               "held_count": SuspendedSale.objects.filter(store=store, cashier=request.user).count(),
                                               **({"restricted_workspace": True} if hasattr(request, "pos_revision") else {})})
 
@@ -671,18 +686,26 @@ def api_checkout(request):
     try:
         if warehouse is None:
             raise SaleError("No sales location is set up.")
-        customer = pos_customer(request, store, data.get("customer_id"))
-        if "credit_due_on" in data and (not getattr(request, "pos_credit_authorized", False)
-                                        or not isinstance(data["credit_due_on"], str)):
-            raise SaleError("Customer credit is unavailable or the due date is invalid.")
-        request.dining_request = data
-        sale, created = services.checkout(
-            user=request.user, store=store, warehouse=warehouse, lines=staff_cart(request, data, warehouse), payments=data.get("payments") or [],
-            idempotency_key=key, customer=customer, price_type=data.get("price_type", "retail"),
-            discount_type=data.get("discount_type", ""), discount_value=data.get("discount_value") or 0,
-            hold_id=data.get("hold_id"), can_discount=can_discount(request), request=request,
-            terminal=terminal, terminal_session_key=request.session.session_key,
-            terminal_token=request.session.get("pos_terminal_token"), credit_due_on=data.get("credit_due_on"))
+        if "online_order" in data:
+            if not hasattr(request, "pos_revision"):
+                raise PermissionDenied
+            from apps.commerce import posting
+            sale, created = posting.post_order(request, store, warehouse, terminal, data, key)
+        else:
+            customer = pos_customer(request, store, data.get("customer_id"))
+            if "credit_due_on" in data and (not getattr(request, "pos_credit_authorized", False)
+                                            or not isinstance(data["credit_due_on"], str)):
+                raise SaleError("Customer credit is unavailable or the due date is invalid.")
+            request.dining_request = data
+            sale, created = services.checkout(
+                user=request.user, store=store, warehouse=warehouse, lines=staff_cart(request, data, warehouse), payments=data.get("payments") or [],
+                idempotency_key=key, customer=customer, price_type=data.get("price_type", "retail"),
+                discount_type=data.get("discount_type", ""), discount_value=data.get("discount_value") or 0,
+                hold_id=data.get("hold_id"), can_discount=can_discount(request), request=request,
+                terminal=terminal, terminal_session_key=request.session.session_key,
+                terminal_token=request.session.get("pos_terminal_token"), credit_due_on=data.get("credit_due_on"))
+    except ValidationError as exc:
+        return JsonResponse({"error": "; ".join(exc.messages)}, status=400)
     except (SaleError, StockError, InvalidOperation) as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     if created and hasattr(request, "pos_revision"):

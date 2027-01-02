@@ -16,7 +16,7 @@ from apps.customers import portal_policy, portal_uploads
 from apps.core.action_registry import COMMERCE
 from apps.core.runtime_module_security import coordinated_runtime_transaction
 from apps.customers.discovery_views import fields
-from . import forms, policy, services, payments
+from . import forms, policy, services, payments, capacity
 from .models import OrderRequest
 
 
@@ -149,7 +149,7 @@ def order_history(request):
 def order_detail(request, reference):
     policy.buyer(request.user)
     order = get_object_or_404(services.buyer_orders(request.user).prefetch_related("lines"), reference=reference)
-    return render(request, "customer_portal/order_detail.html", {**context(request), "order": order, "timeline": order.notices.order_by("created_at", "pk"), **payments.view_context(order)})
+    return render(request, "customer_portal/order_detail.html", {**context(request), "order": order, "timeline": order.notices.order_by("created_at", "pk"), **payments.view_context(order), **capacity.note_context(order)})
 
 
 @login_required

@@ -500,8 +500,10 @@ As the primary business owner in the storefront branch:
    obligations enabled and ready. The limit/overdue rules are checked at order
    submission and confirmation. Unlinked credit requests count against other
    online credit requests; POS enforces its actual exposure rules independently.
-   The owner posts the matching full-credit sale in POS using its existing
-   workflow, then links the sale number in the order's Payment panel. The link
+   For orders created before commerce 0008, the owner posts the matching
+   full-credit sale in POS using its existing workflow, then links the sale
+   number in the order's Payment panel. New orders use the integrated posting
+   workflow described below. The link
    must match the customer, business branch, product configurations, quantities,
    units and agreed amount and cannot reuse a receivable. Accounts receivable
    and its collections remain authoritative. Price, tax or discount differences
@@ -516,6 +518,47 @@ The order payment panel is a coordination record, **not** a sales invoice or a
 treasury journal. Manual cash/digital collection does not create a sale,
 inventory movement, fund entry or invoice, and credit linkage does not create
 another receivable. The business must reconcile actual cash/digital receipts
-through its existing financial process to avoid double posting. A later
-idempotent order-to-sale conversion, delivery-fee agreement, refund and gateway
-integration are separate development phases.
+through its existing financial process to avoid double posting. The integrated order-to-sale conversion for new orders is described below.
+Delivery-fee agreement, refunds and gateway integration remain separate
+development phases.
+
+## Stock-aware ordering and POS posting (commerce 0008, inventory 0008)
+
+For a newly submitted regular order, the storefront branch's active default
+sales location is used. The public listing and product picker show sellable
+quantities in selling units, not business-wide inventory. Expired, isolated,
+sealed and reserved stock are excluded. Made-to-order products compute servings
+from configured recipes, including required options and selected extras;
+different cart configurations share the same ingredient capacity. Cart entries
+are not reservations. Quantity increases and submission are validated on the
+server, not just by the browser's plus button.
+
+A regular order holds stock for **30 minutes** pending seller confirmation.
+Confirmation rechecks availability, then keeps the reservation until posting
+or cancellation. Expired pending requests can be confirmed only if stock is
+still available. Releasing an unpaid order restores availability; RFQs remain
+non-reserving inquiries for future supply. Confirmed orders block competing POS
+sales even if negative stock is enabled. The original fulfillment location is
+pinned on the order; moving a storefront does not move its reservations.
+
+For these new orders only, after confirmation:
+- Cash at pickup / COD / card: mark ready or dispatched, record actual receipt,
+  then select **Process in POS** as the primary owner.
+- GCash / Maya / bank: verify actual receipt and evidence, then process in POS.
+- Approved customer credit: process in POS after confirmation using the approved
+  terms and current credit-limit check; enable the POS credit action and
+  Accounts Receivable. Credit is posted directly, not manually linked.
+- Select the authorized terminal and open its shift if required. The locked
+  order shows its agreed lines and total; post the order and issue the standard
+  POS receipt. Payments and stock movements are recorded through normal POS
+  checkout; credit generates one receivable. A repeated checkout cannot create
+  another sale. Complete fulfillment from the seller's order detail.
+- A previously posted order is not cancelled through online ordering. Use the
+  reviewed returns/financial reconciliation workflow. No automatic refund,
+  payment gateway, delivery charge or dispatch workload scheduling is included.
+  A tax-exclusive storefront with taxable items must request a quotation
+  rather than accepting a regular order at a misleading tax-exclusive total.
+
+Run `python manage.py migrate` after pulling. Existing orders retain their
+legacy payment/linkage workflow; migrations do not retroactively reserve or
+post historical orders. No page registry changes are necessary.

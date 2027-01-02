@@ -78,7 +78,28 @@
     </div>
   </section>
   <div class="row g-2 d-none pos-workspace-row" id="posWorkspace">
-    <div class="pos-cart-column">
+    {% if online_order %}
+    <div class="col-12">
+      <section class="card card-body gap-3">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <h2 class="h5 mb-0">Online order {{ online_order.number }}</h2>
+          <a class="btn btn-outline-secondary btn-sm" href="{% url 'commerce:detail' online_order.reference %}">Back to order</a>
+        </div>
+        <div class="table-responsive"><table class="table align-middle mb-0">
+          <thead><tr><th>Product</th><th>Quantity</th><th>Agreed price</th></tr></thead>
+          <tbody>{% for line in online_order.lines.all %}<tr><td>{{ line.name }}{% if line.menu_label %}<small class="d-block text-muted">{{ line.menu_label }}</small>{% endif %}</td><td>{{ line.quantity }} {{ line.unit }}</td><td>{{ online_order.currency }}{{ line.reference_price|floatformat:2 }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+        <div class="d-flex justify-content-between"><span>{{ online_arrangement.get_method_display }}</span><strong class="fs-5">{{ online_order.currency }}{{ online_arrangement.amount|floatformat:2 }}</strong></div>
+        {% if online_order.sale_id %}<div class="alert alert-success mb-0">Already posted as {{ online_order.sale.number }}.</div>{% else %}
+          {% if online_arrangement.method == 'card_pickup' %}<label for="onlineCardMethod" class="form-label">Actual card payment</label><select class="form-select" id="onlineCardMethod"><option value="debit_card">Debit card</option><option value="credit_card">Credit card</option></select>{% endif %}
+          <label class="form-check"><input type="checkbox" class="form-check-input" id="onlinePostAck"><span class="form-check-label">I confirm the order, payment or approved credit terms, and selected terminal are correct.</span></label>
+          <button type="button" class="btn btn-primary" id="onlinePost">Post order to sales</button>
+          <div role="status" id="onlinePostStatus"></div>
+        {% endif %}
+      </section>
+    </div>
+    {% endif %}
+    <div class="pos-cart-column{% if online_order %} d-none{% endif %}"{% if online_order %} inert{% endif %}>
       <div class="card pos-search-card">
         <div class="card-body p-2">
           <div class="pos-search-toolbar">
@@ -153,7 +174,7 @@
       </div>
     </div>
 
-    <div class="pos-checkout-column">
+    <div class="pos-checkout-column{% if online_order %} d-none{% endif %}"{% if online_order %} inert{% endif %}>
       <div class="card pos-checkout-card" id="posCheckoutPanel">
         <div class="card-header py-2 px-3 d-flex justify-content-between align-items-center">
           <strong><i class="fa-solid fa-receipt me-2 text-primary"></i>Checkout</strong>
@@ -432,5 +453,5 @@
 {% block extra_js %}
 <script src="{% static 'js/receipt-printer.js' %}?v=2"></script>
 <script src="{% static 'js/print-agent.js' %}?v=2"></script>
-<script src="{% static 'js/pos.js' %}?v=67"></script>
+<script src="{% static 'js/pos.js' %}?v=68"></script>
 {% endblock %}

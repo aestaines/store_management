@@ -21,6 +21,7 @@
     <div class="cart-item-info">
       {% if row.item %}
         <h2>{{ row.item.name }}</h2><p class="cart-item-unit">{% if row.item.size %}Size: {{ row.item.size }} · {% endif %}{% if row.item.color %}Color: {{ row.item.color }} · {% endif %}Per {{ row.item.unit }}</p>
+        {% if not row.requires_quote %}<p class="cart-item-unit {% if row.stock_short %}text-danger{% else %}text-success{% endif %}">{{ row.available_quantity|floatformat:"-3g" }} {{ row.item.unit }} available for this line{% if row.stock_short %} · reduce quantity{% endif %}</p>{% endif %}
         {% if row.item.menu_label %}<p class="cart-item-unit">{{ row.item.menu_label }}</p>{% endif %}
         {% for price in row.prices %}
         <div class="cart-item-price" data-cart-kind="{{ price.kind }}" {% if price.kind != initial_kind %}hidden{% endif %}>
@@ -55,7 +56,7 @@
         <button type="submit" class="cart-quantity-update btn btn-outline-secondary btn-sm" name="operation" value="set" data-cart-focus="set-{{ row.line.pk }}">Update</button>
         <div class="cart-stepper">
           <button class="cart-stepper-btn" name="operation" value="decrement" type="submit" formnovalidate title="Decrease by one unit" aria-label="Decrease {{ row.item.name }} quantity by one" data-cart-focus="minus-{{ row.line.pk }}" {% if not row.can_decrease %}disabled{% endif %}><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
-          <input class="form-control" id="quantity-{{ row.line.pk }}" aria-label="Quantity of {{ row.item.name }}" type="number" name="quantity" min="{{ row.item.step }}" max="1000000" step="{{ row.item.step }}" value="{{ row.line.quantity|floatformat:'-3u' }}" required>
+          <input class="form-control" id="quantity-{{ row.line.pk }}" aria-label="Quantity of {{ row.item.name }}" type="number" name="quantity" min="{{ row.item.step }}" max="{% if row.requires_quote %}1000000{% elif row.stock_short %}{{ row.line.quantity|floatformat:"-3u" }}{% else %}{{ row.available_quantity|floatformat:"-3u" }}{% endif %}" step="{{ row.item.step }}" value="{{ row.line.quantity|floatformat:'-3u' }}" required>
           <button class="cart-stepper-btn" name="operation" value="increment" type="submit" formnovalidate title="Increase by one unit" aria-label="Increase {{ row.item.name }} quantity by one" data-cart-focus="plus-{{ row.line.pk }}" {% if not row.can_increase %}disabled{% endif %}><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
         </div>
       </div>

@@ -18,7 +18,7 @@ from apps.core.action_registry import COMMERCE
 from apps.core.runtime_module_security import coordinated_runtime_transaction
 from apps.core.notices import notify_business
 from apps.customers import discovery_policy
-from . import forms, policy, payments
+from . import forms, policy, payments, capacity
 from .models import Cart, CartLine, OrderRequest, OrderLine, OrderNotice
 
 MAX_LINES = 100
@@ -132,7 +132,7 @@ def menu_price(item, extra):
     return item
 
 
-def cart_items(actor, storefront, cart):
+def cart_items(actor, storefront, cart, *, include_capacity=True):
     """Reproject current listings and validate stored quantity/unit; no stale price disclosure."""
     lines = list(cart.lines.order_by("pk"))
     listings = {row.pk: row for row in discovery_policy.listings(storefront).filter(
@@ -156,14 +156,14 @@ def cart_items(actor, storefront, cart):
                 else:
                     item = projected
                     item["menu_label"] = label
-                    item["step"] = "0.001" if unit.allow_decimal else "1"
+                    item["step"] = capacity.quantity_string(capacity.step(listing.variant))
         result.append({
             "line": line, "item": item, "listing": listing,
             "prices": price_options(item, line.quantity) if item else [],
             "can_decrease": line.quantity > 1,
             "can_increase": line.quantity + 1 <= MAX_QUANTITY,
         })
-    return result
+    return capacity.cart_capacity(result, capacity.location(storefront.branch)) if include_capacity else result
 
 
 def view_cart(actor, storefront):
@@ -179,13 +179,14 @@ def summarize_cart(lines):
     for kind in (OrderRequest.Kind.RFQ, OrderRequest.Kind.ORDER):
         prices = [price for row in selected for price in row["prices"] if price["kind"] == kind]
         invalid = sum(price["invalid"] for price in prices)
+        shortage = sum(bool(row.get("stock_short")) for row in selected) if kind == OrderRequest.Kind.ORDER else 0
         pending = sum(price["price"] is None and not price["invalid"] for price in prices)
         known = [price["subtotal"] for price in prices if price["subtotal"] is not None]
         summaries.append({
             "kind": kind, "known_total": sum(known, Decimal("0.00")),
             "known_count": len(known), "pending_count": pending, "invalid_count": invalid,
-            "unavailable_count": unavailable,
-            "blocked": not selected or bool(unavailable or invalid or (kind == OrderRequest.Kind.ORDER and pending)),
+            "unavailable_count": unavailable, "shortage_count": shortage,
+            "blocked": not selected or bool(unavailable or invalid or shortage or (kind == OrderRequest.Kind.ORDER and pending)),
         })
     return {
         "selected_count": len(selected), "total_count": len(lines), "available_count": len(available),
@@ -279,17 +280,22 @@ def change_cart(actor, storefront_id, *, listing_id, operation, raw_quantity, re
                 raise ValidationError("Product choices changed. Remove this item and add it again.")
         # Reject overflows/invalid prices now as well as at request submission.
         _, _, extra, _ = checked_menu_selection(product, selection)
-        menu_price(discovery_policy.project(listing, discovery_policy.approved_trade(actor, storefront)), extra)
+        projected = menu_price(discovery_policy.project(listing, discovery_policy.approved_trade(actor, storefront)), extra)
         if operation in {"increment", "decrement"}:
             delta = Decimal("1") if operation == "increment" else Decimal("-1")
             qty = valid_quantity(current.quantity + delta, unit)
         else:
             qty = quantity(raw_quantity, unit)
+        if current and operation == "add":
+            qty = valid_quantity(current.quantity + qty, unit)
+        if (projected["retail"] is not None or projected["trade"] is not None) and (not current or qty > current.quantity):
+            maximum = capacity.add_capacity(actor, storefront, listing.variant, selection, listing.pk,
+                                            exclude_line=current.pk if current else None)
+            if qty > maximum or qty % capacity.step(listing.variant):
+                raise ValidationError(f"Only {capacity.quantity_string(maximum)} {unit.abbreviation} available for this configuration. Reduce your quantity.")
         if current:
             if current.selling_unit_id != unit.pk:
                 raise ValidationError("The selling unit changed. Remove this item and add it again.")
-            if operation == "add":
-                qty = valid_quantity(current.quantity + qty, unit)
             current.quantity = qty
             current.save(update_fields=["quantity"])
         elif operation != "add":
@@ -351,6 +357,14 @@ def submit(actor, storefront_id, data, request=None):
             price_agreed_at=timezone.now() if values["kind"] == OrderRequest.Kind.ORDER else None,
             contact=values["contact"], address=values["address"], note=values["note"],
         )
+        if order.kind == OrderRequest.Kind.ORDER:
+            # No new charge may be introduced at POS after the buyer agrees to price.
+            if not order.branch.prices_include_tax and order.branch.vat_rate > 0 and any(
+                    item["variant"].product.tax_type == "vat" for item in snapshots):
+                raise ValidationError("This storefront uses tax-exclusive prices. Ask the seller for a quotation including tax.")
+            if payments.payable_amount(snapshots) <= 0:
+                raise ValidationError("A regular order must have a positive product total. Request a quotation.")
+            capacity.reserve(order, snapshots)
         payments.create_arrangement(order, settings_row, connection, values["payment_method"], snapshots)
         OrderLine.objects.bulk_create([OrderLine(order=order, **item) for item in snapshots])
         cart.lines.filter(pk__in=[row["line"].pk for row in selected]).delete()
@@ -411,7 +425,15 @@ def review(actor, scope, reference, *, operation, expected, note, request=None):
             (order.method == OrderRequest.Method.DELIVERY and not order.requested_date)
             or (order.requested_date and order.requested_date < timezone.localdate())):
         raise ValidationError("The requested fulfillment date is missing or in the past. Ask the buyer to submit a new order.")
+    if operation in {"confirm", "ready", "dispatch"} and not order.sale_id:
+        capacity.confirm_capacity(order)
+    if operation == "complete" and order.fulfillment_warehouse_id and not order.sale_id:
+        raise ValidationError("Post this order as a sale through POS before marking it completed.")
     payments.guard_transition(order, operation)
+    if operation in {"cancel", "reject"}:
+        if order.sale_id:
+            raise ValidationError("A posted sale cannot be cancelled here.")
+        capacity.release(order)
     status = {
         "review": OrderRequest.Status.REVIEW, "confirm": OrderRequest.Status.CONFIRMED,
         "ready": OrderRequest.Status.READY, "dispatch": OrderRequest.Status.DISPATCHED,
@@ -441,6 +463,7 @@ def cancel(actor, reference, expected, request=None):
         if order.status != expected or order.status not in (OrderRequest.Status.SUBMITTED, OrderRequest.Status.REVIEW):
             raise ValidationError("This request can no longer be cancelled. Reopen it.")
         payments.guard_transition(order, "cancel")
+        capacity.release(order)
         old = order.status
         order.status = OrderRequest.Status.CANCELLED
         order.save(update_fields=["status", "updated_at"])

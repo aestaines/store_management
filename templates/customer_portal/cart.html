@@ -19,7 +19,7 @@
         <h2>Order summary</h2>
         <label class="cart-field-label" for="{{ form.kind.id_for_label }}">Order type</label>{{ form.kind }}
         <div id="cart-summary" class="cart-summary" aria-live="polite">{% include "customer_portal/_cart_summary.html" %}</div>
-        <p class="cart-checkout-note">Only selected products are submitted. Orders use the displayed published retail or eligible wholesale price; seller confirmation is required. Payment is arranged after confirmation. Delivery fees, if any, are not included.</p>
+        <p class="cart-checkout-note">Only selected products are submitted. Orders use the displayed published retail or eligible wholesale price; seller confirmation is required. Regular orders temporarily reserve available stock for 30 minutes pending seller confirmation. Payment is arranged after confirmation. Delivery fees, if any, are not included.</p>
         <noscript><p class="cart-checkout-note">The seller must publish a price for every selected product to submit a regular order.</p></noscript>
       </div>
       <div class="cart-request-details">

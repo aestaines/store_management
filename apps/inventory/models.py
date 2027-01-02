@@ -94,7 +94,7 @@ class StockMovement(models.Model):
 
 
 class StockReservation(models.Model):
-    """Permanent sale holds and expiring unpaid kiosk ingredient holds."""
+    """Sale, kiosk and storefront holds in shared base-unit inventory."""
 
     KIOSK_MINUTES = 15
 
@@ -106,7 +106,8 @@ class StockReservation(models.Model):
 
     @classmethod
     def active(cls):
-        return cls.objects.exclude(cls.expired_kiosks())
+        from django.utils import timezone
+        return cls.objects.exclude(cls.expired_kiosks()).exclude(expires_at__lte=timezone.now())
 
     warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.CASCADE, related_name="reservations")
     variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.CASCADE, related_name="reservations")
@@ -114,6 +115,7 @@ class StockReservation(models.Model):
     reference_type = models.CharField(max_length=30)
     reference_id = models.CharField(max_length=40)
     created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         indexes = [models.Index(fields=["variant", "warehouse"]), models.Index(fields=["reference_type", "reference_id"])]

@@ -70,6 +70,53 @@
     const hasSize = sizeValues.some(Boolean), hasColor = colorValues.some(Boolean);
     let size = variants[0].dataset.size, color = variants[0].dataset.color;
     let pending = false, uncertain = false;
+    const availability = root.querySelector('[data-picker-availability]');
+    let limit = null, availabilitySequence = 0, availabilityPending = false;
+    async function checkAvailability() {
+      if (!quantity || !availability) return;
+      const seq = ++availabilitySequence;
+      const data = select.selectedOptions[0].dataset;
+      const quote = !data.price;
+      if (!menuState().complete) {
+        limit = 0; availabilityPending = false;
+        availability.textContent = 'Choose options to check serving capacity.';
+        refreshQuantity(); return;
+      }
+      const initial = data.available === '0' ? 0 : scaled(data.available || '');
+      limit = quote ? MAX : initial;
+      if (!window.fetch) {
+        availability.textContent = quote ? 'Price on request · seller confirms capacity' : limit === null ? 'Capacity checked when added' : (limit / 1000).toLocaleString('en-PH') + ' ' + data.unit + ' available';
+        if (limit === null) limit = MAX;
+        refreshQuantity(); return;
+      }
+      availabilityPending = true;
+      availability.textContent = 'Checking available quantity…';
+      refreshQuantity();
+      try {
+        const url = new URL(root.dataset.availabilityUrl, location.href);
+        url.searchParams.set('listing', select.value);
+        if (menuPanel) {
+          url.searchParams.set('menu_revision', form.elements.menu_revision.value);
+          menuChoices.filter(input => input.checked).forEach(input => url.searchParams.append('menu_choice', input.value));
+        }
+        const response = await fetch(url, {credentials:'same-origin', cache:'no-store'});
+        const result = await response.json();
+        if (seq !== availabilitySequence) return;
+        const available = result.available === '0' ? 0 : scaled(result.available || '');
+        if (!response.ok || available === null) throw Error('Unable to check availability.');
+        limit = result.quote ? MAX : available;
+        availability.textContent = available === 0 ? (result.quote ? 'Out of stock · quotation for future supply available' : 'Out of stock')
+          : (available / 1000).toLocaleString('en-PH') + ' ' + data.unit + ' available to add';
+        if (!result.quote && limit > 0 && (scaled(quantity.value) || 0) > limit) quantity.value = String(limit / 1000);
+      } catch (err) {
+        if (seq !== availabilitySequence) return;
+        limit = null;
+        availability.textContent = 'Availability unavailable. Change your options or reopen the product.';
+      } finally {
+        if (seq === availabilitySequence) { availabilityPending = false; refreshQuantity(); }
+      }
+    }
+
     const chipGroup = (group, values, key) => {
       group.hidden = !values.some(Boolean);
       if (group.hidden) return;
@@ -122,11 +169,13 @@
       if (!quantity) return;
       const value = scaled(quantity.value);
       const step = data.step === '1' ? 1000 : 1;
-      const valid = value !== null && value >= step && value % step === 0;
+      const capacity = limit === null ? 0 : limit;
+      quantity.max = String(capacity / 1000);
+      const valid = value !== null && value >= step && value % step === 0 && value <= capacity;
       total.textContent = !valid || !config.complete ? '—' : price === null ? 'To be quoted' : money(currency, subtotal(price, value));
       minus.disabled = pending || !valid || value - 1000 < step;
-      plus.disabled = pending || !valid || value + 1000 > MAX;
-      button.disabled = pending || uncertain || !valid || !config.complete;
+      plus.disabled = pending || availabilityPending || !valid || value + 1000 > capacity;
+      button.disabled = pending || uncertain || availabilityPending || !valid || !config.complete;
     }
     function refresh() {
       const selected = select.selectedOptions[0];
@@ -144,7 +193,7 @@
         if (unit) unit.textContent = '(' + data.unit + ')';
       }
       syncChips();
-      refreshQuantity();
+      checkAvailability();
     }
     function filter() {
       const matching = variants.filter(matches);
@@ -176,7 +225,7 @@
     });
     menuChoices.forEach(input => input.addEventListener('change', () => {
       if (feedback && !uncertain) feedback.textContent = '';
-      refreshQuantity();
+      checkAvailability();
     }));
     photo.addEventListener('error', () => { photo.hidden = true; photo.parentElement.classList.remove('has-photo'); });
     if (quantity) {
@@ -186,7 +235,7 @@
         if (value === null) return;
         const next = value + n * 1000;
         const min = select.selectedOptions[0].dataset.step === '1' ? 1000 : 1;
-        if (next < min || next > MAX) return;
+        if (next < min || limit === null || next > limit) return;
         quantity.value = String(next / 1000);
         refreshQuantity();
       };
@@ -225,7 +274,7 @@
           delete root.dataset.pending;
           select.disabled = quantity.disabled = false;
           menuChoices.forEach(input => input.disabled = false);
-          syncChips(); refreshQuantity();
+          syncChips(); checkAvailability();
         }
       });
     }

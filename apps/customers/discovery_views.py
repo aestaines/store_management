@@ -192,15 +192,21 @@ def catalog(request, pk):
     else:
         page = pager.get_page(raw_page)
     trade = policy.approved_trade(request.user, row)
-    from apps.commerce import policy as commerce_policy, services as commerce_services
+    from apps.commerce import policy as commerce_policy, services as commerce_services, capacity
     ordering, connection = commerce_policy.ordering(request.user, row)
     can_order = bool(ordering)
     # Render one card per product, aggregating only eligible published siblings.
     parents = list(page)
     grouped = {parent["variant__product_id"]: [] for parent in parents}
-    for listing in published.filter(variant__product_id__in=grouped).order_by(
-            "variant__product_id", "-variant__is_default", "variant__name", "pk"):
-        grouped[listing.variant.product_id].append(policy.project(listing, trade))
+    listings = list(published.filter(variant__product_id__in=grouped).order_by(
+            "variant__product_id", "-variant__is_default", "variant__name", "pk"))
+    stock_data = capacity.specifications([listing.variant for listing in listings], capacity.location(row.branch)) if can_order else None
+    prepared_products = {listing.variant.product_id for listing in listings if listing.variant.product.made_to_order}
+    for listing in listings:
+        option = policy.project(listing, trade)
+        option["available"] = (capacity.maximum(listing.variant, None, stock_data)
+                               if can_order and not option["has_menu_options"] else None)
+        grouped[listing.variant.product_id].append(option)
     products = []
     for parent in parents:
         product_id = parent["variant__product_id"]
@@ -217,6 +223,9 @@ def catalog(request, pk):
             "unit": options[0]["unit"], "image_url": cover, "has_video": options[0]["has_video"],
             "option_count": len(options), "has_menu_options": options[0]["has_menu_options"],
             "single_option": options[0] if len(options) == 1 else None,
+            "available": (sum(item["available"] for item in options) if can_order
+                          and all(item["available"] is not None for item in options)
+                          and not (len(options) > 1 and product_id in prepared_products) else None),
             "retail": min(retail) if retail else None, "trade": min(wholesale) if wholesale else None,
             "retail_varies": len(set(retail)) > 1 or options[0]["has_menu_options"],
             "trade_varies": len(set(wholesale)) > 1 or options[0]["has_menu_options"],
@@ -275,14 +284,34 @@ def catalog_product(request, pk, product_id):
         from apps.catalog.marketing_video import serve
         return serve(request, product.marketing_video_key)
     trade = policy.approved_trade(request.user, row)
-    from apps.commerce import policy as commerce_policy, services as commerce_services
+    from apps.commerce import policy as commerce_policy, services as commerce_services, capacity
     ordering, connection = commerce_policy.ordering(request.user, row)
     can_order = bool(ordering)
+    if request.GET.get("availability") == "1":
+        if not can_order:
+            raise PermissionDenied
+        permitted = {"availability", "listing", "menu_revision", "menu_choice"}
+        if set(request.GET) - permitted or any(len(values) != 1 for key, values in request.GET.lists() if key != "menu_choice"):
+            raise PermissionDenied
+        listing = next((item for item in listings if str(item.pk) == request.GET.get("listing")), None)
+        if not listing:
+            raise Http404
+        try:
+            selection, _ = commerce_services.read_menu_selection(product, request.GET.get("menu_revision"), request.GET.getlist("menu_choice"))
+            available = capacity.add_capacity(request.user, row, listing.variant, selection, listing.pk)
+        except ValidationError as exc:
+            return JsonResponse({"error": "Choose valid product options."}, status=400)
+        option = policy.project(listing, trade)
+        quote = option["retail"] is None and option["trade"] is None
+        return JsonResponse({"available": capacity.quantity_string(available), "quote": quote})
     options = []
+    stock_data = capacity.specifications([listing.variant for listing in listings], capacity.location(row.branch)) if can_order else None
     for listing in listings:
         option = policy.project(listing, trade)
         price, kind = commerce_services.reference_price(option, "order")
-        option.update(applied_price=price, price_label=kind.label, quantity_step="0.001" if product.unit_for_sale.allow_decimal else "1")
+        available = capacity.maximum(listing.variant, {}, stock_data) if can_order and not option["has_menu_options"] else None
+        option.update(applied_price=price, price_label=kind.label, quantity_step=capacity.quantity_string(capacity.step(listing.variant)),
+                      available=capacity.quantity_string(available) if available is not None else "")
         options.append(option)
     menu_groups = []
     menu_version = ""
@@ -298,6 +327,7 @@ def catalog_product(request, pk, product_id):
                        for g, group in enumerate(product.menu_groups)]
     context = {
         "menu_groups": menu_groups, "menu_revision": menu_version,
+        "availability_url": reverse("customer_portal:catalog_product", args=[row.pk, product.pk]) + "?availability=1",
         "storefront": row, "product_name": product.name, "product_category": product.category.name,
         "variants": options, "initial_option": options[0], "currency": row.branch.currency_symbol,
         "video_url": reverse("customer_portal:catalog_product", args=[row.pk, product.pk]) + "?video=1"

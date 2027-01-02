@@ -110,8 +110,10 @@ def merge_lines(lines):
     return merged
 
 
-def prepare_lines(store, lines, price_type, discount_type, discount_value, customer=None, *, standing=False):
+def prepare_lines(store, lines, price_type, discount_type, discount_value, customer=None, *, standing=False, agreed_prices=None):
     """Calculate line pricing, compare eligible discounts, and calculate totals."""
+    if agreed_prices is not None and (discount_type or Decimal(str(discount_value or 0)) != 0):
+        raise SaleError("An agreed online order cannot be discounted again.")
     if not lines:
         raise SaleError("The cart is empty.")
 
@@ -122,7 +124,7 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
 
     prepared = []
 
-    for line in merged.values():
+    for identity, line in merged.items():
         variant = line["variant"]
         product = variant.product
 
@@ -162,7 +164,9 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
         except ConversionError as exc:
             raise SaleError(str(exc))
 
-        price = unit_price(variant, price_type) + line["extra"]
+        price = unit_price(variant, price_type) + line["extra"] if agreed_prices is None else agreed_prices.get(identity)
+        if price is None or price < 0:
+            raise SaleError("The order price agreement is unavailable.")
 
         prepared.append({
             "package": line["package"],
@@ -175,7 +179,7 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
             "factor": factor,
             "base_qty": q3(qty * factor),
             "price": price,
-            "gross": money(price * qty),
+            "gross": money(price * qty) if agreed_prices is None else (price * qty).quantize(CENT),
         })
 
     subtotal = sum(
@@ -211,7 +215,7 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
     # Only reduce this amount when BNPC actually wins a line.
     bnpc_remaining = Decimal("0.00")
 
-    if customer is not None and price_type == Sale.PriceType.RETAIL:
+    if agreed_prices is None and customer is not None and price_type == Sale.PriceType.RETAIL:
         usage = get_bnpc_usage(customer)
         if usage:
             bnpc_remaining = usage["remaining_discount"]
@@ -227,7 +231,7 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
         # Promotion candidate: retail sales only.
         promotion_result = None
 
-        if price_type == Sale.PriceType.RETAIL:
+        if agreed_prices is None and price_type == Sale.PriceType.RETAIL:
             promotion_result = get_best_promotion(
                 variant=variant,
                 store=store,
@@ -306,7 +310,7 @@ def prepare_lines(store, lines, price_type, discount_type, discount_value, custo
             
             
 
-        if standing and customer and price_type == Sale.PriceType.RETAIL:
+        if agreed_prices is None and standing and customer and price_type == Sale.PriceType.RETAIL:
             if not 0 <= customer.discount_percent <= 100:
                 raise SaleError("Invalid customer discount.")
             customer_candidate = money(gross * customer.discount_percent / 100)
@@ -557,7 +561,7 @@ def _existing_sale(key, user, store, credit_due_on=None, customer=None):
 
 def checkout(*, user, store, warehouse, lines, payments, idempotency_key, customer=None, price_type="retail",
              discount_type="", discount_value=0, hold_id=None, can_discount=True, request=None,
-             terminal=None, terminal_session_key=None, terminal_token=None, credit_due_on=None):
+             terminal=None, terminal_session_key=None, terminal_token=None, credit_due_on=None, agreed_prices=None):
     """Create a sale. Returns (sale, created). Sending the same key twice never charges twice."""
     if credit_due_on is not None:
         if not settings.ERP_POS_CREDIT_ENABLED or not getattr(request, "pos_credit_authorized", False):
@@ -589,6 +593,7 @@ def checkout(*, user, store, warehouse, lines, payments, idempotency_key, custom
                 discount_type=discount_type, discount_value=discount_value, hold_id=hold_id,
                 can_discount=can_discount, request=request, terminal=terminal,
                 terminal_session_key=terminal_session_key, terminal_token=terminal_token, credit_due_on=credit_due_on,
+                agreed_prices=agreed_prices,
             )
             if issuer and created:
                 invoice_allocation.allocate(issuer, sale)
@@ -623,7 +628,7 @@ def _lock_fulfillment(lines):
 
 def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, customer, price_type, discount_type,
                  discount_value, hold_id, can_discount, request, terminal=None,
-                 terminal_session_key=None, terminal_token=None, credit_due_on=None):
+                 terminal_session_key=None, terminal_token=None, credit_due_on=None, agreed_prices=None):
     if terminal is not None:
         # Revalidate and lock the terminal lease inside the checkout transaction.
         # This closes the gap between the API-level lease check and sale creation.
@@ -677,7 +682,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         price_type,
         discount_type,
         discount_value,
-        customer=customer, standing=hasattr(request, "pos_options"),
+        customer=customer, standing=hasattr(request, "pos_options"), agreed_prices=agreed_prices,
     )
 
     # Lock the suspended sale, if this checkout is completing a hold.

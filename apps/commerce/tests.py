@@ -10,7 +10,7 @@ from apps.core.action_registry import COMMERCE
 from apps.core.test_sidebar import FULL_WORKSPACE, full_workspace
 from apps.customers.models import (Customer, CustomerCatalogListing, CustomerCreditPolicy,
                                   CustomerPortalProfile, CustomerRelationship, CustomerStorefront)
-from apps.inventory.models import StockMovement
+from apps.inventory.models import StockMovement, StockLevel, StockReservation
 from apps.sales.models import Sale
 from apps.stores.business_workspace_session import KEY
 from .models import Cart, CartLine, OrderNotice, OrderRequest, StorefrontOrdering
@@ -45,6 +45,7 @@ class CommerceTests(TestCase):
                 cost_price=Decimal("5"), selling_price=Decimal("50"), wholesale_price=Decimal("40"))
             row = CustomerCatalogListing.objects.create(storefront=cls.shop, variant=variant, published=True,
                 price_mode=mode)
+            StockLevel.objects.create(warehouse=cls.branch.warehouses.get(is_default=True), variant=variant, quantity=1000)
             if mode == "both":
                 cls.listing = row
             else:
@@ -58,6 +59,28 @@ class CommerceTests(TestCase):
         self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
         self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
         return self.client.session[KEY]["revision"]
+
+    def post_reserved_order(self, order, rev, **extra):
+        from apps.stores.models import POSTerminal
+        terminal = POSTerminal.objects.get(store=self.branch)
+        page = self.client.get(reverse("sales:pos"), {"online_order": str(order.reference)})
+        self.assertContains(page, "Post order to sales")
+        headers = {"HTTP_X_POS_WORKSPACE": rev}
+        lease = self.client.post(reverse("sales:api_terminal_acquire"), {"terminal_id": terminal.pk},
+                                 content_type="application/json", **headers)
+        self.assertEqual(lease.status_code, 200, lease.content)
+        headers.update(HTTP_X_POS_TERMINAL=str(terminal.pk), HTTP_X_POS_LEASE=lease.json()["token"])
+        body = {"online_order": str(order.reference), "key": str(order.reference), **extra}
+        endpoint = reverse("sales:api_checkout")
+        result = self.client.post(endpoint, body, content_type="application/json", **headers)
+        self.assertEqual(result.status_code, 200, result.content)
+        again = self.client.post(endpoint, body, content_type="application/json", **headers)
+        self.assertEqual(again.status_code, 200, again.content)
+        self.assertTrue(again.json()["duplicate"])
+        order.refresh_from_db()
+        self.assertIsNotNone(order.sale_id)
+        self.assertFalse(StockReservation.objects.filter(reference_type="online_order", reference_id=str(order.pk)).exists())
+        return order.sale
 
     def url(self, name, *args):
         return reverse("customer_portal:" + name, args=args)
@@ -508,7 +531,7 @@ class CommerceTests(TestCase):
         self.assertEqual(order.lines.get().price_kind, "trade")
         self.assertIsNotNone(order.price_agreed_at)
 
-    def test_delivery_order_status_notifications_and_no_stock_or_sale_effect(self):
+    def test_delivery_order_status_notifications_and_single_posting(self):
         from datetime import timedelta
         self.settings.delivery = True
         self.settings.save(update_fields=["delivery"])
@@ -536,7 +559,7 @@ class CommerceTests(TestCase):
             ("dispatch", "confirmed", "dispatched"),
             ("complete", "dispatched", "dispatched"),
             ("payment_collect", "dispatched", "dispatched"),
-            ("complete", "dispatched", "completed"),
+            ("complete", "dispatched", "dispatched"),
         ]:
             data = {"operation": operation, "expected": expected, "workspace_revision": rev, "note": "Status update"}
             if operation == "payment_collect":
@@ -544,14 +567,18 @@ class CommerceTests(TestCase):
             self.client.post(seller_url, data)
             order.refresh_from_db()
             self.assertEqual(order.status, target)
+        self.post_reserved_order(order, rev)
+        self.client.post(seller_url, {"operation": "complete", "expected": "dispatched", "workspace_revision": rev})
+        order.refresh_from_db()
+        self.assertEqual(order.status, "completed")
         self.assertEqual(list(order.notices.order_by("pk").values_list("status", flat=True)),
-                         ["submitted", "review", "confirmed", "dispatched", "payment_collected", "completed"])
-        self.assertEqual((Sale.objects.count(), StockMovement.objects.count()), (sale_count, movement_count))
+                         ["submitted", "review", "confirmed", "dispatched", "payment_collected", "sale_posted", "completed"])
+        self.assertEqual((Sale.objects.count(), StockMovement.objects.count()), (sale_count + 1, movement_count + 1))
         self.buyer_login()
         page = self.client.get(self.url("notifications"))
         self.assertContains(page, "Completed")
         self.assertContains(page, order.number)
-        self.assertEqual(page.context["buyer_unread_orders"](), 6)
+        self.assertEqual(page.context["buyer_unread_orders"](), 7)
         event = order.notices.get(status="completed")
         self.assertRedirects(self.client.post(self.url("open_notification", event.pk)),
                              self.url("order_detail", order.reference))
@@ -563,7 +590,7 @@ class CommerceTests(TestCase):
         self.assertNotContains(self.client.get(self.url("notifications")), order.number)
         self.assertEqual(self.client.post(self.url("open_notification", event.pk)).status_code, 404)
         self.client.post(self.url("read_notifications"))
-        self.assertEqual(order.notices.filter(read_at=None).count(), 5)
+        self.assertEqual(order.notices.filter(read_at=None).count(), 6)
         self.buyer_login()
         self.client.post(self.url("read_notifications"))
         self.assertFalse(order.notices.filter(read_at=None).exists())
@@ -595,6 +622,7 @@ class CommerceTests(TestCase):
         variant = ProductVariant.objects.create(product=product, name="36 White", size="36", color="White",
             sku="WHITE36", selling_price=Decimal("75"), wholesale_price=Decimal("65"))
         listing = CustomerCatalogListing.objects.create(storefront=self.shop, variant=variant, published=True, price_mode="both")
+        StockLevel.objects.create(warehouse=self.branch.warehouses.get(is_default=True), variant=variant, quantity=1000)
         self.buyer_login()
         detail = self.client.get(self.url("catalog_product", self.shop.pk, product.pk))
         self.assertContains(detail, 'data-size="36"')
@@ -641,6 +669,11 @@ class CommerceTests(TestCase):
         self.listing.variant.size = "Small"
         self.listing.variant.selling_price = Decimal("150")
         self.listing.variant.save()
+        from apps.catalog.models import RecipeIngredient
+        ingredient = Product.objects.create(business_entity=self.business, name="Coffee beans", category=product.category, base_unit=product.base_unit)
+        supply = ProductVariant.objects.create(product=ingredient, sku="COFFEE-BEANS", is_default=True, cost_price=5, selling_price=10)
+        RecipeIngredient.objects.create(product=product, variant=supply, quantity=1)
+        StockLevel.objects.create(warehouse=self.branch.warehouses.get(is_default=True), variant=supply, quantity=100)
         from apps.catalog.menu import revision
         return product, revision(product.menu_groups)
 
@@ -934,6 +967,11 @@ class CommerceTests(TestCase):
             action("ready")
             action("complete", "ready")
             order.refresh_from_db()
+            self.assertEqual(order.status, "ready")
+            with override_settings(PRIVATE_PAYMENT_PROOF_ROOT=root):
+                self.post_reserved_order(order, rev)
+            action("complete", "ready")
+            order.refresh_from_db()
             self.assertEqual(order.status, "completed")
             self.assertEqual(order.notices.filter(status="payment_review").count(), 2)
             self.assertEqual(order.notices.filter(status="payment_verified").count(), 1)
@@ -951,13 +989,10 @@ class CommerceTests(TestCase):
     def settings_override_uploads(self, root):
         return override_settings(PRIVATE_CUSTOMER_UPLOAD_ROOT=root)
 
-    @override_settings(ERP_OBLIGATIONS_ENABLED=True, ERP_CUSTOMER_CREDIT_POLICY_ENABLED=True)
-    def test_credit_checkout_and_existing_receivable_link(self):
-        from datetime import timedelta
+    @override_settings(ERP_OBLIGATIONS_ENABLED=True, ERP_CUSTOMER_CREDIT_POLICY_ENABLED=True, ERP_POS_CREDIT_ENABLED=True)
+    def test_credit_checkout_posts_single_receivable(self):
         from .models import PaymentArrangement
         from apps.obligations.models import Receivable
-        from apps.sales.models import SaleItem
-        from apps.stores.models import Warehouse
         self.settings.payment_channels = {"cash_pickup": "", "customer_credit": ""}
         self.settings.save(update_fields=["payment_channels"])
         CustomerCreditPolicy.objects.create(customer=self.customer, credit_enabled=True, credit_limit=150,
@@ -979,27 +1014,83 @@ class CommerceTests(TestCase):
         self.client.post(seller, {"workspace_revision": rev, "operation": "ready", "expected": "confirmed"})
         order.refresh_from_db()
         self.assertEqual(order.status, "confirmed")
-        sale = Sale.objects.create(store=self.branch, customer=self.customer, cashier=self.owner,
-            warehouse=Warehouse.objects.get(store=self.branch, is_default=True), number="DEMO-CREDIT", subtotal=100, total=100)
-        line = order.lines.get()
-        sale_item = SaleItem.objects.create(sale=sale, variant=line.variant, product_name=line.name,
-            sku=line.variant.sku, unit=line.unit, quantity=line.quantity,
-            unit_price=line.reference_price, gross_amount=100, net_amount=100, line_total=100)
-        receipt = Receivable.objects.create(sale=sale, store=self.branch, customer=self.customer, reference=sale.number,
-            issued_on=timezone.localdate(), due_on=timezone.localdate()+timedelta(days=30), amount=100, actor=self.owner)
-        payload = {"workspace_revision": rev, "operation": "payment_link_credit", "expected": "confirmed",
-                   "expected_payment": "credit_pending", "collection_reference": sale.number}
-        sale_item.unit_price = 99
-        sale_item.save(update_fields=["unit_price"])
-        self.client.post(seller, payload)
+        sale = self.post_reserved_order(order, rev, credit_due_on="approved_terms")
         row.refresh_from_db()
-        self.assertIsNone(row.credit_receivable_id)
-        sale_item.unit_price = 50
-        sale_item.save(update_fields=["unit_price"])
-        self.client.post(seller, payload)
-        row.refresh_from_db()
-        self.assertEqual((row.status, row.credit_receivable_id), ("credit_linked", receipt.pk))
+        self.assertEqual((row.status, row.credit_receivable_id), ("credit_linked", sale.credit_receivable.pk))
         self.assertEqual(Receivable.objects.count(), 1)
         self.client.post(seller, {"workspace_revision": rev, "operation": "ready", "expected": "confirmed"})
         order.refresh_from_db()
         self.assertEqual(order.status, "ready")
+
+
+    def test_online_stock_limit_reservation_and_cancellation(self):
+        from apps.inventory.services import available_for_sale
+        warehouse = self.branch.warehouses.get(is_default=True)
+        StockLevel.objects.filter(warehouse=warehouse, variant=self.listing.variant).update(quantity=10)
+        self.buyer_login()
+        page = self.client.get(self.url("catalog_product", self.shop.pk, self.listing.variant.product_id))
+        self.assertContains(page, 'data-available="10"')
+        self.assertEqual(self.add(qty="11").status_code, 400)
+        self.assertEqual(self.add(qty="7").status_code, 200)
+        self.assertEqual(self.add(qty="4").status_code, 400)
+        self.submit(kind="order")
+        order = OrderRequest.objects.get()
+        self.assertEqual(available_for_sale(self.listing.variant, warehouse), 3)
+        self.client.force_login(self.stranger)
+        self.assertEqual(self.add(qty="4").status_code, 400)
+        self.assertEqual(self.add(qty="3").status_code, 200)
+        self.buyer_login()
+        self.client.post(self.url("order_cancel", order.reference), {"expected": "submitted"})
+        self.assertEqual(available_for_sale(self.listing.variant, warehouse), 10)
+
+    def test_checkout_rechecks_stock_and_expired_reservations(self):
+        from datetime import timedelta
+        from apps.inventory.services import available_for_sale
+        warehouse = self.branch.warehouses.get(is_default=True)
+        StockLevel.objects.filter(warehouse=warehouse, variant=self.listing.variant).update(quantity=10)
+        self.buyer_login()
+        self.assertEqual(self.add(qty="7").status_code, 200)
+        StockLevel.objects.filter(warehouse=warehouse, variant=self.listing.variant).update(quantity=6)
+        self.submit(kind="order")
+        self.assertFalse(OrderRequest.objects.exists())
+        self.assertTrue(CartLine.objects.exists())
+        StockLevel.objects.filter(warehouse=warehouse, variant=self.listing.variant).update(quantity=10)
+        self.submit(kind="order")
+        order = OrderRequest.objects.get()
+        StockReservation.objects.filter(reference_type="online_order").update(expires_at=timezone.now()-timedelta(minutes=1))
+        self.assertEqual(available_for_sale(self.listing.variant, warehouse), 10)
+        StockLevel.objects.filter(warehouse=warehouse, variant=self.listing.variant).update(quantity=6)
+        rev = self.owner_login()
+        self.client.post(reverse("commerce:review", args=[order.reference]), {"operation":"confirm","expected":"submitted","workspace_revision":rev})
+        order.refresh_from_db()
+        self.assertEqual(order.status, "submitted")
+
+    def test_cafe_options_share_ingredient_capacity(self):
+        product, version = self.configure_drink()
+        ingredient = product.recipe.get().variant
+        StockLevel.objects.filter(variant=ingredient).update(quantity=5)
+        self.buyer_login()
+        endpoint = self.url("catalog_product", self.shop.pk, product.pk)
+        query = {"availability": "1", "listing": self.listing.pk, "menu_revision": version, "menu_choice": ["0:0", "1:0"]}
+        self.assertEqual(self.client.get(endpoint, query).json()["available"], "5")
+        self.assertEqual(self.add(qty="4", menu_revision=version, menu_choice=["0:0", "1:0"]).status_code, 200)
+        query["menu_choice"] = ["0:2", "1:1"]
+        self.assertEqual(self.client.get(endpoint, query).json()["available"], "1")
+        self.assertEqual(self.add(qty="2", menu_revision=version, menu_choice=["0:2", "1:1"]).status_code, 400)
+        self.assertEqual(self.add(qty="1", menu_revision=version, menu_choice=["0:2", "1:1"]).status_code, 200)
+        self.submit(kind="order")
+        self.assertEqual(StockReservation.active().get(reference_type="online_order", variant=ingredient).quantity, 5)
+
+    def test_pos_cannot_oversell_online_reserved_stock(self):
+        from apps.sales import recipes, services as pos_services
+        from apps.inventory.services import InsufficientStock
+        warehouse = self.branch.warehouses.get(is_default=True)
+        StockLevel.objects.filter(warehouse=warehouse, variant=self.listing.variant).update(quantity=10)
+        self.buyer_login()
+        self.assertEqual(self.add(qty="8").status_code, 200)
+        self.submit(kind="order")
+        self.branch.allow_negative_stock = True
+        self.branch.save(update_fields=["allow_negative_stock"])
+        lines, _ = pos_services.prepare_lines(self.branch, [{"variant": self.listing.variant, "quantity": 3}], "retail", "", 0)
+        with self.assertRaises(InsufficientStock):
+            recipes.plan_stock(lines, warehouse, self.branch)

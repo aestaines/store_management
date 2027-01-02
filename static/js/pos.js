@@ -2607,6 +2607,34 @@ $('scanBtn').addEventListener('click', lookupBarcode);
     loadPaper(sale, printer.auto_print !== false);
   }
 
+  if (cfg.onlineOrder && $('onlinePost')) $('onlinePost').addEventListener('click', async () => {
+    const status = $('onlinePostStatus');
+    if (busy || cfg.onlineOrder.posted || !activeTerminal || !$('invoiceAlert').hidden || shiftBlocked() || cfg.canCheckout === false) {
+      status.textContent = 'Select an available terminal and open your shift before posting.';
+      return;
+    }
+    if (!$('onlinePostAck').checked) { status.textContent = 'Confirm the order and payment details first.'; return; }
+    busy = true;
+    $('onlinePost').disabled = true;
+    status.textContent = 'Posting order…';
+    try {
+      const body = {online_order: cfg.onlineOrder.reference, key: cfg.onlineOrder.reference};
+      if (cfg.onlineOrder.credit) body.credit_due_on = 'approved_terms';
+      if (cfg.onlineOrder.card) body.card_method = $('onlineCardMethod').value;
+      const session = window.printAgent?.drawerSession?.();
+      if (session) body.drawer_session = session;
+      const r = await post(cfg.urls.checkout, body);
+      if (!r.ok || !r.data.ok) throw new Error(r.data.error || 'Could not post the order.');
+      cfg.onlineOrder.posted = true;
+      status.textContent = 'Posted as ' + r.data.number + '. Return to the order to complete fulfillment.';
+      finishSale(r.data);
+    } catch (err) {
+      status.textContent = err.message || 'The order could not be posted.';
+    } finally {
+      busy = false;
+      $('onlinePost').disabled = cfg.onlineOrder.posted;
+    }
+  });
   $('chargeBtn').addEventListener('click', async function () {
     if (busy || !activeTerminal || !cart.length || !$('invoiceAlert').hidden || shiftBlocked() || cfg.canCheckout === false || needsPricing()) return;
     if (scanning) return showError('Wait for the barcode lookup to finish.');

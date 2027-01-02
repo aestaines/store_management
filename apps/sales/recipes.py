@@ -165,7 +165,9 @@ def plan_stock(lines, warehouse, store, exclude_hold=None):
     amounts = {key: qty for key, qty in amounts.items() if qty}
     for key in sorted(amounts):
         v = variants[key]
-        if key not in ingredients and store.allow_negative_stock and not stock.has_quarantine(v, warehouse):
+        if (key not in ingredients and store.allow_negative_stock and not stock.has_quarantine(v, warehouse)
+                and not stock.StockReservation.active().filter(warehouse=warehouse, variant=v,
+                                                              reference_type="online_order").exists()):
             continue
         available = stock.available_for_sale(v, warehouse, exclude_hold=exclude_hold)
         if available < amounts[key]:

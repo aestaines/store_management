@@ -15,7 +15,7 @@ from apps.core import store_commerce
 from apps.customers import discovery_policy, portal_uploads
 from apps.customers.discovery_views import fields
 from apps.customers.models import CustomerStorefront
-from . import services, payments
+from . import services, payments, capacity
 from .models import OrderRequest, StorefrontOrdering, TransferProof, default_payment_channels
 
 
@@ -126,10 +126,18 @@ def detail(request, reference):
                 raise Http404
             proof = get_object_or_404(TransferProof, pk=int(raw), arrangement__order=order)
             return portal_uploads.serve(proof.proof_key, "order_payments", attachment=True)
+        from .posting import payable
+        from apps.core import store_pos
+        arrangement = payments.arrangement_for(order)
+        can_post = (payment_owner and not order.sale_id and payable(order, arrangement)
+                    and store_pos.ready() and store_pos.synchronized()
+                    and store_pos.permitted(request.user, scope, (store_pos.OPEN, store_pos.CHECKOUT)))
         return render(request, "commerce/detail.html", {
+            "can_post_order": can_post,
             "order": order, "workspace_revision": scope.revision,
             "can_review": can_review,
             **payments.view_context(order, seller=True, owner=payment_owner),
+            **capacity.note_context(order),
             "review_actions": services.review_actions(order),
             "timeline": order.notices.order_by("created_at", "pk"),
         })

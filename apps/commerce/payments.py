@@ -222,7 +222,7 @@ def guard_transition(order, operation):
 
 
 def normalized_reference(raw):
-    if not isinstance(raw, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,99}", raw.strip(), re.ASCII):
+    if not isinstance(raw, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}", raw.strip(), re.ASCII):
         raise ValidationError("Enter a valid payment reference (letters, numbers, spaces, dot, dash or underscore).")
     # Consistent duplicate matching even when a reference has visual spaces.
     return "".join(raw.strip().upper().split())
@@ -341,6 +341,8 @@ def seller_payment(actor, scope, order, data, request):
         row.status = State.COLLECTED
         event(order, "payment_collected")
     elif operation == "payment_link_credit":
+        if order.fulfillment_warehouse_id:
+            raise ValidationError("Post the reserved order directly through POS to create its credit sale.")
         credit_record(actor, order, row, data.get("collection_reference", "").strip(), scope)
     else:
         raise PermissionDenied
@@ -364,7 +366,7 @@ def view_context(order, *, seller=False, owner=False):
     blocked = set()
     if row.method in DIGITAL | {Method.CREDIT} and row.status not in RELEASED:
         blocked.update(("ready", "dispatch"))
-    if row.status not in RELEASED:
+    if row.status not in RELEASED or (order.fulfillment_warehouse_id and not order.sale_id):
         blocked.add("complete")
     if row.status in {State.REVIEW, State.VERIFIED, State.COLLECTED, State.CREDIT_LINKED}:
         blocked.update(("cancel", "reject"))
@@ -376,5 +378,5 @@ def view_context(order, *, seller=False, owner=False):
         "can_review_payment": seller and owner and row.status == State.REVIEW and order.status == "confirmed",
         "can_collect_payment": seller and owner and row.method in AT_FULFILLMENT and row.status == State.DUE
                                and order.status == ("dispatched" if order.method == "delivery" else "ready"),
-        "can_link_credit": seller and owner and row.status == State.CREDIT_PENDING and order.status == "confirmed",
+        "can_link_credit": seller and owner and not order.fulfillment_warehouse_id and row.status == State.CREDIT_PENDING and order.status == "confirmed",
         "is_payment_owner": owner, "is_seller": seller}

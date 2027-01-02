@@ -4,7 +4,7 @@
 {% block content %}
 <div class="org-workspace">
   <section class="card card-body mb-3">
-    <h2 class="h4">Online order requests</h2><p class="text-body-secondary mb-0">Review orders and quotation requests for this branch. Review payment arrangements separately from fulfillment. Requests do not reserve stock or post sales.</p>
+    <h2 class="h4">Online order requests</h2><p class="text-body-secondary mb-0">Review orders and quotation requests for this branch. Review payment arrangements separately from fulfillment. Regular orders reserve sellable stock; process the confirmed order in POS to post the sale.</p>
   </section>
   {% if storefront and can_brand %}<div class="mb-3"><a class="btn btn-outline-primary" href="{% url 'customer_portal:branding' %}"><i class="fa-solid fa-image me-1"></i> Storefront branding</a></div>{% endif %}
   {% include "commerce/_ordering_settings.html" %}

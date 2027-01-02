@@ -11,6 +11,7 @@
     {{ summary.pending_count }} selected product{{ summary.pending_count|pluralize }} {% if summary.kind == 'order' %}require a quotation. Request a quotation or switch these items off to place an order.{% else %}still require seller pricing; the final total is not yet known.{% endif %}
   </p>{% endif %}
   {% if summary.unavailable_count %}<p class="cart-summary-message text-danger" role="status">Switch off or remove {{ summary.unavailable_count }} unavailable selected product{{ summary.unavailable_count|pluralize }}.</p>{% endif %}
+  {% if summary.shortage_count %}<p class="cart-summary-message text-danger" role="status">Reduce or switch off {{ summary.shortage_count }} selected product configuration{{ summary.shortage_count|pluralize }} exceeding current stock or preparation capacity.</p>{% endif %}
   {% if summary.invalid_count %}<p class="cart-summary-message text-danger" role="status">A selected product has an unavailable price. Switch it off and contact the seller.</p>{% endif %}
 </div>
 {% endfor %}

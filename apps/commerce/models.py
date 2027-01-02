@@ -96,6 +96,8 @@ class OrderRequest(models.Model):
     branch = models.ForeignKey("stores.Store", on_delete=models.PROTECT)
     relationship = models.ForeignKey("customers.CustomerRelationship", on_delete=models.PROTECT, null=True, blank=True)
     customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT, null=True, blank=True)
+    fulfillment_warehouse = models.ForeignKey("stores.Warehouse", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    sale = models.OneToOneField("sales.Sale", on_delete=models.PROTECT, null=True, blank=True, related_name="online_order")
     storefront_name = models.CharField(max_length=150)
     branch_name = models.CharField(max_length=150)
     customer_name = models.CharField(max_length=150)
@@ -257,6 +259,7 @@ class OrderNotice(models.Model):
         ("payment_declined", "Payment proof declined"),
         ("payment_collected", "Payment recorded at fulfillment"),
         ("credit_linked", "Credit sale recorded"),
+        ("sale_posted", "Order posted to sales"),
     ]
     status = models.CharField(max_length=24, choices=OrderRequest.Status.choices + PAYMENT_EVENTS)
     occurrence = models.CharField(max_length=32, blank=True, default="")

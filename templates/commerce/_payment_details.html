@@ -18,7 +18,7 @@
   {% if can_submit_proof %}
     <form method="post" enctype="multipart/form-data" action="{% url 'customer_portal:order_payment_proof' order.reference %}" class="mt-3 border rounded-3 p-3">
       {% csrf_token %}<h3 class="h6">Submit transfer proof</h3>
-      <div class="mb-2"><label class="form-label" for="transfer-reference">Transaction reference</label><input class="form-control" id="transfer-reference" name="transfer_reference" required maxlength="100"></div>
+      <div class="mb-2"><label class="form-label" for="transfer-reference">Transaction reference</label><input class="form-control" id="transfer-reference" name="transfer_reference" required maxlength="80"></div>
       <div class="mb-2"><label class="form-label" for="payment-proof">Payment screenshot or receipt</label><input class="form-control" type="file" id="payment-proof" name="proof" accept="image/jpeg,image/png,image/webp" required><small class="text-body-secondary">JPEG, PNG or WebP · max 10 MB. Only the seller's authorized owner can review it.</small></div>
       <button class="btn btn-primary"><i class="fa-solid fa-upload me-1"></i> Submit proof</button>
     </form>
@@ -46,7 +46,7 @@
     <form method="post" action="{% url 'commerce:review' order.reference %}" class="border rounded-3 p-3 mt-3">
       {% include "commerce/_payment_review_fields.html" %}<h3 class="h6">Record payment received</h3>
       <label class="form-label" for="received-amount">Exact amount received ({{ order.currency }})</label><input class="form-control mb-2" id="received-amount" name="received_amount" inputmode="decimal" required maxlength="25">
-      <label class="form-label" for="collection-reference">Receipt / transaction reference {% if arrangement.method != 'card_pickup' %}(optional){% endif %}</label><input class="form-control mb-2" id="collection-reference" name="collection_reference" maxlength="100" {% if arrangement.method == 'card_pickup' %}required{% endif %}>
+      <label class="form-label" for="collection-reference">Receipt / transaction reference {% if arrangement.method != 'card_pickup' %}(optional){% endif %}</label><input class="form-control mb-2" id="collection-reference" name="collection_reference" maxlength="80" {% if arrangement.method == 'card_pickup' %}required{% endif %}>
       <button class="btn btn-success" name="operation" value="payment_collect">Record received payment</button>
     </form>
   {% elif arrangement.status == 'due' and arrangement.method == 'cod' %}<p class="small mt-3 mb-0">Cash payment is due on delivery.</p>
@@ -58,7 +58,7 @@
       <label class="form-label" for="credit-sale-number">POS sale number</label><input class="form-control mb-2" id="credit-sale-number" name="collection_reference" required maxlength="24">
       <button class="btn btn-primary" name="operation" value="payment_link_credit">Link credit sale</button>
     </form>
-  {% elif arrangement.status == 'credit_pending' %}<p class="alert alert-info mt-3 mb-0">The seller must record the approved credit sale before releasing the order.</p>{% endif %}
+  {% elif arrangement.status == 'credit_pending' %}<p class="alert alert-info mt-3 mb-0">The seller must post the approved credit sale through POS before releasing the order.</p>{% endif %}
   {% if is_seller and not is_payment_owner %}<p class="small text-body-secondary mt-3 mb-0">Payment verification and collection recording require the business owner.</p>{% endif %}
 </section>
 {% endif %}

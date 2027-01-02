@@ -7,4 +7,4 @@
 <div class="d-flex align-items-center justify-content-between gap-2 mb-3"><a class="catalog-back" href="{% url 'customer_portal:catalog' storefront.pk %}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> {{ storefront.display_name }}</a>{% if can_order %}<a href="{% url 'customer_portal:cart' storefront.pk %}" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-cart-shopping" aria-hidden="true"></i> Cart (<span id="catalog-cart-count">{{ cart_count }}</span>)</a>{% endif %}</div>
 <div class="product-quick-page">{% include "customer_portal/_product_quick_view.html" %}</div>
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/customer-product.js' %}?v=2" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/customer-product.js' %}?v=10" defer></script>{% endblock %}
