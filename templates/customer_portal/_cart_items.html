@@ -12,7 +12,7 @@
 </div>
 <div class="cart-cards">
 {% for row in lines %}
-<article class="cart-item-card{% if row.line.selected %} is-selected{% endif %}">
+<article id="cart-line-{{ row.line.pk }}" class="cart-item-card{% if row.line.selected %} is-selected{% endif %}">
   <div class="cart-item-main">
     <div class="cart-item-photo{% if row.item.image_url %} has-photo{% endif %}">
       <i class="fa-solid fa-box-open" aria-hidden="true"></i>
@@ -21,7 +21,7 @@
     <div class="cart-item-info">
       {% if row.item %}
         <h2>{{ row.item.name }}</h2><p class="cart-item-unit">{% if row.item.size %}Size: {{ row.item.size }} · {% endif %}{% if row.item.color %}Color: {{ row.item.color }} · {% endif %}Per {{ row.item.unit }}</p>
-        {% if not row.requires_quote %}<p class="cart-item-unit {% if row.stock_short %}text-danger{% else %}text-success{% endif %}">{{ row.available_quantity|floatformat:"-3g" }} {{ row.item.unit }} available for this line{% if row.stock_short %} · reduce quantity{% endif %}</p>{% endif %}
+        {% if not row.requires_quote %}<p class="cart-item-unit {% if row.stock_short %}text-danger{% else %}text-success{% endif %}">{{ row.available_quantity|floatformat:"-3g" }} {{ row.item.unit }} available for this line{% if row.stock_short %} · {% if row.available_quantity > 0 %}reduce quantity{% else %}switch off or request a quotation{% endif %}{% endif %}</p>{% else %}<p class="cart-item-unit text-warning">Quotation required for this product</p>{% endif %}
         {% if row.item.menu_label %}<p class="cart-item-unit">{{ row.item.menu_label }}</p>{% endif %}
         {% for price in row.prices %}
         <div class="cart-item-price" data-cart-kind="{{ price.kind }}" {% if price.kind != initial_kind %}hidden{% endif %}>

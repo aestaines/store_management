@@ -12,8 +12,8 @@ class Group:
 
 # Declaration order controls group display. References are stable keys.
 SUITES = (
-    Group("retail", "Retail Management", ("retail_pos", "inventory", "procurement", "ecommerce")),
-    Group("supply", "Supply Chain", ("inventory", "procurement")),
+    Group("retail", "Retail Management", ("retail_pos", "inventory", "procurement", "ecommerce", "delivery")),
+    Group("supply", "Supply Chain", ("inventory", "procurement", "delivery")),
     Group("people", "Human Capital", ("hris", "attendance", "payroll")),
     Group("finance", "Financial Management", ("accounting",)),
     Group("administration", "Business Administration", ("business_admin",)),

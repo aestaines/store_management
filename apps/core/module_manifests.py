@@ -122,5 +122,8 @@ PLUGINS = (
                (("view", None), ("manage", None)),
                requires=("aes.retail.catalog", "aes.retail.customers", "aes.retail.inventory", "aes.retail.sales"),
                setup=WAREHOUSE + ("default_warehouse",)),
+        Module("delivery", "Delivery Management", "commerce:delivery",
+               (("view", None), ("manage", None)),
+               requires=("aes.commerce.orders",), setup=BRANCH),
     ), "AESBizNiz Technologies", 1),
 )

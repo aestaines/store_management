@@ -43,6 +43,12 @@ def describe_capability(capability):
         else:
             status = ("Available" if store_commerce.enabled() and store_commerce.synchronized()
                       else "Awaiting platform activation")
+    if contract:
+        from apps.core import store_fulfillment
+        for area, (_, contracts) in store_fulfillment.PAGES.items():
+            if contract in contracts:
+                status = ("Available" if store_fulfillment.store_commerce.enabled()
+                          and store_fulfillment.synchronized(area) else "Awaiting platform activation")
     return {
         "label": contract.label if contract else capability.action.name,
         "page_label": page.label if page else "",

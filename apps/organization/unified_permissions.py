@@ -112,6 +112,11 @@ def reviewed_actions():
     from apps.core import store_commerce
     if store_commerce.enabled() and store_commerce.synchronized():
         keys.update(contract.key for contract in (store_commerce.VIEW, store_commerce.REVIEW))
+    from apps.core import store_fulfillment
+    if store_commerce.enabled():
+        for area, (_, contracts) in store_fulfillment.PAGES.items():
+            if store_fulfillment.synchronized(area):
+                keys.update(c.key for c in contracts)
     return keys
 
 

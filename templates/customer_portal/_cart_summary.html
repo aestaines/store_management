@@ -12,6 +12,7 @@
   </p>{% endif %}
   {% if summary.unavailable_count %}<p class="cart-summary-message text-danger" role="status">Switch off or remove {{ summary.unavailable_count }} unavailable selected product{{ summary.unavailable_count|pluralize }}.</p>{% endif %}
   {% if summary.shortage_count %}<p class="cart-summary-message text-danger" role="status">Reduce or switch off {{ summary.shortage_count }} selected product configuration{{ summary.shortage_count|pluralize }} exceeding current stock or preparation capacity.</p>{% endif %}
+  {% if summary.blocked %}<p class="cart-summary-message">Review the checkout instructions beside the submit button.</p>{% endif %}
   {% if summary.invalid_count %}<p class="cart-summary-message text-danger" role="status">A selected product has an unavailable price. Switch it off and contact the seller.</p>{% endif %}
 </div>
 {% endfor %}

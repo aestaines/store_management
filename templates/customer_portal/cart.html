@@ -2,7 +2,7 @@
 {% load static %}
 {% block title %}Shopping cart · {{ storefront.display_name }}{% endblock %}
 {% block main_class %}cart-shell container-xxl py-3 py-md-4{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/customer-cart.css' %}?v=3">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/customer-cart.css' %}?v=4">{% endblock %}
 {% block content %}
 <a href="{% url 'customer_portal:catalog' storefront.pk %}" class="cart-back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Continue shopping</a>
 <div class="cart-heading"><div><h1>Your cart</h1><p>{{ storefront.display_name }} · {{ storefront.branch.name }}</p></div></div>
@@ -34,7 +34,7 @@
           <div class="cart-payment-options">
             {% for choice in payment_choices %}
             <label class="cart-payment-option" data-payment-fulfillment="{{ choice.fulfillment }}">
-              <input type="radio" name="payment_method" value="{{ choice.key }}" {% if forloop.first %}checked{% endif %}>
+              <input type="radio" name="payment_method" value="{{ choice.key }}" {% if initial_payment == choice.key or not initial_payment and forloop.first %}checked{% endif %}>
               <i class="fa-solid {{ choice.icon }} cart-payment-icon" aria-hidden="true"></i>
               <span><strong>{{ choice.label }}</strong><small>{{ choice.description }}</small></span>
             </label>
@@ -46,11 +46,18 @@
         <div class="form-check cart-field mb-3" id="cart-agreement">
           {{ form.agree_price }}<label class="form-check-label small" for="{{ form.agree_price.id_for_label }}">I agree to the displayed product prices and quantities for this order.</label>
         </div>
-        <button class="btn btn-primary w-100" type="submit" id="cart-send"><i class="fa-solid fa-paper-plane me-1" aria-hidden="true"></i> {% if initial_kind == 'order' %}Place order{% else %}Request quotation{% endif %}</button>
+        {% if checkout_error %}<div id="cart-retry-error" class="alert alert-danger py-2 small" role="alert">{{ checkout_error }}<p class="mb-0 mt-1">Review the details and agree again before submitting.</p></div>{% endif %}
+        <div id="cart-checkout-status" aria-live="polite">{% include "customer_portal/_cart_checkout_status.html" %}</div>
+        <p id="cart-readiness" class="cart-checkout-note mt-0 mb-2" role="status" aria-live="polite"></p>
+        <p id="cart-action-message" class="cart-checkout-note mt-0 mb-2" role="status" aria-live="polite" hidden></p>
+        <button aria-describedby="cart-checkout-status cart-readiness cart-action-message" class="btn btn-primary w-100" type="submit" id="cart-send"><i class="fa-solid fa-paper-plane me-1" aria-hidden="true"></i> {% if initial_kind == 'order' %}Place order{% else %}Request quotation{% endif %}</button>
       </div>
+    </form>
+    <form id="cart-keep-orderable" method="post" action="{% url 'customer_portal:cart_change' storefront.pk %}" data-cart-mutation>
+      {% csrf_token %}<input type="hidden" name="revision" value="{{ basket.revision }}"><input type="hidden" name="operation" value="select_orderable">
     </form>
   </aside>
 </div>
 {% else %}{% include "customer_portal/_cart_items.html" %}{% endif %}
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/customer-cart.js' %}?v=3" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/customer-cart.js' %}?v=4" defer></script>{% endblock %}

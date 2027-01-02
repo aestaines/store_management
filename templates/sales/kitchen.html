@@ -2,8 +2,9 @@
 {% load static %}
 {% block title %}Kitchen queue · {{ branch.name }}{% endblock %}
 {% block heading %}Kitchen queue{% endblock %}
-{% block heading_detail %}<p class="mb-0">{{ branch.name }} · Paid orders, oldest first</p>{% endblock %}
+{% block heading_detail %}<p class="mb-0">{{ branch.name }} · POS kitchen orders, oldest first</p>{% endblock %}
 {% block heading_actions %}
+{% if online_preparation %}<a class="btn btn-light" href="{% url 'commerce:preparation' %}"><i class="fa-solid fa-bag-shopping me-1"></i>Online preparation</a>{% endif %}
 <a class="btn btn-light" href="?display=1" target="_blank" rel="noopener" data-keep-label><i class="fa-solid fa-display me-2"></i>Pickup display</a>
 {% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="{% static 'css/kitchen.css' %}">{% endblock %}

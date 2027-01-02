@@ -1,1 +1,4 @@
+{% if order.handed_over_at and order.status != 'completed' %}<span class="badge text-bg-success">{% if order.method == 'delivery' %}Delivered{% else %}Picked up{% endif %}</span>{% else %}
 <span class="badge {% if order.status == 'submitted' %}text-bg-primary{% elif order.status == 'review' %}text-bg-warning{% elif order.status == 'confirmed' or order.status == 'ready' or order.status == 'completed' %}text-bg-success{% elif order.status == 'dispatched' %}text-bg-info{% elif order.status == 'rejected' %}text-bg-danger{% else %}text-bg-secondary{% endif %}">{{ order.get_status_display }}</span>
+{% if order.status == 'confirmed' and order.preparation %}<span class="badge text-bg-secondary">{{ order.get_preparation_display }}</span>{% endif %}
+{% endif %}

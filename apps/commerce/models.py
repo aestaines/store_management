@@ -88,6 +88,22 @@ class OrderRequest(models.Model):
         PICKUP = "pickup", "Pickup"
         DELIVERY = "delivery", "Delivery"
 
+    class Preparation(models.TextChoices):
+        LEGACY = "", "Legacy order"
+        QUEUED = "queued", "Awaiting preparation"
+        PREPARING = "preparing", "Preparing"
+        PREPARED = "prepared", "Prepared"
+
+    preparation = models.CharField(max_length=12, choices=Preparation.choices, blank=True, default="")
+    prepared_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    prepared_at = models.DateTimeField(null=True, blank=True)
+    driver = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    driver_assigned_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    driver_assigned_at = models.DateTimeField(null=True, blank=True)
+    handed_over_at = models.DateTimeField(null=True, blank=True)
+    handed_over_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    handover_note = models.CharField(max_length=500, blank=True)
+
     reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     submission_key = models.UUIDField(unique=True, editable=False)
     buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
@@ -260,6 +276,10 @@ class OrderNotice(models.Model):
         ("payment_collected", "Payment recorded at fulfillment"),
         ("credit_linked", "Credit sale recorded"),
         ("sale_posted", "Order posted to sales"),
+        ("preparing", "Order being prepared"),
+        ("prepared", "Order prepared"),
+        ("picked_up", "Order picked up"),
+        ("delivered", "Order delivered"),
     ]
     status = models.CharField(max_length=24, choices=OrderRequest.Status.choices + PAYMENT_EVENTS)
     occurrence = models.CharField(max_length=32, blank=True, default="")

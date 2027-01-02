@@ -561,7 +561,7 @@ def _existing_sale(key, user, store, credit_due_on=None, customer=None):
 
 def checkout(*, user, store, warehouse, lines, payments, idempotency_key, customer=None, price_type="retail",
              discount_type="", discount_value=0, hold_id=None, can_discount=True, request=None,
-             terminal=None, terminal_session_key=None, terminal_token=None, credit_due_on=None, agreed_prices=None):
+             terminal=None, terminal_session_key=None, terminal_token=None, credit_due_on=None, agreed_prices=None, already_prepared=False):
     """Create a sale. Returns (sale, created). Sending the same key twice never charges twice."""
     if credit_due_on is not None:
         if not settings.ERP_POS_CREDIT_ENABLED or not getattr(request, "pos_credit_authorized", False):
@@ -593,7 +593,7 @@ def checkout(*, user, store, warehouse, lines, payments, idempotency_key, custom
                 discount_type=discount_type, discount_value=discount_value, hold_id=hold_id,
                 can_discount=can_discount, request=request, terminal=terminal,
                 terminal_session_key=terminal_session_key, terminal_token=terminal_token, credit_due_on=credit_due_on,
-                agreed_prices=agreed_prices,
+                agreed_prices=agreed_prices, already_prepared=already_prepared,
             )
             if issuer and created:
                 invoice_allocation.allocate(issuer, sale)
@@ -628,7 +628,7 @@ def _lock_fulfillment(lines):
 
 def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, customer, price_type, discount_type,
                  discount_value, hold_id, can_discount, request, terminal=None,
-                 terminal_session_key=None, terminal_token=None, credit_due_on=None, agreed_prices=None):
+                 terminal_session_key=None, terminal_token=None, credit_due_on=None, agreed_prices=None, already_prepared=False):
     if terminal is not None:
         # Revalidate and lock the terminal lease inside the checkout transaction.
         # This closes the gap between the API-level lease check and sale creation.
@@ -880,7 +880,7 @@ def _create_sale(*, user, store, warehouse, lines, payments, idempotency_key, cu
         kiosk_order.sale = sale
         kiosk_order.claim_terminal = kiosk_order.claim_lease = kiosk_order.claim_token = kiosk_order.claim_until = None
         kiosk_order.save(update_fields=["sale", "claim_terminal", "claim_lease", "claim_token", "claim_until"])
-    if any(p["product"].made_to_order for p in prepared):
+    if not already_prepared and any(p["product"].made_to_order for p in prepared):
         KitchenTicket.objects.create(sale=sale)
     return sale, True
 

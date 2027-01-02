@@ -24,6 +24,8 @@ APPLICATIONS = (
                 "fa-boxes-stacked", ("aes.retail.catalog", "aes.retail.inventory"), "development", 20),
     Application("ecommerce", "E-commerce & Online Ordering", "Online storefronts, quotations and customer orders",
                 "fa-bag-shopping", ("aes.commerce.orders",), "development", 25),
+    Application("delivery", "Delivery Management", "Driver assignments and delivery fulfillment",
+                "fa-truck", ("aes.commerce.delivery",), "development", 27),
     Application("procurement", "Procurement", "Suppliers and purchasing",
                 "fa-truck", ("aes.retail.suppliers", "aes.retail.purchases"), "development", 30),
     Application("business_admin", "Business Administration", "Organization and personnel",

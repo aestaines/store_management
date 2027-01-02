@@ -16,7 +16,7 @@ _OPERATIONAL = frozenset({
     "dashboard.home", "pos.checkout", "sales.kitchen", "sales.held", "sales.transactions",
     "catalog.products", "inventory.overview", "inventory.movements",
     "inventory.expiry", "purchases.orders", "purchasing.suppliers",
-    "business.customers", "business.collaboration", "reports.index",
+    "business.customers", "business.collaboration", "reports.index", "commerce.preparation",
 })
 _SENSITIVE = frozenset({
     "sales.regulatory",
@@ -26,7 +26,7 @@ _SENSITIVE = frozenset({
     "purchases.receiving", "purchases.payments", "purchases.returns",
     "inventory.adjustments", "inventory.transfers", "inventory.counts",
     "business.promotions", "business.expenses", "settings.expense_categories", "reports.promotions",
-    "administration.audit", "treasury.funds", "treasury.expenses", "obligations.payables", "obligations.receivables", "commerce.requests",
+    "administration.audit", "treasury.funds", "treasury.expenses", "obligations.payables", "obligations.receivables", "commerce.requests", "commerce.delivery",
 })
 _OWNER_CONTROLLED = frozenset({
     "organization.structure", "organization.appointments",

@@ -60,6 +60,13 @@ class CommerceTests(TestCase):
         self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
         return self.client.session[KEY]["revision"]
 
+    def prepare_order(self, order, rev):
+        endpoint = reverse("commerce:prepare", args=[order.reference])
+        for expected, operation in (("queued", "start"), ("preparing", "prepared")):
+            self.assertEqual(self.client.post(endpoint, {"workspace_revision": rev, "expected": expected, "operation": operation}).status_code, 302)
+        order.refresh_from_db()
+        self.assertEqual(order.preparation, "prepared")
+
     def post_reserved_order(self, order, rev, **extra):
         from apps.stores.models import POSTerminal
         terminal = POSTerminal.objects.get(store=self.branch)
@@ -321,6 +328,7 @@ class CommerceTests(TestCase):
         rev = self.owner_login()
         seller_url = reverse("commerce:review", args=[order.reference])
         self.client.post(seller_url, {"workspace_revision": rev, "operation": "confirm", "expected": "submitted"})
+        self.prepare_order(order, rev)
         self.client.post(seller_url, {"workspace_revision": rev, "operation": "ready", "expected": "confirmed"})
         self.client.force_login(staff)
         self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
@@ -379,7 +387,7 @@ class CommerceTests(TestCase):
 
     def cart_mutation(self, operation, row=None, *, revision=None, **extra):
         data = {"operation": operation, "revision": str(revision or Cart.objects.get(buyer=self.buyer).revision), **extra}
-        if operation != "select_all":
+        if operation not in {"select_all", "select_orderable"}:
             data["listing"] = (row or self.listing).pk
         return self.client.post(self.url("cart_change", self.shop.pk), data,
                                 HTTP_ACCEPT="application/json", HTTP_X_CART_VIEW="1")
@@ -550,35 +558,50 @@ class CommerceTests(TestCase):
         sale_count, movement_count = Sale.objects.count(), StockMovement.objects.count()
         seller_url = reverse("commerce:review", args=[order.reference])
         rev = self.owner_login()
-        for operation, expected, target in [
-            ("complete", "submitted", "submitted"),
-            ("review", "submitted", "review"),
-            ("confirm", "review", "confirmed"),
-            ("confirm", "review", "confirmed"),
-            ("ready", "confirmed", "confirmed"),
-            ("dispatch", "confirmed", "dispatched"),
-            ("complete", "dispatched", "dispatched"),
-            ("payment_collect", "dispatched", "dispatched"),
-            ("complete", "dispatched", "dispatched"),
-        ]:
-            data = {"operation": operation, "expected": expected, "workspace_revision": rev, "note": "Status update"}
-            if operation == "payment_collect":
-                data.update(expected_payment="due", received_amount="100.00")
-            self.client.post(seller_url, data)
-            order.refresh_from_db()
-            self.assertEqual(order.status, target)
+        def action(operation, expected, **extra):
+            return self.client.post(seller_url, {"workspace_revision": rev, "operation": operation,
+                                                "expected": expected, **extra})
+        action("complete", "submitted")
+        action("review", "submitted")
+        action("confirm", "review")
+        order.refresh_from_db()
+        self.assertEqual((order.status, order.preparation, order.payment_arrangement.status), ("confirmed", "queued", "due"))
+        self.assertContains(self.client.get(reverse("commerce:preparation")), order.number)
+        action("dispatch", "confirmed")
+        self.assertEqual(OrderRequest.objects.get(pk=order.pk).status, "confirmed")
+        self.prepare_order(order, rev)
+        self.assertContains(self.client.get(reverse("commerce:delivery")), order.number)
+        manage = reverse("commerce:delivery_manage", args=[order.reference])
+        self.client.post(manage, {"workspace_revision": rev, "expected": "confirmed", "operation": "assign", "driver": self.owner.pk})
+        self.client.post(manage, {"workspace_revision": rev, "expected": "confirmed", "operation": "dispatch"})
+        order.refresh_from_db()
+        self.assertEqual((order.status, order.driver_id, order.payment_arrangement.status), ("dispatched", self.owner.pk, "due"))
+        action("payment_collect", "dispatched", expected_payment="due", received_amount="100.00", actual_receipt="on")
+        self.assertEqual(OrderRequest.objects.get(pk=order.pk).payment_arrangement.status, "due")
+        self.client.post(reverse("commerce:delivery_handover", args=[order.reference]), {"workspace_revision": rev, "note": "Received by customer"})
+        order.refresh_from_db()
+        self.assertIsNotNone(order.handed_over_at)
+        self.assertEqual(order.payment_arrangement.status, "due")
+        self.assertEqual(Sale.objects.count(), sale_count)
+        action("complete", "dispatched")
+        self.assertEqual(OrderRequest.objects.get(pk=order.pk).status, "dispatched")
+        action("payment_collect", "dispatched", expected_payment="due", received_amount="100.00")
+        self.assertEqual(OrderRequest.objects.get(pk=order.pk).payment_arrangement.status, "due")
+        action("payment_collect", "dispatched", expected_payment="due", received_amount="100.00", actual_receipt="on")
+        self.assertEqual(OrderRequest.objects.get(pk=order.pk).payment_arrangement.status, "collected")
+        action("complete", "dispatched")
         self.post_reserved_order(order, rev)
         self.client.post(seller_url, {"operation": "complete", "expected": "dispatched", "workspace_revision": rev})
         order.refresh_from_db()
         self.assertEqual(order.status, "completed")
         self.assertEqual(list(order.notices.order_by("pk").values_list("status", flat=True)),
-                         ["submitted", "review", "confirmed", "dispatched", "payment_collected", "sale_posted", "completed"])
+                         ["submitted", "review", "confirmed", "preparing", "prepared", "dispatched", "delivered", "payment_collected", "sale_posted", "completed"])
         self.assertEqual((Sale.objects.count(), StockMovement.objects.count()), (sale_count + 1, movement_count + 1))
         self.buyer_login()
         page = self.client.get(self.url("notifications"))
         self.assertContains(page, "Completed")
         self.assertContains(page, order.number)
-        self.assertEqual(page.context["buyer_unread_orders"](), 7)
+        self.assertEqual(page.context["buyer_unread_orders"](), 10)
         event = order.notices.get(status="completed")
         self.assertRedirects(self.client.post(self.url("open_notification", event.pk)),
                              self.url("order_detail", order.reference))
@@ -590,7 +613,7 @@ class CommerceTests(TestCase):
         self.assertNotContains(self.client.get(self.url("notifications")), order.number)
         self.assertEqual(self.client.post(self.url("open_notification", event.pk)).status_code, 404)
         self.client.post(self.url("read_notifications"))
-        self.assertEqual(order.notices.filter(read_at=None).count(), 6)
+        self.assertEqual(order.notices.filter(read_at=None).count(), 9)
         self.buyer_login()
         self.client.post(self.url("read_notifications"))
         self.assertFalse(order.notices.filter(read_at=None).exists())
@@ -964,12 +987,14 @@ class CommerceTests(TestCase):
             action("cancel", note="No refund flow")
             order.refresh_from_db()
             self.assertEqual(order.status, "confirmed")
+            self.prepare_order(order, rev)
             action("ready")
             action("complete", "ready")
             order.refresh_from_db()
             self.assertEqual(order.status, "ready")
             with override_settings(PRIVATE_PAYMENT_PROOF_ROOT=root):
                 self.post_reserved_order(order, rev)
+            action("handover", "ready")
             action("complete", "ready")
             order.refresh_from_db()
             self.assertEqual(order.status, "completed")
@@ -1014,6 +1039,7 @@ class CommerceTests(TestCase):
         self.client.post(seller, {"workspace_revision": rev, "operation": "ready", "expected": "confirmed"})
         order.refresh_from_db()
         self.assertEqual(order.status, "confirmed")
+        self.prepare_order(order, rev)
         sale = self.post_reserved_order(order, rev, credit_due_on="approved_terms")
         row.refresh_from_db()
         self.assertEqual((row.status, row.credit_receivable_id), ("credit_linked", sale.credit_receivable.pk))
@@ -1094,3 +1120,205 @@ class CommerceTests(TestCase):
         lines, _ = pos_services.prepare_lines(self.branch, [{"variant": self.listing.variant, "quantity": 3}], "retail", "", 0)
         with self.assertRaises(InsufficientStock):
             recipes.plan_stock(lines, warehouse, self.branch)
+
+
+    @override_settings(ERP_OBLIGATIONS_ENABLED=True, ERP_CUSTOMER_CREDIT_POLICY_ENABLED=True)
+    def test_blocked_checkout_can_keep_orderable_lines_and_submit_credit(self):
+        from datetime import timedelta
+        from .models import PaymentArrangement
+        self.settings.delivery = True
+        self.settings.payment_channels = {"cod": "", "customer_credit": ""}
+        self.settings.save(update_fields=["delivery", "payment_channels"])
+        CustomerCreditPolicy.objects.create(customer=self.customer, credit_enabled=True, credit_limit=1000,
+            payment_terms_days=30, currency_symbol=self.branch.currency_symbol, updated_by=self.owner)
+        self.buyer_login()
+        self.add()
+        self.add(self.quote)
+        page = self.client.get(self.url("cart", self.shop.pk))
+        self.assertContains(page, "Wholesale sack")
+        self.assertContains(page, "Price on request. Choose quotation or switch off this item.")
+        self.assertContains(page, "Keep 1 orderable selected item")
+        self.assertContains(page, "Request a quotation instead")
+        old_revision = Cart.objects.get().revision
+        date = (timezone.localdate() + timedelta(days=2)).isoformat()
+        details = {"method": "delivery", "requested_date": date, "address": "Test address",
+                   "contact": "Test contact", "note": "Leave at the counter", "payment_method": "customer_credit"}
+        self.submit(kind="order", **details)
+        self.assertFalse(OrderRequest.objects.exists())
+        self.assertFalse(StockReservation.objects.exists())
+        page = self.client.get(self.url("cart", self.shop.pk))
+        self.assertContains(page, 'id="cart-retry-error"')
+        for field, value in details.items():
+            self.assertEqual(page.context["form"].initial[field], value)
+        self.assertFalse(page.context["form"].initial["agree_price"])
+        self.assertContains(page, 'value="customer_credit" checked')
+        result = self.cart_mutation("select_orderable")
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertIn('data-cart-blocked="false"', result.json()["summary_html"])
+        self.assertNotIn("Before placing your order", result.json()["status_html"])
+        self.assertFalse(CartLine.objects.get(listing=self.quote).selected)
+        self.assertEqual(self.cart_mutation("select_orderable", revision=old_revision).status_code, 400)
+        self.submit(kind="order", **details)
+        self.assertEqual(PaymentArrangement.objects.get().method, "customer_credit")
+        self.assertTrue(CartLine.objects.filter(listing=self.quote, selected=False).exists())
+
+    def test_named_stock_blockers_and_shared_cafe_selection(self):
+        product, version = self.configure_drink()
+        ingredient = product.recipe.get().variant
+        self.buyer_login()
+        self.assertEqual(self.add(qty="4", menu_revision=version, menu_choice=["0:0", "1:0"]).status_code, 200)
+        self.assertEqual(self.add(qty="4", menu_revision=version, menu_choice=["0:2", "1:1"]).status_code, 200)
+        StockLevel.objects.filter(variant=ingredient).update(quantity=5)
+        page = self.client.get(self.url("cart", self.shop.pk))
+        self.assertContains(page, "Requested 4 pc; only 1 available.")
+        self.assertEqual(page.context["selection"]["orderable_count"], 1)
+        lines = list(CartLine.objects.order_by("pk"))
+        self.assertEqual(self.cart_mutation("select_orderable").status_code, 200)
+        self.assertEqual(list(CartLine.objects.filter(selected=True).values_list("pk", flat=True)), [lines[0].pk])
+        # The second configuration remains intact, switched off.
+        self.assertEqual(CartLine.objects.get(pk=lines[1].pk).quantity, 4)
+        self.submit(kind="order")
+        self.assertEqual(StockReservation.active().get(reference_type="online_order").quantity, 4)
+
+    @override_settings(ERP_OBLIGATIONS_ENABLED=True, ERP_CUSTOMER_CREDIT_POLICY_ENABLED=True)
+    def test_credit_rejection_preserves_checkout_and_allows_corrected_payment(self):
+        from .models import PaymentArrangement
+        self.settings.payment_channels = {"cash_pickup": "", "customer_credit": ""}
+        self.settings.save(update_fields=["payment_channels"])
+        CustomerCreditPolicy.objects.create(customer=self.customer, credit_enabled=True, credit_limit=50,
+            payment_terms_days=30, currency_symbol=self.branch.currency_symbol, updated_by=self.owner)
+        self.buyer_login()
+        self.add()
+        self.submit(kind="order", payment_method="customer_credit", note="Please prepare for pickup")
+        self.assertFalse(OrderRequest.objects.exists())
+        self.assertFalse(StockReservation.objects.exists())
+        page = self.client.get(self.url("cart", self.shop.pk))
+        self.assertContains(page, "exceeds the customer&#x27;s available credit")
+        self.assertEqual(page.context["form"].initial["note"], "Please prepare for pickup")
+        self.assertEqual(page.context["initial_payment"], "customer_credit")
+        self.assertFalse(page.context["form"].initial["agree_price"])
+        self.submit(kind="order", payment_method="cash_pickup", note="Please prepare for pickup")
+        self.assertEqual(PaymentArrangement.objects.get().method, "cash_pickup")
+
+    def test_tax_exclusive_order_reports_quotation_requirement(self):
+        self.branch.prices_include_tax = False
+        self.branch.save(update_fields=["prices_include_tax"])
+        self.buyer_login()
+        self.add()
+        page = self.client.get(self.url("cart", self.shop.pk))
+        self.assertTrue(page.context["selection"]["order_blocked"])
+        self.assertFalse(page.context["selection"]["rfq_blocked"])
+        self.assertContains(page, "Tax-inclusive price must be confirmed by the seller.")
+        self.assertContains(page, "Request a quotation instead")
+        self.submit(kind="order")
+        self.assertFalse(OrderRequest.objects.exists())
+        self.submit(kind="rfq")
+        self.assertEqual(OrderRequest.objects.get().kind, "rfq")
+
+    def test_cafe_cash_pickup_preparation_and_handover_without_duplicate_ticket(self):
+        from apps.sales.models import KitchenTicket
+        product, version = self.configure_drink()
+        self.buyer_login()
+        self.add(menu_revision=version, menu_choice=["0:0", "1:0"])
+        self.submit(kind="order")
+        order = OrderRequest.objects.get()
+        rev = self.owner_login()
+        endpoint = reverse("commerce:review", args=[order.reference])
+        def action(operation, expected, **extra):
+            return self.client.post(endpoint, {"workspace_revision": rev, "operation": operation,
+                                               "expected": expected, **extra})
+        action("confirm", "submitted")
+        self.prepare_order(order, rev)
+        self.assertEqual(order.payment_arrangement.status, "due")
+        self.assertEqual(KitchenTicket.objects.count(), 0)
+        action("ready", "confirmed")
+        order.refresh_from_db()
+        self.assertEqual(order.status, "ready")
+        action("handover", "ready")
+        order.refresh_from_db()
+        self.assertIsNotNone(order.handed_over_at)
+        self.assertEqual(order.payment_arrangement.status, "due")
+        self.assertEqual(Sale.objects.count(), 0)
+        action("complete", "ready")
+        self.assertEqual(OrderRequest.objects.get(pk=order.pk).status, "ready")
+        action("payment_collect", "ready", expected_payment="due", received_amount=str(order.payment_arrangement.amount), actual_receipt="on")
+        self.assertEqual(OrderRequest.objects.get(pk=order.pk).payment_arrangement.status, "collected")
+        self.post_reserved_order(order, rev)
+        action("complete", "ready")
+        self.assertEqual(OrderRequest.objects.get(pk=order.pk).status, "completed")
+        self.assertEqual(KitchenTicket.objects.count(), 0)
+
+    def test_delivery_addon_not_required_for_manual_delivery(self):
+        from datetime import timedelta
+        self.plan.modules.remove("aes.commerce.delivery")
+        self.settings.delivery = True
+        self.settings.save(update_fields=["delivery"])
+        self.buyer_login()
+        self.add()
+        self.submit(kind="order", method="delivery", address="Demo address",
+                    requested_date=(timezone.localdate() + timedelta(days=1)).isoformat())
+        order = OrderRequest.objects.get()
+        rev = self.owner_login()
+        self.assertEqual(self.client.get(reverse("commerce:delivery")).status_code, 403)
+        endpoint = reverse("commerce:review", args=[order.reference])
+        self.client.post(endpoint, {"workspace_revision": rev, "operation": "confirm", "expected": "submitted"})
+        self.prepare_order(order, rev)
+        self.client.post(endpoint, {"workspace_revision": rev, "operation": "dispatch", "expected": "confirmed"})
+        order.refresh_from_db()
+        self.assertEqual((order.status, order.payment_arrangement.status), ("dispatched", "due"))
+        self.client.post(endpoint, {"workspace_revision": rev, "operation": "handover", "expected": "dispatched"})
+        order.refresh_from_db()
+        self.assertIsNotNone(order.handed_over_at)
+        self.assertEqual(order.payment_arrangement.status, "due")
+
+    @override_settings(ERP_UNIFIED_PERMISSIONS_ENABLED=True)
+    def test_driver_only_sees_assigned_order_and_cannot_record_payment(self):
+        from datetime import timedelta
+        from apps.accounts.models import BusinessEntityStaffMembership, UserStoreAssignment
+        from apps.organization.models import JobPosition, PersonnelPositionAssignment, JobPositionPageAccess, JobPositionCapability
+        from apps.core.models import ResourceCapability
+        position = JobPosition.objects.create(business_entity=self.business, code="driver", title="Driver")
+        driver = User.objects.create_user(username="driver", email="driver@example.test", store=self.branch)
+        member = BusinessEntityStaffMembership.objects.create(business_entity=self.business, user=driver,
+                                                            created_by=self.owner, restricted_login=True)
+        UserStoreAssignment.objects.create(user=driver, store=self.branch)
+        PersonnelPositionAssignment.objects.create(membership=member, position=position)
+        JobPositionPageAccess.objects.create(position=position, page_id="commerce.delivery", is_allowed=True)
+        for cap in ResourceCapability.objects.filter(resource__module_id="aes.commerce.delivery",
+                resource__code="deliveries", action__code__in=["view", "deliver"]):
+            JobPositionCapability.objects.create(position=position, capability=cap)
+        self.settings.delivery = True
+        self.settings.save(update_fields=["delivery"])
+        self.buyer_login()
+        date = (timezone.localdate() + timedelta(days=1)).isoformat()
+        for address in ("Assigned Demo address", "Unassigned Demo address"):
+            self.add()
+            self.submit(kind="order", method="delivery", address=address, requested_date=date)
+        assigned, other = [OrderRequest.objects.get(address=address) for address in ("Assigned Demo address", "Unassigned Demo address")]
+        rev = self.owner_login()
+        for order in (assigned, other):
+            self.client.post(reverse("commerce:review", args=[order.reference]),
+                {"workspace_revision": rev, "operation": "confirm", "expected": "submitted"})
+            self.prepare_order(order, rev)
+        manage = reverse("commerce:delivery_manage", args=[assigned.reference])
+        self.client.post(manage, {"workspace_revision": rev, "expected": "confirmed", "operation": "assign", "driver": driver.pk})
+        self.client.post(manage, {"workspace_revision": rev, "expected": "confirmed", "operation": "dispatch"})
+        assigned.refresh_from_db()
+        self.assertEqual((assigned.driver_id, assigned.status), (driver.pk, "dispatched"))
+        self.client.force_login(driver)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
+        rev = self.client.session[KEY]["revision"]
+        page = self.client.get(reverse("commerce:delivery"))
+        self.assertContains(page, assigned.number)
+        self.assertNotContains(page, other.number)
+        self.assertEqual(self.client.post(reverse("commerce:delivery_handover", args=[other.reference]),
+            {"workspace_revision": rev}).status_code, 403)
+        self.assertEqual(self.client.post(reverse("commerce:review", args=[assigned.reference]),
+            {"workspace_revision": rev, "operation": "payment_collect", "expected": "dispatched",
+             "expected_payment": "due", "received_amount": "100", "actual_receipt": "on"}).status_code, 403)
+        self.assertEqual(self.client.post(reverse("commerce:delivery_handover", args=[assigned.reference]),
+            {"workspace_revision": rev}).status_code, 302)
+        assigned.refresh_from_db()
+        self.assertIsNotNone(assigned.handed_over_at)
+        self.assertEqual(assigned.payment_arrangement.status, "due")

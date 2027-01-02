@@ -72,7 +72,11 @@ NAVIGATION = [
     ]},
     {"section": "E-commerce", "menu_code": "group-commerce", "items": [
         {"label": "Online order requests", "icon": "fa-bag-shopping", "url": "commerce:queue",
-         "perms": [], "match": ["commerce:"]},
+         "perms": [], "match": ["commerce:queue", "commerce:detail", "commerce:review", "commerce:configure"]},
+        {"label": "Online preparation queue", "icon": "fa-utensils", "url": "commerce:preparation",
+         "perms": [], "match": ["commerce:preparation", "commerce:prepare"]},
+        {"label": "Delivery management", "icon": "fa-truck", "url": "commerce:delivery",
+         "perms": [], "match": ["commerce:delivery"]},
     ]},
     {"section": "Business", "menu_code": "group-business", "items": [
         {"label": "Mail and chat", "icon": "fa-envelope", "url": "core:communications",
@@ -167,6 +171,11 @@ def build_navigation(user, current, *, capabilities=(), branch_links=(), workspa
     from . import store_reports
 
     def visible(item):
+        from . import store_fulfillment
+        if item["url"] == "commerce:preparation":
+            return store_fulfillment.visible(user, operational_workspace, "preparation")
+        if item["url"] == "commerce:delivery":
+            return store_fulfillment.visible(user, operational_workspace, "delivery")
         if item["url"] in store_commerce.TOOLS:
             return store_commerce.visible(user, operational_workspace)
         if item["url"] in store_obligations.TOOLS:

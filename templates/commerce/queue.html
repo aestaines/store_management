@@ -6,6 +6,7 @@
   <section class="card card-body mb-3">
     <h2 class="h4">Online order requests</h2><p class="text-body-secondary mb-0">Review orders and quotation requests for this branch. Review payment arrangements separately from fulfillment. Regular orders reserve sellable stock; process the confirmed order in POS to post the sale.</p>
   </section>
+  <div class="d-flex flex-wrap gap-2 mb-3">{% if can_prepare %}<a class="btn btn-outline-primary" href="{% url 'commerce:preparation' %}"><i class="fa-solid fa-utensils me-1"></i>Preparation queue</a>{% endif %}{% if can_delivery %}<a class="btn btn-outline-primary" href="{% url 'commerce:delivery' %}"><i class="fa-solid fa-truck me-1"></i>Delivery management</a>{% endif %}</div>
   {% if storefront and can_brand %}<div class="mb-3"><a class="btn btn-outline-primary" href="{% url 'customer_portal:branding' %}"><i class="fa-solid fa-image me-1"></i> Storefront branding</a></div>{% endif %}
   {% include "commerce/_ordering_settings.html" %}
   <section class="card org-panel">

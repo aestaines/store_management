@@ -149,7 +149,7 @@ def app_context(request):
                         if store_promotions.enabled():
                             allowed.update(reverse(name) for name in store_promotions.TOOLS)
                         if store_commerce.enabled():
-                            allowed.update(reverse(name) for name in store_commerce.TOOLS)
+                            allowed.update(reverse(name) for name in (*store_commerce.TOOLS, "commerce:preparation", "commerce:delivery"))
                         if store_obligations.enabled():
                             allowed.update(reverse(name) for name in store_obligations.TOOLS)
                         if store_treasury.enabled():

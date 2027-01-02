@@ -1,0 +1,21 @@
+{% for summary in selection.summaries %}
+<section data-cart-kind="{{ summary.kind }}" {% if summary.kind != initial_kind %}hidden{% endif %}>
+  {% if summary.blocked %}
+  <div class="cart-checkout-blocked mb-2">
+    <strong><i class="fa-solid fa-circle-exclamation me-1" aria-hidden="true"></i> {% if summary.kind == 'order' %}Before placing your order{% else %}Before requesting a quotation{% endif %}</strong>
+    <ul class="mt-2 mb-2 ps-3">
+      {% for issue in summary.blockers %}
+      <li>{% if issue.line_id %}<a href="#cart-line-{{ issue.line_id }}">{{ issue.name }}</a>: {% endif %}{{ issue.message }}</li>
+      {% endfor %}
+    </ul>
+    {% if summary.kind == 'order' and selection.can_keep_orderable %}
+    <button type="submit" class="btn btn-outline-secondary btn-sm w-100 mb-2" form="cart-keep-orderable" data-cart-focus="keep-orderable">Keep {{ selection.orderable_count }} orderable selected item{{ selection.orderable_count|pluralize }}</button>
+    <small class="d-block mb-2">Other items stay in your cart, switched off. Review before sending.</small>
+    {% endif %}
+    {% if summary.kind == 'order' and not selection.rfq_blocked %}
+    <button type="button" class="btn btn-outline-secondary btn-sm w-100" data-cart-quote>Request a quotation instead</button>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endfor %}

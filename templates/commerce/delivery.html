@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Delivery Management{% endblock %}
+{% block heading %}Delivery Management{% endblock %}
+{% block content %}
+<div class="org-workspace">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3"><h2 class="h4 mb-0">{% if can_manage %}Branch deliveries{% else %}My deliveries{% endif %}</h2><a class="btn btn-outline-secondary btn-sm" href="{% url 'commerce:delivery' %}"><i class="fa-solid fa-arrows-rotate me-1"></i>Refresh</a></div>
+  <p class="text-body-secondary">Assign a driver, dispatch prepared orders, and confirm delivery. Delivery confirmation never records payment.</p>
+  <div class="row g-3">{% for order in page %}<div class="col-lg-6"><section class="card h-100">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2"><strong>{{ order.number }}</strong>{% include "commerce/_status.html" %}</div>
+    <div class="card-body">
+      <div class="mb-2"><strong>{{ order.customer_name }}</strong><div class="text-body-secondary">{{ order.contact }}</div><div>{{ order.address }}</div></div>
+      <dl class="row small mb-2"><dt class="col-5">Requested date</dt><dd class="col-7">{{ order.requested_date|default:"—" }}</dd>
+      <dt class="col-5">Preparation</dt><dd class="col-7">{{ order.get_preparation_display }}</dd><dt class="col-5">Driver</dt><dd class="col-7">{% if order.driver_id %}{{ order.driver.get_full_name|default:order.driver.username }}{% else %}Unassigned{% endif %}</dd>
+      {% with arrangement=order.payment_arrangement %}{% if arrangement %}<dt class="col-5">Payment</dt><dd class="col-7">{{ arrangement.get_method_display }} · {% include "commerce/_payment_status.html" %}<div>{{ order.currency }}{{ arrangement.amount|floatformat:"2g" }}</div></dd>{% endif %}{% endwith %}
+      {% if order.handed_over_at %}<dt class="col-5">Delivered at</dt><dd class="col-7">{{ order.handed_over_at|date:"M d, Y H:i" }}</dd>{% endif %}</dl>
+      {% if can_manage and order.status == 'confirmed' %}<form class="d-flex gap-2 align-items-end" method="post" action="{% url 'commerce:delivery_manage' order.reference %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ workspace_revision }}"><input type="hidden" name="expected" value="{{ order.status }}"><div class="flex-grow-1"><label class="form-label small" for="driver-{{ order.pk }}">Assign driver</label><select class="form-select" name="driver" id="driver-{{ order.pk }}" required><option value="">Choose driver</option>{% for driver in drivers %}<option value="{{ driver.pk }}" {% if order.driver_id == driver.pk %}selected{% endif %}>{{ driver.get_full_name|default:driver.username }}</option>{% endfor %}</select></div><button class="btn btn-outline-primary" name="operation" value="assign">Assign</button></form>
+      {% if not drivers %}<small class="text-body-secondary">Give an active branch employee the Delivery Management view and deliver permissions.</small>{% endif %}
+      {% if order.driver_id and order.preparation == 'prepared' or order.driver_id and not order.preparation %}<form class="mt-3" method="post" action="{% url 'commerce:delivery_manage' order.reference %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ workspace_revision }}"><input type="hidden" name="expected" value="{{ order.status }}"><button class="btn btn-primary w-100" name="operation" value="dispatch">Dispatch order</button></form>{% endif %}{% endif %}
+      {% if can_deliver and order.status == 'dispatched' and not order.handed_over_at %}{% if can_manage or order.driver_id == actor_id %}<form method="post" action="{% url 'commerce:delivery_handover' order.reference %}" class="mt-3">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ workspace_revision }}"><label class="form-label small" for="note-{{ order.pk }}">Handover note (optional)</label><textarea class="form-control mb-2" id="note-{{ order.pk }}" name="note" maxlength="500" rows="2"></textarea><button class="btn btn-success w-100">Confirm delivered</button></form>{% endif %}{% endif %}
+    </div></section></div>{% empty %}<div class="col"><div class="card card-body text-center text-body-secondary py-5">No deliveries to display.</div></div>{% endfor %}</div>
+  {% include "commerce/_fulfillment_pages.html" %}
+</div>
+{% endblock %}

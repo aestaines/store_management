@@ -6,7 +6,7 @@ or replace existing runtime authorization.
 
 from types import MappingProxyType
 
-from .action_registry import COMMERCE, CATALOG, INVENTORY, SALES, PURCHASES, SUPPLIERS, CUSTOMERS, EXPENSES, PROMOTIONS, TREASURY, OBLIGATIONS, action_for
+from .action_registry import DELIVERY, COMMERCE, CATALOG, INVENTORY, SALES, PURCHASES, SUPPLIERS, CUSTOMERS, EXPENSES, PROMOTIONS, TREASURY, OBLIGATIONS, action_for
 
 
 def build_route_index(entries):
@@ -217,6 +217,13 @@ OBLIGATION_ROUTES = (
     ("obligations:collect", POST, OBLIGATIONS, "receivables", "collect"),
 )
 
+FULFILLMENT_ROUTES = (
+    ("commerce:preparation", READ, COMMERCE, "preparation", "view"),
+    ("commerce:prepare", POST, COMMERCE, "preparation", "prepare"),
+    ("commerce:delivery", READ, DELIVERY, "deliveries", "view"),
+    ("commerce:delivery_manage", POST, DELIVERY, "deliveries", "manage"),
+    ("commerce:delivery_handover", POST, DELIVERY, "deliveries", "deliver"),
+)
 COMMERCE_ROUTES = (
     ("commerce:queue", READ, COMMERCE, "requests", "view"),
     ("commerce:detail", READ, COMMERCE, "requests", "view"),
@@ -225,7 +232,7 @@ COMMERCE_ROUTES = (
 )
 
 ROUTE_ACTIONS = build_route_index(
-    INVENTORY_ROUTES + CATALOG_ROUTES + SALES_ROUTES + PURCHASING_ROUTES + CUSTOMER_ROUTES + EXPENSE_ROUTES + PROMOTION_ROUTES + TREASURY_ROUTES + OBLIGATION_ROUTES + COMMERCE_ROUTES
+    INVENTORY_ROUTES + CATALOG_ROUTES + SALES_ROUTES + PURCHASING_ROUTES + CUSTOMER_ROUTES + EXPENSE_ROUTES + PROMOTION_ROUTES + TREASURY_ROUTES + OBLIGATION_ROUTES + COMMERCE_ROUTES + FULFILLMENT_ROUTES
 )
 
 

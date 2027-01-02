@@ -315,7 +315,18 @@ COMMERCE_ACTIONS = (
     ActionContract(COMMERCE, "requests", "configure", "Enable online order requests and fulfillment options"),
 )
 
-ACTION_CONTRACTS = COMMERCE_ACTIONS + OBLIGATION_ACTIONS + TREASURY_ACTIONS + REPORT_ACTIONS + PROMOTION_ACTIONS + EXPENSE_ACTIONS + CUSTOMER_ACTIONS + INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
+DELIVERY = "aes.commerce.delivery"
+PREPARATION_ACTIONS = (
+    ActionContract(COMMERCE, "preparation", "view", "View branch online preparation queue"),
+    ActionContract(COMMERCE, "preparation", "prepare", "Start and finish online order preparation"),
+)
+DELIVERY_ACTIONS = (
+    ActionContract(DELIVERY, "deliveries", "view", "View assigned deliveries"),
+    ActionContract(DELIVERY, "deliveries", "manage", "Assign drivers and dispatch branch deliveries"),
+    ActionContract(DELIVERY, "deliveries", "deliver", "Confirm delivery handover"),
+)
+
+ACTION_CONTRACTS = PREPARATION_ACTIONS + DELIVERY_ACTIONS + COMMERCE_ACTIONS + OBLIGATION_ACTIONS + TREASURY_ACTIONS + REPORT_ACTIONS + PROMOTION_ACTIONS + EXPENSE_ACTIONS + CUSTOMER_ACTIONS + INVENTORY_ACTIONS + CATALOG_ACTIONS + SALES_ACTIONS + POS_ACTIONS + PURCHASING_ACTIONS
 
 BY_KEY = build_action_index(ACTION_CONTRACTS)
 

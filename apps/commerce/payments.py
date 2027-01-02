@@ -330,6 +330,10 @@ def seller_payment(actor, scope, order, data, request):
         if (row.method not in AT_FULFILLMENT or row.status != State.DUE or
                 order.status != ("dispatched" if order.method == "delivery" else "ready")):
             raise ValidationError("Record payment only when the order is ready for pickup or out for delivery.")
+        if data.get("actual_receipt") != "on":
+            raise ValidationError("Confirm that the business actually received the payment.")
+        if order.method == "delivery" and order.preparation and not order.handed_over_at:
+            raise ValidationError("Confirm physical delivery before recording COD cash received.")
         verify_amount(data.get("received_amount"), row.amount)
         ref = data.get("collection_reference", "").strip()
         if row.method == Method.CARD_PICKUP or ref:
@@ -377,6 +381,7 @@ def view_context(order, *, seller=False, owner=False):
         "can_submit_proof": not seller and order.status == "confirmed" and row.method in DIGITAL and row.status in {State.DUE, State.DECLINED},
         "can_review_payment": seller and owner and row.status == State.REVIEW and order.status == "confirmed",
         "can_collect_payment": seller and owner and row.method in AT_FULFILLMENT and row.status == State.DUE
-                               and order.status == ("dispatched" if order.method == "delivery" else "ready"),
+                               and order.status == ("dispatched" if order.method == "delivery" else "ready")
+                               and (order.method != "delivery" or not order.preparation or order.handed_over_at),
         "can_link_credit": seller and owner and not order.fulfillment_warehouse_id and row.status == State.CREDIT_PENDING and order.status == "confirmed",
         "is_payment_owner": owner, "is_seller": seller}

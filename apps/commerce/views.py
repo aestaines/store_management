@@ -11,7 +11,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from apps.audit_logs import services as audit
-from apps.core import store_commerce
+from apps.core import store_commerce, store_fulfillment
 from apps.customers import discovery_policy, portal_uploads
 from apps.customers.discovery_views import fields
 from apps.customers.models import CustomerStorefront
@@ -41,6 +41,8 @@ def queue(request):
         from apps.customers.branding import allowed as branding_allowed
         return render(request, "commerce/queue.html", {
             "can_brand": branding_allowed(request.user, scope),
+            "can_prepare": store_fulfillment.visible(request.user, scope, "preparation"),
+            "can_delivery": store_fulfillment.visible(request.user, scope, "delivery"),
             "page": page, "query": query, "status": status, "statuses": OrderRequest.Status.choices,
             "storefront": storefront, "ordering": ordering, "payment_rows": payments.config_rows(ordering), "workspace_revision": scope.revision,
             "can_configure": store_commerce.visible(request.user, scope, store_commerce.CONFIGURE),
@@ -134,6 +136,11 @@ def detail(request, reference):
                     and store_pos.permitted(request.user, scope, (store_pos.OPEN, store_pos.CHECKOUT)))
         return render(request, "commerce/detail.html", {
             "can_post_order": can_post,
+            "preparation_setup_needed": bool(order.preparation == "queued" and not store_fulfillment.synchronized("preparation")),
+            "delivery_setup_needed": bool(order.method == "delivery" and store_fulfillment.delivery_enabled(order)
+                                          and not store_fulfillment.synchronized("delivery")),
+            "can_prepare": store_fulfillment.visible(request.user, scope, "preparation"),
+            "can_delivery": store_fulfillment.visible(request.user, scope, "delivery"),
             "order": order, "workspace_revision": scope.revision,
             "can_review": can_review,
             **payments.view_context(order, seller=True, owner=payment_owner),
@@ -149,7 +156,7 @@ def detail(request, reference):
 def review(request, reference):
     payment_action = request.POST.get("operation", "").startswith("payment_")
     fields(request, ("workspace_revision", "operation", "expected", "note", "expected_payment", "attempt",
-                     "received_amount", "collection_reference") if payment_action else
+                     "received_amount", "collection_reference", "actual_receipt") if payment_action else
            ("workspace_revision", "operation", "expected", "note"))
     with store_commerce.seller_access(request, store_commerce.REVIEW) as (scope, business):
         try:

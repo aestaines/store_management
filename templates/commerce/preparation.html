@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Online preparation queue{% endblock %}
+{% block heading %}Online preparation queue{% endblock %}
+{% block content %}
+<div class="org-workspace">
+  <div class="d-flex flex-wrap align-items-center justify-content-between mb-3 gap-2"><h2 class="h4 mb-0">Preparation queue</h2><a href="{% url 'commerce:preparation' %}" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-arrows-rotate me-1"></i>Refresh</a></div>
+  <p class="text-body-secondary">Confirmed online orders for this branch. Prepare food or pack merchandise; payment and sale posting remain separate. Refreshes automatically every 30 seconds.</p>
+  <div class="row g-3">
+  {% for order in page %}
+    <div class="col-xl-4 col-md-6"><section class="card h-100">
+      <div class="card-header d-flex justify-content-between gap-2 align-items-center"><strong>{{ order.number }}</strong><span class="badge {% if order.preparation == 'prepared' %}text-bg-success{% elif order.preparation == 'preparing' %}text-bg-warning{% else %}text-bg-primary{% endif %}">{{ order.get_preparation_display }}</span></div>
+      <div class="card-body"><div class="mb-3 small text-body-secondary">{{ order.get_method_display }} · {{ order.requested_date|default:"As soon as possible" }}</div>
+        {% for line in order.lines.all %}<div class="d-flex align-items-start justify-content-between border-bottom py-2 gap-2"><div><strong>{{ line.name }}</strong>{% if line.size or line.color %}<small class="d-block text-body-secondary">{{ line.size }} {{ line.color }}</small>{% endif %}{% if line.menu_label %}<small class="d-block text-body-secondary">{{ line.menu_label }}</small>{% endif %}</div><strong class="text-nowrap">{{ line.quantity|floatformat:"-3" }} {{ line.unit }}</strong></div>{% endfor %}
+        {% if order.note %}<p class="small mt-3">{{ order.note }}</p>{% endif %}
+      </div>
+      {% if can_prepare and order.preparation != 'prepared' %}<div class="card-footer"><form method="post" action="{% url 'commerce:prepare' order.reference %}">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ workspace_revision }}"><input type="hidden" name="expected" value="{{ order.preparation }}">{% if order.preparation == 'queued' %}<button class="btn btn-primary w-100" name="operation" value="start">Start preparation</button>{% else %}<button class="btn btn-success w-100" name="operation" value="prepared">Mark prepared</button>{% endif %}</form></div>{% endif %}
+    </section></div>
+  {% empty %}<div class="col"><div class="card card-body text-center text-body-secondary py-5">No confirmed orders awaiting preparation.</div></div>{% endfor %}
+  </div>
+  {% include "commerce/_fulfillment_pages.html" %}
+</div>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/online-preparation.js' %}"></script>{% endblock %}

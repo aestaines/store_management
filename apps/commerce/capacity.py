@@ -113,8 +113,38 @@ def cart_capacity(rows, warehouse):
         cap = maximum(variant, line.menu_selection, data, balances)
         row["available_quantity"] = cap
         row["stock_short"] = not row["requires_quote"] and line.quantity > cap
+        if not warehouse:
+            row["stock_reason"] = "The seller has no available sales location. Contact the seller."
+        elif not per and variant.product.made_to_order:
+            row["stock_reason"] = "Preparation capacity is not configured for these options. Contact the seller."
+        elif not per:
+            row["stock_reason"] = "Inventory is unavailable for this selling configuration. Contact the seller."
         row["can_increase"] = row["can_increase"] and (row["requires_quote"] or line.quantity + 1 <= cap)
     return rows
+
+
+def orderable_line_ids(rows, warehouse):
+    """Choose whole selected lines, using one shared ingredient/stock budget."""
+    data = specifications([row["listing"].variant for row in rows], warehouse)
+    balances = defaultdict(Decimal, data[2])
+    keep = []
+    total = Decimal(0)
+    for row in rows:
+        line, variant = row["line"], row["listing"].variant
+        qty = line.quantity
+        per = needs(variant, line.menu_selection, data)
+        if not per or qty % step(variant) or qty > maximum(variant, line.menu_selection, data, balances):
+            continue
+        # Do not suggest a line whose inventory amount cannot be represented.
+        if any(amount * qty != stock.q3(amount * qty) for amount in per.values()):
+            continue
+        keep.append(line.pk)
+        for key, amount in per.items():
+            balances[key] -= amount * qty
+        item = row["item"]
+        price = item["trade"] if item["trade"] is not None else item["retail"]
+        total += (qty * price).quantize(Decimal("0.01"))
+    return keep if total > 0 else []
 
 
 def add_capacity(actor, storefront, variant, selection, listing_id, *, exclude_line=None):

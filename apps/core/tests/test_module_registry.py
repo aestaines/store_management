@@ -50,7 +50,7 @@ class RegistryTests(TestCase):
         keys = {f"{retail.key}.{m.key}" for m in retail.modules}
         # Retirement now also disables the finance and commerce modules that
         # require Retail. Keep their manifest entries and data intact.
-        affected = keys | {"aes.platform.obligations", "aes.commerce.orders"}
+        affected = keys | {"aes.platform.obligations", "aes.commerce.orders", "aes.commerce.delivery"}
         retired = with_plugins(replace(upgraded, status="retired"))
         self.assertCountEqual(synchronize(retired), [("disable", key) for key in affected])
         pos.refresh_from_db()

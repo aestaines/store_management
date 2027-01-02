@@ -33,15 +33,23 @@ def cart(request, pk):
     storefront = policy.buyer_storefront(pk)
     settings_row, connection = policy.require_ordering(request.user, storefront)
     basket, lines = services.view_cart(request.user, storefront)
-    selection = services.summarize_cart(lines)
-    initial_kind = OrderRequest.Kind.ORDER
+    selection = services.summarize_cart(lines, storefront.branch)
+    retry = request.session.pop("commerce_checkout_retry", None)
+    if not isinstance(retry, dict) or retry.get("buyer") != request.user.pk or retry.get("storefront") != storefront.pk:
+        retry = {}
+    initial = retry.get("fields", {})
+    initial_kind = initial.get("kind", OrderRequest.Kind.ORDER)
+    if initial_kind not in OrderRequest.Kind.values:
+        initial_kind = OrderRequest.Kind.ORDER
     form = forms.SubmitForm(settings_row=settings_row, connection=connection, initial={
-        "revision": basket.revision, "kind": initial_kind,
+        **initial, "revision": basket.revision, "kind": initial_kind, "agree_price": False,
         "price_token": services.order_price_token(request.user, storefront, basket, lines),
     }) if lines else None
     return render(request, "customer_portal/cart.html", {
         **context(request), "storefront": storefront, "basket": basket, "lines": lines, "form": form,
         "selection": selection, "initial_kind": initial_kind,
+        "checkout_error": retry.get("error", ""),
+        "initial_payment": initial.get("payment_method", ""),
         "payment_choices": form.payment_choices if form else [],
     })
 
@@ -71,7 +79,7 @@ def cart_change(request, pk):
             raise Http404
         return int(raw)
     listing_id = line_id = None
-    if operation == "select_all":
+    if operation in {"select_all", "select_orderable"}:
         if "listing" in request.POST or "line" in request.POST:
             raise Http404
     elif operation == "add":
@@ -105,12 +113,13 @@ def cart_change(request, pk):
                 policy.require_ordering(request.user, storefront)
                 basket, lines = services.view_cart(request.user, storefront)
                 data = {"storefront": storefront, "basket": basket, "lines": lines,
-                        "selection": services.summarize_cart(lines), "initial_kind": OrderRequest.Kind.ORDER}
+                        "selection": services.summarize_cart(lines, storefront.branch), "initial_kind": OrderRequest.Kind.ORDER}
                 result.update(
                     count=len(lines), empty=not lines, revision=str(basket.revision) if basket else "",
                     price_token=services.order_price_token(request.user, storefront, basket, lines),
                     items_html=render_to_string("customer_portal/_cart_items.html", data, request=request),
                     summary_html=render_to_string("customer_portal/_cart_summary.html", data, request=request),
+                    status_html=render_to_string("customer_portal/_cart_checkout_status.html", data, request=request),
                 )
             return JsonResponse(result)
         messages.success(request, "Cart updated.")
@@ -126,8 +135,18 @@ def order_submit(request, pk):
     try:
         order, created = services.submit(request.user, pk, request.POST, request=request)
     except ValidationError as exc:
-        messages.error(request, " ".join(exc.messages))
+        error = " ".join(exc.messages)
+        messages.error(request, error)
+        # One-time, narrowly scoped retry details. Never carry forward a price
+        # acceptance or stale revision/token. Avoid losing fulfillment details.
+        lengths = {"kind": 8, "method": 8, "payment_method": 24, "requested_date": 10,
+                   "contact": 100, "address": 300, "note": 500}
+        request.session["commerce_checkout_retry"] = {
+            "buyer": request.user.pk, "storefront": pk, "error": error[:2000],
+            "fields": {key: request.POST.get(key, "")[:limit] for key, limit in lengths.items()},
+        }
         return redirect("customer_portal:cart", pk=pk)
+    request.session.pop("commerce_checkout_retry", None)
     messages.success(request, "Request sent to the seller." if created else "Request already submitted.")
     return redirect("customer_portal:order_detail", reference=order.reference)
 

@@ -28,7 +28,7 @@ def launcher_cards(*, applications, visible, reviewed, browse, status_for):
             elif (browse and status.reason == "setup" and getattr(status, "missing", ()) == ("branch",)
                   and key in {"aes.retail.inventory", "aes.retail.catalog"}):
                 cards["store_needs_branch"] = True
-            elif browse and status.reason == "outside_plan" and key in {"aes.retail.inventory", "aes.retail.catalog", "aes.commerce.orders"}:
+            elif browse and status.reason == "outside_plan" and key in {"aes.retail.inventory", "aes.retail.catalog", "aes.commerce.orders", "aes.commerce.delivery"}:
                 cards["locked"].append(card)
     cards["business_links"] = [card for card in cards["available"] if card["workspace_key"] != "inventory"]
     return cards
@@ -46,7 +46,7 @@ def business_launcher(user, ctx):
     routes = {"core:communications"}
     from . import store_treasury, store_obligations, store_commerce
     if store_commerce.enabled():
-        routes.add("commerce:queue")
+        routes.update(("commerce:queue", "commerce:delivery", "commerce:preparation"))
     if store_obligations.enabled():
         routes.add("obligations:payables")
     if store_treasury.enabled():
@@ -64,6 +64,12 @@ def business_launcher(user, ctx):
     if (key in reviewed and reverse("obligations:payables") not in visible
             and reverse("obligations:receivables") in visible):
         reviewed[key] = dict(reviewed[key], route="obligations:receivables")
+
+    # Kitchen-only personnel may launch Commerce directly into preparation.
+    key = "aes.commerce.orders"
+    if (key in reviewed and reverse("commerce:queue") not in visible
+            and reverse("commerce:preparation") in visible):
+        reviewed[key] = dict(reviewed[key], route="commerce:preparation")
 
     def status_for(key):
         return module_status(business_id=business.pk, key=key, branch_id=branch.pk if branch else None,

@@ -47,7 +47,7 @@
       {% include "commerce/_payment_review_fields.html" %}<h3 class="h6">Record payment received</h3>
       <label class="form-label" for="received-amount">Exact amount received ({{ order.currency }})</label><input class="form-control mb-2" id="received-amount" name="received_amount" inputmode="decimal" required maxlength="25">
       <label class="form-label" for="collection-reference">Receipt / transaction reference {% if arrangement.method != 'card_pickup' %}(optional){% endif %}</label><input class="form-control mb-2" id="collection-reference" name="collection_reference" maxlength="80" {% if arrangement.method == 'card_pickup' %}required{% endif %}>
-      <button class="btn btn-success" name="operation" value="payment_collect">Record received payment</button>
+      <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="actual-receipt" name="actual_receipt" required><label class="form-check-label" for="actual-receipt">I confirm that the business actually received this amount (including remitted driver cash).</label></div><button class="btn btn-success" name="operation" value="payment_collect">Record received payment</button>
     </form>
   {% elif arrangement.status == 'due' and arrangement.method == 'cod' %}<p class="small mt-3 mb-0">Cash payment is due on delivery.</p>
   {% elif arrangement.status == 'due' and arrangement.method == 'cash_pickup' or arrangement.status == 'due' and arrangement.method == 'card_pickup' %}<p class="small mt-3 mb-0">Payment is due at pickup.</p>{% endif %}

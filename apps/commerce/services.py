@@ -1,4 +1,4 @@
-"""Coordinated, tenant-scoped order-request services. No sale or stock mutation."""
+"""Coordinated, tenant-scoped cart, order and stock-reservation services."""
 from contextlib import contextmanager
 from decimal import Decimal
 import re
@@ -171,28 +171,85 @@ def view_cart(actor, storefront):
     return (cart, cart_items(actor, storefront, cart)) if cart else (None, [])
 
 
-def summarize_cart(lines):
+def requires_tax_quote(row, branch):
+    return bool(row["item"] and branch and not branch.prices_include_tax and branch.vat_rate > 0
+                and row["listing"].variant.product.tax_type == "vat")
+
+
+def orderable_selected(lines, branch):
+    """Keep only already-selected lines that can be ordered together at full quantity.
+
+    This is an advisory cart selection, never a stock reservation or a price
+    agreement. Respect cart order for shared recipe ingredients; the buyer
+    reviews the resulting selection before placing the order.
+    """
+    candidates = []
+    for row in lines:
+        if not row["line"].selected or not row["item"] or requires_tax_quote(row, branch):
+            continue
+        price, _ = reference_price(row["item"], OrderRequest.Kind.ORDER)
+        if price is not None and price >= 0:
+            candidates.append(row)
+    return capacity.orderable_line_ids(candidates, capacity.location(branch))
+
+
+def summarize_cart(lines, branch=None):
     selected = [row for row in lines if row["line"].selected]
     available = [row for row in lines if row["item"]]
     unavailable = sum(not row["item"] for row in selected)
     summaries = []
     for kind in (OrderRequest.Kind.RFQ, OrderRequest.Kind.ORDER):
+        is_order = kind == OrderRequest.Kind.ORDER
         prices = [price for row in selected for price in row["prices"] if price["kind"] == kind]
         invalid = sum(price["invalid"] for price in prices)
-        shortage = sum(bool(row.get("stock_short")) for row in selected) if kind == OrderRequest.Kind.ORDER else 0
+        shortage = sum(bool(row.get("stock_short")) for row in selected) if is_order else 0
         pending = sum(price["price"] is None and not price["invalid"] for price in prices)
         known = [price["subtotal"] for price in prices if price["subtotal"] is not None]
+        total = sum(known, Decimal("0.00"))
+        blockers = []
+        if not selected:
+            blockers.append({"message": "Switch on at least one product."})
+        for row in selected:
+            line, item = row["line"], row["item"]
+            name = item["name"] if item else "Unavailable item"
+            if item and item["menu_label"]:
+                name += " · " + item["menu_label"]
+            if not item:
+                reason = "Product or options changed. Switch off or remove this item."
+            else:
+                price, _ = reference_price(item, kind)
+                if price is not None and price < 0:
+                    reason = "Price is unavailable. Contact the seller or switch off this item."
+                elif is_order and price is None:
+                    reason = "Price on request. Choose quotation or switch off this item."
+                elif is_order and requires_tax_quote(row, branch):
+                    reason = "Tax-inclusive price must be confirmed by the seller. Request a quotation."
+                elif is_order and row.get("stock_short"):
+                    cap = row["available_quantity"]
+                    reason = (row.get("stock_reason") or
+                              f"Requested {capacity.quantity_string(line.quantity)} {item['unit']}; only {capacity.quantity_string(cap)} available.")
+                    reason += " Reduce the quantity or switch off." if cap > 0 else " Switch off or request a quotation."
+                elif is_order and line.quantity % capacity.step(row["listing"].variant):
+                    reason = "Quantity is not valid for this selling unit. Correct the quantity."
+                else:
+                    continue
+            blockers.append({"name": name, "message": reason, "line_id": line.pk})
+        if is_order and selected and not blockers and total <= 0:
+            blockers.append({"message": "A regular order must have a positive total. Request a quotation."})
         summaries.append({
-            "kind": kind, "known_total": sum(known, Decimal("0.00")),
+            "kind": kind, "known_total": total,
             "known_count": len(known), "pending_count": pending, "invalid_count": invalid,
             "unavailable_count": unavailable, "shortage_count": shortage,
-            "blocked": not selected or bool(unavailable or invalid or shortage or (kind == OrderRequest.Kind.ORDER and pending)),
+            "blocked": bool(blockers), "blockers": blockers,
         })
+    ready_ids = orderable_selected(lines, branch) if branch and selected and summaries[1]["blocked"] else []
     return {
         "selected_count": len(selected), "total_count": len(lines), "available_count": len(available),
         "all_selected": bool(available) and len(selected) == len(available) and not unavailable,
         "summaries": summaries, "rfq_blocked": summaries[0]["blocked"],
         "order_blocked": summaries[1]["blocked"],
+        "can_keep_orderable": bool(ready_ids and len(ready_ids) < len(selected)),
+        "orderable_count": len(ready_ids),
     }
 
 
@@ -227,7 +284,7 @@ def buyer_notices(actor):
 def change_cart(actor, storefront_id, *, listing_id, operation, raw_quantity, revision=None, selected=None,
                 line_id=None, menu_revision=None, menu_choices=None):
     with buyer_transaction(actor, storefront_id) as (storefront, settings_row, connection):
-        if operation not in {"add", "set", "remove", "increment", "decrement", "select", "select_all"}:
+        if operation not in {"add", "set", "remove", "increment", "decrement", "select", "select_all", "select_orderable"}:
             raise ValidationError("Invalid cart operation.")
         if operation in {"select", "select_all"}:
             if selected not in ("0", "1"):
@@ -240,7 +297,7 @@ def change_cart(actor, storefront_id, *, listing_id, operation, raw_quantity, re
         if operation != "add" and (not cart or str(cart.revision) != revision):
             raise ValidationError("Your cart changed. Refresh and try again.")
         current = None
-        if operation not in {"add", "select_all"}:
+        if operation not in {"add", "select_all", "select_orderable"}:
             # Legacy clients can address a listing only when it has a single line.
             # All new cart controls address the exact scoped cart line.
             matches = cart.lines.filter(pk=line_id) if line_id is not None else cart.lines.filter(listing_id=listing_id)
@@ -250,6 +307,14 @@ def change_cart(actor, storefront_id, *, listing_id, operation, raw_quantity, re
             current = candidates[0]
         if operation == "remove":
             current.delete()
+            rotate(cart)
+            return cart.lines.count()
+        if operation == "select_orderable":
+            rows = cart_items(actor, storefront, cart)
+            keep = orderable_selected(rows, storefront.branch)
+            if not keep:
+                raise ValidationError("None of the selected items can be ordered at their current quantities. Review the cart or request a quotation.")
+            cart.lines.filter(selected=True).exclude(pk__in=keep).update(selected=False)
             rotate(cart)
             return cart.lines.count()
         if operation in {"select", "select_all"}:
@@ -399,26 +464,42 @@ def review_actions(order):
             actions.append(("confirm", "Confirm order"))
         actions.append(("reject", "Reject request"))
     elif order.status == status.CONFIRMED:
-        if order.method == OrderRequest.Method.PICKUP:
-            actions.append(("ready", "Ready for pickup"))
-        else:
-            actions.append(("dispatch", "Out for delivery"))
+        if order.preparation in ("", "prepared"):
+            if order.method == OrderRequest.Method.PICKUP:
+                actions.append(("ready", "Ready for pickup"))
+            else:
+                from apps.core.store_fulfillment import delivery_enabled
+                if not delivery_enabled(order):
+                    actions.append(("dispatch", "Out for delivery"))
         actions.append(("cancel", "Cancel order"))
     elif order.status == status.READY:
-        actions.extend((("complete", "Mark completed"), ("cancel", "Cancel order")))
+        if not order.handed_over_at:
+            actions.append(("handover", "Confirm pickup"))
+            actions.append(("cancel", "Cancel order"))
+        if not order.preparation or order.handed_over_at:
+            actions.append(("complete", "Mark completed"))
     elif order.status == status.DISPATCHED:
-        actions.append(("complete", "Mark completed"))
+        from apps.core.store_fulfillment import delivery_enabled
+        if not order.handed_over_at and not delivery_enabled(order):
+            actions.append(("handover", "Confirm delivered"))
+        if not order.preparation or order.handed_over_at:
+            actions.append(("complete", "Mark completed"))
     return actions
 
 
-def review(actor, scope, reference, *, operation, expected, note, request=None):
+def review(actor, scope, reference, *, operation, expected, note, request=None, delivery_dispatch=False):
     if len(note) > 500:
         raise ValidationError("Keep the review note within 500 characters.")
     order = get_object_or_404(seller_orders(scope).select_for_update(), reference=reference)
     if order.status != expected:
         raise ValidationError("Request status changed. Reopen the request.")
-    if operation not in dict(review_actions(order)):
+    if not (delivery_dispatch and operation == "dispatch" and order.status == "confirmed"
+            and order.method == "delivery" and order.driver_id and order.preparation in ("", "prepared")) and operation not in dict(review_actions(order)):
         raise ValidationError("This action is not available for the current request.")
+    if operation == "handover":
+        from .fulfillment import handover
+        handover(order, actor, note, request)
+        return order
     if operation in ("reject", "cancel") and not note.strip():
         raise ValidationError("Enter a reason for rejection or cancellation.")
     if operation == "confirm" and (
@@ -442,10 +523,12 @@ def review(actor, scope, reference, *, operation, expected, note, request=None):
     }[operation]
     old = order.status
     order.status = status
+    if operation == "confirm":
+        order.preparation = OrderRequest.Preparation.QUEUED
     order.review_note = note.strip()
     order.reviewed_by = actor
     order.reviewed_at = timezone.now()
-    order.save(update_fields=["status", "review_note", "reviewed_by", "reviewed_at", "updated_at"])
+    order.save(update_fields=["status", "preparation", "review_note", "reviewed_by", "reviewed_at", "updated_at"])
     notice(order)
     audit.record(audit.Action.UPDATE, "commerce", request=request, user=actor, instance=order,
                  old={"status": old}, new={"status": status}, message="Online order request updated")

@@ -90,7 +90,9 @@ def queue(request, pk=None):
             return change(request, scope, route, pk)
         display = request.GET.get("display") == "1"
         if "feed" not in request.GET:
+            from apps.core import store_fulfillment
             return render(request, "sales/order_pickup.html" if display else "sales/kitchen.html", {
+                "online_preparation": store_fulfillment.visible(request.user, scope, "preparation"),
                 "branch": get_object_or_404(Store, pk=scope.branch_id, business_entity_id=scope.business_id),
                 "revision": scope.revision,
             })

@@ -204,6 +204,12 @@ PAGES = (
         "promotions:report_excel",
         "promotions:report_pdf",
     )),
+    Page("commerce.preparation", "aes.commerce.orders", "Online preparation queue", (
+        "commerce:preparation", "commerce:prepare",
+    )),
+    Page("commerce.delivery", "aes.commerce.delivery", "Delivery management", (
+        "commerce:delivery", "commerce:delivery_manage", "commerce:delivery_handover",
+    )),
     Page("commerce.requests", "aes.commerce.orders", "Online order requests", (
         "commerce:queue", "commerce:detail", "commerce:review", "commerce:configure",
     )),

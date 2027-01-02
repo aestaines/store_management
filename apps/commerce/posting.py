@@ -54,6 +54,8 @@ def get_order(request, reference, *, lock=False):
 def payable(order, arrangement):
     if not order.fulfillment_warehouse_id or not arrangement or order.kind != "order":
         return False
+    if order.preparation not in ("", "prepared"):
+        return False
     if arrangement.status == State.CREDIT_PENDING and arrangement.method == Method.CREDIT:
         return order.status == "confirmed"
     if arrangement.status == State.VERIFIED and arrangement.method in payments.DIGITAL:
@@ -166,7 +168,7 @@ def post_order(request, store, warehouse, terminal, data, key):
             sale, created = pos.checkout(user=request.user, store=store, warehouse=warehouse, lines=lines,
                 payments=payment_rows, idempotency_key=key, customer=order.customer, price_type=price_type,
                 request=request, terminal=terminal, terminal_session_key=request.session.session_key,
-                terminal_token=request.session.get("pos_terminal_token"), credit_due_on=due, agreed_prices=agreed)
+                terminal_token=request.session.get("pos_terminal_token"), credit_due_on=due, agreed_prices=agreed, already_prepared=order.preparation == "prepared")
             if not created or sale.total != arrangement.amount:
                 raise ValidationError("The order sale could not be reconciled with the agreed amount.")
             order.sale = sale
