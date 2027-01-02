@@ -30,7 +30,7 @@
       <h2 class="h5">Cash ready for deposit</h2>
       {% for row in page %}
       <label class="d-flex align-items-center gap-3 border-top py-3">
-        <input class="form-check-input flex-shrink-0" type="checkbox" name="collection" value="{{ row.pk }}" data-branch="{{ row.shift.store_id }}" data-amount="{{ row.depositable|floatformat:'2u' }}" data-currency="{{ row.shift.store.currency_symbol }}">
+        <input class="form-check-input flex-shrink-0" type="checkbox" name="collection" value="{{ row.pk }}" data-branch="{{ row.shift.store_id|unlocalize }}" data-amount="{{ row.depositable|floatformat:'2u' }}" data-currency="{{ row.shift.store.currency_symbol }}">
         <span class="me-auto">{{ row.shift.store.name }} · {{ row.shift.terminal.code }} · #{{ row.pk }}
           <small class="d-block text-body-secondary">{{ row.recipient.username }} · {{ row.acknowledged_at|date:"M j, Y H:i" }}{% if row.difference %} · Approved recount{% endif %}</small>
         </span>
@@ -42,8 +42,9 @@
       <h2 class="h5">Record a deposit slip</h2>
       <output id="selectedTotal" class="fs-4 fw-semibold mb-3" aria-live="polite">No cash selected</output>
       <label class="mb-2">Destination bank account<input class="form-control" name="account" list="depositBankAccounts" maxlength="80" placeholder="Select or enter destination bank account" autocomplete="off" required></label>
+      <input type="hidden" name="bank_account" value="">
       <datalist id="depositBankAccounts"></datalist>
-      <template id="depositBankOptions">{% for account in bank_accounts %}<option data-branch="{{ account.store_id }}" value="{{ account.name }}"></option>{% endfor %}</template>
+      <template id="depositBankOptions">{% for account in bank_accounts %}<option data-branch="{{ account.store_id|unlocalize }}" data-bank-id="{{ account.pk|unlocalize }}" value="{{ account.name }}"></option>{% endfor %}</template>
       <small class="text-body-secondary mb-2">Choose a registered bank account for the selected branch when available. Verify the destination against the deposit slip.</small>
       <label class="mb-2">Deposit slip reference<input class="form-control" name="reference" maxlength="80" required></label>
       <label class="mb-2">Deposit date<input class="form-control" name="deposited_on" type="date" value="{{ today|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required></label>
@@ -139,12 +140,16 @@ if (slip) {
       bankList.replaceChildren(...bankOptions.filter(option => option.dataset.branch === currentBranch).map(option => option.cloneNode(true)));
       previousBranch = currentBranch;
     }
+    const matches = bankOptions.filter(option => option.dataset.branch === currentBranch && option.value === bankInput.value);
+    slip.elements.bank_account.value = matches.length === 1 ? matches[0].dataset.bankId : '';
     boxes.forEach(box => { box.disabled = !!first && box.dataset.branch !== first.branch; });
     const cents = selected.reduce((sum, box) => sum + BigInt(box.dataset.amount.replace('.', '')), 0n);
     const amount = (cents / 100n).toLocaleString('en-US') + '.' + String(cents % 100n).padStart(2,'0');
     document.getElementById('selectedTotal').textContent = first ? selected.length + ' selected · ' + first.currency + amount : 'No cash selected';
     slip.querySelector('button').disabled = !first;
   };
+  bankInput.addEventListener('input', refresh);
+  slip.addEventListener('submit', refresh);
   slip.addEventListener('change', refresh);
   refresh();
 }

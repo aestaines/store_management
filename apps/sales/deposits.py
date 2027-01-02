@@ -38,6 +38,7 @@ def register(business):
 
 class DepositForm(forms.Form):
     account = forms.CharField(max_length=80)
+    bank_account = forms.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
     reference = forms.CharField(max_length=80)
     deposited_on = forms.DateField()
     amount = forms.DecimalField(min_value=Decimal("0.01"), max_digits=16, decimal_places=2)
@@ -91,7 +92,10 @@ def create(request, business, data):
         store_id=rows[0].shift.store_id, store__business_entity=business,
         is_active=True, kind=FundAccount.Kind.BANK,
     )
-    matches = [bank for bank in banks if bank.name.casefold() == account.casefold()]
+    selected_id = data.get("bank_account")
+    matches = [bank for bank in banks if (bank.pk == selected_id if selected_id else bank.name.casefold() == account.casefold())]
+    if selected_id and not matches:
+        return HttpResponse("Choose an active registered bank account for the selected branch.", status=400)
     if len(matches) > 1:
         return conflict("More than one registered bank account matches this label.")
     bank = matches[0] if matches else None
@@ -244,7 +248,7 @@ def index(request):
     if tab == "available":
         listing = listing.select_related("shift__terminal", "shift__store", "recipient")
     else:
-        listing = listing.select_related("store", "recorded_by", "voided_by").prefetch_related(
+        listing = listing.select_related("store", "recorded_by", "voided_by", "bank_account").prefetch_related(
             "allocations", Prefetch("checks", queryset=StatementCheck.objects.select_related("checked_by").order_by("-pk"),
                                     to_attr="history"))
     page = Paginator(listing.order_by("-pk"), 50 if tab == "available" else 15).get_page(request.GET.get("page"))
