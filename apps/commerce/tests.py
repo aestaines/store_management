@@ -60,6 +60,22 @@ class CommerceTests(TestCase):
         self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
         return self.client.session[KEY]["revision"]
 
+    def delivery_photo(self):
+        from io import BytesIO
+        from tempfile import TemporaryDirectory
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        if not hasattr(self, "_delivery_photo_root"):
+            temp = TemporaryDirectory()
+            self.addCleanup(temp.cleanup)
+            self._delivery_photo_root = temp.name
+            override = override_settings(PRIVATE_CUSTOMER_UPLOAD_ROOT=temp.name)
+            override.enable()
+            self.addCleanup(override.disable)
+        stream = BytesIO()
+        Image.new("RGB", (8, 8), "blue").save(stream, "PNG")
+        return SimpleUploadedFile("parcel.png", stream.getvalue(), content_type="image/png")
+
     def prepare_order(self, order, rev):
         endpoint = reverse("commerce:prepare", args=[order.reference])
         for expected, operation in (("queued", "start"), ("preparing", "prepared")):
@@ -578,7 +594,7 @@ class CommerceTests(TestCase):
         self.assertEqual((order.status, order.driver_id, order.payment_arrangement.status), ("dispatched", self.owner.pk, "due"))
         action("payment_collect", "dispatched", expected_payment="due", received_amount="100.00", actual_receipt="on")
         self.assertEqual(OrderRequest.objects.get(pk=order.pk).payment_arrangement.status, "due")
-        self.client.post(reverse("commerce:delivery_handover", args=[order.reference]), {"workspace_revision": rev, "note": "Received by customer"})
+        self.client.post(reverse("commerce:delivery_handover", args=[order.reference]), {"workspace_revision": rev, "note": "Received by customer", "proof": self.delivery_photo()})
         order.refresh_from_db()
         self.assertIsNotNone(order.handed_over_at)
         self.assertEqual(order.payment_arrangement.status, "due")
@@ -588,20 +604,71 @@ class CommerceTests(TestCase):
         action("payment_collect", "dispatched", expected_payment="due", received_amount="100.00")
         self.assertEqual(OrderRequest.objects.get(pk=order.pk).payment_arrangement.status, "due")
         action("payment_collect", "dispatched", expected_payment="due", received_amount="100.00", actual_receipt="on")
+        self.assertEqual(OrderRequest.objects.get(pk=order.pk).payment_arrangement.status, "due")
+        from uuid import uuid4
+        from apps.commerce.models import DriverCashCollection, DriverCashRemittance
+        from apps.treasury.models import FundEntry
+        fund_count = FundEntry.objects.count()
+        handover = reverse("commerce:delivery_handover", args=[order.reference])
+        report = {"workspace_revision": rev, "operation": "report_cash", "received_amount": "100.00",
+                  "collection_reference": "DRIVER001", "actual_receipt": "on"}
+        self.client.post(handover, {**report, "received_amount": "99.00"})
+        self.assertFalse(DriverCashCollection.objects.exists())
+        self.client.post(handover, {k: v for k, v in report.items() if k != "actual_receipt"})
+        self.assertFalse(DriverCashCollection.objects.exists())
+        self.client.post(handover, report)
+        self.client.post(handover, report)
+        collection = DriverCashCollection.objects.get(order=order)
+        self.assertEqual(collection.amount, Decimal("100.00"))
+        self.assertEqual(collection.outstanding, Decimal("100.00"))
+        self.assertEqual(OrderRequest.objects.get(pk=order.pk).payment_arrangement.status, "due")
+        self.assertEqual(Sale.objects.count(), sale_count)
+        self.assertEqual(FundEntry.objects.count(), fund_count)
+        self.assertContains(self.client.get(reverse("commerce:detail", args=[order.reference])), "Receive cash from driver")
+        treasury = reverse("treasury:index") + "?tab=driver_cash"
+        page = self.client.get(treasury)
+        self.assertContains(page, order.number)
+        self.assertEqual(page.context["driver_cash_summary"][0]["outstanding"], Decimal("100.00"))
+        first = {"expected_payment": "due", "received_amount": "80.00", "actual_receipt": "on",
+                 "collection_reference": "REMIT001", "remittance_key": str(uuid4())}
+        action("payment_remit", "dispatched", **{**first, "received_amount": "101.00"})
+        self.assertFalse(DriverCashRemittance.objects.exists())
+        action("payment_remit", "dispatched", **first)
+        action("payment_remit", "dispatched", **first)
+        self.assertEqual(DriverCashRemittance.objects.count(), 1)
+        self.assertEqual(collection.outstanding, Decimal("20.00"))
+        self.assertEqual(OrderRequest.objects.get(pk=order.pk).payment_arrangement.status, "due")
+        self.assertEqual(FundEntry.objects.count(), fund_count)
+        summary = self.client.get(treasury).context["driver_cash_summary"][0]
+        self.assertEqual((summary["outstanding"], summary["pending_pos"]), (Decimal("20.00"), Decimal("80.00")))
+        self.buyer_login()
+        detail = self.client.get(self.url("order_detail", order.reference))
+        self.assertContains(detail, "Do not pay a second time")
+        self.assertNotContains(detail, "REMIT001")
+        rev = self.owner_login()
+        action("payment_remit", "dispatched", expected_payment="due", received_amount="20.00",
+               actual_receipt="on", collection_reference="REMIT002", remittance_key=str(uuid4()))
+        self.assertEqual(collection.outstanding, Decimal("0.00"))
         self.assertEqual(OrderRequest.objects.get(pk=order.pk).payment_arrangement.status, "collected")
+        self.assertEqual(Sale.objects.count(), sale_count)
+        self.assertEqual(FundEntry.objects.count(), fund_count)
         action("complete", "dispatched")
         self.post_reserved_order(order, rev)
         self.client.post(seller_url, {"operation": "complete", "expected": "dispatched", "workspace_revision": rev})
         order.refresh_from_db()
         self.assertEqual(order.status, "completed")
         self.assertEqual(list(order.notices.order_by("pk").values_list("status", flat=True)),
-                         ["submitted", "review", "confirmed", "preparing", "prepared", "dispatched", "delivered", "payment_collected", "sale_posted", "completed"])
+                         ["submitted", "review", "confirmed", "preparing", "prepared", "dispatched", "delivered", "cod_reported", "payment_collected", "sale_posted", "completed"])
         self.assertEqual((Sale.objects.count(), StockMovement.objects.count()), (sale_count + 1, movement_count + 1))
+        self.assertEqual(FundEntry.objects.count(), fund_count)
+        page = self.client.get(treasury)
+        self.assertEqual(page.context["driver_cash_summary"], [])
+        self.assertContains(page, "Sale posted")
         self.buyer_login()
         page = self.client.get(self.url("notifications"))
         self.assertContains(page, "Completed")
         self.assertContains(page, order.number)
-        self.assertEqual(page.context["buyer_unread_orders"](), 10)
+        self.assertEqual(page.context["buyer_unread_orders"](), 11)
         event = order.notices.get(status="completed")
         self.assertRedirects(self.client.post(self.url("open_notification", event.pk)),
                              self.url("order_detail", order.reference))
@@ -613,7 +680,7 @@ class CommerceTests(TestCase):
         self.assertNotContains(self.client.get(self.url("notifications")), order.number)
         self.assertEqual(self.client.post(self.url("open_notification", event.pk)).status_code, 404)
         self.client.post(self.url("read_notifications"))
-        self.assertEqual(order.notices.filter(read_at=None).count(), 9)
+        self.assertEqual(order.notices.filter(read_at=None).count(), 10)
         self.buyer_login()
         self.client.post(self.url("read_notifications"))
         self.assertFalse(order.notices.filter(read_at=None).exists())
@@ -1288,12 +1355,14 @@ class CommerceTests(TestCase):
                 resource__code="deliveries", action__code__in=["view", "deliver"]):
             JobPositionCapability.objects.create(position=position, capability=cap)
         self.settings.delivery = True
-        self.settings.save(update_fields=["delivery"])
+        self.settings.delivery_origin = {"lat": "14.580000", "lng": "121.050000"}
+        self.settings.save(update_fields=["delivery", "delivery_origin"])
         self.buyer_login()
         date = (timezone.localdate() + timedelta(days=1)).isoformat()
         for address in ("Assigned Demo address", "Unassigned Demo address"):
             self.add()
-            self.submit(kind="order", method="delivery", address=address, requested_date=date)
+            self.submit(kind="order", method="delivery", address=address, requested_date=date,
+                        delivery_latitude="14.590000", delivery_longitude="121.060000")
         assigned, other = [OrderRequest.objects.get(address=address) for address in ("Assigned Demo address", "Unassigned Demo address")]
         rev = self.owner_login()
         for order in (assigned, other):
@@ -1305,6 +1374,9 @@ class CommerceTests(TestCase):
         self.client.post(manage, {"workspace_revision": rev, "expected": "confirmed", "operation": "dispatch"})
         assigned.refresh_from_db()
         self.assertEqual((assigned.driver_id, assigned.status), (driver.pk, "dispatched"))
+        self.assertTrue(assigned.delivery_proof_required)
+        self.assertEqual(assigned.delivery_origin, self.settings.delivery_origin)
+        self.assertEqual(assigned.delivery_destination, {"lat": "14.590000", "lng": "121.060000"})
         self.client.force_login(driver)
         self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
         self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
@@ -1317,11 +1389,97 @@ class CommerceTests(TestCase):
         self.assertEqual(self.client.post(reverse("commerce:review", args=[assigned.reference]),
             {"workspace_revision": rev, "operation": "payment_collect", "expected": "dispatched",
              "expected_payment": "due", "received_amount": "100", "actual_receipt": "on"}).status_code, 403)
+        endpoint = reverse("commerce:delivery_handover", args=[assigned.reference])
+        tracking_data = {"workspace_revision": rev, "operation": "track_start",
+                         "latitude": "14.585", "longitude": "121.055", "accuracy": "12"}
+        self.assertEqual(self.client.post(reverse("commerce:delivery_handover", args=[other.reference]), tracking_data).status_code, 403)
+        rejected = self.client.post(endpoint, {**tracking_data, "latitude": "91"})
+        self.assertEqual(rejected.status_code, 400)
+        started = self.client.post(endpoint, tracking_data)
+        self.assertEqual(started.status_code, 200, started.content)
+        key = started.json()["tracking_key"]
+        read = self.client.get(reverse("commerce:delivery"), {"tracking": str(assigned.reference)})
+        self.assertTrue(read.json()["active"])
+        self.assertEqual(read.json()["driver"]["lat"], "14.585000")
+        self.assertNotIn("tracking_key", read.json())
+        self.assertEqual(self.client.get(reverse("commerce:delivery"), {"tracking": str(other.reference)}).status_code, 404)
+        # A nonexistent or invalid image cannot mark the parcel delivered.
+        self.client.post(endpoint, {"workspace_revision": rev})
+        assigned.refresh_from_db()
+        self.assertIsNone(assigned.handed_over_at)
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        self.client.post(endpoint, {"workspace_revision": rev, "proof": SimpleUploadedFile("bad.png", b"not an image")})
+        assigned.refresh_from_db()
+        self.assertIsNone(assigned.handed_over_at)
         self.assertEqual(self.client.post(reverse("commerce:delivery_handover", args=[assigned.reference]),
-            {"workspace_revision": rev}).status_code, 302)
+            {"workspace_revision": rev, "proof": self.delivery_photo()}).status_code, 302)
         assigned.refresh_from_db()
         self.assertIsNotNone(assigned.handed_over_at)
         self.assertEqual(assigned.payment_arrangement.status, "due")
+        self.assertTrue(assigned.delivery_proof_key.startswith("order_delivery/"))
+        self.assertIsNone(assigned.driver_tracking_key)
+        self.assertEqual(assigned.driver_location, {})
+        self.assertEqual(self.client.post(endpoint, {**tracking_data, "operation": "track_update", "tracking_key": key}).status_code, 400)
+        proof = self.client.get(reverse("commerce:delivery"), {"proof": str(assigned.reference)})
+        self.assertEqual(proof.status_code, 200)
+        self.assertIn("attachment", proof.headers["Content-Disposition"])
+        self.assertTrue(b"".join(proof.streaming_content))
+        self.assertEqual(self.client.get(reverse("commerce:delivery"), {"proof": str(other.reference)}).status_code, 404)
+
+        from apps.commerce.models import DriverCashCollection, DriverCashRemittance
+        from uuid import uuid4
+        report = {"workspace_revision": rev, "operation": "report_cash", "received_amount": "100.00",
+                  "collection_reference": "DRIVER-TEST", "actual_receipt": "on"}
+        self.assertEqual(self.client.post(reverse("commerce:delivery_handover", args=[other.reference]),
+            report).status_code, 403)
+        self.assertEqual(self.client.post(reverse("commerce:delivery_handover", args=[assigned.reference]),
+            report).status_code, 302)
+        collection = DriverCashCollection.objects.get(order=assigned)
+        self.assertEqual((collection.driver_id, collection.reported_by_id), (driver.pk, driver.pk))
+        self.assertEqual(collection.outstanding, Decimal("100.00"))
+        self.assertEqual(OrderRequest.objects.get(pk=assigned.pk).payment_arrangement.status, "due")
+        self.assertEqual(self.client.post(reverse("commerce:review", args=[assigned.reference]),
+            {"workspace_revision": rev, "operation": "payment_remit", "expected": "dispatched",
+             "expected_payment": "due", "received_amount": "100", "actual_receipt": "on",
+             "collection_reference": "FORGED", "remittance_key": str(uuid4())}).status_code, 403)
+        self.assertFalse(DriverCashRemittance.objects.exists())
+        self.assertEqual(self.client.get(reverse("treasury:index") + "?tab=driver_cash").status_code, 403)
+
+        # A separate clerk with Delivery Management manage permission can
+        # count and accept partial/full remittances, not record driver collection.
+        dispatcher_position = JobPosition.objects.create(business_entity=self.business, code="dispatcher", title="Dispatcher")
+        clerk = User.objects.create_user(username="dispatcher", email="dispatcher@example.test", store=self.branch)
+        clerk_member = BusinessEntityStaffMembership.objects.create(business_entity=self.business, user=clerk,
+                                                            created_by=self.owner, restricted_login=True)
+        UserStoreAssignment.objects.create(user=clerk, store=self.branch)
+        PersonnelPositionAssignment.objects.create(membership=clerk_member, position=dispatcher_position)
+        JobPositionPageAccess.objects.create(position=dispatcher_position, page_id="commerce.delivery", is_allowed=True)
+        for cap in ResourceCapability.objects.filter(resource__module_id="aes.commerce.delivery",
+                resource__code="deliveries", action__code__in=["view", "manage"]):
+            JobPositionCapability.objects.create(position=dispatcher_position, capability=cap)
+        cash = {"workspace_revision": rev, "operation": "remit_cash", "expected": "dispatched", "expected_payment": "due",
+                "received_amount": "40", "collection_reference": "REC-0001", "actual_receipt": "on", "remittance_key": str(uuid4())}
+        self.assertEqual(self.client.post(manage, cash).status_code, 403)
+        self.client.force_login(clerk)
+        self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
+        self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
+        cash["workspace_revision"] = self.client.session[KEY]["revision"]
+        self.assertContains(self.client.get(reverse("commerce:delivery")), "Verify cash surrendered")
+        self.assertEqual(self.client.post(manage, cash).status_code, 302)
+        collection.refresh_from_db()
+        self.assertEqual(collection.outstanding, Decimal("60.00"))
+        self.assertEqual(OrderRequest.objects.get(pk=assigned.pk).payment_arrangement.status, "due")
+        self.assertEqual(self.client.post(manage, cash).status_code, 302)
+        self.assertEqual(collection.remittances.count(), 1)
+        self.client.post(manage, {**cash, "received_amount": "61", "collection_reference": "OVER",
+                                 "remittance_key": str(uuid4())})
+        self.assertEqual(collection.outstanding, Decimal("60.00"))
+        self.client.post(manage, {**cash, "received_amount": "60", "collection_reference": "REC-0002",
+                                 "remittance_key": str(uuid4())})
+        self.assertEqual(collection.outstanding, Decimal("0.00"))
+        self.assertEqual(OrderRequest.objects.get(pk=assigned.pk).payment_arrangement.status, "collected")
+        self.assertEqual(set(collection.remittances.values_list("received_by_id", flat=True)), {clerk.pk})
+        self.assertFalse(Sale.objects.filter(online_order=assigned).exists())
 
     def test_order_reference_search_matches_displayed_number_and_uuid(self):
         self.buyer_login()

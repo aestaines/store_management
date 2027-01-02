@@ -38,7 +38,7 @@ def delivery_enabled(order):
                          key=DELIVERY_ACTIONS[0].module).entitled
 
 @contextmanager
-def access(request, area, action):
+def access(request, area, action, *, allow_files=False):
     scope = current_workspace(request.user, request.session)
     page = BY_KEY[PAGES[area][0]]
     required = contracts(area, action)
@@ -46,7 +46,7 @@ def access(request, area, action):
     if (not store_commerce.enabled() or not scope or not scope.branch_id or route not in page.routes
             or action_for_route(route, request.method) != required[-1]):
         raise PermissionDenied
-    if request.method == "POST" and (request.GET or request.FILES
+    if request.method == "POST" and (request.GET or (request.FILES and not allow_files)
             or request.POST.getlist("workspace_revision") != [scope.revision]
             or any(len(values) != 1 for _, values in request.POST.lists())):
         raise PermissionDenied("Reopen the current workspace.")

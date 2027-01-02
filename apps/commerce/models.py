@@ -28,6 +28,7 @@ class StorefrontOrdering(models.Model):
     pickup = models.BooleanField(default=True)
     delivery = models.BooleanField(default=False)
     payment_channels = models.JSONField(default=default_payment_channels, blank=True)
+    delivery_origin = models.JSONField(default=dict, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -105,6 +106,13 @@ class OrderRequest(models.Model):
     handed_over_at = models.DateTimeField(null=True, blank=True)
     handed_over_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     handover_note = models.CharField(max_length=500, blank=True)
+    delivery_proof_required = models.BooleanField(default=False)
+    delivery_proof_key = models.CharField(max_length=150, blank=True, editable=False)
+    delivery_origin = models.JSONField(default=dict, blank=True)
+    delivery_destination = models.JSONField(default=dict, blank=True)
+    driver_location = models.JSONField(default=dict, blank=True, editable=False)
+    driver_location_at = models.DateTimeField(null=True, blank=True, editable=False)
+    driver_tracking_key = models.UUIDField(null=True, blank=True, editable=False)
 
     reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     submission_key = models.UUIDField(unique=True, editable=False)
@@ -282,6 +290,7 @@ class OrderNotice(models.Model):
         ("prepared", "Order prepared"),
         ("picked_up", "Order picked up"),
         ("delivered", "Order delivered"),
+        ("cod_reported", "Driver reported COD cash received"),
     ]
     status = models.CharField(max_length=24, choices=OrderRequest.Status.choices + PAYMENT_EVENTS)
     occurrence = models.CharField(max_length=32, blank=True, default="")
@@ -293,4 +302,45 @@ class OrderNotice(models.Model):
         ordering = ["-created_at", "-pk"]
         constraints = [
             models.UniqueConstraint(fields=["order", "status", "occurrence"], name="commerce_notice_event_unique"),
+        ]
+
+class DriverCashCollection(models.Model):
+    """Full COD cash reported in driver custody; never a treasury credit or sale."""
+    order = models.OneToOneField(OrderRequest, on_delete=models.PROTECT, related_name="driver_cash")
+    driver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    reported_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    amount = models.DecimalField(max_digits=24, decimal_places=2)
+    reference = models.CharField(max_length=80)
+    reported_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ["-reported_at", "-pk"]
+        constraints = [models.CheckConstraint(condition=Q(amount__gt=0), name="driver_cash_positive")]
+
+    @property
+    def remitted(self):
+        from django.db.models import Sum
+        return self.remittances.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+
+    @property
+    def outstanding(self):
+        return self.amount - self.remitted
+
+
+class DriverCashRemittance(models.Model):
+    """An immutable receipt of cash counted by the business owner."""
+    collection = models.ForeignKey(DriverCashCollection, on_delete=models.PROTECT, related_name="remittances")
+    key = models.UUIDField(unique=True, editable=False)
+    amount = models.DecimalField(max_digits=24, decimal_places=2)
+    reference = models.CharField(max_length=80)
+    received_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ["-received_at", "-pk"]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="driver_remittance_positive"),
+            models.UniqueConstraint(fields=["collection", "reference"], name="driver_remittance_reference"),
         ]

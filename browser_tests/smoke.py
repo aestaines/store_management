@@ -1602,12 +1602,13 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
         def option(pk, size, color, price):
             return {"id": pk, "variant_name": f"{size} {color}", "size": size, "color": color,
                     "unit": "pc", "quantity_step": "1", "applied_price": Decimal(price),
-                    "retail": Decimal(price), "trade": None, "price_label": "Retail price", "image_url": ""}
+                    "retail": Decimal(price), "trade": None, "price_label": "Retail price", "image_url": "", "available": "100"}
         options = [option(11, "34", "Black", "50"), option(12, "36", "White", "75")]
         fragment = render_to_string("customer_portal/_product_quick_view.html", {
             "storefront": SimpleNamespace(pk=1), "product_name": "Demo shoes", "product_category": "Shoes",
             "currency": "₱", "variants": options, "initial_option": options[0], "can_order": True,
             "video_url": "/customer-portal/business/1/product/1/?video=1",
+            "availability_url": "/picker-availability/",
         })
         fixture = """<div class="catalog-shell"><div id="catalog-groups"><article data-product="1">
           <a data-product-open href="/customer-portal/business/1/product/1/">Demo shoes</a></article></div>
@@ -1627,6 +1628,8 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                                                                body=json.dumps({"html": fragment})))
                         page.route("**/customer-portal/business/1/product/1/?video=1",
                                    lambda route: route.fulfill(status=200, content_type="video/mp4", body=VIDEO_MP4))
+                        page.route("**/picker-availability/?*", lambda route: route.fulfill(
+                            status=200, content_type="application/json", body=json.dumps({"available": "100", "quote": False})))
                         sent = []
                         def add(route):
                             sent.append(route.request.post_data)
@@ -1660,14 +1663,28 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         page.locator("[data-picker-plus]").click()
                         expect(page.locator("#product-quantity")).to_have_value("20")
                         expect(page.locator("[data-picker-subtotal]")).to_have_text("₱1,500.00")
-                        page.get_by_role("button", name="Add to cart").click()
+                        add_button = page.get_by_role("button", name="Add to cart")
+                        expect(add_button).to_be_enabled()
+                        # Simulate a slow network: the second activation arrives
+                        # before the first request returns and must not be sent.
+                        page.evaluate("""() => {
+                            const fetchOriginal = window.fetch.bind(window);
+                            window.fetch = async (url, options) => {
+                                if (options?.method === 'POST') await new Promise(resolve => setTimeout(resolve, 800));
+                                return fetchOriginal(url, options);
+                            };
+                        }""")
+                        add_button.evaluate("(button) => { button.click(); button.click(); }")
+                        expect(page.get_by_role("button", name="Adding to cart…")).to_be_disabled()
+                        expect(page.locator("[data-add-spinner]")).to_be_visible()
                         expect(page.locator("[data-cart-status]")).to_have_text("20 added to cart.")
+                        expect(page.get_by_role("button", name="Added to cart")).to_be_disabled()
                         expect(page.locator("#catalog-cart-count")).to_have_text("1")
                         self.assertEqual(len(sent), 1)
                         self.assertIn('name="listing"\r\n\r\n12', sent[0])
                         self.assertIn('name="quantity"\r\n\r\n20', sent[0])
-                        page.get_by_role("button", name="Close", exact=True).click()
                         expect(page.locator("#product-dialog")).not_to_be_visible()
+                        self.assertEqual(len(sent), 1)
             finally:
                 browser.close()
 

@@ -55,7 +55,7 @@ def serve(key, prefix, *, attachment=False):
         raise Http404
     suffix = key.rsplit(".", 1)[-1]
     response = FileResponse(file, content_type="application/pdf" if suffix == "pdf" else "image/webp",
-                            as_attachment=attachment, filename=(("payment-proof" if prefix == "order_payments" else "credit-support") + "." + suffix) if attachment else "storefront.webp")
+                            as_attachment=attachment, filename=(({"order_payments": "payment-proof", "order_delivery": "delivery-proof"}.get(prefix, "credit-support")) + "." + suffix) if attachment else "storefront.webp")
     response["X-Content-Type-Options"] = "nosniff"
     response["Cache-Control"] = "private, no-store"
     return response

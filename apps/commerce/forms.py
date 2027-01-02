@@ -4,7 +4,7 @@ from django import forms
 from django.utils import timezone
 
 from .models import OrderRequest, PaymentMethod
-from . import payments
+from . import payments, tracking
 
 
 class SubmitForm(forms.Form):
@@ -17,6 +17,8 @@ class SubmitForm(forms.Form):
     requested_date = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
     contact = forms.CharField(max_length=100)
     address = forms.CharField(max_length=300, required=False, widget=forms.Textarea(attrs={"rows": 2}))
+    delivery_latitude = forms.CharField(max_length=20, required=False)
+    delivery_longitude = forms.CharField(max_length=20, required=False)
     note = forms.CharField(max_length=500, required=False, widget=forms.Textarea(attrs={"rows": 3}))
 
     def __init__(self, *args, settings_row, connection=None, **kwargs):
@@ -32,7 +34,7 @@ class SubmitForm(forms.Form):
         self.fields["method"].widget.attrs["class"] = "form-select"
         self.fields["requested_date"].widget.attrs.update(
             min=timezone.localdate().isoformat(), max=(timezone.localdate() + timedelta(days=365)).isoformat())
-        for key in ("requested_date", "contact", "address", "note"):
+        for key in ("requested_date", "contact", "address", "note", "delivery_latitude", "delivery_longitude"):
             self.fields[key].widget.attrs["class"] = "form-control"
 
     def clean(self):
@@ -59,6 +61,11 @@ class SubmitForm(forms.Form):
                 self.add_error("requested_date", "Choose your requested delivery date.")
             if not values.get("address"):
                 self.add_error("address", "Enter a delivery address.")
+            try:
+                values["delivery_destination"] = tracking.coordinates(values.get("delivery_latitude"), values.get("delivery_longitude"))
+            except forms.ValidationError as exc:
+                self.add_error("delivery_latitude", exc)
         else:
             values["address"] = ""
+            values["delivery_destination"] = {}
         return values

@@ -4,7 +4,8 @@ from django.utils import timezone
 from apps.audit_logs import services as audit
 from apps.core import store_fulfillment
 from apps.accounts.models import User, UserStoreAssignment
-from . import payments
+from apps.customers import portal_uploads
+from . import payments, tracking
 
 def change_preparation(order, actor, expected, operation, request, *, can_override=False, note=""):
     """Called inside the authorized transaction with the order row locked."""
@@ -41,16 +42,35 @@ def change_preparation(order, actor, expected, operation, request, *, can_overri
                                     "reason": note}, message="Online preparation " + operation)
 
 
-def handover(order, actor, note, request):
+def handover(order, actor, note, request, *, upload=None):
     if order.status != ("dispatched" if order.method == "delivery" else "ready") or order.handed_over_at:
         raise ValidationError("This order is not awaiting physical handover.")
     if len(note) > 500:
         raise ValidationError("Keep the handover note within 500 characters.")
-    order.handed_over_at, order.handed_over_by, order.handover_note = timezone.now(), actor, note.strip()
-    order.save(update_fields=["handed_over_at", "handed_over_by", "handover_note", "updated_at"])
-    payments.event(order, "delivered" if order.method == "delivery" else "picked_up")
-    audit.record(audit.Action.UPDATE, "commerce", request=request, instance=order,
-                 new={"handover": order.status}, message="Physical handover confirmed; no payment recorded")
+    if order.method == "delivery" and order.delivery_proof_required and not upload:
+        raise ValidationError("Capture a customer-approved delivery photo before confirming handover.")
+    key = None
+    if upload:
+        if order.method != "delivery":
+            raise ValidationError("Delivery proof is only applicable to delivery orders.")
+        data, extension = portal_uploads.validated(upload, allow_pdf=False)
+        key = portal_uploads.save("order_delivery", data, extension)
+    try:
+        order.handed_over_at, order.handed_over_by, order.handover_note = timezone.now(), actor, note.strip()
+        if key:
+            order.delivery_proof_key = key
+        tracking.clear(order)
+        order.save(update_fields=["handed_over_at", "handed_over_by", "handover_note", "delivery_proof_key",
+                                  "driver_tracking_key", "driver_location", "driver_location_at", "updated_at"])
+        payments.event(order, "delivered" if order.method == "delivery" else "picked_up")
+        audit.record(audit.Action.UPDATE, "commerce", request=request, instance=order,
+                     new={"handover": order.status, "photo_evidence": bool(key)},
+                     message="Physical handover confirmed; no payment recorded")
+    except Exception:
+        if key:
+            portal_uploads.storage().delete(key)
+        raise
+
 
 def drivers(scope, business):
     ids = UserStoreAssignment.objects.filter(store_id=scope.branch_id, is_active=True).values_list("user_id", flat=True)

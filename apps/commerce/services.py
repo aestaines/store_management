@@ -20,7 +20,7 @@ from apps.core.action_registry import COMMERCE
 from apps.core.runtime_module_security import coordinated_runtime_transaction
 from apps.core.notices import notify_business
 from apps.customers import discovery_policy
-from . import forms, policy, payments, capacity
+from . import forms, policy, payments, capacity, tracking
 from .models import Cart, CartLine, OrderRequest, OrderLine, OrderNotice
 
 MAX_LINES = 100
@@ -423,6 +423,8 @@ def submit(actor, storefront_id, data, request=None):
             kind=values["kind"], method=values["method"], requested_date=values["requested_date"],
             price_agreed_at=timezone.now() if values["kind"] == OrderRequest.Kind.ORDER else None,
             contact=values["contact"], address=values["address"], note=values["note"],
+            delivery_origin=settings_row.delivery_origin if values["method"] == "delivery" else {},
+            delivery_destination=values.get("delivery_destination", {}),
         )
         if order.kind == OrderRequest.Kind.ORDER:
             # No new charge may be introduced at POS after the buyer agrees to price.
@@ -540,10 +542,12 @@ def review(actor, scope, reference, *, operation, expected, note, request=None, 
     order.status = status
     if operation == "confirm":
         order.preparation = OrderRequest.Preparation.QUEUED
+    if operation == "dispatch" and delivery_dispatch:
+        order.delivery_proof_required = True
     order.review_note = note.strip()
     order.reviewed_by = actor
     order.reviewed_at = timezone.now()
-    order.save(update_fields=["status", "preparation", "review_note", "reviewed_by", "reviewed_at", "updated_at"])
+    order.save(update_fields=["status", "preparation", "delivery_proof_required", "review_note", "reviewed_by", "reviewed_at", "updated_at"])
     notice(order)
     audit.record(audit.Action.UPDATE, "commerce", request=request, user=actor, instance=order,
                  old={"status": old}, new={"status": status}, message="Online order request updated")

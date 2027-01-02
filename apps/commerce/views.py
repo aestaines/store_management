@@ -14,7 +14,7 @@ from apps.core import store_commerce, store_fulfillment
 from apps.customers import discovery_policy, portal_uploads
 from apps.customers.discovery_views import fields
 from apps.customers.models import CustomerStorefront
-from . import services, payments, capacity
+from . import services, payments, capacity, tracking
 from .models import OrderRequest, StorefrontOrdering, TransferProof, default_payment_channels
 
 
@@ -27,7 +27,7 @@ def storefront_for(scope):
 @require_GET
 def queue(request):
     with store_commerce.seller_access(request, store_commerce.VIEW) as (scope, business):
-        rows = services.seller_orders(scope).select_related("payment_arrangement")
+        rows = services.seller_orders(scope).select_related("payment_arrangement", "driver_cash")
         status = request.GET.get("status", "")
         query = request.GET.get("q", "").strip()[:100]
         if status in OrderRequest.Status.values:
@@ -53,9 +53,10 @@ def queue(request):
 @require_POST
 def configure(request):
     section = request.POST.get("section", "")
-    if section not in ("", "payments"):
+    if section not in ("", "payments", "location"):
         raise PermissionDenied
     fields(request, ("workspace_revision", "return_to", "section", *payments.config_fields()) if section == "payments"
+           else ("workspace_revision", "return_to", "section", "latitude", "longitude") if section == "location"
            else ("workspace_revision", "enabled", "pickup", "delivery", "return_to", "section"))
     destination = request.POST.get("return_to", "queue")
     if destination not in {"queue", "storefront"}:
@@ -66,6 +67,20 @@ def configure(request):
         storefront = storefront_for(scope)
         if not storefront:
             raise PermissionDenied("Assign the storefront to this branch first.")
+        if section == "location":
+            row = StorefrontOrdering.objects.filter(storefront=storefront, branch_id=scope.branch_id).first()
+            try:
+                if not row:
+                    raise ValidationError("Save storefront ordering settings first.")
+                row.delivery_origin = tracking.coordinates(request.POST.get("latitude"), request.POST.get("longitude"))
+                row.save(update_fields=["delivery_origin", "updated_at"])
+                audit.record(audit.Action.UPDATE, "commerce", request=request, instance=row,
+                             new={"pickup_pin_configured": bool(row.delivery_origin)}, message="Storefront delivery origin updated")
+            except ValidationError as exc:
+                messages.error(request, " ".join(exc.messages))
+            else:
+                messages.success(request, "Store dispatch location saved.")
+            return redirect("customer_portal:storefront" if destination == "storefront" else "commerce:queue")
         if section == "payments":
             row = StorefrontOrdering.objects.filter(storefront=storefront, branch_id=scope.branch_id).first()
             try:
@@ -99,6 +114,7 @@ def configure(request):
             defaults = {"branch_id": scope.branch_id, **values}
             if previous and previous.branch_id != scope.branch_id:
                 defaults["payment_channels"] = default_payment_channels()
+                defaults["delivery_origin"] = {}
             enabled_channels = payments.channels(previous) if previous and previous.branch_id == scope.branch_id else default_payment_channels()
             if values["enabled"] and any(values[method] and not any(payments.match_fulfillment(key, method) for key in enabled_channels)
                                          for method in ("pickup", "delivery")):
@@ -155,7 +171,7 @@ def detail(request, reference):
 def review(request, reference):
     payment_action = request.POST.get("operation", "").startswith("payment_")
     fields(request, ("workspace_revision", "operation", "expected", "note", "expected_payment", "attempt",
-                     "received_amount", "collection_reference", "actual_receipt") if payment_action else
+                     "received_amount", "collection_reference", "actual_receipt", "remittance_key") if payment_action else
            ("workspace_revision", "operation", "expected", "note"))
     with store_commerce.seller_access(request, store_commerce.REVIEW) as (scope, business):
         try:

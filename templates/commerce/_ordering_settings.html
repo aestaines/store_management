@@ -1,3 +1,4 @@
+{% load static %}
   {% if can_configure %}
   <details class="card card-body mb-3" {% if not ordering.enabled %}open{% endif %}><summary class="fw-semibold">Storefront ordering settings · {% if ordering.enabled %}Enabled{% else %}Disabled{% endif %}</summary>
     {% if storefront %}
@@ -13,3 +14,20 @@
   {% endif %}
 
 {% include "commerce/_payment_settings.html" %}
+{% if can_configure and storefront and ordering %}
+<details class="card card-body mb-3">
+  <summary class="fw-semibold">Store dispatch location {% if ordering.delivery_origin %}· Configured{% endif %}</summary>
+  <form method="post" action="{% url 'commerce:configure' %}" class="mt-3" data-location-pin>
+    {% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ workspace_revision }}"><input type="hidden" name="section" value="location">
+    {% if ordering_return %}<input type="hidden" name="return_to" value="{{ ordering_return }}">{% endif %}
+    <p class="small text-body-secondary">Set the coordinates of the actual pickup/dispatch location. New delivery orders retain this pin.</p>
+    <div class="row g-2 mb-2">
+      <div class="col"><label class="form-label small" for="origin-lat">Latitude</label><input id="origin-lat" class="form-control" inputmode="decimal" name="latitude" data-pin-lat maxlength="20" value="{{ ordering.delivery_origin.lat|default_if_none:'' }}"></div>
+      <div class="col"><label class="form-label small" for="origin-lng">Longitude</label><input id="origin-lng" class="form-control" inputmode="decimal" name="longitude" data-pin-lng maxlength="20" value="{{ ordering.delivery_origin.lng|default_if_none:'' }}"></div>
+    </div>
+    <div class="d-flex flex-wrap gap-2"><button type="button" data-pin-capture class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-location-crosshairs me-1"></i>Use device location</button><button type="button" class="btn btn-outline-secondary btn-sm" data-pin-clear>Clear pin</button><a data-pin-map target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary btn-sm" hidden>Check map</a><button class="btn btn-primary btn-sm">Save location</button></div>
+    <div role="status" data-pin-status class="small text-body-secondary mt-2"></div>
+  </form>
+</details>
+<script src="{% static 'js/delivery-pin.js' %}" defer></script>
+{% endif %}

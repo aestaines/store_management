@@ -27,7 +27,14 @@
         <div class="cart-field"><label class="cart-field-label" for="{{ form.method.id_for_label }}">Method</label>{{ form.method }}</div>
         <div class="cart-field"><label class="cart-field-label" for="{{ form.requested_date.id_for_label }}">Requested pickup / delivery date <span>(required for delivery)</span></label>{{ form.requested_date }}</div>
         <div class="cart-field"><label class="cart-field-label" for="{{ form.contact.id_for_label }}">Contact</label>{{ form.contact }}</div>
-        <div class="cart-field" id="cart-address-field"><label class="cart-field-label" for="{{ form.address.id_for_label }}">Delivery address</label>{{ form.address }}</div>
+        <div class="cart-field" id="cart-address-field"><label class="cart-field-label" for="{{ form.address.id_for_label }}">Delivery address</label>{{ form.address }}
+          <details class="border rounded-3 p-2 mt-2" data-location-pin><summary class="small fw-semibold">Delivery location pin (optional)</summary>
+            <p class="small text-body-secondary mt-2 mb-2">Share the actual delivery point with the assigned driver. Use the device location only if you are at that address.</p>
+            <div class="row g-2 mb-2"><div class="col"><label class="small" for="delivery-lat">Latitude</label><input id="delivery-lat" name="delivery_latitude" data-pin-lat value="{{ form.delivery_latitude.value|default_if_none:'' }}" maxlength="20" inputmode="decimal" class="form-control"></div>
+            <div class="col"><label class="small" for="delivery-lng">Longitude</label><input id="delivery-lng" name="delivery_longitude" data-pin-lng value="{{ form.delivery_longitude.value|default_if_none:'' }}" maxlength="20" inputmode="decimal" class="form-control"></div></div>
+            <div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-outline-primary btn-sm" data-pin-capture><i class="fa-solid fa-location-crosshairs me-1"></i>Use device location</button><button type="button" data-pin-clear class="btn btn-outline-secondary btn-sm">Remove pin</button><a data-pin-map target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary btn-sm" hidden>Check map</a></div>
+            <div role="status" class="small text-body-secondary mt-2" data-pin-status></div>
+          </details></div>
         <div class="cart-field"><label class="cart-field-label" for="{{ form.note.id_for_label }}">Note <span>(optional)</span></label>{{ form.note }}</div>
         <fieldset id="cart-payment" class="cart-payment">
           <legend>Payment method</legend>
@@ -60,4 +67,4 @@
 </div>
 {% else %}{% include "customer_portal/_cart_items.html" %}{% endif %}
 {% endblock %}
-{% block extra_js %}<script src="{% static 'js/customer-cart.js' %}?v=4" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/delivery-pin.js' %}" defer></script><script src="{% static 'js/customer-cart.js' %}?v=4" defer></script>{% endblock %}

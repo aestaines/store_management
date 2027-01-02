@@ -55,6 +55,17 @@
     const unit = form.querySelector('[data-picker-unit]');
     const button = form.querySelector('button[type=submit]');
     const feedback = form.querySelector('[data-cart-status]');
+    const addLabel = button?.querySelector('[data-add-label]');
+    const addIcon = button?.querySelector('[data-add-icon]');
+    const addSpinner = button?.querySelector('[data-add-spinner]');
+    const setAddState = (state) => {
+      if (!addLabel) return;
+      addLabel.textContent = state === 'pending' ? 'Adding to cart…' : state === 'success' ? 'Added to cart' : 'Add to cart';
+      addSpinner.hidden = state !== 'pending';
+      addIcon.hidden = state === 'pending';
+      addIcon.className = state === 'success' ? 'fa-solid fa-check' : 'fa-solid fa-cart-plus';
+      form.setAttribute('aria-busy', state === 'pending' ? 'true' : 'false');
+    };
     const menuPanel = form.querySelector('[data-picker-menu]');
     const menuGroups = Array.from(form.querySelectorAll('[data-menu-group]'));
     const menuChoices = Array.from(form.querySelectorAll('[data-menu-choice]'));
@@ -252,6 +263,8 @@
         menuChoices.forEach(input => input.disabled = true);
         refreshQuantity(); syncChips();
         feedback.textContent = 'Adding to cart…';
+        setAddState('pending');
+        let success = false;
         try {
           const response = await fetch(form.action, {
             method:'POST', body:data, credentials:'same-origin', headers:{Accept:'application/json'}, cache:'no-store'
@@ -261,20 +274,43 @@
             throw new Error('Check your cart before retrying.');
           }
           const result = await response.json();
-          if (!response.ok) throw new Error(result.error || 'Item unavailable.');
+          if (!response.ok) {
+            if (response.status >= 500) uncertain = true;
+            throw new Error(result.error || 'Item unavailable.');
+          }
           if (!Number.isInteger(result.count)) { uncertain = true; throw new Error('Check your cart before retrying.'); }
           const cartCount = document.getElementById('catalog-cart-count');
           if (cartCount) cartCount.textContent = result.count;
+          success = true;
+          setAddState('success');
           feedback.textContent = requested + ' added to cart.';
         } catch (error) {
           if (error instanceof TypeError || error instanceof SyntaxError) uncertain = true;
           feedback.textContent = uncertain ? 'The cart may have changed. Check your cart before retrying.' : error.message;
         } finally {
-          pending = false;
-          delete root.dataset.pending;
-          select.disabled = quantity.disabled = false;
-          menuChoices.forEach(input => input.disabled = false);
-          syncChips(); checkAvailability();
+          const unlock = () => {
+            pending = false;
+            delete root.dataset.pending;
+            select.disabled = quantity.disabled = false;
+            menuChoices.forEach(input => input.disabled = false);
+            setAddState('idle');
+            syncChips(); checkAvailability();
+          };
+          if (success) {
+            // Keep all add controls locked during confirmation; close only after a verified response.
+            window.setTimeout(() => {
+              if (!root.isConnected) return;
+              const dialog = root.closest('dialog');
+              if (dialog?.open) {
+                delete root.dataset.pending;
+                dialog.close();
+              } else {
+                unlock();
+              }
+            }, 1200);
+          } else {
+            unlock();
+          }
         }
       });
     }

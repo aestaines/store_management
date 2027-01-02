@@ -131,7 +131,7 @@ def cart_change(request, pk):
 @require_POST
 def order_submit(request, pk):
     policy.buyer(request.user)
-    fields(request, ("revision", "kind", "method", "requested_date", "contact", "address", "note", "price_token", "agree_price", "payment_method"))
+    fields(request, ("revision", "kind", "method", "requested_date", "contact", "address", "note", "price_token", "agree_price", "payment_method", "delivery_latitude", "delivery_longitude"))
     try:
         order, created = services.submit(request.user, pk, request.POST, request=request)
     except ValidationError as exc:
@@ -140,7 +140,7 @@ def order_submit(request, pk):
         # One-time, narrowly scoped retry details. Never carry forward a price
         # acceptance or stale revision/token. Avoid losing fulfillment details.
         lengths = {"kind": 8, "method": 8, "payment_method": 24, "requested_date": 10,
-                   "contact": 100, "address": 300, "note": 500}
+                   "contact": 100, "address": 300, "note": 500, "delivery_latitude": 20, "delivery_longitude": 20}
         request.session["commerce_checkout_retry"] = {
             "buyer": request.user.pk, "storefront": pk, "error": error[:2000],
             "fields": {key: request.POST.get(key, "")[:limit] for key, limit in lengths.items()},

@@ -61,7 +61,7 @@
         </div>
         <div class="product-quick-subtotal"><span>Item subtotal</span><strong data-picker-subtotal>{% if initial_option.applied_price != None %}{{ currency }}{{ initial_option.applied_price|floatformat:"2g" }}{% else %}To be quoted{% endif %}</strong></div>
       </div>
-      <button class="btn btn-primary product-quick-add" type="submit"><i class="fa-solid fa-cart-plus" aria-hidden="true"></i> Add to cart</button>
+      <button class="btn btn-primary product-quick-add" type="submit"><span data-add-spinner class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span><i class="fa-solid fa-cart-plus" data-add-icon aria-hidden="true"></i> <span data-add-label>Add to cart</span></button>
       <div class="product-quick-footer"><span role="status" aria-live="polite" data-cart-status></span><a href="{% url 'customer_portal:cart' storefront.pk %}">View cart <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></div>
       <p class="small text-body-secondary mb-0">Stock is checked again when you place the order. Your cart does not reserve stock.</p>
       {% else %}

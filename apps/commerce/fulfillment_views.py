@@ -5,11 +5,14 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.http import JsonResponse, Http404
+from uuid import uuid4
+from apps.customers import portal_uploads
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
-from apps.core import store_fulfillment
+from apps.core import store_commerce, store_fulfillment
 from apps.customers.discovery_views import fields
-from . import fulfillment, services
+from . import driver_cash, fulfillment, payments, services, tracking
 
 @login_required
 @never_cache
@@ -71,23 +74,58 @@ def delivery(request):
     with store_fulfillment.access(request, "delivery", "view") as (scope, business):
         manage = store_fulfillment.visible(request.user, scope, "delivery", "manage")
         deliver = store_fulfillment.visible(request.user, scope, "delivery", "deliver")
-        rows = delivery_rows(scope).select_related("driver", "payment_arrangement")
+        rows = delivery_rows(scope).select_related("driver", "payment_arrangement", "driver_cash")
         if not manage:
             rows = rows.filter(driver=request.user)
-        return render(request, "commerce/delivery.html", {"page": Paginator(rows, 25).get_page(request.GET.get("page")),
+        if "proof" in request.GET or "tracking" in request.GET:
+            kind = "proof" if "proof" in request.GET else "tracking"
+            if set(request.GET) != {kind} or len(request.GET.getlist(kind)) != 1:
+                raise Http404
+            try:
+                from uuid import UUID
+                reference = UUID(request.GET[kind])
+            except (ValueError, TypeError):
+                raise Http404
+            order = get_object_or_404(rows, reference=reference)
+            if kind == "proof":
+                return portal_uploads.serve(order.delivery_proof_key, "order_delivery", attachment=True)
+            return JsonResponse(tracking.public_state(order))
+        page = Paginator(rows, 25).get_page(request.GET.get("page"))
+        for order in page:
+            collection = getattr(order, "driver_cash", None)
+            order.can_receive_driver_cash = bool(manage and collection and
+                driver_cash.eligible(order, getattr(order, "payment_arrangement", None)) and
+                (request.user.pk != order.driver_id or request.user.pk == business.primary_owner_id))
+            order.remittance_key = uuid4() if order.can_receive_driver_cash else None
+            order.tracking_state = tracking.public_state(order)
+        return render(request, "commerce/delivery.html", {"page": page,
             "workspace_revision": scope.revision, "can_manage": manage, "can_deliver": deliver,
+            "can_review_order": store_commerce.visible(request.user, scope, store_commerce.REVIEW),
             "drivers": fulfillment.drivers(scope, business) if manage else [], "actor_id": request.user.pk})
 
 @login_required
 @never_cache
 @require_POST
 def manage(request, reference):
-    fields(request, ("workspace_revision", "expected", "operation", "driver"))
+    operation = request.POST.get("operation")
+    fields(request, ("workspace_revision", "expected", "operation", "expected_payment", "received_amount",
+                     "collection_reference", "actual_receipt", "remittance_key") if operation == "remit_cash"
+           else ("workspace_revision", "expected", "operation", "driver"))
     with store_fulfillment.access(request, "delivery", "manage") as (scope, business):
         order = get_object_or_404(delivery_rows(scope).select_for_update(), reference=reference)
         try:
             if order.status != request.POST.get("expected"):
                 raise ValidationError("Order status changed. Reopen the delivery queue.")
+            if operation == "remit_cash":
+                arrangement = payments.arrangement_for(order, lock=True)
+                if not arrangement or arrangement.status != request.POST.get("expected_payment"):
+                    raise ValidationError("Payment status changed. Reopen the delivery.")
+                driver_cash.remit(order, arrangement, request.user, request.POST, request, authorized_dispatcher=True)
+                from django.utils import timezone
+                arrangement.reviewed_at, arrangement.reviewed_by = timezone.now(), request.user
+                arrangement.save()
+                messages.success(request, "Actual driver remittance recorded.")
+                return redirect("commerce:delivery")
             eligible = {str(u.pk): u for u in fulfillment.drivers(scope, business)}
             if request.POST.get("operation") == "assign":
                 driver = eligible.get(request.POST.get("driver"))
@@ -111,15 +149,43 @@ def manage(request, reference):
 @never_cache
 @require_POST
 def deliver(request, reference):
-    fields(request, ("workspace_revision", "note"))
-    with store_fulfillment.access(request, "delivery", "deliver") as (scope, business):
+    operation = request.POST.get("operation", "handover")
+    if operation in {"track_start", "track_update", "track_stop"}:
+        fields(request, ("workspace_revision", "operation", "latitude", "longitude", "accuracy", "tracking_key"))
+        with store_fulfillment.access(request, "delivery", "deliver") as (scope, business):
+            order = get_object_or_404(delivery_rows(scope).select_for_update(), reference=reference)
+            if order.driver_id != request.user.pk:
+                raise PermissionDenied
+            try:
+                state = tracking.update(order, operation, request.POST)
+            except ValidationError as exc:
+                return JsonResponse({"error": " ".join(exc.messages)}, status=400)
+            return JsonResponse(state)
+    if operation not in {"handover", "report_cash"}:
+        raise PermissionDenied
+    if operation == "handover":
+        if (request.GET or set(request.POST) - {"csrfmiddlewaretoken", "workspace_revision", "operation", "note"}
+                or any(len(v) != 1 for _, v in request.POST.lists()) or set(request.FILES) - {"proof"}
+                or any(len(v) != 1 for _, v in request.FILES.lists())):
+            raise PermissionDenied
+    else:
+        fields(request, ("workspace_revision", "operation", "received_amount", "collection_reference", "actual_receipt"))
+    with store_fulfillment.access(request, "delivery", "deliver", allow_files=operation == "handover") as (scope, business):
         order = get_object_or_404(delivery_rows(scope).select_for_update(), reference=reference)
         if order.driver_id != request.user.pk and not store_fulfillment.visible(request.user, scope, "delivery", "manage"):
             raise PermissionDenied
         try:
-            fulfillment.handover(order, request.user, request.POST.get("note", ""), request)
+            if operation == "report_cash":
+                driver_cash.report(order, payments.arrangement_for(order, lock=True),
+                                   request.user, request.POST, request)
+            else:
+                fulfillment.handover(order, request.user, request.POST.get("note", ""), request,
+                                     upload=request.FILES.get("proof"))
         except ValidationError as exc:
             messages.error(request, " ".join(exc.messages))
         else:
-            messages.success(request, "Delivered. Cash collection must be recorded separately.")
+            if operation == "report_cash":
+                messages.success(request, "COD collection reported. Remit actual cash to the authorized store receiver.")
+            else:
+                messages.success(request, "Delivered. Cash collection must be recorded separately.")
     return redirect("commerce:delivery")
