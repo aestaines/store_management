@@ -382,3 +382,9 @@ viewer can preview the existing clip. Create a product before attaching media.
   ordering and requires a new explicit activation in that branch.
 - No new routes, schema migrations, module entitlements or automatic grants are
   introduced. Quotation creation/revision/acceptance is the next milestone.
+
+- Product details now use separate Overview, Variants & barcodes, Storefront,
+  POS & fulfillment, Media, Unit conversions and Stock tabs. Existing permission
+  and branch visibility checks apply to both each tab and its content. Variant,
+  barcode, POS settings, conversion, video and publication actions return to the
+  relevant tab; the existing recipe, video and publication deep links still work.

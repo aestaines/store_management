@@ -1,7 +1,13 @@
 {% extends "base.html" %}
-{% load ui %}
+{% load ui static %}
 {% block title %}{{ product.name }}{% endblock %}
 {% block heading %}{{ product.name }} {% if not product.is_active %}<span class="badge text-bg-secondary">Archived</span>{% endif %}{% endblock %}
+{% block page_styles %}
+<style>
+  #product-detail-tabs[hidden], [data-product-pane][hidden] { display: none !important; }
+  #product-detail-tabs .nav-link { white-space: nowrap; }
+</style>
+{% endblock %}
 {% block content %}
 <div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
   <div><a href="{% url 'catalog:product_list' %}" class="text-decoration-none small"><i class="fa-solid fa-arrow-left me-1"></i>Products</a>
@@ -25,6 +31,18 @@
   {% if product.featured %}<span class="badge text-bg-primary">Featured on POS menu</span>{% endif %}
   {% if product.made_to_order %}<span class="badge text-bg-info">Made to order · sales only</span>{% endif %}
 </div>{% endif %}
+
+<div class="nav nav-tabs mb-3 flex-wrap" id="product-detail-tabs" role="tablist" aria-label="Product details" hidden>
+  <button class="nav-link active" type="button" id="tab-overview" role="tab" aria-controls="overview" aria-selected="true"><i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>Overview</button>
+  <button class="nav-link" type="button" id="tab-variants" role="tab" aria-controls="variants" aria-selected="false" tabindex="-1"><i class="fa-solid fa-layer-group me-1" aria-hidden="true"></i>Variants &amp; barcodes</button>
+  {% if publication %}<button class="nav-link" type="button" id="tab-storefront" role="tab" aria-controls="storefront" aria-selected="false" tabindex="-1"><i class="fa-solid fa-store me-1" aria-hidden="true"></i>Storefront</button>{% endif %}
+  {% if secure_catalog and can_product_edit or recipe_editor %}<button class="nav-link" type="button" id="tab-pos-settings" role="tab" aria-controls="pos-settings" aria-selected="false" tabindex="-1"><i class="fa-solid fa-cash-register me-1" aria-hidden="true"></i>POS &amp; fulfillment</button>{% endif %}
+  {% if secure_catalog and product.marketing_video_key or secure_catalog and can_product_edit and product.is_active %}<button class="nav-link" type="button" id="tab-media" role="tab" aria-controls="media" aria-selected="false" tabindex="-1"><i class="fa-solid fa-video me-1" aria-hidden="true"></i>Media</button>{% endif %}
+  <button class="nav-link" type="button" id="tab-unit-conversions" role="tab" aria-controls="unit-conversions" aria-selected="false" tabindex="-1"><i class="fa-solid fa-right-left me-1" aria-hidden="true"></i>Unit conversions</button>
+  {% if can_inventory and not product.made_to_order %}<button class="nav-link" type="button" id="tab-stock" role="tab" aria-controls="stock-by-location" aria-selected="false" tabindex="-1"><i class="fa-solid fa-boxes-stacked me-1" aria-hidden="true"></i>Stock</button>{% endif %}
+</div>
+
+<section id="overview" data-product-pane role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
 <div class="row g-3 mb-3">
   <div class="col-lg-8"><div class="card h-100"><div class="card-body"><div class="row g-3">
     <div class="col-sm-4"><div class="text-muted small">Base unit (stock)</div>{{ product.base_unit }}</div>
@@ -48,8 +66,16 @@
     {% if product.description %}<div class="col-12"><div class="text-muted small">Description</div>{{ product.description }}</div>{% endif %}
   </div></div></div></div>
   <div class="col-lg-4"><div class="card h-100"><div class="card-body text-center">
-{% if secure_catalog and can_product_edit %}
-<form method="post" action="{% url 'catalog:product_edit' product.pk %}" class="text-start border-bottom pb-3 mb-3">
+    {% if product.image %}<img src="{{ product.image.url }}" class="img-fluid rounded" style="max-height:170px" alt="{{ product.name }}">{% else %}<i class="fa-solid fa-image fa-4x text-secondary-emphasis opacity-25"></i><div class="text-muted small mt-2">No image</div>{% if can_product_edit %}<a class="btn btn-outline-primary mt-2" href="{% url 'catalog:product_edit' product.pk %}#id_image"><i class="fa-solid fa-camera"></i> Upload image</a>{% endif %}{% endif %}
+  </div></div></div>
+</div>
+</section>
+
+{% if secure_catalog and can_product_edit or recipe_editor %}
+<section id="pos-settings" data-product-pane role="tabpanel" aria-labelledby="tab-pos-settings" tabindex="0">
+  {% if secure_catalog and can_product_edit %}
+  <div class="card mb-3"><div class="card-body">
+<form method="post" action="{% url 'catalog:product_edit' product.pk %}" class="text-start">
   {% csrf_token %}
   <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
   <input type="hidden" name="version" value="{{ pos_version }}">
@@ -73,11 +99,14 @@
   </div>
   {% include "catalog/_menu_editor.html" %}
 </form>
+  </div></div>
+  {% endif %}
+  {% if recipe_editor %}{% include "catalog/_recipe.html" %}{% endif %}
+</section>
 {% endif %}
-    {% if product.image %}<img src="{{ product.image.url }}" class="img-fluid rounded" style="max-height:170px" alt="{{ product.name }}">{% else %}<i class="fa-solid fa-image fa-4x text-secondary-emphasis opacity-25"></i><div class="text-muted small mt-2">No image</div>{% if can_product_edit %}<a class="btn btn-outline-primary mt-2" href="{% url 'catalog:product_edit' product.pk %}#id_image"><i class="fa-solid fa-camera"></i> Upload image</a>{% endif %}{% endif %}
-  </div></div></div>
-</div>
+
 {% if secure_catalog and product.marketing_video_key or secure_catalog and can_product_edit and product.is_active %}
+<section id="media" data-product-pane role="tabpanel" aria-labelledby="tab-media" tabindex="0">
 <div class="card mb-3" id="marketing-video">
   <div class="card-header d-flex justify-content-between align-items-center">
     <span><i class="fa-solid fa-video me-2" aria-hidden="true"></i>Product marketing video</span>
@@ -118,9 +147,10 @@
     </div>
   </div>
 </div>
+</section>
 {% endif %}
-{% if recipe_editor %}{% include "catalog/_recipe.html" %}{% endif %}
 
+<section id="variants" data-product-pane role="tabpanel" aria-labelledby="tab-variants" tabindex="0">
 <div class="card mb-3"><div class="card-header d-flex justify-content-between align-items-center"><span><i class="fa-solid fa-layer-group me-1"></i>Variants &amp; barcodes</span>
   <div class="d-flex flex-wrap gap-2">
   {% if can_bulk_variants %}<a class="btn btn-sm btn-outline-primary" href="{% url 'catalog:variant_create' product.pk %}?bulk=1"><i class="fa-solid fa-layer-group me-1"></i>Generate variants</a>{% endif %}
@@ -166,11 +196,16 @@
         {% if not v.is_default %}<form method="post" action="{% url 'catalog:variant_toggle' v.pk %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-outline-secondary" type="submit" {% if v.is_active and v.usage_reason %}disabled title="{{ v.usage_reason }}"{% else %}title="Activate / deactivate"{% endif %}><i class="fa-solid fa-toggle-on"></i></button></form>{% endif %}{% endif %}</td></tr>
     {% endfor %}
   </table></div></div>
+</section>
 
-{% if publication %}{% include "catalog/_storefront_publication.html" %}{% endif %}
+{% if publication %}
+<section id="storefront" data-product-pane role="tabpanel" aria-labelledby="tab-storefront" tabindex="0">
+  {% include "catalog/_storefront_publication.html" %}
+</section>
+{% endif %}
 
-<div class="row g-3">
-  <div class="col-lg-6"><div class="card h-100"><div class="card-header d-flex justify-content-between align-items-center"><span><i class="fa-solid fa-right-left me-1"></i>Unit conversions for this product</span>
+<section id="unit-conversions" data-product-pane role="tabpanel" aria-labelledby="tab-unit-conversions" tabindex="0">
+  <div class="card"><div class="card-header d-flex justify-content-between align-items-center"><span><i class="fa-solid fa-right-left me-1"></i>Unit conversions for this product</span>
     {% if can_manage or conversion_create %}<a class="btn btn-sm btn-outline-primary" href="{% url 'catalog:product_conversion_create' product.pk %}"><i class="fa-solid fa-plus me-1"></i>Add</a>{% endif %}</div>
     <table class="table mb-0">{% for c in conversions %}<tr><td>1 {{ c.from_unit.name }} = {{ c.factor|qty }} {{ c.to_unit.name }}</td>
       <td class="text-end">{% if conversion_delete and c.from_unit.business_entity_id and c.to_unit.business_entity_id %}
@@ -182,12 +217,17 @@
           <button class="btn btn-sm btn-outline-danger" {% if product.purchase_unit_id and product.purchase_unit_id != product.base_unit_id or product.selling_unit_id and product.selling_unit_id != product.base_unit_id %}disabled title="This product uses multiple units"{% endif %}>Remove</button>
         </form>
         {% elif can_manage %}<form method="post" action="{% url 'catalog:conversion_delete' c.pk %}" class="d-inline" data-confirm="Delete this conversion?">{% csrf_token %}<button class="btn btn-sm btn-outline-danger" type="submit"><i class="fa-solid fa-trash"></i></button></form>{% endif %}</td></tr>
-      {% empty %}<tr><td class="text-muted p-3">None. General conversions from the Units page still apply.</td></tr>{% endfor %}</table></div></div>
-  {% if can_inventory and not product.made_to_order %}<div class="col-lg-6"><div class="card h-100"><div class="card-header"><i class="fa-solid fa-boxes-stacked me-1"></i>Stock by location{% if secure_catalog %} · Selected branch{% endif %}</div>
+      {% empty %}<tr><td class="text-muted p-3">None. General conversions from the Units page still apply.</td></tr>{% endfor %}</table></div>
+</section>
+{% if can_inventory and not product.made_to_order %}
+<section id="stock-by-location" data-product-pane role="tabpanel" aria-labelledby="tab-stock" tabindex="0">
+  <div class="card"><div class="card-header"><i class="fa-solid fa-boxes-stacked me-1"></i>Stock by location{% if secure_catalog %} · Selected branch{% endif %}</div>
     <table class="table table-sm mb-0">{% for s in stock_rows %}<tr><td>{{ s.warehouse.name }} {% if s.variant.is_default == False %}<span class="text-muted small">({{ s.variant.name }})</span>{% endif %}</td>
       <td>{% if s.batch %}<span class="badge text-bg-light border">{{ s.batch.batch_number }}{% if s.batch.expiry_date %} &middot; exp {{ s.batch.expiry_date|date:"M d, Y" }}{% endif %}</span>{% endif %}</td>
       <td class="text-end fw-semibold">{{ s.quantity|qty }} {{ product.base_unit.abbreviation }}</td></tr>
       {% empty %}<tr><td class="text-muted p-3">No stock on hand{% if secure_catalog %} in this branch. Unit and stock policy checks cover all branches{% endif %}.</td></tr>{% endfor %}</table>
-    {% if not secure_catalog or can_movements %}<div class="card-footer bg-transparent"><a class="small text-decoration-none" href="{% url 'inventory:movement_list' %}?q={{ product.name|urlencode }}">View stock movements</a></div>{% endif %}</div></div>{% endif %}
-</div>
+    {% if not secure_catalog or can_movements %}<div class="card-footer bg-transparent"><a class="small text-decoration-none" href="{% url 'inventory:movement_list' %}?q={{ product.name|urlencode }}">View stock movements</a></div>{% endif %}</div>
+</section>
+{% endif %}
+<script src="{% static 'js/product-detail-tabs.js' %}"></script>
 {% endblock %}

@@ -282,7 +282,7 @@ def unit_delete(request, pk):
 
 def _save_conversion(request, product):
     form = ConversionForm(request.POST or None, product=product)
-    back = reverse("catalog:product_detail", args=[product.pk]) if product else reverse("catalog:unit_list")
+    back = reverse("catalog:product_detail", args=[product.pk]) + "#unit-conversions" if product else reverse("catalog:unit_list")
     if request.method == "POST" and form.is_valid():
         obj = form.save()
         audit.record(Action.CREATE, "catalog", request=request, instance=obj, new={"conversion": str(obj)},
@@ -312,7 +312,7 @@ def product_conversion_create(request, pk):
 def conversion_delete(request, pk):
     conversions = UnitConversion.objects.filter(Q(product__isnull=True) | Q(product__in=_products(request)))
     conv = get_object_or_404(conversions, pk=pk)
-    back = reverse("catalog:product_detail", args=[conv.product_id]) if conv.product_id else reverse("catalog:unit_list")
+    back = reverse("catalog:product_detail", args=[conv.product_id]) + "#unit-conversions" if conv.product_id else reverse("catalog:unit_list")
     text = str(conv)
     audit.record(Action.DELETE, "catalog", request=request, instance=conv, old={"conversion": text},
                  message="Unit conversion deleted")
@@ -1124,11 +1124,11 @@ def variant_create(request, pk):
         audit.record(Action.CREATE, "catalog", request=request, instance=variant,
                      new=audit.snapshot(variant, ["name", "sku", "selling_price"]), message="Variant created")
         messages.success(request, f"Variant '{variant.name}' added (SKU {variant.sku}).")
-        return redirect("catalog:product_detail", pk=product.pk)
+        return redirect(reverse("catalog:product_detail", args=[product.pk]) + "#variants")
     return render(request, "catalog/variant_form.html", {
         "form": form, "product": product, "variant": None,
         "title": f"Add variant to {product.name}", "submit_label": "Add variant",
-        "back_url": reverse("catalog:product_detail", args=[product.pk]),
+        "back_url": reverse("catalog:product_detail", args=[product.pk]) + "#variants",
     })
 
 
@@ -1144,11 +1144,11 @@ def variant_edit(request, pk):
             audit.record(Action.PRICE_CHANGE, "catalog", request=request, instance=variant, old=o, new=n,
                          message=f"Price changed for {variant.display_name}")
         messages.success(request, "Variant saved.")
-        return redirect("catalog:product_detail", pk=variant.product_id)
+        return redirect(reverse("catalog:product_detail", args=[variant.product_id]) + "#variants")
     return render(request, "catalog/variant_form.html", {
         "form": form, "product": variant.product, "variant": variant,
         "title": f"Edit variant: {variant.display_name}", "submit_label": "Save variant",
-        "back_url": reverse("catalog:product_detail", args=[variant.product_id]),
+        "back_url": reverse("catalog:product_detail", args=[variant.product_id]) + "#variants",
     })
 
 
@@ -1161,11 +1161,11 @@ def variant_toggle(request, pk):
     else:
         from apps.core.lifecycle import blocked
         if blocked(request, variant):
-            return redirect("catalog:product_detail", pk=variant.product_id)
+            return redirect(reverse("catalog:product_detail", args=[variant.product_id]) + "#variants")
         variant.is_active = not variant.is_active
         variant.save(update_fields=["is_active", "updated_at"])
         messages.success(request, f"Variant '{variant.name}' is now {'active' if variant.is_active else 'inactive'}.")
-    return redirect("catalog:product_detail", pk=variant.product_id)
+    return redirect(reverse("catalog:product_detail", args=[variant.product_id]) + "#variants")
 
 
 @access_required(MANAGE)
@@ -1180,10 +1180,10 @@ def barcode_create(request, pk):
         audit.record(Action.CREATE, "catalog", request=request, instance=barcode, new={"code": barcode.code},
                      message=f"Barcode added to {variant.display_name}")
         messages.success(request, f"Barcode {barcode.code} added.")
-        return redirect("catalog:product_detail", pk=variant.product_id)
+        return redirect(reverse("catalog:product_detail", args=[variant.product_id]) + "#variants")
     return render(request, "form_page.html", {
         "form": form, "title": f"Add barcode: {variant.display_name}", "submit_label": "Add barcode",
-        "back_url": reverse("catalog:product_detail", args=[variant.product_id]),
+        "back_url": reverse("catalog:product_detail", args=[variant.product_id]) + "#variants",
         "subtitle": "A variant can have several barcodes (for example different packs of the same item).",
     })
 
@@ -1203,7 +1203,7 @@ def barcode_delete(request, pk):
             nxt.is_primary = True
             nxt.save(update_fields=["is_primary", "updated_at"])
     messages.success(request, "Barcode removed.")
-    return redirect("catalog:product_detail", pk=product_id)
+    return redirect(reverse("catalog:product_detail", args=[product_id]) + "#variants")
 
 
 @access_required(VIEW)
@@ -1211,7 +1211,7 @@ def variant_label(request, pk):
     variant = get_object_or_404(_variants(request).select_related("product"), pk=pk)
     if variant.scale_plu:
         from .scales import label
-        return label(request, variant, reverse("catalog:product_detail", args=[variant.product_id]))
+        return label(request, variant, reverse("catalog:product_detail", args=[variant.product_id]) + "#variants")
     code = variant.primary_barcode
     try:
         copies = max(1, min(60, int(request.GET.get("copies", 12))))

@@ -63,6 +63,28 @@ class CatalogWorkflowTests(TestCase):
         self.assertTrue(result.context["preview"])
         return result
 
+    def test_product_detail_groups_sections_into_accessible_tabs(self):
+        response = self.client.get(self.detail)
+        self.assertContains(response, 'id="product-detail-tabs" role="tablist"')
+        html = response.content.decode()
+        sections = {
+            "overview": "Base unit (stock)",
+            "variants": "Generate variants",
+            "storefront": 'id="storefront-publication"',
+            "pos-settings": 'id="posFeatured"',
+            "media": 'id="marketing-video"',
+            "unit-conversions": "Unit conversions for this product",
+        }
+        if response.context["can_inventory"]:
+            sections["stock-by-location"] = "Stock by location"
+        for section, content in sections.items():
+            self.assertContains(response, f'aria-controls="{section}" aria-selected="')
+            marker = f'<section id="{section}" data-product-pane role="tabpanel"'
+            self.assertContains(response, marker, count=1)
+            self.assertIn(content, html.split(marker, 1)[1].split("</section>", 1)[0])
+        self.assertContains(response, 'aria-controls="overview" aria-selected="true"')
+        self.assertContains(response, "product-detail-tabs.js")
+
     def test_bulk_preview_create_skips_existing_and_does_not_publish(self):
         self.assertContains(self.client.get(self.detail), "Generate variants")
         self.assertContains(self.client.get(self.bulk), "Preview combinations")
@@ -71,7 +93,7 @@ class CatalogWorkflowTests(TestCase):
         self.assertEqual(self.product.variants.count(), 2)
         movements = StockMovement.objects.count()
         result = self.client.post(self.bulk, self.payload(operation="create", preview=result.context["preview"], cost_price="220"))
-        self.assertRedirects(result, self.detail)
+        self.assertRedirects(result, self.detail + "#variants")
         self.assertEqual(self.product.variants.count(), 5)
         blue = self.product.variants.get(size="M", color="Blue")
         self.assertEqual((blue.sku, blue.selling_price, blue.wholesale_price, blue.cost_price),
@@ -162,9 +184,13 @@ class CatalogWorkflowTests(TestCase):
         self.assertNotContains(self.client.get(self.bulk), 'name="cost_price"')
         self.assertEqual(self.client.post(self.bulk, self.payload(cost_price="1")).status_code, 403)
         token = self.preview().context["preview"]
-        self.assertRedirects(self.client.post(self.bulk, self.payload(operation="create", preview=token)), self.detail)
+        self.assertRedirects(self.client.post(self.bulk, self.payload(operation="create", preview=token)), self.detail + "#variants")
         self.assertEqual(self.product.variants.get(size="M", color="Blue").cost_price, 0)
-        self.assertNotContains(self.client.get(self.detail), "Online storefront")
+        staff_detail = self.client.get(self.detail)
+        self.assertNotContains(staff_detail, "Online storefront")
+        for section in ("storefront", "pos-settings", "media", "stock-by-location"):
+            self.assertNotContains(staff_detail, f'aria-controls="{section}"')
+            self.assertNotContains(staff_detail, f'id="{section}" data-product-pane')
         self.assertEqual(self.client.post(self.publish, {}).status_code, 403)
         self.assertEqual(self.client.get(self.storefront).status_code, 403)
         self.assertEqual(self.client.post(reverse("commerce:configure"), {

@@ -464,9 +464,9 @@ def _default_variant(product):
     return variants[0]
 
 
-def _product_destination(pk):
+def _product_destination(pk, section=None):
     if pk and _synchronized("catalog:product_detail"):
-        return reverse("catalog:product_detail", args=[pk])
+        return reverse("catalog:product_detail", args=[pk]) + ("#" + section if section else "")
     return reverse(LIST)
 
 
@@ -547,7 +547,7 @@ def _form(request, workspace, product=None):
             require_expiry=True).values_list("pk", flat=True)],
         "version": _version(product, workspace) if not creating else "",
         "form": form, "title": "Add product" if creating else f"Edit product: {product.name}",
-        "publication_link": (_product_destination(product.pk) + "#storefront-publication")
+        "publication_link": (_product_destination(product.pk, "storefront-publication"))
             if not creating and _synchronized("catalog:product_detail")
             and discovery_policy.owner_allowed(request.user, workspace)
             else "",
@@ -583,7 +583,7 @@ def _save_marketing_video(request, workspace, product):
             or set(request.FILES) - {"video"} or len(request.FILES.getlist("video")) > 1
             or post.get("remove", "yes") != "yes" or not product.is_active):
         raise PermissionDenied("Invalid product video operation.")
-    destination = _product_destination(product.pk) + "#marketing-video"
+    destination = _product_destination(product.pk, "marketing-video")
     _require_current(request, workspace, product)
     remove = "remove" in post
     upload = request.FILES.get("video")
@@ -621,7 +621,7 @@ def _save_recipe(request, workspace, product):
                "ingredient", "amount", "measure", "condition", "clear_recipe"}
     if not product.made_to_order or set(post) - allowed or post.getlist("operation") != ["recipe"]:
         raise PermissionDenied
-    destination = _product_destination(product.pk) + "#recipe"
+    destination = _product_destination(product.pk, "recipe")
     if post.getlist("version") != [_version(product, workspace)]:
         messages.warning(request, "Product changed. Review the latest recipe before saving.")
         return redirect(destination)
@@ -649,7 +649,7 @@ def _save_pos_settings(request, workspace, product):
             or any(len(values) != 1 for name, values in request.POST.lists() if name not in ROW_FIELDS)
             or any(request.POST.get(k, "on") != "on" for k in fields)):
         raise PermissionDenied
-    destination = _product_destination(product.pk)
+    destination = _product_destination(product.pk, "pos-settings")
     if request.POST.get("version") != _version(product, workspace):
         messages.warning(request, "This product changed. Review its current settings before saving again.")
         return redirect(destination)
@@ -788,10 +788,10 @@ def _variant_form(request, workspace, variant):
                 form.add_error(None, "This variant name or SKU is already in use.")
             else:
                 messages.success(request, "Variant updated." if editing else "Variant added.")
-                return redirect(_product_destination(product.pk))
+                return redirect(_product_destination(product.pk, "variants"))
     return render(request, "catalog/secure_product_form.html", {
         "form": form, "title": f"{'Edit' if editing else 'Add'} variant · {product.name}",
-        "back_url": _product_destination(product.pk), "version": _version(variant, workspace) if editing else "",
+        "back_url": _product_destination(product.pk, "variants"), "version": _version(variant, workspace) if editing else "",
         "workspace_revision": workspace.revision, "variant_form": True,
     })
 
@@ -803,13 +803,13 @@ def variant_toggle(request, workspace, pk):
     if variant.is_default or request.POST.get("target_status") != action:
         raise PermissionDenied
     if variant.is_active and blocked(request, variant):
-        return redirect(_product_destination(variant.product_id))
+        return redirect(_product_destination(variant.product_id, "variants"))
     variant.is_active = not variant.is_active
     variant.save(update_fields=["is_active", "updated_at"])
     audit.record(audit.Action.UPDATE, "catalog", request=request, instance=variant,
                  old={"is_active": not variant.is_active}, new={"is_active": variant.is_active})
     messages.success(request, "Variant activated." if variant.is_active else "Variant deactivated.")
-    return redirect(_product_destination(variant.product_id))
+    return redirect(_product_destination(variant.product_id, "variants"))
 
 
 class WorkspaceBarcodeForm(BootstrapFormMixin, forms.Form):
@@ -847,11 +847,11 @@ def barcode_create(request, workspace, pk):
                     form.add_error("code", "This barcode is already in use.")
                 else:
                     messages.success(request, f"Barcode {code} added.")
-                    return redirect(_product_destination(variant.product_id))
+                    return redirect(_product_destination(variant.product_id, "variants"))
     return render(request, "catalog/secure_product_form.html", {
         "form": form, "title": f"Add barcode · {variant.display_name}", "variant_form": True,
         "barcode_form": True, "version": _version(variant, workspace),
-        "workspace_revision": workspace.revision, "back_url": _product_destination(variant.product_id),
+        "workspace_revision": workspace.revision, "back_url": _product_destination(variant.product_id, "variants"),
     })
 
 
@@ -869,14 +869,14 @@ def barcode_delete(request, workspace, pk):
             replacement.is_primary = True
             replacement.save(update_fields=["is_primary", "updated_at"])
     messages.success(request, "Barcode removed.")
-    return redirect(_product_destination(variant.product_id))
+    return redirect(_product_destination(variant.product_id, "variants"))
 
 
 def variant_label(request, workspace, pk):
     variant = get_object_or_404(_variants(workspace), pk=pk, is_active=True)
     if variant.scale_plu:
         from .scales import label
-        return label(request, variant, _product_destination(variant.product_id))
+        return label(request, variant, _product_destination(variant.product_id, "variants"))
     code = variant.barcodes.filter(business_key=workspace.business_id).order_by("-is_primary", "pk").first()
     value = code.code if code else ""
     try:
@@ -886,7 +886,7 @@ def variant_label(request, workspace, pk):
     return render(request, "catalog/label.html", {
         "variant": variant, "code": value, "copies": range(copies), "copy_count": copies,
         "barcode_svg": ean.svg(value) if value.isascii() and ean.is_valid_ean13(value) else "",
-        "back_url": _product_destination(variant.product_id),
+        "back_url": _product_destination(variant.product_id, "variants"),
     })
 
 

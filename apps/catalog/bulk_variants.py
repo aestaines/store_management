@@ -10,7 +10,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import redirect, render
-from django.urls import reverse
 from django.utils.text import slugify
 
 from apps.audit_logs import services as audit
@@ -103,7 +102,8 @@ def editor(request, scope, product, *, can_cost):
     if not can_cost:
         form.fields.pop("cost_price")
     rows, token = [], ""
-    destination = reverse("catalog:product_detail", args=[product.pk])
+    from .secure_products import _product_destination
+    destination = _product_destination(product.pk, "variants")
     if request.method == "POST":
         if (request.FILES or set(request.GET) - {"bulk"} or request.GET.getlist("bulk") != ["1"]
                 or set(request.POST) - set(form.fields) -

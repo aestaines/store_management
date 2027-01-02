@@ -191,7 +191,7 @@ class CatalogProductsPilotTests(TestCase):
         data["version"] = page.context["pos_version"]
         self.assertEqual(self.client.post(self.url("product_edit", self.foreign), data).status_code, 404)
         response = self.client.post(edit, dict(data, made_to_order="on"))
-        self.assertRedirects(response, detail, fetch_redirect_response=False)
+        self.assertRedirects(response, detail + "#pos-settings", fetch_redirect_response=False)
         self.product.refresh_from_db()
         self.assertTrue(self.product.featured and self.product.made_to_order)
         self.assertContains(self.client.get(self.url()), "Made to order")
@@ -483,7 +483,8 @@ class CatalogProductsPilotTests(TestCase):
         self.assertContains(invalid, 'data-active-tab="selling"')
         self.assertContains(invalid, 'href="#id_measure_mode"')
         self.assertContains(invalid, 'value="S"')
-        self.assertEqual(self.client.post(url, dict(data, size="S", color="Blue")).status_code, 302)
+        self.assertRedirects(self.client.post(url, dict(data, size="S", color="Blue")),
+                             self.url("product_detail", self.product) + "#variants", fetch_redirect_response=False)
         saved = self.product.variants.get(sku="BLUE-1")
         self.assertFalse(saved.is_default)
         self.assertEqual((saved.size, saved.color), ("S", "Blue"))
@@ -646,7 +647,8 @@ class CatalogProductsPilotTests(TestCase):
         self.assertEqual(self.client.get(self.url("barcode_create", self.foreign.default_variant)).status_code, 404)
         data = self.variant_tokens(add)
         self.assertEqual(self.client.post(add, dict(data, code=v.sku)).status_code, 200)
-        self.assertEqual(self.client.post(add, dict(data, generate="on")).status_code, 302)
+        self.assertRedirects(self.client.post(add, dict(data, generate="on")),
+                             self.url("product_detail", self.product) + "#variants", fetch_redirect_response=False)
         first = v.barcodes.get()
         self.assertTrue(first.is_primary and is_valid_ean13(first.code))
         self.assertEqual(self.client.post(add, dict(data, code=first.code)).status_code, 200)
@@ -796,7 +798,8 @@ class CatalogProductsPilotTests(TestCase):
         self.variant_grant("product_conversions", "create")
         data = dict(tokens, from_unit=box.pk, to_unit=self.piece.pk, factor="12")
         self.assertEqual(self.client.post(url, dict(data, from_unit=foreign.pk)).status_code, 200)
-        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertRedirects(self.client.post(url, data), self.url("product_detail", product) + "#unit-conversions",
+                             fetch_redirect_response=False)
         self.assertEqual(self.client.post(url, data).status_code, 200)
         detail = self.client.get(self.url("product_detail", product))
         rule = detail.context["conversions"][0]
@@ -826,8 +829,13 @@ class CatalogProductsPilotTests(TestCase):
         url = self.url("product_detail", self.product)
         response = self.client.get(url)
         self.assertEqual([s.quantity for s in response.context["stock_rows"]], [7])
+        self.assertContains(response, 'aria-controls="stock-by-location"')
+        self.assertContains(response, 'id="stock-by-location" data-product-pane')
         self.page_grant.delete()
-        self.assertFalse(self.client.get(url).context["can_inventory"])
+        response = self.client.get(url)
+        self.assertFalse(response.context["can_inventory"])
+        self.assertNotContains(response, 'aria-controls="stock-by-location"')
+        self.assertNotContains(response, 'id="stock-by-location" data-product-pane')
 
     def test_product_list_thumbnail_uses_default_variant_as_fallback(self):
         self.choose()

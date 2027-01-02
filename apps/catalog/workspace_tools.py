@@ -186,7 +186,7 @@ def conversion(request, scope, pk):
     if not catalog._synchronized("catalog:product_detail"):
         raise PermissionDenied
     product = get_object_or_404(catalog._products(scope).select_for_update(), pk=pk, is_active=True)
-    home = catalog._product_destination(pk)
+    home = catalog._product_destination(pk, "unit-conversions")
     business = scope.business_id
     rules = product.unit_conversions.select_for_update()
     if request.POST.get("operation") == "delete":
