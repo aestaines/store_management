@@ -1670,3 +1670,54 @@ class BrowserSmokeTests(StaticLiveServerTestCase):
                         expect(page.locator("#product-dialog")).not_to_be_visible()
             finally:
                 browser.close()
+
+    def test_catalog_editor_required_fields_and_optional_tabs(self):
+        from django.template.loader import render_to_string
+        from apps.catalog.tests.test_editor_layout import EditorForm
+
+        form = EditorForm(dict(name="Korean Dress Maxi", sku="MAXI-S-RED", selling_price="499",
+                               future_required="x", size="S", color="Red", measure_mode="bad"))
+        content = render_to_string("catalog/_organized_fields.html", {
+            "form": form, "editor_kind": "variant",
+        })
+        fixture = (
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<style>body{font:14px system-ui;margin:12px}input,select{max-width:100%;box-sizing:border-box}</style>'
+            '<form>' + content + '</form>'
+        )
+        root = Path(settings.BASE_DIR)
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                for width in (1280, 390):
+                    with self.traced_page(browser, "catalog-editor", width, 820) as page:
+                        page.route("**/editor-fixture/", lambda route: route.fulfill(
+                            status=200, content_type="text/html", body=fixture))
+                        page.goto(self.live_server_url + "/editor-fixture/")
+                        page.add_style_tag(path=root / "static/css/catalog-editor.css")
+                        page.add_script_tag(path=root / "static/js/catalog-editor.js")
+                        expect(page.locator("#id_name")).to_be_visible()
+                        expect(page.locator("#id_sku")).to_be_visible()
+                        expect(page.locator("#id_selling_price")).to_be_visible()
+                        expect(page.locator("#catalog-tab-selling")).to_have_attribute("aria-selected", "true")
+                        expect(page.locator("#id_measure_mode")).to_be_visible()
+                        expect(page.locator("#id_size")).not_to_be_visible()
+                        page.get_by_role("tab", name="Size & color").click()
+                        expect(page.locator("#id_size")).to_have_value("S")
+                        page.locator("#id_size").fill("M")
+                        page.locator("#id_color").fill("Blue")
+                        page.locator("#catalog-tab-attributes").focus()
+                        page.locator("#catalog-tab-attributes").press("ArrowRight")
+                        expect(page.locator("#catalog-tab-selling")).to_have_attribute("aria-selected", "true")
+                        page.get_by_role("tab", name="Size & color").click()
+                        expect(page.locator("#id_size")).to_have_value("M")
+                        expect(page.locator("#id_color")).to_have_value("Blue")
+                        page.locator('.catalog-editor-errors a[href="#id_measure_mode"]').click()
+                        expect(page.locator("#catalog-tab-selling")).to_have_attribute("aria-selected", "true")
+                        expect(page.locator("#id_measure_mode")).to_be_focused()
+                        # Inactive panels remain part of a single submission.
+                        self.assertEqual(page.locator("form").evaluate(
+                            "(form) => new FormData(form).get('color')"), "Blue")
+                        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
+            finally:
+                browser.close()

@@ -1,0 +1,19 @@
+<div class="catalog-editor-field{% if entry.wide %} catalog-editor-field-wide{% endif %}" data-catalog-field="{{ entry.field.name }}">
+  {% if entry.field.name == "image" %}
+    <div class="catalog-media-field">
+      <div class="catalog-image-frame">
+        <img data-catalog-image-preview {% if form.instance.image %}src="{{ form.instance.image.url }}"{% else %}hidden{% endif %} alt="Selected image preview">
+        <div data-catalog-image-placeholder {% if form.instance.image %}hidden{% endif %}><i class="fa-regular fa-image" aria-hidden="true"></i><span>No image selected</span></div>
+      </div>
+      <div>
+        {% include "partials/_product_field.html" with f=entry.field %}
+        {% if secure_editor and editor_kind != "variant" %}
+          {% if form.instance.pk %}<a class="small" href="{% url 'catalog:product_detail' form.instance.pk %}#marketing-video"><i class="fa-solid fa-video me-1" aria-hidden="true"></i>Manage marketing video</a>
+          {% else %}<div class="form-text">Save this product first to attach a marketing video.</div>{% endif %}
+        {% endif %}
+      </div>
+    </div>
+  {% else %}
+    {% include "partials/_product_field.html" with f=entry.field %}
+  {% endif %}
+</div>

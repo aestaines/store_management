@@ -1,0 +1,48 @@
+{% load catalog_editor %}
+{% catalog_editor_layout form editor_kind as layout %}
+<div class="catalog-editor" data-catalog-editor data-active-tab="{{ layout.active }}">
+  {% if form.non_field_errors or layout.errors %}
+  <div class="alert alert-danger catalog-editor-errors" role="alert">
+    <strong>Review the highlighted fields.</strong>
+    {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+    {% if layout.errors %}<ul class="mb-0 mt-2">{% for field in layout.errors %}{% for error in field.errors %}<li><a class="alert-link" href="#{{ field.id_for_label }}">{{ field.label }}: {{ error }}</a></li>{% endfor %}{% endfor %}</ul>{% endif %}
+  </div>
+  {% endif %}
+  {% for field in form.hidden_fields %}{{ field }}{% for error in field.errors %}<div class="alert alert-danger py-2">{{ error }}</div>{% endfor %}{% endfor %}
+  {% if layout.required %}
+  <section class="card catalog-editor-card" data-catalog-required aria-labelledby="catalog-essential-heading">
+    <div class="catalog-editor-header">
+      <div>
+        <h2 id="catalog-essential-heading" class="catalog-editor-heading">{% if editor_kind == "variant" %}Variant information{% else %}Required information{% endif %}</h2>
+        <p class="text-body-secondary small mb-0">Complete the fields marked <span class="text-danger">*</span> to save.</p>
+      </div>
+    </div>
+    <div class="catalog-editor-grid">
+      {% for entry in layout.required %}{% include "catalog/_editor_field.html" with entry=entry %}{% endfor %}
+    </div>
+  </section>
+  {% endif %}
+  {% if layout.tabs %}
+  <section class="card catalog-editor-card" aria-labelledby="catalog-optional-heading">
+    <div class="catalog-editor-header">
+      <div><h2 id="catalog-optional-heading" class="catalog-editor-heading">Optional settings</h2><p class="text-body-secondary small mb-0">Configure only what applies to this {% if editor_kind == "variant" %}variant{% else %}product{% endif %}.</p></div>
+    </div>
+    <div class="catalog-editor-tabs" data-catalog-tabs role="tablist" aria-label="Optional settings" hidden>
+      {% for tab in layout.tabs %}
+      <button type="button" role="tab" id="catalog-tab-{{ tab.key }}" aria-controls="catalog-panel-{{ tab.key }}" aria-selected="{% if tab.key == layout.active %}true{% else %}false{% endif %}" tabindex="{% if tab.key == layout.active %}0{% else %}-1{% endif %}" class="catalog-editor-tab" data-catalog-tab="{{ tab.key }}">
+        <i class="fa-solid {{ tab.icon }}" aria-hidden="true"></i><span>{{ tab.label }}</span>{% if tab.errors %}<span class="catalog-tab-errors" aria-label="{{ tab.errors }} errors">{{ tab.errors }}</span>{% endif %}
+      </button>
+      {% endfor %}
+    </div>
+    {% for tab in layout.tabs %}
+    <section class="catalog-editor-panel" id="catalog-panel-{{ tab.key }}" data-catalog-panel="{{ tab.key }}" aria-labelledby="catalog-tab-{{ tab.key }}">
+      <h3 class="catalog-panel-heading">{{ tab.label }}</h3>
+      {% if tab.hint %}<p class="small text-body-secondary mb-3">{{ tab.hint }}</p>{% endif %}
+      <div class="catalog-editor-grid">
+        {% for entry in tab.items %}{% include "catalog/_editor_field.html" with entry=entry %}{% endfor %}
+      </div>
+    </section>
+    {% endfor %}
+  </section>
+  {% endif %}
+</div>

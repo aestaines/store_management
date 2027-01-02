@@ -15,3 +15,18 @@ In the unified editor grant Products view and only the actions needed. In Produc
 | Print barcode labels | Active variants only. Preview 1–60 copies. Valid EAN-13 values render as bars. Other codes display as text. |
 
 Changes apply across the business. Use separate permissions for individual workflows. Test a view-only employee, separate barcode and printing grants, and a second business with the same SKU. Confirm a physical test print scans on the target printer before using a sheet.
+
+## Product and variant editor layout
+
+The create/edit forms show the actual required fields first, arranged in a
+responsive grid. Optional tabs are generated from authorized form fields:
+product details, pricing and codes, units, inventory/POS, discounts, and
+media; variant size/color, pricing and codes, selling/weighing, media, and
+availability. Empty tabs are omitted. The existing form rules, defaults,
+workspace/version checks, cost permissions, and file validation are unchanged.
+
+Switching tabs does not submit, reset, or disable inputs. A submission error
+opens the first optional tab with an error and links the summary to each
+invalid field. Without JavaScript, all optional sections remain visible and
+the same single form works. Marketing videos are managed on the saved
+product detail page; photos can be selected in Media.

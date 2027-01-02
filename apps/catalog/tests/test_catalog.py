@@ -180,10 +180,19 @@ class ProductViewTests(RoleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "catalog/variant_form.html")
         self.assertContains(response, "Variant information")
-        self.assertContains(response, "Pricing")
-        self.assertContains(response, "Variant image")
+        self.assertContains(response, "Pricing &amp; codes")
+        self.assertContains(response, "Size &amp; color")
+        self.assertContains(response, "Selling &amp; weighing")
+        self.assertContains(response, "Media")
         self.assertContains(response, "Availability")
-        self.assertContains(response, "col-12 col-xl-7")
+        # Layout must contain every actual field once and all required fields
+        # before the optional settings, even in the legacy workspace.
+        html = response.content.decode()
+        essential, optional = html.split('id="catalog-optional-heading"', 1)
+        for field in response.context["form"].visible_fields():
+            marker = f'data-catalog-field="{field.name}"'
+            self.assertEqual(html.count(marker), 1)
+            self.assertIn(marker, essential if field.field.required else optional)
 
     def test_duplicate_sku_and_barcode_are_rejected(self):
         self.client.force_login(self.manager)

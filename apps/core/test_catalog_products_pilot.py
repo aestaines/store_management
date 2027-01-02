@@ -464,13 +464,29 @@ class CatalogProductsPilotTests(TestCase):
             resource=resource, action=self.capabilities["create"].action, defaults={"is_active": True})
         JobPositionCapability.objects.create(position=self.position, capability=cap)
         self.assertContains(self.client.get(self.url("product_detail", self.product)), "Add variant")
-        self.assertContains(self.client.get(url), "Save variant")
+        response = self.client.get(url)
+        self.assertContains(response, "Save variant")
+        self.assertContains(response, 'data-active-tab="attributes"')
+        html = response.content.decode()
+        required, optional = html.split('id="catalog-optional-heading"', 1)
+        for field in response.context["form"].visible_fields():
+            marker = f'data-catalog-field="{field.name}"'
+            self.assertEqual(html.count(marker), 1)
+            self.assertIn(marker, required if field.field.required else optional)
+        self.assertNotContains(response, 'name="cost_price"')
+        self.assertContains(response, 'id="catalog-panel-attributes"')
         self.assertEqual(self.client.get(self.url("variant_create", self.foreign)).status_code, 404)
         data = dict(workspace_revision=self.client.session[KEY]["revision"], sku="blue-1",
                     name="Blue", selling_price="18", wholesale_price="15")
         self.assertEqual(self.client.post(url, dict(data, cost_price="10")).status_code, 403)
-        self.assertEqual(self.client.post(url, data).status_code, 302)
-        self.assertFalse(self.product.variants.get(sku="BLUE-1").is_default)
+        invalid = self.client.post(url, dict(data, size="S", color="Blue", scale_prefix="20"))
+        self.assertContains(invalid, 'data-active-tab="selling"')
+        self.assertContains(invalid, 'href="#id_measure_mode"')
+        self.assertContains(invalid, 'value="S"')
+        self.assertEqual(self.client.post(url, dict(data, size="S", color="Blue")).status_code, 302)
+        saved = self.product.variants.get(sku="BLUE-1")
+        self.assertFalse(saved.is_default)
+        self.assertEqual((saved.size, saved.color), ("S", "Blue"))
         self.assertEqual(self.client.post(url, data).status_code, 200)
 
     @override_settings(ERP_CATALOG_CONFIG_ENABLED=True, ERP_BUSINESS_WORKSPACE_ENABLED=True)
@@ -895,6 +911,17 @@ class CatalogProductsPilotTests(TestCase):
 
     def test_owner_create_and_edit_with_cost(self):
         self.choose(self.owner)
+        page = self.client.get(self.url("product_create"))
+        html = page.content.decode()
+        required, optional = html.split('id="catalog-optional-heading"', 1)
+        for field in page.context["form"].visible_fields():
+            marker = f'data-catalog-field="{field.name}"'
+            self.assertEqual(html.count(marker), 1)
+            self.assertIn(marker, required if field.field.required else optional)
+        self.assertContains(page, "Save this product first to attach a marketing video.")
+        invalid = self.client.post(self.url("product_create"), self.form_data(wholesale_price="-1"))
+        self.assertContains(invalid, 'data-active-tab="pricing"')
+        self.assertContains(invalid, 'href="#id_wholesale_price"')
         response = self.client.post(self.url("product_create"), self.form_data(cost_price="12.50"))
         self.assertEqual(response.status_code, 302)
         saved = Product.objects.get(name="Catalog pilot created")
