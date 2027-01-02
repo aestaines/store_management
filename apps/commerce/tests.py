@@ -1406,7 +1406,7 @@ class CommerceTests(TestCase):
         self.assertContains(page, assigned.number)
         self.assertNotContains(page, other.number)
         self.assertEqual({item["key"]: item["count"] for item in page.context["tabs"]},
-                         {"preparing": 0, "prepared": 0, "dispatched": 1, "delivered": 0})
+                         {"preparing": 0, "prepared": 0, "dispatched": 1, "delivered": 0, "mine": 1})
         self.assertEqual(self.client.post(reverse("commerce:delivery_handover", args=[other.reference]),
             {"workspace_revision": rev}).status_code, 403)
         self.assertEqual(self.client.post(reverse("commerce:review", args=[assigned.reference]),
@@ -1486,6 +1486,12 @@ class CommerceTests(TestCase):
         summary = self.client.get(reverse("commerce:delivery"), {"tab": "delivered"}).context["cash_summary"]
         self.assertEqual(len(summary), 1)
         self.assertEqual(summary[0]["outstanding"], Decimal("100.00"))
+        history = self.client.get(reverse("commerce:delivery"), {"tab": "mine"})
+        self.assertContains(history, assigned.number)
+        self.assertNotContains(history, other.number)
+        self.assertEqual(history.context["page"][0].cash_label, "To remit")
+        self.assertEqual(history.context["page"][0].cash_outstanding, Decimal("100.00"))
+        self.assertNotContains(history, "Verify cash surrendered")
         self.assertEqual(OrderRequest.objects.get(pk=assigned.pk).payment_arrangement.status, "due")
         self.assertEqual(self.client.post(reverse("commerce:review", args=[assigned.reference]),
             {"workspace_revision": rev, "operation": "payment_remit", "expected": "dispatched",
@@ -1700,7 +1706,7 @@ class CommerceTests(TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual({item.pk for item in response.context["page"]}, ids)
             self.assertEqual({item["key"]: item["count"] for item in response.context["tabs"]},
-                             {key: len(values) for key, values in expected.items()})
+                             {key: len(values) for key, values in expected.items()} | {"mine": 2})
             self.assertEqual(response.context["cod_pending_count"], 1)
         self.assertEqual(self.client.get(url).context["tab"], "prepared")
         delivered = self.client.get(url, {"tab": "delivered"})
@@ -1723,3 +1729,86 @@ class CommerceTests(TestCase):
         next_page = self.client.get(url, {"tab": "preparing", "q": "Demo Ana", "per_page": "25", "page": "2"})
         self.assertEqual(len(next_page.context["page"]), 3)
         self.assertEqual(next_page.context["tab"], "preparing")
+
+    def test_my_deliveries_daily_history_and_outstanding_cash(self):
+        from datetime import datetime, time, timedelta
+        from uuid import uuid4
+        from apps.commerce.models import DriverCashCollection, DriverCashRemittance, PaymentArrangement
+        from apps.stores.models import Store
+
+        day = timezone.localdate()
+        now = timezone.make_aware(datetime.combine(day, time(12)))
+        old = now - timedelta(days=2)
+        def order(**extra):
+            values = dict(submission_key=uuid4(), buyer=self.buyer, storefront=self.shop,
+                          business=self.business, branch=self.branch, kind="order", method="delivery",
+                          address="Example address", customer_name="Customer", status="dispatched",
+                          preparation="prepared", currency="PHP", driver=self.owner,
+                          driver_assigned_at=now, driver_started_at=now, handed_over_at=now)
+            values.update(extra)
+            return OrderRequest.objects.create(**values)
+
+        def cash(o, amount, receipts=()):
+            PaymentArrangement.objects.create(order=o, method="cod",
+                status="collected" if sum(receipts) == amount else "due", amount=amount)
+            collection = DriverCashCollection.objects.create(order=o, driver=o.driver,
+                reported_by=o.driver, amount=amount, reference="REPORT")
+            for i, received in enumerate(receipts):
+                DriverCashRemittance.objects.create(collection=collection, key=uuid4(), amount=received,
+                    reference=f"REMIT-{i+1:03d}", received_by=self.owner)
+
+        partial = order()
+        cash(partial, 100, (20, 20))
+        full = order(status="completed")
+        cash(full, 60, (60,))
+        unreported = order()
+        PaymentArrangement.objects.create(order=unreported, method="cod", status="due", amount=80)
+        prepaid = order()
+        PaymentArrangement.objects.create(order=prepaid, method="gcash", status="verified", amount=90)
+        cancelled = order(status="cancelled", handed_over_at=None, driver_started_at=None)
+        legacy = order(driver_assigned_at=None, driver_started_at=None, handed_over_at=None)
+        earlier = order(driver_assigned_at=old, driver_started_at=old, handed_over_at=old)
+        cash(earlier, 50)
+        foreign = order(driver=self.buyer)
+        cash(foreign, 100)
+        branch = Store.objects.create(business_entity=self.business, code="HIST-OTHER", name="Other branch")
+        cross_branch = order(branch=branch)
+        cash(cross_branch, 100)
+        pickup = order(method="pickup", address="")
+        self.owner_login()
+        url = reverse("commerce:delivery")
+        page = self.client.get(url, {"tab": "mine"})
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.context["mine_day"], day.isoformat())
+        results = {o.pk: o for o in page.context["page"]}
+        self.assertEqual(set(results), {partial.pk, full.pk, unreported.pk, prepaid.pk, cancelled.pk, legacy.pk})
+        self.assertEqual(results[partial.pk].cash_label, "Partial remittance")
+        self.assertEqual(results[partial.pk].cash_outstanding, Decimal("60"))
+        self.assertEqual(results[full.pk].cash_label, "Fully surrendered")
+        self.assertEqual(results[unreported.pk].cash_label, "Report actual collection")
+        self.assertEqual(results[prepaid.pk].cash_label, "No driver cash required")
+        self.assertContains(page, "REMIT-001")
+        self.assertContains(page, "REMIT-002")
+        self.assertNotContains(page, foreign.number)
+        self.assertNotContains(page, cross_branch.number)
+        self.assertNotContains(page, pickup.number)
+        self.assertEqual(page.context["mine_summary"], [{"currency": "PHP", "reported": Decimal("160"),
+            "received": Decimal("100"), "outstanding": Decimal("60")}])
+        self.assertEqual(page.context["mine_pending_count"], 2)
+        self.assertContains(page, "?tab=delivered&amp;q=" + partial.number)
+        pending = self.client.get(url, {"tab": "mine", "cash_due": "1"})
+        self.assertEqual({o.pk for o in pending.context["page"]}, {partial.pk, earlier.pk})
+        self.assertEqual(pending.context["mine_summary"], [{"currency": "PHP", "reported": Decimal("150"),
+            "received": Decimal("40"), "outstanding": Decimal("110")}])
+        previous = self.client.get(url, {"tab": "mine", "day": old.date().isoformat()})
+        self.assertEqual([o.pk for o in previous.context["page"]], [earlier.pk])
+        for query in (partial.number, partial.number.removeprefix("REQ-")):
+            found = self.client.get(url, {"tab": "mine", "q": query})
+            self.assertEqual([o.pk for o in found.context["page"]], [partial.pk])
+        # All matching rows contribute to totals on each page.
+        for _ in range(26):
+            order(status="confirmed", handed_over_at=None, driver_started_at=None)
+        page = self.client.get(url, {"tab": "mine", "per_page": "25", "page": "2"})
+        self.assertEqual(page.context["page"].paginator.count, 32)
+        self.assertEqual(len(page.context["page"]), 7)
+        self.assertEqual(page.context["mine_summary"][0]["outstanding"], Decimal("60"))

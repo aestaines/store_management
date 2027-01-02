@@ -14,7 +14,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 from apps.core import store_commerce, store_fulfillment
 from apps.customers.discovery_views import fields
-from . import driver_cash, fulfillment, payments, services, tracking
+from . import driver_cash, driver_history, fulfillment, payments, services, tracking
 
 @login_required
 @never_cache
@@ -123,14 +123,31 @@ def delivery(request):
         filters = {key: condition for key, _, _, condition in DELIVERY_TABS}
         counts = rows.aggregate(**{key: Count("pk", filter=condition) for key, condition in filters.items()},
                                 cod_pending=Count("pk", filter=COD_PENDING))
+        day = driver_history.selected_day(request.GET.get("day"))
+        own = driver_history.own_orders(scope, request.user.pk, query)
+        tabs = [{"key": key, "label": label, "icon": icon, "count": counts[key]}
+                for key, label, icon, _ in DELIVERY_TABS]
+        tabs.append({"key": "mine", "label": "My deliveries", "icon": "fa-clipboard-list",
+                     "count": own.filter(driver_history.activity_on(day)).count()})
         tab = request.GET.get("tab")
-        if tab not in filters:
+        if tab not in {*filters, "mine"}:
             priority = ("prepared", "dispatched", "preparing", "delivered") if manage else (
                 "dispatched", "prepared", "preparing", "delivered")
             tab = next((key for key in priority if counts[key]), priority[0])
         per_page = request.GET.get("per_page", "25")
         if per_page not in ("25", "50", "100"):
             per_page = "25"
+        if tab == "mine":
+            cash_only = request.GET.get("cash_due") == "1"
+            context = driver_history.listing(own, request.user.pk, day, cash_only, int(per_page), request.GET.get("page"))
+            for order in context["page"]:
+                order.action_tab = delivery_stage(order) if order.status in ("confirmed", "dispatched", "completed") else ""
+            return render(request, "commerce/delivery.html", {
+                **context, "tab": tab, "tabs": tabs, "query": query, "per_page": per_page,
+                "page_sizes": ("25", "50", "100"), "mine_day": day.isoformat(), "cash_only": cash_only,
+                "cod_pending_count": counts["cod_pending"], "can_manage": manage, "can_deliver": deliver,
+                "actor_id": request.user.pk,
+            })
         cod_only = tab == "delivered" and request.GET.get("cod_pending") == "1"
         tab_rows = rows.filter(filters[tab])
         if cod_only:
@@ -143,8 +160,6 @@ def delivery(request):
         else:
             tab_rows = tab_rows.order_by("created_at", "pk")
         page = Paginator(tab_rows, int(per_page)).get_page(request.GET.get("page"))
-        tabs = [{"key": key, "label": label, "icon": icon, "count": counts[key]}
-                for key, label, icon, _ in DELIVERY_TABS]
         for order in page:
             collection = getattr(order, "driver_cash", None)
             order.can_receive_driver_cash = bool(manage and collection and
@@ -153,7 +168,7 @@ def delivery(request):
             order.remittance_key = uuid4() if order.can_receive_driver_cash else None
             order.tracking_state = tracking.public_state(order)
         return render(request, "commerce/delivery.html", {"page": page,
-            "tab": tab, "tabs": tabs, "query": query, "per_page": per_page,
+            "tab": tab, "tabs": tabs, "query": query, "per_page": per_page, "mine_day": day.isoformat(),
             "page_sizes": ("25", "50", "100"), "cod_pending_count": counts["cod_pending"], "cod_only": cod_only,
             "workspace_revision": scope.revision, "can_manage": manage, "can_deliver": deliver,
             "can_review_order": store_commerce.visible(request.user, scope, store_commerce.REVIEW),

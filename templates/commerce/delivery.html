@@ -5,19 +5,22 @@
 {% block content %}
 <div class="org-workspace">
   <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-    <h2 class="h5 mb-0">{% if can_manage %}Branch deliveries{% else %}My deliveries{% endif %}</h2>
-    <a class="btn btn-outline-secondary btn-sm" href="?tab={{ tab }}&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}{% if cod_only %}&amp;cod_pending=1{% endif %}&amp;page={{ page.number }}"><i class="fa-solid fa-arrows-rotate me-1"></i>Refresh</a>
+    <h2 class="h5 mb-0">{% if tab == "mine" %}My delivery history{% elif can_manage %}Branch deliveries{% else %}My deliveries{% endif %}</h2>
+    <a class="btn btn-outline-secondary btn-sm" href="?tab={{ tab }}&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}{% if cod_only %}&amp;cod_pending=1{% endif %}{% if tab == "mine" %}&amp;day={{ mine_day }}{% if cash_only %}&amp;cash_due=1{% endif %}{% endif %}&amp;page={{ page.number }}"><i class="fa-solid fa-arrows-rotate me-1"></i>Refresh</a>
   </div>
   <p class="small text-body-secondary">Delivery confirmation and payment collection are recorded separately.</p>
   <nav class="nav nav-tabs flex-wrap gap-1 mb-3" aria-label="Delivery status">
     {% for item in tabs %}
-    <a class="nav-link d-flex flex-wrap align-items-center gap-2 {% if tab == item.key %}active{% endif %}" href="?tab={{ item.key }}&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}" {% if tab == item.key %}aria-current="page"{% endif %}>
+    <a class="nav-link d-flex flex-wrap align-items-center gap-2 {% if tab == item.key %}active{% endif %}" href="?tab={{ item.key }}&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}{% if item.key == "mine" %}&amp;day={{ mine_day }}{% endif %}" {% if tab == item.key %}aria-current="page"{% endif %}>
       <i class="fa-solid {{ item.icon }}" aria-hidden="true"></i><span>{{ item.label }}</span>
       <span class="badge rounded-pill {% if tab == item.key %}text-bg-primary{% else %}text-bg-secondary{% endif %}">{{ item.count }}</span>
       {% if item.key == 'delivered' and cod_pending_count %}<span class="badge text-bg-warning" title="Delivered orders awaiting COD collection or remittance">{{ cod_pending_count }} COD pending</span>{% endif %}
     </a>
     {% endfor %}
   </nav>
+  {% if tab == "mine" %}
+    {% include "commerce/_my_deliveries.html" %}
+  {% else %}
   <form class="card card-body flex-row flex-wrap align-items-center gap-2 mb-3" method="get">
     <input type="hidden" name="tab" value="{{ tab }}">
     {% if cod_only %}<input type="hidden" name="cod_pending" value="1">{% endif %}
@@ -107,6 +110,7 @@
     </div>
     {% endif %}
   </div>
+  {% endif %}
 </div>
 {% endblock %}
 

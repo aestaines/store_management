@@ -1,0 +1,74 @@
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <div class="btn-group" role="group" aria-label="My delivery history view">
+    <a class="btn btn-sm {% if not cash_only %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="?tab=mine&amp;day={{ mine_day }}&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}" {% if not cash_only %}aria-current="page"{% endif %}><i class="fa-solid fa-calendar-day me-1"></i>Daily history</a>
+    <a class="btn btn-sm {% if cash_only %}btn-warning{% else %}btn-outline-warning{% endif %}" href="?tab=mine&amp;cash_due=1&amp;day={{ mine_day }}&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}" {% if cash_only %}aria-current="page"{% endif %}><i class="fa-solid fa-money-bill-wave me-1"></i>Cash to remit ({{ mine_pending_count }})</a>
+  </div>
+  <small class="text-body-secondary">{% if cash_only %}Outstanding reported cash · all dates{% else %}Assigned, started or delivered on selected date{% endif %}</small>
+</div>
+<form method="get" class="card card-body flex-row flex-wrap align-items-end gap-2 mb-3">
+  <input type="hidden" name="tab" value="mine">
+  {% if cash_only %}<input type="hidden" name="cash_due" value="1"><input type="hidden" name="day" value="{{ mine_day }}">{% else %}
+  <div><label class="small form-label" for="mine-day">Delivery date</label>
+    <input id="mine-day" class="form-control" type="date" name="day" value="{{ mine_day }}" required></div>
+  {% endif %}
+  <div class="flex-grow-1" style="min-width: min(100%, 14rem)"><label class="small form-label" for="mine-search">Search deliveries</label>
+    <input id="mine-search" class="form-control" name="q" maxlength="100" value="{{ query }}" placeholder="Reference or customer"></div>
+  <div><label class="small form-label" for="mine-size">Show</label>
+    <select id="mine-size" class="form-select" name="per_page">{% for size in page_sizes %}<option value="{{ size }}" {% if size == per_page %}selected{% endif %}>{{ size }}</option>{% endfor %}</select></div>
+  <button class="btn btn-primary"><i class="fa-solid fa-magnifying-glass me-1"></i>Filter</button>
+  {% if query %}<a class="btn btn-outline-secondary" href="?tab=mine&amp;day={{ mine_day }}&amp;per_page={{ per_page }}{% if cash_only %}&amp;cash_due=1{% endif %}">Clear search</a>{% endif %}
+</form>
+{% for item in mine_summary %}
+<div class="row g-2 mb-3">
+  <div class="col"><section class="card h-100"><div class="card-body py-2"><div class="small text-body-secondary">Cash reported</div><strong class="fs-5">{{ item.currency }}{{ item.reported|floatformat:"2g" }}</strong></div></section></div>
+  <div class="col"><section class="card h-100"><div class="card-body py-2"><div class="small text-body-secondary">Cash surrendered</div><strong class="fs-5 text-success">{{ item.currency }}{{ item.received|floatformat:"2g" }}</strong></div></section></div>
+  <div class="col"><section class="card h-100"><div class="card-body py-2"><div class="small text-body-secondary">Still to remit</div><strong class="fs-5 {% if item.outstanding %}text-warning{% else %}text-success{% endif %}">{{ item.currency }}{{ item.outstanding|floatformat:"2g" }}</strong></div></section></div>
+</div>
+{% endfor %}
+{% if mine_summary %}<p class="small text-body-secondary mb-3">Current cash status of matching delivery records, including amounts surrendered on later dates. Totals exclude unreported cash and include all matching pages.</p>{% endif %}
+<section class="card">
+  <div class="card-header d-flex align-items-center justify-content-between">
+    <h3 class="h6 mb-0">{% if cash_only %}References with outstanding cash{% else %}My delivery records{% endif %}</h3>
+    <span class="badge text-bg-secondary">{{ page.paginator.count }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table align-middle mb-0 small">
+      <thead><tr>
+        <th scope="col">Reference / customer</th><th scope="col">Delivery activity</th><th scope="col">Status</th>
+        <th scope="col">Payment</th><th scope="col" class="text-end">Cash reported</th>
+        <th scope="col" class="text-end">Surrendered</th><th scope="col" class="text-end">To remit</th>
+        <th scope="col">Remittance</th><th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr></thead>
+      <tbody>{% for order in page %}
+        <tr>
+          <td><strong class="text-nowrap">{{ order.number }}</strong><div class="text-body-secondary">{{ order.customer_name }}</div></td>
+          <td class="text-nowrap">
+            {% if order.driver_assigned_at %}<div><span class="text-body-secondary">Assigned</span> {{ order.driver_assigned_at|date:"M d, H:i" }}</div>{% endif %}
+            {% if order.driver_started_at %}<div><span class="text-body-secondary">Started</span> {{ order.driver_started_at|date:"M d, H:i" }}</div>{% endif %}
+            {% if order.handed_over_at %}<div><span class="text-body-secondary">Delivered</span> {{ order.handed_over_at|date:"M d, H:i" }}</div>{% endif %}
+            {% if not order.driver_assigned_at and not order.driver_started_at and not order.handed_over_at %}<span class="text-body-secondary">Legacy · {{ order.created_at|date:"M d, H:i" }}</span>{% endif %}
+          </td>
+          <td>{% include "commerce/_status.html" %}</td>
+          <td>{% if order.payment_arrangement %}{{ order.payment_arrangement.get_method_display }}<div class="fw-semibold text-nowrap">{{ order.currency }}{{ order.payment_arrangement.amount|floatformat:"2g" }}</div>{% else %}—{% endif %}</td>
+          <td class="text-end text-nowrap">{% if order.cash_reported %}{{ order.currency }}{{ order.cash_reported|floatformat:"2g" }}{% else %}—{% endif %}</td>
+          <td class="text-end text-nowrap">{% if order.cash_reported %}{{ order.currency }}{{ order.cash_received|floatformat:"2g" }}{% else %}—{% endif %}</td>
+          <td class="text-end fw-semibold text-nowrap {% if order.cash_outstanding %}text-warning{% endif %}">{% if order.cash_reported %}{{ order.currency }}{{ order.cash_outstanding|floatformat:"2g" }}{% else %}—{% endif %}</td>
+          <td><span class="badge text-bg-{{ order.cash_colour }}">{{ order.cash_label }}</span>
+            {% if order.cash_receipts %}<details class="mt-1"><summary class="text-body-secondary">{{ order.cash_receipts|length }} receipt{{ order.cash_receipts|length|pluralize }}</summary>
+              {% for receipt in order.cash_receipts %}<div class="mt-1"><strong>{{ receipt.reference }}</strong> · {{ order.currency }}{{ receipt.amount|floatformat:"2g" }}<div class="text-body-secondary">{{ receipt.received_at|date:"M d, H:i" }} · {{ receipt.received_by.get_full_name|default:receipt.received_by.username }}</div></div>{% endfor %}
+            </details>{% endif %}
+          </td>
+          <td>{% if order.action_tab %}<a class="btn btn-outline-primary btn-sm text-nowrap" href="?tab={{ order.action_tab }}&amp;q={{ order.number|urlencode }}&amp;per_page={{ per_page }}" title="Open {{ order.number }}">Open</a>{% endif %}</td>
+        </tr>
+      {% empty %}<tr><td colspan="9" class="text-center text-body-secondary py-4">{% if cash_only %}No reported cash remains to be surrendered for this search.{% else %}No personal deliveries match the selected date and search.{% endif %}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <div class="card-footer d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <small class="text-body-secondary">Showing {{ page.start_index }}–{{ page.end_index }} of {{ page.paginator.count }}</small>
+    {% if page.paginator.num_pages > 1 %}<div class="d-flex align-items-center gap-2">
+      {% if page.has_previous %}<a class="btn btn-outline-secondary btn-sm" href="?tab=mine&amp;day={{ mine_day }}&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}{% if cash_only %}&amp;cash_due=1{% endif %}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+      <small>Page {{ page.number }} of {{ page.paginator.num_pages }}</small>
+      {% if page.has_next %}<a class="btn btn-outline-secondary btn-sm" href="?tab=mine&amp;day={{ mine_day }}&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}{% if cash_only %}&amp;cash_due=1{% endif %}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
+    </div>{% endif %}
+  </div>
+</section>
