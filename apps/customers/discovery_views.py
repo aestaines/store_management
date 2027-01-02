@@ -28,7 +28,7 @@ from apps.core.runtime_authorization import authorized_runtime_transaction
 from apps.core.runtime_module_security import coordinated_runtime_transaction
 from apps.stores.business_workspace_session import current_workspace
 from apps.stores.models import Store, BusinessEntity
-from apps.catalog.business_scope import business_variants
+from apps.catalog.business_scope import business_products, business_variants
 from apps.catalog.models import ProductVariant
 from . import discovery_policy as policy, portal_policy, portal_services
 from .models import CustomerCatalogListing, CustomerStorefront, CustomerRelationship
@@ -351,6 +351,48 @@ def connect(request, pk):
     return redirect("customer_portal:catalog", pk=pk)
 
 
+
+def product_publication(request, scope, product, variants):
+    """Render the same explicit, owner-only publication workflow on product detail."""
+    from apps.core.combined_authorization import resolve_combined_actions
+    if not policy.owner_allowed(request.user, scope) or not resolve_combined_actions(
+        actor=request.user, business_id=scope.business_id, branch_id=scope.branch_id,
+        page_key=store_customers.PAGE.key, contracts=(store_customers.VIEW, store_customers.UPDATE),
+    ).granted:
+        return None
+    row = owner_row(scope)
+    if not row.pk:
+        return {"needs_storefront": True}
+    eligible = set(policy.variants(scope.business_id).filter(product=product).values_list("pk", flat=True))
+    listings = dict(CustomerCatalogListing.objects.filter(storefront=row, variant__product=product,
+        published=True).values_list("variant_id", "price_mode"))
+    items = [{"variant": variant, "eligible": variant.pk in eligible, "listed": variant.pk in listings,
+              "price_mode": CustomerCatalogListing.PriceMode(listings[variant.pk]).label
+                  if variant.pk in listings else ""}
+             for variant in variants]
+    return {"storefront": row, "version": version(scope, row), "items": items,
+            "published_count": sum(item["eligible"] and item["listed"] for item in items),
+            "visible": policy.eligible(row), "modes": CustomerCatalogListing.PriceMode.choices}
+
+
+def ordering_controls(request, scope, row):
+    from apps.core import store_commerce
+    from apps.commerce.models import StorefrontOrdering
+    # Do not present branch-scoped ordering as editable from a different branch.
+    # The existing commerce configure endpoint rechecks the permission on POST.
+    if not row.pk:
+        return {}
+    if not store_commerce.enabled():
+        return {"ordering_unavailable": True}
+    if row.branch_id != scope.branch_id:
+        return {"ordering_branch_mismatch": True}
+    if not store_commerce.visible(request.user, scope, store_commerce.CONFIGURE):
+        return {"ordering_unavailable": True}
+    return {"can_configure": True, "ordering": StorefrontOrdering.objects.filter(
+        storefront=row, branch_id=scope.branch_id).first(), "workspace_revision": scope.revision,
+        "ordering_return": "storefront"}
+
+
 @login_required
 @never_cache
 @require_GET
@@ -378,6 +420,7 @@ def manage(request):
         page, count = None, 0
     initial_name = row.display_name or str(BusinessEntity.objects.get(pk=scope.business_id))[:150]
     return render(request, "customer_portal/storefront_manage.html", {
+        **ordering_controls(request, scope, row),
         "storefront": row, "form": StorefrontForm(instance=row, business_id=scope.business_id,
             initial={"display_name": initial_name}),
         "revision": scope.revision, "version": version(scope, row), "page": page,
@@ -421,7 +464,7 @@ def settings_update(request):
 @require_POST
 def publish(request):
     scope = scope_for(request)
-    fields(request, {"workspace_revision", "version", "items", "selected_items", "operation", "price_mode",
+    fields(request, {"workspace_revision", "version", "items", "selected_items", "operation", "price_mode", "product_id",
                      *NAVIGATION_FIELDS}, repeated={"items"})
     # Compact selections keep a 1,000-row page within Django's form-field limit.
     if "selected_items" in request.POST:
@@ -449,6 +492,13 @@ def publish(request):
         # Existing publications that no longer qualify stay hidden; never republish foreign or inactive items.
         candidates = (policy.variants(business.pk) if operation == "publish" else
                       business_variants(ProductVariant.objects.all(), business.pk))
+        product_id = request.POST.get("product_id")
+        if product_id is not None:
+            if (not product_id.isascii() or not product_id.isdecimal() or len(product_id) > 18
+                    or not valid_scope_id(int(product_id)) or NAVIGATION_FIELDS.intersection(request.POST)
+                    or not business_products(business.pk).filter(pk=int(product_id)).exists()):
+                raise PermissionDenied("Invalid product selection.")
+            candidates = candidates.filter(product_id=int(product_id))
         allowed = set(candidates.filter(pk__in=selected).values_list("pk", flat=True))
         if allowed != set(selected):
             raise PermissionDenied("One or more selected products are unavailable in this business.")
@@ -475,6 +525,8 @@ def publish(request):
                      new={"variants": selected, "operation": operation, "price_mode": mode},
                      message="Buyer catalog publication updated")
         messages.success(request, f"{len(selected)} catalog item(s) updated.")
+    if product_id is not None:
+        return redirect(reverse("catalog:product_detail", args=[int(product_id)]) + "#storefront-publication")
     if NAVIGATION_FIELDS.intersection(request.POST):
         return redirect(reverse("customer_portal:storefront") + "?" + urlencode(catalog_navigation(request.POST)))
     return redirect("customer_portal:storefront")

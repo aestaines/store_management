@@ -23,6 +23,9 @@
       {% if storefront.pk and storefront.accept_requests and not requests_open %}<a class="btn btn-outline-secondary" href="{% url 'customer_portal:manage' %}">Enable customer connections</a>{% endif %}
     </form>
   </section>
+  {% include "commerce/_ordering_settings.html" %}
+  {% if ordering_branch_mismatch %}<div class="alert alert-info">Select {{ storefront.branch.name }} in the workspace switcher to manage its online ordering settings.</div>{% endif %}
+  {% if ordering_unavailable %}<div class="alert alert-info">Online ordering settings are unavailable. Verify the E-commerce subscription and module activation.</div>{% endif %}
   {% if storefront.pk %}
   <section class="card org-panel">
     <div class="org-heading"><div><h2>Published products <span class="org-count">{{ count }}</span></h2><p>Select the exact variants to publish or remove. Publish retail prices for regular online orders, or retail and wholesale prices for approved trade customers. Price on request is for manually quoted products. Existing listings can be selected and published again to change their price mode.</p></div></div>

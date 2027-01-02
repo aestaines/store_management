@@ -1,0 +1,13 @@
+  {% if can_configure %}
+  <details class="card card-body mb-3" {% if not ordering.enabled %}open{% endif %}><summary class="fw-semibold">Storefront ordering settings · {% if ordering.enabled %}Enabled{% else %}Disabled{% endif %}</summary>
+    {% if storefront %}
+      <p class="text-body-secondary mt-2">{{ storefront.display_name }} · Only approved customers may submit requests.</p>
+      <form method="post" action="{% url 'commerce:configure' %}" class="d-flex flex-wrap align-items-center gap-3">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">{% if ordering_return %}<input type="hidden" name="return_to" value="{{ ordering_return }}">{% endif %}
+        <label class="form-check"><input class="form-check-input" type="checkbox" name="enabled" {% if ordering.enabled %}checked{% endif %}> Accept online requests</label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" name="pickup" {% if ordering.pickup or not ordering %}checked{% endif %}> Pickup</label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" name="delivery" {% if ordering.delivery %}checked{% endif %}> Delivery</label>
+        <button class="btn btn-primary">Save settings</button>
+      </form>
+    {% else %}<p class="text-body-secondary mt-2 mb-0">Assign a published storefront to this branch in customer portal management first.</p>{% endif %}
+  </details>
+  {% endif %}

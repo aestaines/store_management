@@ -47,7 +47,10 @@ def queue(request):
 @never_cache
 @require_POST
 def configure(request):
-    fields(request, ("workspace_revision", "enabled", "pickup", "delivery"))
+    fields(request, ("workspace_revision", "enabled", "pickup", "delivery", "return_to"))
+    destination = request.POST.get("return_to", "queue")
+    if destination not in {"queue", "storefront"}:
+        raise PermissionDenied
     with store_commerce.seller_access(request, store_commerce.CONFIGURE) as (scope, business):
         if business.primary_owner_id != request.user.pk:
             raise PermissionDenied
@@ -68,7 +71,7 @@ def configure(request):
             audit.record(audit.Action.UPDATE, "commerce", request=request, user=request.user, instance=row,
                          new=values, message="Storefront ordering settings updated")
             messages.success(request, "Ordering settings saved.")
-    return redirect("commerce:queue")
+    return redirect("customer_portal:storefront" if destination == "storefront" else "commerce:queue")
 
 
 @login_required

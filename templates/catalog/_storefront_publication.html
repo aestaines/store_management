@@ -1,0 +1,76 @@
+<section class="card mb-3" id="storefront-publication">
+  <div class="card-header d-flex flex-wrap gap-2 align-items-center justify-content-between">
+    <span><i class="fa-solid fa-store me-2"></i>Online storefront</span>
+    {% if publication.needs_storefront %}<a class="btn btn-sm btn-outline-primary" href="{% url 'customer_portal:storefront' %}">Set up storefront</a>{% else %}
+    <a class="btn btn-sm btn-outline-primary" href="{% url 'customer_portal:storefront' %}">Storefront settings</a>{% endif %}
+  </div>
+  <div class="card-body">
+    {% if publication.needs_storefront %}
+    <p class="small text-body-secondary mb-0">Create a storefront before publishing product variants.</p>
+    {% else %}
+    <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+      <strong>{{ publication.storefront.display_name }}</strong>
+      <span class="badge text-bg-{% if publication.visible %}success{% else %}secondary{% endif %}">{% if publication.visible %}Storefront visible{% else %}Storefront not visible{% endif %}</span>
+      <span class="text-body-secondary small">{{ publication.published_count }} eligible published variants</span>
+    </div>
+    <form method="post" action="{% url 'customer_portal:storefront_publish' %}" id="product-publication-form">
+      {% csrf_token %}
+      <input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
+      <input type="hidden" name="version" value="{{ publication.version }}">
+      <input type="hidden" name="product_id" value="{{ product.pk }}">
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-3"><thead><tr><th><input class="form-check-input" type="checkbox" id="product-publish-all" aria-label="Select available variants"></th><th>Variant</th><th>SKU</th><th>Publication</th></tr></thead>
+          <tbody>{% for item in publication.items %}
+          <tr>
+            <td><input class="form-check-input product-publish-choice" type="checkbox" name="items" value="{{ item.variant.pk }}" data-eligible="{{ item.eligible|yesno:'1,0' }}" aria-label="Select {{ item.variant.name }}"{% if not item.eligible and not item.listed %} disabled{% endif %}></td>
+            <td>{{ item.variant.name }}{% if item.variant.size or item.variant.color %}<div class="small text-body-secondary">{{ item.variant.size }} {{ item.variant.color }}</div>{% endif %}</td>
+            <td>{{ item.variant.sku }}</td>
+            <td>{% if not item.eligible %}<span class="badge text-bg-warning">Unavailable</span>{% elif item.listed %}<span class="badge text-bg-success">Published</span>{% else %}<span class="badge text-bg-secondary">Unpublished</span>{% endif %}{% if item.listed %}<small class="d-block text-body-secondary">{{ item.price_mode }}</small>{% endif %}</td>
+          </tr>{% endfor %}</tbody></table>
+      </div>
+      <div class="d-flex flex-wrap gap-2 align-items-center">
+        <label for="product-publication-mode" class="form-label mb-0">Price visibility</label>
+        <select class="form-select w-auto" name="price_mode" id="product-publication-mode">{% for value,label in publication.modes %}<option value="{{ value }}"{% if value == "retail" %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        <button class="btn btn-primary" name="operation" value="publish" id="product-publish-submit">Publish / update selected</button>
+        <button class="btn btn-outline-danger" name="operation" value="unpublish" id="product-unpublish-submit">Unpublish selected</button>
+      </div>
+      <p id="product-publication-feedback" class="form-text mb-1" role="status"></p>
+      <p class="form-text mb-0">Only selected variants change. Publishing does not enable ordering, change inventory or expose cost prices.</p>
+    </form>
+    <script>
+    (() => {
+      const form = document.getElementById('product-publication-form');
+      const all = document.getElementById('product-publish-all');
+      const items = Array.from(form.querySelectorAll('.product-publish-choice:not(:disabled)'));
+      const eligible = items.filter(item => item.dataset.eligible === '1');
+      const publish = document.getElementById('product-publish-submit');
+      const unpublish = document.getElementById('product-unpublish-submit');
+      const feedback = document.getElementById('product-publication-feedback');
+      const update = () => {
+        const selected = items.filter(item => item.checked);
+        const unavailable = selected.some(item => item.dataset.eligible !== '1');
+        publish.disabled = !selected.length || unavailable || selected.length > 1000;
+        unpublish.disabled = !selected.length || selected.length > 1000;
+        all.disabled = !eligible.length;
+        all.checked = eligible.length > 0 && eligible.every(item => item.checked);
+        all.indeterminate = !all.checked && eligible.some(item => item.checked);
+        feedback.textContent = selected.length > 1000 ? 'Select at most 1,000 variants.' :
+          unavailable ? 'Unavailable variants can only be unpublished.' :
+          selected.length ? selected.length + ' selected' : 'Select variants to publish or unpublish.';
+      };
+      all.addEventListener('change', () => {
+        eligible.forEach(item => item.checked = all.checked);
+        update();
+      });
+      form.addEventListener('formdata', event => {
+        const selected = event.formData.getAll('items');
+        event.formData.delete('items');
+        event.formData.set('selected_items', selected.join(','));
+      });
+      items.forEach(item => item.addEventListener('change', update));
+      update();
+    })();
+    </script>
+    {% endif %}
+  </div>
+</section>

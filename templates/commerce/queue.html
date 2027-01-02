@@ -6,19 +6,7 @@
   <section class="card card-body mb-3">
     <h2 class="h4">Online order requests</h2><p class="text-body-secondary mb-0">Review orders and quotation requests for this branch. Requests do not reserve stock, create sales or collect payment.</p>
   </section>
-  {% if can_configure %}
-  <details class="card card-body mb-3" {% if not ordering.enabled %}open{% endif %}><summary class="fw-semibold">Storefront ordering settings · {% if ordering.enabled %}Enabled{% else %}Disabled{% endif %}</summary>
-    {% if storefront %}
-      <p class="text-body-secondary mt-2">{{ storefront.display_name }} · Only approved customers may submit requests.</p>
-      <form method="post" action="{% url 'commerce:configure' %}" class="d-flex flex-wrap align-items-center gap-3">{% csrf_token %}<input type="hidden" name="workspace_revision" value="{{ workspace_revision }}">
-        <label class="form-check"><input class="form-check-input" type="checkbox" name="enabled" {% if ordering.enabled %}checked{% endif %}> Accept online requests</label>
-        <label class="form-check"><input class="form-check-input" type="checkbox" name="pickup" {% if ordering.pickup or not ordering %}checked{% endif %}> Pickup</label>
-        <label class="form-check"><input class="form-check-input" type="checkbox" name="delivery" {% if ordering.delivery %}checked{% endif %}> Delivery</label>
-        <button class="btn btn-primary">Save settings</button>
-      </form>
-    {% else %}<p class="text-body-secondary mt-2 mb-0">Assign a published storefront to this branch in customer portal management first.</p>{% endif %}
-  </details>
-  {% endif %}
+  {% include "commerce/_ordering_settings.html" %}
   <section class="card org-panel">
     <div class="card-body"><form method="get" class="row g-2"><div class="col-md"><input class="form-control" name="q" value="{{ query }}" placeholder="Customer or request reference" aria-label="Search requests"></div><div class="col-md-auto"><select class="form-select" name="status" aria-label="Status"><option value="">All statuses</option>{% for value,label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div><div class="col-auto"><button class="btn btn-primary">Filter</button></div><div class="col-auto"><a class="btn btn-outline-secondary" href="{% url 'commerce:queue' %}">Clear</a></div></form></div>
     <div class="table-responsive"><table class="table org-table align-middle mb-0"><thead><tr><th>Reference</th><th>Customer</th><th>Type</th><th>Fulfillment / requested date</th><th>Submitted</th><th>Status</th><th></th></tr></thead><tbody>{% for order in page %}<tr><td>{{ order.number }}</td><td>{{ order.customer_name }}</td><td>{{ order.get_kind_display }}</td><td>{{ order.get_method_display }}{% if order.requested_date %}<small class="d-block text-body-secondary">{{ order.requested_date|date:"M d, Y" }}</small>{% endif %}</td><td>{{ order.created_at|date:"M d, Y H:i" }}</td><td>{% include "commerce/_status.html" %}</td><td><a class="btn btn-outline-primary btn-sm" href="{% url 'commerce:detail' order.reference %}">View</a></td></tr>{% empty %}<tr><td colspan="7" class="text-center py-4">No matching requests.</td></tr>{% endfor %}</tbody></table></div>

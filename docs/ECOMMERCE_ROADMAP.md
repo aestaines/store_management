@@ -355,3 +355,30 @@ viewer can preview the existing clip. Create a product before attaching media.
 - Deploy catalog migration `0015_product_marketing_video`. No registry or plan
   changes are required. The existing secure Catalog and Customer Discovery
   permissions continue to apply.
+
+### Phase 3A — catalog and storefront management
+
+- Product details → Variants & barcodes → **Generate variants** is an alternative
+  to adding each size/color manually. Enter comma- or newline-separated options,
+  a SKU prefix and shared prices, then preview. The server generates at most
+  100 standard combinations per batch, skips existing size/color combinations
+  (including inactive variants), and rejects duplicate or already used SKU/barcode
+  codes. A signed, short-lived preview is revalidated on creation; a changed
+  selection or price requires another preview. The batch uses the existing
+  variant-create permission and only exposes cost entry with both cost permissions.
+- Newly generated variants are active standard SKUs; no stock, barcode, image or
+  storefront listing is created. Edit individual prices/photos afterward as needed.
+  For measured, decimal-unit and made-to-order products use the individual editor.
+- In the product detail page, **Online storefront** displays each variant's
+  publication state and permitted price mode. The edit form links to the same
+  section. Select exact variants and publish/update or unpublish through the
+  existing owner-only storefront publication endpoint. Unselected listings remain
+  unchanged, and storefront publication still does not enable ordering.
+- Customers → Customer connections → Storefront & catalog now includes the
+  existing **Storefront ordering settings** controls (accept requests, pickup,
+  delivery) when the selected operational branch matches the storefront and the
+  commerce configure capability is available. The same settings remain in the
+  online order queue. Selecting a different storefront branch still pauses
+  ordering and requires a new explicit activation in that branch.
+- No new routes, schema migrations, module entitlements or automatic grants are
+  introduced. Quotation creation/revision/acceptance is the next milestone.

@@ -297,6 +297,8 @@ def product_detail(request, workspace, pk):
     from . import recipes
     can_cost = _allowed(request.user, workspace, _contract("view_cost"))
     toggle = "deactivate" if product.is_active else "activate"
+    from apps.customers.discovery_views import product_publication
+    publication = product_publication(request, workspace, product, variants)
     return render(request, "catalog/product_detail.html", {
         "product": product,
         "variants": variants, "variant_rights": rights,
@@ -306,6 +308,9 @@ def product_detail(request, workspace, pk):
         "recipe_editor": recipes.editor(product, can_cost) if can_edit and product.made_to_order else None,
         "secure_catalog": True,
         "can_variant_create": rights.get("create"),
+        "can_bulk_variants": rights.get("create") and not product.made_to_order
+            and not product.unit_for_sale.allow_decimal and not any(v.measure_mode for v in variants),
+        "publication": publication,
         "can_product_edit": can_edit,
         "mode_blocker": fulfillment.blocker(product) if can_edit else "",
         "pos_version": _version(product, workspace),
@@ -534,6 +539,7 @@ def _form(request, workspace, product=None):
             messages.success(request, f"Product '{saved.name}' was saved.")
             return redirect(_product_destination(saved.pk))
 
+    from apps.customers import discovery_policy
     return render(request, "catalog/secure_product_form.html", {
         "category_map": {str(pk): str(parent) for pk, parent in
                          form.fields["subcategory"].queryset.values_list("pk", "category_id")},
@@ -541,6 +547,10 @@ def _form(request, workspace, product=None):
             require_expiry=True).values_list("pk", flat=True)],
         "version": _version(product, workspace) if not creating else "",
         "form": form, "title": "Add product" if creating else f"Edit product: {product.name}",
+        "publication_link": (_product_destination(product.pk) + "#storefront-publication")
+            if not creating and _synchronized("catalog:product_detail")
+            and discovery_policy.owner_allowed(request.user, workspace)
+            else "",
         "back_url": _product_destination(product.pk),
         "workspace_revision": workspace.revision,
     })
@@ -738,6 +748,12 @@ def _variants(workspace):
 
 def variant_create(request, workspace, pk):
     product = get_object_or_404(_products(workspace).select_for_update(), pk=pk, is_active=True)
+    if "bulk" in request.GET:
+        if request.GET.getlist("bulk") != ["1"] or set(request.GET) != {"bulk"}:
+            raise PermissionDenied
+        from .bulk_variants import editor
+        return editor(request, workspace, product,
+                      can_cost=_allowed(request.user, workspace, _contract("view_cost"), _contract("update_cost")))
     return _variant_form(request, workspace, ProductVariant(product=product, name=""))
 
 
