@@ -4,8 +4,36 @@
 {% block heading %}Delivery Management{% endblock %}
 {% block content %}
 <div class="org-workspace">
-  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3"><h2 class="h4 mb-0">{% if can_manage %}Branch deliveries{% else %}My deliveries{% endif %}</h2><a class="btn btn-outline-secondary btn-sm" href="{% url 'commerce:delivery' %}"><i class="fa-solid fa-arrows-rotate me-1"></i>Refresh</a></div>
-  <p class="text-body-secondary">Assign a driver, dispatch prepared orders, and confirm delivery. Delivery confirmation never records payment.</p>
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+    <h2 class="h5 mb-0">{% if can_manage %}Branch deliveries{% else %}My deliveries{% endif %}</h2>
+    <a class="btn btn-outline-secondary btn-sm" href="?tab={{ tab }}&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}{% if cod_only %}&amp;cod_pending=1{% endif %}&amp;page={{ page.number }}"><i class="fa-solid fa-arrows-rotate me-1"></i>Refresh</a>
+  </div>
+  <p class="small text-body-secondary">Delivery confirmation and payment collection are recorded separately.</p>
+  <nav class="nav nav-tabs flex-wrap gap-1 mb-3" aria-label="Delivery status">
+    {% for item in tabs %}
+    <a class="nav-link d-flex flex-wrap align-items-center gap-2 {% if tab == item.key %}active{% endif %}" href="?tab={{ item.key }}&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}" {% if tab == item.key %}aria-current="page"{% endif %}>
+      <i class="fa-solid {{ item.icon }}" aria-hidden="true"></i><span>{{ item.label }}</span>
+      <span class="badge rounded-pill {% if tab == item.key %}text-bg-primary{% else %}text-bg-secondary{% endif %}">{{ item.count }}</span>
+      {% if item.key == 'delivered' and cod_pending_count %}<span class="badge text-bg-warning" title="Delivered orders awaiting COD collection or remittance">{{ cod_pending_count }} COD pending</span>{% endif %}
+    </a>
+    {% endfor %}
+  </nav>
+  <form class="card card-body flex-row flex-wrap align-items-center gap-2 mb-3" method="get">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    {% if cod_only %}<input type="hidden" name="cod_pending" value="1">{% endif %}
+    <label for="delivery-search" class="visually-hidden">Search deliveries</label>
+    <input class="form-control flex-grow-1" style="width: min(100%, 16rem)" id="delivery-search" name="q" value="{{ query }}" maxlength="100" placeholder="Search order reference or customer">
+    <label for="delivery-page-size" class="small text-body-secondary">Show</label>
+    <select name="per_page" id="delivery-page-size" class="form-select w-auto">{% for size in page_sizes %}<option value="{{ size }}" {% if size == per_page %}selected{% endif %}>{{ size }}</option>{% endfor %}</select>
+    <button class="btn btn-primary"><i class="fa-solid fa-magnifying-glass me-1" aria-hidden="true"></i>Search</button>
+    {% if query %}<a class="btn btn-outline-secondary" href="?tab={{ tab }}&amp;per_page={{ per_page }}{% if cod_only %}&amp;cod_pending=1{% endif %}">Clear</a>{% endif %}
+  </form>
+  {% if tab == 'delivered' %}
+  <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
+    <a class="btn btn-sm {% if cod_only %}btn-outline-secondary{% else %}btn-primary{% endif %}" {% if not cod_only %}aria-current="page"{% endif %} href="?tab=delivered&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}">All delivered</a>
+    <a class="btn btn-sm {% if cod_only %}btn-warning{% else %}btn-outline-warning{% endif %}" {% if cod_only %}aria-current="page"{% endif %} href="?tab=delivered&amp;cod_pending=1&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}">COD pending ({{ cod_pending_count }})</a>
+  </div>
+  {% endif %}
   <div class="row g-3">{% for order in page %}<div class="col-lg-6"><section class="card h-100">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2"><strong>{{ order.number }}</strong>{% include "commerce/_status.html" %}</div>
     <div class="card-body">
@@ -50,8 +78,17 @@
           </form>{% else %}<p class="small mb-0">Waiting for the assigned driver to report cash.</p>{% endif %}
         {% else %}<p class="small text-body-secondary mb-0">Payment was recorded outside driver cash accountability.</p>{% endif %}
       </section>{% endif %}
-    </div></section></div>{% empty %}<div class="col"><div class="card card-body text-center text-body-secondary py-5">No deliveries to display.</div></div>{% endfor %}</div>
-  {% include "commerce/_fulfillment_pages.html" %}
+    </div></section></div>{% empty %}<div class="col"><div class="card card-body text-center text-body-secondary py-5">No deliveries match this view.</div></div>{% endfor %}</div>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+    <small class="text-body-secondary">Showing {{ page.start_index }}–{{ page.end_index }} of {{ page.paginator.count }} deliveries</small>
+    {% if page.paginator.num_pages > 1 %}
+    <div class="d-flex align-items-center gap-2">
+      {% if page.has_previous %}<a class="btn btn-outline-secondary btn-sm" href="?tab={{ tab }}&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}{% if cod_only %}&amp;cod_pending=1{% endif %}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+      <small>Page {{ page.number }} of {{ page.paginator.num_pages }}</small>
+      {% if page.has_next %}<a class="btn btn-outline-secondary btn-sm" href="?tab={{ tab }}&amp;q={{ query|urlencode }}&amp;per_page={{ per_page }}{% if cod_only %}&amp;cod_pending=1{% endif %}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
+    </div>
+    {% endif %}
+  </div>
 </div>
 {% endblock %}
 

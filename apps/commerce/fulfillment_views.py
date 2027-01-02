@@ -3,8 +3,9 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Count, Q
+from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.http import JsonResponse, Http404
 from uuid import uuid4
 from apps.customers import portal_uploads
@@ -64,8 +65,34 @@ def prepare(request, reference):
             messages.success(request, "Preparation updated. Payment status unchanged.")
     return redirect("commerce:preparation")
 
+DELIVERY_TABS = (
+    ("preparing", "Preparing", "fa-hourglass-half",
+     Q(status="confirmed", preparation__in=["queued", "preparing"], handed_over_at__isnull=True)),
+    ("prepared", "Prepared", "fa-box-open",
+     Q(status="confirmed", preparation__in=["prepared", ""], handed_over_at__isnull=True)),
+    ("dispatched", "Out for delivery", "fa-truck",
+     Q(status="dispatched", handed_over_at__isnull=True)),
+    ("delivered", "Delivered", "fa-circle-check",
+     Q(status="completed") | Q(handed_over_at__isnull=False)),
+)
+COD_PENDING = Q(status="dispatched", handed_over_at__isnull=False, driver__isnull=False,
+                sale__isnull=True, payment_arrangement__method="cod", payment_arrangement__status="due")
+
+
 def delivery_rows(scope):
     return services.seller_orders(scope).filter(method="delivery", status__in=["confirmed", "dispatched", "completed"])
+
+
+def delivery_stage(order):
+    if order.status == "completed" or order.handed_over_at:
+        return "delivered"
+    if order.status == "dispatched":
+        return "dispatched"
+    return "prepared" if order.preparation in ("prepared", "") else "preparing"
+
+
+def delivery_destination(order):
+    return redirect(reverse("commerce:delivery") + "?tab=" + delivery_stage(order))
 
 @login_required
 @never_cache
@@ -90,7 +117,33 @@ def delivery(request):
             if kind == "proof":
                 return portal_uploads.serve(order.delivery_proof_key, "order_delivery", attachment=True)
             return JsonResponse(tracking.public_state(order))
-        page = Paginator(rows, 25).get_page(request.GET.get("page"))
+        query = request.GET.get("q", "").strip()[:100]
+        rows = services.search_seller_orders(rows, query)
+        filters = {key: condition for key, _, _, condition in DELIVERY_TABS}
+        counts = rows.aggregate(**{key: Count("pk", filter=condition) for key, condition in filters.items()},
+                                cod_pending=Count("pk", filter=COD_PENDING))
+        tab = request.GET.get("tab")
+        if tab not in filters:
+            priority = ("prepared", "dispatched", "preparing", "delivered") if manage else (
+                "dispatched", "prepared", "preparing", "delivered")
+            tab = next((key for key in priority if counts[key]), priority[0])
+        per_page = request.GET.get("per_page", "25")
+        if per_page not in ("25", "50", "100"):
+            per_page = "25"
+        cod_only = tab == "delivered" and request.GET.get("cod_pending") == "1"
+        tab_rows = rows.filter(filters[tab])
+        if cod_only:
+            tab_rows = tab_rows.filter(COD_PENDING)
+        if tab == "delivered":
+            # Outstanding COD stays at the top until the business verifies cash.
+            tab_rows = tab_rows.annotate(cash_priority=Case(
+                When(COD_PENDING, then=Value(0)), default=Value(1), output_field=IntegerField()
+            )).order_by("cash_priority", "-handed_over_at", "-updated_at", "-pk")
+        else:
+            tab_rows = tab_rows.order_by("created_at", "pk")
+        page = Paginator(tab_rows, int(per_page)).get_page(request.GET.get("page"))
+        tabs = [{"key": key, "label": label, "icon": icon, "count": counts[key]}
+                for key, label, icon, _ in DELIVERY_TABS]
         for order in page:
             collection = getattr(order, "driver_cash", None)
             order.can_receive_driver_cash = bool(manage and collection and
@@ -99,6 +152,8 @@ def delivery(request):
             order.remittance_key = uuid4() if order.can_receive_driver_cash else None
             order.tracking_state = tracking.public_state(order)
         return render(request, "commerce/delivery.html", {"page": page,
+            "tab": tab, "tabs": tabs, "query": query, "per_page": per_page,
+            "page_sizes": ("25", "50", "100"), "cod_pending_count": counts["cod_pending"], "cod_only": cod_only,
             "workspace_revision": scope.revision, "can_manage": manage, "can_deliver": deliver,
             "can_review_order": store_commerce.visible(request.user, scope, store_commerce.REVIEW),
             "drivers": fulfillment.drivers(scope, business) if manage else [], "actor_id": request.user.pk})
@@ -125,7 +180,7 @@ def manage(request, reference):
                 arrangement.reviewed_at, arrangement.reviewed_by = timezone.now(), request.user
                 arrangement.save()
                 messages.success(request, "Actual driver remittance recorded.")
-                return redirect("commerce:delivery")
+                return delivery_destination(order)
             eligible = {str(u.pk): u for u in fulfillment.drivers(scope, business)}
             if request.POST.get("operation") == "assign":
                 driver = eligible.get(request.POST.get("driver"))
@@ -143,7 +198,8 @@ def manage(request, reference):
             messages.error(request, " ".join(exc.messages))
         else:
             messages.success(request, "Delivery updated. Payment status unchanged.")
-    return redirect("commerce:delivery")
+        order.refresh_from_db(fields=["status", "preparation", "handed_over_at"])
+    return delivery_destination(order)
 
 @login_required
 @never_cache
@@ -188,4 +244,4 @@ def deliver(request, reference):
                 messages.success(request, "COD collection reported. Remit actual cash to the authorized store receiver.")
             else:
                 messages.success(request, "Delivered. Cash collection must be recorded separately.")
-    return redirect("commerce:delivery")
+    return delivery_destination(order)

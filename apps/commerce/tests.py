@@ -589,12 +589,14 @@ class CommerceTests(TestCase):
         self.assertContains(self.client.get(reverse("commerce:delivery")), order.number)
         manage = reverse("commerce:delivery_manage", args=[order.reference])
         self.client.post(manage, {"workspace_revision": rev, "expected": "confirmed", "operation": "assign", "driver": self.owner.pk})
-        self.client.post(manage, {"workspace_revision": rev, "expected": "confirmed", "operation": "dispatch"})
+        response = self.client.post(manage, {"workspace_revision": rev, "expected": "confirmed", "operation": "dispatch"})
+        self.assertRedirects(response, reverse("commerce:delivery") + "?tab=dispatched", fetch_redirect_response=False)
         order.refresh_from_db()
         self.assertEqual((order.status, order.driver_id, order.payment_arrangement.status), ("dispatched", self.owner.pk, "due"))
         action("payment_collect", "dispatched", expected_payment="due", received_amount="100.00", actual_receipt="on")
         self.assertEqual(OrderRequest.objects.get(pk=order.pk).payment_arrangement.status, "due")
-        self.client.post(reverse("commerce:delivery_handover", args=[order.reference]), {"workspace_revision": rev, "note": "Received by customer", "proof": self.delivery_photo()})
+        response = self.client.post(reverse("commerce:delivery_handover", args=[order.reference]), {"workspace_revision": rev, "note": "Received by customer", "proof": self.delivery_photo()})
+        self.assertRedirects(response, reverse("commerce:delivery") + "?tab=delivered", fetch_redirect_response=False)
         order.refresh_from_db()
         self.assertIsNotNone(order.handed_over_at)
         self.assertEqual(order.payment_arrangement.status, "due")
@@ -1384,6 +1386,8 @@ class CommerceTests(TestCase):
         page = self.client.get(reverse("commerce:delivery"))
         self.assertContains(page, assigned.number)
         self.assertNotContains(page, other.number)
+        self.assertEqual({item["key"]: item["count"] for item in page.context["tabs"]},
+                         {"preparing": 0, "prepared": 0, "dispatched": 1, "delivered": 0})
         self.assertEqual(self.client.post(reverse("commerce:delivery_handover", args=[other.reference]),
             {"workspace_revision": rev}).status_code, 403)
         self.assertEqual(self.client.post(reverse("commerce:review", args=[assigned.reference]),
@@ -1464,7 +1468,9 @@ class CommerceTests(TestCase):
         self.client.post(reverse("stores:business_workspace_select"), {"business": self.business.pk})
         self.client.post(reverse("stores:workspace_switch"), {"branch": self.branch.pk})
         cash["workspace_revision"] = self.client.session[KEY]["revision"]
-        self.assertContains(self.client.get(reverse("commerce:delivery")), "Verify cash surrendered")
+        delivered_queue = self.client.get(reverse("commerce:delivery"), {"tab": "delivered", "cod_pending": "1"})
+        self.assertContains(delivered_queue, "Verify cash surrendered")
+        self.assertEqual(delivered_queue.context["cod_pending_count"], 1)
         self.assertEqual(self.client.post(manage, cash).status_code, 302)
         collection.refresh_from_db()
         self.assertEqual(collection.outstanding, Decimal("60.00"))
@@ -1607,3 +1613,66 @@ class CommerceTests(TestCase):
         order.status, order.kind = "review", "rfq"
         progress = order_progress(order, [])
         self.assertEqual([step["label"] for step in progress["steps"]], ["Request sent", "Seller review"])
+
+
+    def test_delivery_tabs_partition_scoped_orders_and_prioritize_due_cod(self):
+        from uuid import uuid4
+        from apps.commerce.models import PaymentArrangement
+        from apps.stores.models import Store
+
+        def order(status, preparation="", **extra):
+            values = dict(submission_key=uuid4(), buyer=self.buyer, storefront=self.shop,
+                          business=self.business, branch=self.branch, kind="order", method="delivery",
+                          address="Example address", customer_name="Demo Ana", status=status,
+                          preparation=preparation)
+            values.update(extra)
+            return OrderRequest.objects.create(**values)
+
+        queued = order("confirmed", "queued")
+        preparing = order("confirmed", "preparing")
+        prepared = order("confirmed", "prepared")
+        legacy = order("confirmed")
+        in_transit = order("dispatched", "prepared")
+        handed_over = order("dispatched", "prepared", handed_over_at=timezone.now(), driver=self.owner)
+        settled = order("dispatched", "prepared", handed_over_at=timezone.now(), driver=self.owner)
+        completed = order("completed", "prepared")
+        PaymentArrangement.objects.create(order=handed_over, method="cod", status="due", amount=100)
+        PaymentArrangement.objects.create(order=settled, method="cod", status="collected", amount=100)
+        order("submitted")
+        order("cancelled")
+        order("confirmed", "prepared", method="pickup", address="")
+        branch = Store.objects.create(business_entity=self.business, code="DEL-OTHER", name="Other delivery branch")
+        order("confirmed", "prepared", branch=branch)
+
+        self.owner_login()
+        url = reverse("commerce:delivery")
+        expected = {"preparing": {queued.pk, preparing.pk}, "prepared": {prepared.pk, legacy.pk},
+                    "dispatched": {in_transit.pk}, "delivered": {handed_over.pk, settled.pk, completed.pk}}
+        for tab, ids in expected.items():
+            response = self.client.get(url, {"tab": tab})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual({item.pk for item in response.context["page"]}, ids)
+            self.assertEqual({item["key"]: item["count"] for item in response.context["tabs"]},
+                             {key: len(values) for key, values in expected.items()})
+            self.assertEqual(response.context["cod_pending_count"], 1)
+        self.assertEqual(self.client.get(url).context["tab"], "prepared")
+        delivered = self.client.get(url, {"tab": "delivered"})
+        self.assertEqual(delivered.context["page"][0].pk, handed_over.pk)
+        due = self.client.get(url, {"tab": "delivered", "cod_pending": "1"})
+        self.assertEqual([item.pk for item in due.context["page"]], [handed_over.pk])
+        self.assertContains(due, "COD pending (1)")
+        self.assertEqual(handed_over.payment_arrangement.status, "due")
+        search = self.client.get(url, {"tab": "delivered", "q": handed_over.number, "per_page": "50"})
+        self.assertEqual([item.pk for item in search.context["page"]], [handed_over.pk])
+        self.assertEqual(search.context["per_page"], "50")
+
+        # Large queues still count all results and paginate only the selected stage.
+        for _ in range(26):
+            order("confirmed", "queued")
+        page = self.client.get(url, {"tab": "preparing", "q": "Demo Ana", "per_page": "25"})
+        self.assertEqual(page.context["page"].paginator.count, 28)
+        self.assertEqual(len(page.context["page"]), 25)
+        self.assertContains(page, "?tab=preparing&amp;q=Demo%20Ana&amp;per_page=25&amp;page=2")
+        next_page = self.client.get(url, {"tab": "preparing", "q": "Demo Ana", "per_page": "25", "page": "2"})
+        self.assertEqual(len(next_page.context["page"]), 3)
+        self.assertEqual(next_page.context["tab"], "preparing")
