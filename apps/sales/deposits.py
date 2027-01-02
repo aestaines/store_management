@@ -111,6 +111,41 @@ def success(request, status, message):
     return redirect(reverse("sales:cash_deposits") + "?status=" + status)
 
 
+def correct_bank_account(request, business, data):
+    """Link a reconciled, unimported legacy deposit without rewriting its history."""
+    from apps.treasury.models import FundAccount, FundEntry
+
+    if business.primary_owner_id != request.user.pk or request.user.is_superuser or request.user.is_staff:
+        raise PermissionDenied
+    deposit = get_object_or_404(register(business).select_for_update(), pk=data["deposit"])
+    if deposit.voided_at or deposit.bank_account_id:
+        return conflict("Only unlinked, non-voided legacy deposits can be corrected.")
+    if not deposit.checks.filter(credited=deposit.amount).exists():
+        return conflict("Only reconciled deposits can be corrected here.")
+    if FundEntry.objects.filter(deposit=deposit).exists():
+        return conflict("An imported deposit cannot be corrected through this workflow.")
+    bank = FundAccount.objects.select_for_update().filter(
+        pk=data["bank_account"], store_id=deposit.store_id,
+        store__business_entity=business, is_active=True, kind=FundAccount.Kind.BANK,
+    ).first()
+    if not bank:
+        return HttpResponse("Choose an active bank account belonging to this branch.", status=400)
+    reason = data["note"].strip()
+    evidence = data["evidence"].strip()
+    if not reason or not evidence:
+        return HttpResponse("A correction reason and bank evidence reference are required.", status=400)
+    if register(business).filter(store_id=deposit.store_id, bank_account=bank,
+                                 reference__iexact=deposit.reference).exclude(pk=deposit.pk).exists():
+        return conflict("This deposit reference is already linked to the selected bank account.")
+    deposit.bank_account = bank
+    deposit.save(update_fields=["bank_account"])
+    audit.record(audit.Action.OTHER, "pos_deposits", request=request, instance=deposit,
+                 message="Legacy deposit destination linked",
+                 new={"original_account": deposit.account, "bank_account_id": bank.pk,
+                      "bank_account_name": bank.name, "reason": reason, "evidence": evidence})
+    return success(request, "matched", "Deposit destination corrected. The original label and reconciliation are preserved.")
+
+
 def compare(request, business, data, action):
     deposit = get_object_or_404(register(business).select_for_update(), pk=data["deposit"])
     last = deposit.checks.order_by("-pk").first()
