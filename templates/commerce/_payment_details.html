@@ -42,6 +42,37 @@
       <button class="btn btn-outline-danger" name="operation" value="payment_decline" formnovalidate>Decline proof</button>
     </form>
   {% endif %}
+  {% if driver_cash_reported and not is_seller and arrangement.status == 'due' %}
+    <p class="alert alert-info mt-3 mb-0">The driver reported receiving your COD payment. The business is confirming remittance. Do not pay a second time; contact the seller if the report is incorrect.</p>
+  {% endif %}
+  {% if is_seller and driver_cash_tracked %}
+    <section class="border rounded-3 p-3 mt-3"><h3 class="h6">Driver cash accountability</h3>
+    {% if driver_cash_collection %}
+      <div class="d-flex flex-wrap justify-content-between gap-2 small"><div>Reported by driver or owner<strong class="d-block">{{ order.currency }}{{ driver_cash_collection.amount|floatformat:"2g" }}</strong></div><div>Remitted<strong class="d-block">{{ order.currency }}{{ driver_cash_collection.remitted|floatformat:"2g" }}</strong></div><div>Outstanding custody<strong class="d-block">{{ order.currency }}{{ driver_cash_outstanding|floatformat:"2g" }}</strong></div></div>
+      {% if is_payment_owner %}<div class="small text-body-secondary mt-2">Driver report: {{ driver_cash_collection.reference }} · {{ driver_cash_collection.reported_at|date:"M d, Y H:i" }}</div>
+      {% for receipt in driver_cash_collection.remittances.all %}<div class="d-flex justify-content-between small border-top py-2 mt-1"><div>{{ receipt.reference }} · {{ receipt.received_at|date:"M d, Y H:i" }}</div><strong>{{ order.currency }}{{ receipt.amount|floatformat:"2g" }}</strong></div>{% endfor %}{% endif %}
+    {% elif arrangement.status == 'due' %}<p class="mb-0 small">The assigned driver must report actual COD collection after delivery. The owner may record it on the driver's behalf only with verified evidence.</p>
+    {% else %}<p class="small mb-0">This older payment has no driver custody record.</p>{% endif %}
+    {% if can_report_driver_cash %}
+      <form method="post" action="{% url 'commerce:review' order.reference %}" class="mt-3">{% include "commerce/_payment_review_fields.html" %}
+      <h4 class="h6">Record verified driver collection on behalf</h4>
+      <label class="form-label" for="driver-report-amount">Full cash collected by driver ({{ order.currency }})</label><input class="form-control mb-2" id="driver-report-amount" name="received_amount" inputmode="decimal" required maxlength="25">
+      <label class="form-label" for="driver-report-ref">Collection receipt reference</label><input class="form-control mb-2" id="driver-report-ref" name="collection_reference" maxlength="80" required>
+      <div class="form-check mb-3"><input class="form-check-input" id="driver-report-confirm" name="actual_receipt" type="checkbox" required><label for="driver-report-confirm" class="form-check-label">I independently confirmed that the assigned driver received this exact amount.</label></div>
+      <button class="btn btn-outline-primary" name="operation" value="payment_report_driver">Record driver collection</button></form>
+    {% endif %}
+    {% if can_remit_driver_cash %}
+      <form method="post" action="{% url 'commerce:review' order.reference %}" class="mt-3">{% include "commerce/_payment_review_fields.html" %}
+      <input type="hidden" name="remittance_key" value="{{ remittance_key }}">
+      <h4 class="h6">Receive cash from driver</h4>
+      <p class="small text-body-secondary">Enter actual counted cash. Partial remittances remain outstanding. Keep cash in controlled custody until the full amount arrives; then post the order once in POS and use the ordinary Treasury cash collection workflow.</p>
+      <label class="form-label" for="remit-amount">Cash actually received ({{ order.currency }})</label><input class="form-control mb-2" id="remit-amount" name="received_amount" inputmode="decimal" maxlength="25" required>
+      <label class="form-label" for="remit-ref">Unique receipt reference for this order</label><input class="form-control mb-2" id="remit-ref" name="collection_reference" maxlength="80" required>
+      <div class="form-check mb-3"><input type="checkbox" id="remit-confirm" name="actual_receipt" class="form-check-input" required><label class="form-check-label" for="remit-confirm">I physically received and counted this cash.</label></div>
+      <button class="btn btn-success" name="operation" value="payment_remit">Record remittance</button></form>
+    {% endif %}
+    </section>
+  {% endif %}
   {% if can_collect_payment %}
     <form method="post" action="{% url 'commerce:review' order.reference %}" class="border rounded-3 p-3 mt-3">
       {% include "commerce/_payment_review_fields.html" %}<h3 class="h6">Record payment received</h3>
@@ -49,7 +80,7 @@
       <label class="form-label" for="collection-reference">Receipt / transaction reference {% if arrangement.method != 'card_pickup' %}(optional){% endif %}</label><input class="form-control mb-2" id="collection-reference" name="collection_reference" maxlength="80" {% if arrangement.method == 'card_pickup' %}required{% endif %}>
       <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="actual-receipt" name="actual_receipt" required><label class="form-check-label" for="actual-receipt">I confirm that the business actually received this amount (including remitted driver cash).</label></div><button class="btn btn-success" name="operation" value="payment_collect">Record received payment</button>
     </form>
-  {% elif arrangement.status == 'due' and arrangement.method == 'cod' %}<p class="small mt-3 mb-0">Cash payment is due on delivery.</p>
+  {% elif arrangement.status == 'due' and arrangement.method == 'cod' and not driver_cash_reported %}<p class="small mt-3 mb-0">Cash payment is due on delivery.</p>
   {% elif arrangement.status == 'due' and arrangement.method == 'cash_pickup' or arrangement.status == 'due' and arrangement.method == 'card_pickup' %}<p class="small mt-3 mb-0">Payment is due at pickup.</p>{% endif %}
   {% if can_link_credit %}
     <form method="post" action="{% url 'commerce:review' order.reference %}" class="border rounded-3 p-3 mt-3">

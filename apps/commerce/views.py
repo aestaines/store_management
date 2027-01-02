@@ -28,7 +28,7 @@ def storefront_for(scope):
 @require_GET
 def queue(request):
     with store_commerce.seller_access(request, store_commerce.VIEW) as (scope, business):
-        rows = services.seller_orders(scope).select_related("payment_arrangement")
+        rows = services.seller_orders(scope).select_related("payment_arrangement", "driver_cash")
         status = request.GET.get("status", "")
         query = request.GET.get("q", "").strip()[:100]
         if status in OrderRequest.Status.values:
@@ -156,7 +156,7 @@ def detail(request, reference):
 def review(request, reference):
     payment_action = request.POST.get("operation", "").startswith("payment_")
     fields(request, ("workspace_revision", "operation", "expected", "note", "expected_payment", "attempt",
-                     "received_amount", "collection_reference", "actual_receipt") if payment_action else
+                     "received_amount", "collection_reference", "actual_receipt", "remittance_key") if payment_action else
            ("workspace_revision", "operation", "expected", "note"))
     with store_commerce.seller_access(request, store_commerce.REVIEW) as (scope, business):
         try:

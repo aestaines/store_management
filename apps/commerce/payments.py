@@ -5,6 +5,7 @@ services create financial transactions.
 """
 from collections import defaultdict
 from decimal import Decimal
+from uuid import uuid4
 import re
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -324,9 +325,17 @@ def seller_payment(actor, scope, order, data, request):
     if not row or data.get("expected_payment") != row.status or data.get("expected") != order.status:
         raise ValidationError("The order payment changed. Reopen it.")
     operation = data.get("operation")
-    if operation in {"payment_verify", "payment_decline"}:
+    from . import driver_cash
+    if operation == "payment_report_driver":
+        driver_cash.report(order, row, actor, data, request, on_behalf=True)
+        return
+    if operation == "payment_remit":
+        driver_cash.remit(order, row, actor, data, request)
+    elif operation in {"payment_verify", "payment_decline"}:
         proof_decision(actor, order, row, data, request)
     elif operation == "payment_collect":
+        if driver_cash.tracked(order, row):
+            raise ValidationError("Use the driver cash report and remittance workflow for assigned COD orders.")
         if (row.method not in AT_FULFILLMENT or row.status != State.DUE or
                 order.status != ("dispatched" if order.method == "delivery" else "ready")):
             raise ValidationError("Record payment only when the order is ready for pickup or out for delivery.")
@@ -374,13 +383,24 @@ def view_context(order, *, seller=False, owner=False):
         blocked.add("complete")
     if row.status in {State.REVIEW, State.VERIFIED, State.COLLECTED, State.CREDIT_LINKED}:
         blocked.update(("cancel", "reject"))
+    from . import driver_cash
+    tracked = driver_cash.tracked(order, row)
+    collection = driver_cash.collection_for(order) if tracked else None
+    outstanding = collection.outstanding if collection and seller else None
+    custody_available = seller and owner and driver_cash.eligible(order, row)
     return {"arrangement": row, "proofs": proofs, "pending_proof": proofs.filter(status="review").first(),
+        "driver_cash_tracked": tracked, "driver_cash_reported": bool(collection),
+        "driver_cash_collection": collection if seller else None,
+        "driver_cash_outstanding": outstanding,
+        "can_report_driver_cash": bool(custody_available and not collection),
+        "can_remit_driver_cash": bool(custody_available and collection and outstanding > 0),
+        "remittance_key": uuid4() if custody_available and collection else None,
         "payment_blocked_operations": blocked,
         "show_instructions": bool(row.method in DIGITAL and ((seller and owner) or (awaiting_transfer and safe_destination))),
         "instructions_changed": not seller and awaiting_transfer and not safe_destination,
         "can_submit_proof": not seller and order.status == "confirmed" and row.method in DIGITAL and row.status in {State.DUE, State.DECLINED},
         "can_review_payment": seller and owner and row.status == State.REVIEW and order.status == "confirmed",
-        "can_collect_payment": seller and owner and row.method in AT_FULFILLMENT and row.status == State.DUE
+        "can_collect_payment": seller and owner and not tracked and row.method in AT_FULFILLMENT and row.status == State.DUE
                                and order.status == ("dispatched" if order.method == "delivery" else "ready")
                                and (order.method != "delivery" or not order.preparation or order.handed_over_at),
         "can_link_credit": seller and owner and not order.fulfillment_warehouse_id and row.status == State.CREDIT_PENDING and order.status == "confirmed",

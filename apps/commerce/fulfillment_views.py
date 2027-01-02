@@ -6,9 +6,9 @@ from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
-from apps.core import store_fulfillment
+from apps.core import store_commerce, store_fulfillment
 from apps.customers.discovery_views import fields
-from . import fulfillment, services
+from . import driver_cash, fulfillment, payments, services
 
 @login_required
 @never_cache
@@ -44,11 +44,12 @@ def delivery(request):
     with store_fulfillment.access(request, "delivery", "view") as (scope, business):
         manage = store_fulfillment.visible(request.user, scope, "delivery", "manage")
         deliver = store_fulfillment.visible(request.user, scope, "delivery", "deliver")
-        rows = delivery_rows(scope).select_related("driver", "payment_arrangement")
+        rows = delivery_rows(scope).select_related("driver", "payment_arrangement", "driver_cash")
         if not manage:
             rows = rows.filter(driver=request.user)
         return render(request, "commerce/delivery.html", {"page": Paginator(rows, 25).get_page(request.GET.get("page")),
             "workspace_revision": scope.revision, "can_manage": manage, "can_deliver": deliver,
+            "can_review_order": store_commerce.visible(request.user, scope, store_commerce.REVIEW),
             "drivers": fulfillment.drivers(scope, business) if manage else [], "actor_id": request.user.pk})
 
 @login_required
@@ -84,15 +85,26 @@ def manage(request, reference):
 @never_cache
 @require_POST
 def deliver(request, reference):
-    fields(request, ("workspace_revision", "note"))
+    operation = request.POST.get("operation", "handover")
+    if operation not in {"handover", "report_cash"}:
+        raise PermissionDenied
+    fields(request, ("workspace_revision", "operation", "received_amount", "collection_reference", "actual_receipt")
+           if operation == "report_cash" else ("workspace_revision", "operation", "note"))
     with store_fulfillment.access(request, "delivery", "deliver") as (scope, business):
         order = get_object_or_404(delivery_rows(scope).select_for_update(), reference=reference)
         if order.driver_id != request.user.pk and not store_fulfillment.visible(request.user, scope, "delivery", "manage"):
             raise PermissionDenied
         try:
-            fulfillment.handover(order, request.user, request.POST.get("note", ""), request)
+            if operation == "report_cash":
+                driver_cash.report(order, payments.arrangement_for(order, lock=True),
+                                   request.user, request.POST, request)
+            else:
+                fulfillment.handover(order, request.user, request.POST.get("note", ""), request)
         except ValidationError as exc:
             messages.error(request, " ".join(exc.messages))
         else:
-            messages.success(request, "Delivered. Cash collection must be recorded separately.")
+            if operation == "report_cash":
+                messages.success(request, "COD collection reported. Remit actual cash to the business owner.")
+            else:
+                messages.success(request, "Delivered. Cash collection must be recorded separately.")
     return redirect("commerce:delivery")

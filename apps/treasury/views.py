@@ -7,7 +7,7 @@ from django.db.models import Exists, OuterRef, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
-from apps.core import store_treasury, store_expenses
+from apps.core import store_treasury, store_expenses, store_commerce
 from apps.expenses.models import ExpenseCategory
 from apps.sales.models import CashCollection, CashDeposit, DepositAllocation, StatementCheck
 from apps.stores.models import Store
@@ -30,6 +30,7 @@ FUND_TABS = (
     ("funding", "Funding", "fa-arrow-down-long", "fund"),
     ("transfers", "Transfers", "fa-right-left", "transfer"),
     ("imports", "Collections & deposits", "fa-building-columns", "import"),
+    ("driver_cash", "Driver cash", "fa-truck", None),
     ("reconciliation", "Reconciliation", "fa-scale-balanced", None),
     ("ledger", "Transactions", "fa-list-check", None),
 )
@@ -40,11 +41,23 @@ def tab_url(tab):
     return reverse("treasury:index") + (f"?tab={tab}" if tab != "overview" else "")
 
 
-def workspace_tabs(rights, *, can_funds, can_expenses):
+def show_driver_cash(scope):
+    from apps.commerce.driver_cash import treasury_rows
+    from apps.core.entitlements import module_status
+    from apps.core.action_registry import DELIVERY
+    # Treasury retains read access to its own custody records after plan changes.
+    # This never confers Delivery Management permissions.
+    entitled = store_commerce.enabled() and module_status(
+        business_id=scope.business_id, branch_id=scope.branch_id, key=DELIVERY).entitled
+    return entitled or treasury_rows(scope).exists()
+
+
+def workspace_tabs(rights, *, can_funds, can_expenses, driver_cash=False):
     tabs = []
     if can_funds:
         tabs.extend({"key": key, "label": label, "icon": icon, "url": tab_url(key)}
-                    for key, label, icon, action in FUND_TABS if not action or rights[action])
+                    for key, label, icon, action in FUND_TABS if (not action or rights[action])
+                    and (key != "driver_cash" or driver_cash))
     if can_expenses:
         tabs.append({"key": "expenses", "label": "Expense approvals & payments", "icon": "fa-file-invoice-dollar",
                      "url": reverse("treasury:expense_list")})
@@ -56,7 +69,7 @@ def index(request, scope):
     store = get_branch(scope)
     rights = permissions(request, scope, "funds", FUND_ACTIONS)
     can_expenses = store_treasury.allowed(request.user, scope, "expenses")
-    tabs = workspace_tabs(rights, can_funds=True, can_expenses=can_expenses)
+    tabs = workspace_tabs(rights, can_funds=True, can_expenses=can_expenses, driver_cash=show_driver_cash(scope))
     # Preserve old ledger pagination bookmarks while making the overview the default.
     tab = request.GET.get("tab") or ("ledger" if "page" in request.GET else "overview")
     if len(request.GET.getlist("tab")) > 1 or tab not in {item["key"] for item in tabs if item["key"] != "expenses"}:
@@ -90,6 +103,13 @@ def index(request, scope):
                                          Q(source__name__icontains=q) | Q(destination__name__icontains=q))
             page = Paginator(entries, 50).get_page(request.GET.get("page"))
             data.update(entries=page, kind=kind, q=q, entry_kinds=FundEntry.Kind.choices)
+    if tab == "driver_cash":
+        from apps.commerce import driver_cash
+        rows = Paginator(driver_cash.treasury_rows(scope), 25).get_page(request.GET.get("page"))
+        for row in rows:
+            row.remaining = row.amount - row.received_total
+        data.update(driver_cash_rows=rows, driver_cash_summary=driver_cash.treasury_summary(scope),
+                    can_open_orders=store_commerce.visible(request.user, scope))
     if tab == "overview":
         owner_summary = []
         if store.business_entity.primary_owner_id == request.user.pk:
@@ -217,7 +237,8 @@ def expense_list(request, scope):
     return render(request, "treasury/expenses.html", dict(branch=store, revision=scope.revision, rights=rights, rows=rows,
         operational_submit=operational_submit, operational_history=operational_history,
         request_action=reverse("treasury:expense_request"),
-        tabs=workspace_tabs(fund_rights, can_funds=can_funds, can_expenses=True), tab="expenses",
+        tabs=workspace_tabs(fund_rights, can_funds=can_funds, can_expenses=True,
+                            driver_cash=can_funds and show_driver_cash(scope)), tab="expenses",
         categories=ExpenseCategory.objects.filter(business_entity_id=scope.business_id, is_active=True),
         owner_exception=owner_exception, can_funds=can_funds, summary=summary,
         status=status, statuses=ExpenseRequest.Status.choices, q=q, request_key=uuid4()))
