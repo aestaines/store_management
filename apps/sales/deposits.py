@@ -188,8 +188,16 @@ def index(request):
             "allocations", Prefetch("checks", queryset=StatementCheck.objects.select_related("checked_by").order_by("-pk"),
                                     to_attr="history"))
     page = Paginator(listing.order_by("-pk"), 50 if tab == "available" else 15).get_page(request.GET.get("page"))
+    # Suggestions are branch-scoped; standalone POS still supports manual labels.
+    bank_accounts = []
+    if tab == "available":
+        from apps.treasury.models import FundAccount
+        bank_accounts = list(FundAccount.objects.filter(
+            store__business_entity=business, store__is_active=True,
+            is_active=True, kind=FundAccount.Kind.BANK,
+        ).order_by("store_id", "name", "pk").values("store_id", "name"))
     return render(request, "sales/deposits.html", {
         "title": "Cash deposits", "business": business, "revision": scope.revision, "page": page,
         "counts": {key: qs.count() for key, qs in groups.items()}, "tab": tab, "branch": branch,
-        "branches": branches, "today": timezone.localdate(),
+        "branches": branches, "today": timezone.localdate(), "bank_accounts": bank_accounts,
     })
